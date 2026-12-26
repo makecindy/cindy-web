@@ -610,6 +610,13 @@ describe('buildUsageRows', () => {
     const fifteen = Array.from({ length: 15 }, () => claude(10));
     const row = buildUsageRows(fifteen, null, NOW)[0]!;
     expect(row.kind === 'pool' && row.pool).toMatchObject({ average: 10, level: 'error' });
+    const averageOf = (left: number) => {
+      const pool = buildUsageRows(Array.from({ length: 11 }, () => claude(left)), null, NOW)[0]!;
+      return pool.kind === 'pool' ? pool.pool.average : null;
+    };
+    expect(averageOf(0.4)).toBeGreaterThan(0);
+    expect(averageOf(0.4)).toBeLessThan(1);
+    expect(averageOf(0)).toBe(0);
   });
 });
 

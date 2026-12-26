@@ -1194,6 +1194,9 @@ function recordReplyMediaForDetails(items: readonly TranscriptItem[]): boolean {
       if (urls.size === 0) continue;
       for (const activity of deferred) {
         activity.replyMediaUrls = [...new Set([...(activity.replyMediaUrls ?? []), ...urls])];
+        const media = activity.media?.filter((entry) => !entry.fromSummary || !urls.has(entry.url));
+        if (media?.length) activity.media = media;
+        else delete activity.media;
       }
     }
   }

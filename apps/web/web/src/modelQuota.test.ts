@@ -406,7 +406,8 @@ describe('modelQuota', () => {
       claudeMember(id, { sevenDay: { utilization, resetsAt: sec(NOW + 3 * DAY) } });
     const left = (...members: Record<string, unknown>[]) =>
       modelQuota(pooled(claude, members), sonnet, NOW)!.remaining;
-    expect(left(sliver('a', 99.6), sliver('b', 99.7))).toBeCloseTo(0.4);
+    expect(formatRemainingPercent(left(sliver('a', 99.6), sliver('b', 99.7)), 'en')).toBe('<1%');
+    expect(formatRemainingPercent(left(sliver('a', 99), sliver('b', 100), sliver('c', 100)), 'en')).toBe('<1%');
     expect(left(sliver('a', 100), sliver('b', 100))).toBe(0);
     expect(left(sliver('a', 40), sliver('b', 60))).toBe(50);
   });

@@ -959,6 +959,12 @@ export function remainingPercent(window: UsageWindow): number {
   return clampPercent(100 - window.usedPercent);
 }
 
+const SLIVER_PERCENT = 0.5;
+
+export function pooledPercent(rounded: number, members: readonly (number | null)[]): number {
+  return rounded <= 0 && members.some((left) => left !== null && left > 0) ? SLIVER_PERCENT : rounded;
+}
+
 export function isAntigravityAccount(
   account: Pick<UsageAccount, 'providerId' | 'brand' | 'harnessBrand'>,
 ): boolean {

@@ -18,6 +18,7 @@ import {
   type WeightedQuotaMemberResult,
 } from '@cindy/maker-shared/quota-pool-math';
 import {
+  pooledPercent,
   isAntigravityAccount,
   quotaWindowLabel,
   toPluginQuotaWindow,
@@ -306,14 +307,6 @@ function memberRemaining(member: WeightedQuotaMemberResult): number {
   return raw > 0 && raw < 1 && member.usableNowPercent <= 1 && !shortSpent ? raw : Math.round(member.usableNowPercent);
 }
 
-function pooledRemaining(rows: readonly ModelQuotaAccount[], usableNowPercent: number): number {
-  if (rows.every((row) => row.remaining <= 0)) return 0;
-  if (rows.length === 1) return rows[0]!.remaining;
-  const rounded = Math.round(usableNowPercent);
-  const most = Math.max(...rows.map((row) => row.remaining));
-  return rounded <= 1 && most < 1 ? most : rounded;
-}
-
 export function modelQuota(
   accounts: readonly UsageAccount[] | undefined,
   target: ModelQuotaTarget,
@@ -368,7 +361,12 @@ export function modelQuota(
     });
   }
   if (rows.length === 0) return null;
-  const remaining = pooledRemaining(rows, pool.usableNowPercent);
+  const remaining =
+    rows.length === 1
+      ? rows[0]!.remaining
+      : rows.every((row) => row.remaining <= 0)
+        ? 0
+        : pooledPercent(Math.round(pool.usableNowPercent), rows.map((row) => row.remaining));
   return {
     remaining,
     level: quotaLevel(remaining, pool.hasBackup),

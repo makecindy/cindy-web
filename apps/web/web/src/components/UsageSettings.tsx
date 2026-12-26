@@ -37,6 +37,7 @@ import {
   formatRemainingPercent,
   formatUsagePercent as formatPercent,
   isUnderOnePercent,
+  meterPercent,
   formatUsageWindowName,
 } from './usageWindowFormat';
 
@@ -130,7 +131,7 @@ function Meter({
         role: 'meter',
         'aria-valuemin': 0,
         'aria-valuemax': 100,
-        'aria-valuenow': Math.round(remaining * 100),
+        'aria-valuenow': meterPercent(remaining * 100),
         'aria-label': label,
       } as const)
     : ({ 'aria-hidden': true } as const);

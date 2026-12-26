@@ -53,6 +53,10 @@ export function isUnderOnePercent(value: number): boolean {
   return value > 0 && value < 1;
 }
 
+export function meterPercent(value: number): number {
+  return isUnderOnePercent(value) ? value : Math.round(value);
+}
+
 export function formatRemainingPercent(value: number, locale: SupportedLocale): string {
   return isUnderOnePercent(value) ? `<${formatUsagePercent(1, locale)}` : formatUsagePercent(value, locale);
 }

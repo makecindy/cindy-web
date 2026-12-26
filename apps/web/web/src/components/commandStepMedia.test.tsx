@@ -213,5 +213,15 @@ describe('images under the command that made them', () => {
       { id: 'a', role: 'assistant', content: `![chart](${url('b')})` },
     ]);
     expect(replied.media?.map((item) => item.url)).toEqual([url('a')]);
+
+    const narrated = buildTranscriptItems([
+      { id: 'u', role: 'user', content: 'Plot' },
+      saved('ab'),
+      { id: 'n', role: 'assistant', content: 'Checking the numbers.' },
+      use('three'),
+      result('three'),
+      { id: 'a', role: 'assistant', content: `![chart](${url('b')})` },
+    ]).find((item): item is Activity => item.kind === 'activity')!;
+    expect(narrated.media?.map((item) => item.url)).toEqual([url('a')]);
   });
 });

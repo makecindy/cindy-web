@@ -72,6 +72,7 @@ import { formatCountdown } from './usageCountdown';
 import {
   formatUsageDateTime,
   formatRemainingPercent,
+  meterPercent,
   formatUsagePercent,
   formatUsageWindowName,
 } from './usageWindowFormat';
@@ -341,7 +342,7 @@ function SidebarQuotaBlock({
                   role="meter"
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-valuenow={Math.round(remaining)}
+                  aria-valuenow={meterPercent(remaining)}
                   aria-label={t('usage.windowLeft', { window: spokenName, percent })}
                   title={
                     pace !== null

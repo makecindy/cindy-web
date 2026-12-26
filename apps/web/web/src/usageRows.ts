@@ -7,6 +7,7 @@ import { computeWeightedQuotaPool, type QuotaPoolMemberInput } from '@cindy/make
 import { capacityIsOnePool } from '@cindy/maker-shared/subscription-capacity';
 import { modelBrand } from '@cindy/model-providers/model-brand';
 import {
+  pooledPercent,
   USAGE_FAMILY_ORDER,
   isAntigravityAccount,
   quotaWindowLabel,
@@ -261,7 +262,10 @@ function buildPool(id: string, members: UsageLine[], nowMs: number): UsagePool {
   const first = members[0]!.account;
   const hasLow = members.some((line) => line.low);
   const weighted = computeWeightedQuotaPool(members.map((line) => poolMember(line, nowMs)), nowMs);
-  const average = weighted.usableNowPercent ?? 0;
+  const average = pooledPercent(
+    weighted.usableNowPercent ?? 0,
+    members.map((line) => line.remaining),
+  );
   const wave = weighted.shortThrottled ? weighted.recovery.nextWave : null;
   const projected = wave && wave.kind !== 'refill' ? wave.projectedPercent : null;
   const recoversTo = projected !== null && projected > average ? projected : null;
