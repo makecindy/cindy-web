@@ -82,7 +82,10 @@ export function useWithdrawnQuestionRecovery({
         api.getMessagesAroundClientId(threadId, persistId, 0).then(
           (rows) => {
             if (lookupsRef.current === lookups && recoveryResetEpoch === startEpoch) {
-              if (!readyRef.current) lookups.delete(requestId);
+              const stillPending = pendingRef.current.some(
+                (entry) => (entry.request?.requestId ?? entry.requestId) === requestId,
+              );
+              if (!readyRef.current || stillPending) lookups.delete(requestId);
               withdrawnQuestionStore.syncFromMessages(threadId, rows, {
                 pending: pendingRef.current,
                 pendingKnown: readyRef.current,

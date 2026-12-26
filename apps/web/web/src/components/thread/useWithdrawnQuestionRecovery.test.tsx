@@ -25,11 +25,13 @@ describe('useWithdrawnQuestionRecovery', () => {
     online = true,
     ready = true,
     messages,
+    pendingInteractions = NONE,
   }: {
     scope: string;
     online?: boolean;
     ready?: boolean;
     messages: RawMessage[];
+    pendingInteractions?: PendingInteractionEntry[];
   }) {
     useWithdrawnQuestionRecovery({
       accountScope: scope,
@@ -37,7 +39,7 @@ describe('useWithdrawnQuestionRecovery', () => {
       online,
       ready,
       messages,
-      pendingInteractions: NONE,
+      pendingInteractions,
     });
     return null;
   }
@@ -45,7 +47,11 @@ describe('useWithdrawnQuestionRecovery', () => {
   const render = (
     scope: string,
     online = true,
-    opts: { ready?: boolean; messages?: RawMessage[] } = {},
+    opts: {
+      ready?: boolean;
+      messages?: RawMessage[];
+      pendingInteractions?: PendingInteractionEntry[];
+    } = {},
   ) =>
     act(async () =>
       root.render(
@@ -54,6 +60,7 @@ describe('useWithdrawnQuestionRecovery', () => {
           online={online}
           ready={opts.ready ?? true}
           messages={opts.messages ?? []}
+          pendingInteractions={opts.pendingInteractions ?? NONE}
         />,
       ),
     );
@@ -150,6 +157,34 @@ describe('useWithdrawnQuestionRecovery', () => {
     expect(askUserDraftStore.get(THREAD, 'q-1')?.customTexts).toEqual({ 'q-1': 'CSV' });
 
     await render('a', true, { ready: true, messages: [cancelledRow] });
+    expect(askUserDraftStore.get(THREAD, 'q-1')).toBeNull();
+  });
+
+  it('re-enables lookup if a request reappears in pendingInteractions before lookup settles', async () => {
+    let finishFirst: (rows: RawMessage[]) => void = () => undefined;
+    const cancelledRow: RawMessage = {
+      role: 'ask_user',
+      clientId: 'row-1',
+      content: { requestId: 'q-1', status: 'cancelled' },
+    };
+    const pendingEntry: PendingInteractionEntry = {
+      persistId: 'row-1',
+      request: { kind: 'ask_user_question', requestId: 'q-1', questions: [{ id: 'q-1', question: 'Format?' }] },
+    };
+    const lookup = vi
+      .spyOn(api, 'getMessagesAroundClientId')
+      .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
+      .mockResolvedValueOnce([cancelledRow]);
+
+    await render('a');
+    expect(lookup).toHaveBeenCalledTimes(1);
+
+    await render('a', true, { pendingInteractions: [pendingEntry] });
+    await act(async () => finishFirst([cancelledRow]));
+    expect(askUserDraftStore.get(THREAD, 'q-1')?.customTexts).toEqual({ 'q-1': 'CSV' });
+
+    await render('a', true, { pendingInteractions: [] });
+    expect(lookup).toHaveBeenCalledTimes(2);
     expect(askUserDraftStore.get(THREAD, 'q-1')).toBeNull();
   });
 });
