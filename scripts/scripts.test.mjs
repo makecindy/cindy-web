@@ -95,16 +95,27 @@ test('names the synced upstream commit', () => {
   assert.equal(describeSync(lock('a'), lock('a')), 'chore(sync): refresh generated files');
 });
 
-test('raises one alert on failure or silence and clears it on recovery', () => {
+test('raises one alert on failure or silence and clears it only on recovery', () => {
   const now = Date.parse('2027-01-02T00:00:00Z');
   const fresh = '2027-01-01T20:00:00Z';
   const old = '2026-12-31T20:00:00Z';
-  const run = (input) => decide({ runResult: null, openIssue: null, now, lastSuccessAt: fresh, ...input }).action;
-  assert.equal(run({}), 'none');
-  assert.equal(run({ lastSuccessAt: old }), 'open');
-  assert.equal(run({ lastSuccessAt: null }), 'open');
-  assert.equal(run({ runResult: 'failure' }), 'open');
-  assert.equal(run({ runResult: 'failure', openIssue: '7' }), 'none');
-  assert.equal(run({ runResult: 'success', openIssue: '7' }), 'close');
-  assert.equal(run({ lastSuccessAt: old, openIssue: '7' }), 'none');
+  const evalDecision = (input) => decide({ runResult: null, openIssue: null, now, lastSuccessAt: fresh, ...input });
+  assert.equal(evalDecision({}).action, 'none');
+  assert.equal(evalDecision({ openIssue: '7' }).action, 'none');
+  assert.equal(evalDecision({ lastSuccessAt: old }).action, 'open');
+  assert.equal(evalDecision({ lastSuccessAt: null }).action, 'open');
+  assert.equal(evalDecision({ lastSuccessAt: 'not-a-date' }).action, 'open');
+  const failedBeforeLand = evalDecision({ runResult: 'failure' });
+  assert.equal(failedBeforeLand.action, 'open');
+  assert.match(failedBeforeLand.body, /main was not changed/);
+  const failedOnDeploy = evalDecision({ runResult: 'failure', landed: true });
+  assert.equal(failedOnDeploy.action, 'open');
+  assert.match(failedOnDeploy.body, /updated main, but deployment failed/);
+  assert.equal(evalDecision({ runResult: 'failure', openIssue: '7' }).action, 'none');
+  assert.equal(evalDecision({ runResult: 'cancelled' }).action, 'none');
+  assert.equal(evalDecision({ runResult: 'cancelled', openIssue: '7' }).action, 'none');
+  assert.equal(evalDecision({ runResult: 'success', openIssue: '7' }).action, 'close');
+  assert.equal(evalDecision({ runResult: 'success', lastSuccessAt: old, openIssue: '7' }).action, 'close');
+  assert.equal(evalDecision({ runResult: 'success', openIssue: null }).action, 'none');
+  assert.equal(evalDecision({ lastSuccessAt: old, openIssue: '7' }).action, 'none');
 });

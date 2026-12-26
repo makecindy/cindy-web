@@ -104,5 +104,6 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           SYNC_ALERT_ASSIGNEE: xdanger
-          SYNC_RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          SYNC_RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || (contains(needs.*.result, 'cancelled') && 'cancelled' || 'success') }}
+          SYNC_LANDED: ${{ needs.land.outputs.landed }}
         run: node scripts/sync-status.mjs
