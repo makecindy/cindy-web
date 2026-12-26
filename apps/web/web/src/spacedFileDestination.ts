@@ -22,6 +22,7 @@ const TITLE_RE = /\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')$/;
 const TITLE_THEN_CLOSE_RE = /(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*') *\)/y;
 const TITLE_UNFINISHED_RE = /(?:"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?) *$/y;
 const STANDARD_PAREN_TITLE_RE = /^\S+\s+\((?:\\.|[^()\\])*\)$/;
+const PAREN_TITLE_RE = /\s+\((?:\\.|[^()\\])*\)$/;
 const NAMED_FILE_RE = /\.[a-z0-9]{1,10}(?:[:#?][^/]*)?$/i;
 
 export function isLocalFileDestination(url: string): boolean {
@@ -40,6 +41,12 @@ function looksLikePosixPath(path: string): boolean {
   const separators = path.split('/').length - 1;
   if (path.startsWith('~/')) return separators >= 2 || NAMED_FILE_RE.test(path);
   return separators >= 3 || (separators === 2 && NAMED_FILE_RE.test(path));
+}
+
+// "(Draft)" after "a b.md" is a title; "(1)" in "a b (1).md" or "a b (1)" is part of the name.
+function withoutTitle(inner: string): string {
+  const plain = inner.replace(PAREN_TITLE_RE, '');
+  return plain !== inner && NAMED_FILE_RE.test(plain) ? plain : inner.replace(TITLE_RE, '');
 }
 
 /**
@@ -76,7 +83,7 @@ export function matchSpacedFileDestination(text: string): SpacedFileDestination 
   if (close < 0 || titleOpen) return null;
   const inner = text.slice(start, close).trimEnd();
   if (STANDARD_PAREN_TITLE_RE.test(inner)) return null;
-  const raw = inner.replace(TITLE_RE, '');
+  const raw = withoutTitle(inner);
   if (!/\s/.test(raw)) return null;
   const url = unescapeFileDestination(raw);
   if (!windows && !FILE_URL_RE.test(url) && !looksLikePosixPath(url)) return null;

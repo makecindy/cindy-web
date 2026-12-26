@@ -71,8 +71,9 @@ describe('local file links with unencoded spaces', () => {
     [`file://${DIR}/a.md:10`, `${DIR}/a.md`, 10],
     [`file://${DIR}/a (1).md`, `${DIR}/a (1).md`, undefined],
     [`file://${DIR}/a%20b.md`, `${DIR}/a b.md`, undefined],
-    [`file://${DIR.replace(' ', '\\ ')}/a.md`, `${DIR}/a.md`, undefined],
+    [`file://${DIR.replaceAll(' ', '\\ ')}/a.md`, `${DIR}/a.md`, undefined],
     [`file://${DIR}/a.md "The title"`, `${DIR}/a.md`, undefined],
+    [`file://${DIR}/a.md (Draft)`, `${DIR}/a.md`, undefined],
     [`${DIR}/a.md:7`, `${DIR}/a.md`, 7],
     [`  file://${DIR}/a.md `, `${DIR}/a.md`, undefined],
     ['/home/alice/my docs/_draft_ v2.md', '/home/alice/my docs/_draft_ v2.md', undefined],
@@ -119,7 +120,7 @@ describe('local file links with unencoded spaces', () => {
       `[a] (file://${DIR}/a.md)`,
     ]) {
       draw(text);
-      expect(container.textContent).toBe(text.replace('\\', ''));
+      expect(container.textContent).toBe(text.replaceAll('\\', ''));
       expect(fileLinks()).toEqual([]);
     }
   });
@@ -179,7 +180,7 @@ describe('local file links with unencoded spaces', () => {
     expect(fileLinks()).toEqual([]);
   });
 
-  it.each([`file://${DIR}/a (1).md`, `file://${DIR}/a.md "use ) here"`, '/tmp/Application Docs/a.md', `file://${DIR.replace(' ', '%20')}/a.md`])(
+  it.each([`file://${DIR}/a (1).md`, `file://${DIR}/a.md "use ) here"`, '/tmp/Application Docs/a.md', '/projects/My App/Application.md', `file://${DIR.replaceAll(' ', '%20')}/a.md`])(
     'never shows the destination of %s while it is being written',
     (destination) => {
       const text = `First.\n\nSee [a.md](${destination}) now.\n\nLast.`;
