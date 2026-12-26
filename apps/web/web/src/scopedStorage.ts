@@ -30,6 +30,11 @@ export interface ScopedWriteOptions {
   storage?: StorageWriter | null;
   expectedGenerations?: CacheInvalidationGenerations | null;
 }
+export interface ScopedWriteResult {
+  changed: boolean;
+  persisted: boolean;
+  memoryOnly: boolean;
+}
 export interface ScopedClearOptions {
   storage?: StorageClearer | null;
   onlyIfStale?: boolean;
@@ -56,6 +61,7 @@ export interface SingletonScopedStore<T> {
   readonly key: string;
   get(opts?: ScopedReadOptions): T;
   set(value: T, opts?: ScopedWriteOptions): boolean;
+  write(value: T, opts?: ScopedWriteOptions): ScopedWriteResult;
   remove(opts?: ScopedWriteOptions): boolean;
   subscribe(listener: () => void): () => void;
   matchesStorageEvent(eventKey: string | null): boolean;
@@ -65,6 +71,7 @@ export interface KeyedScopedStore<T, K> {
   keyOf(scope: K): string | null;
   get(scope: K, opts?: ScopedReadOptions): T;
   set(scope: K, value: T, opts?: ScopedWriteOptions): boolean;
+  write(scope: K, value: T, opts?: ScopedWriteOptions): ScopedWriteResult;
   remove(scope: K, opts?: ScopedWriteOptions): boolean;
   clearScope(scope: string | null | undefined, opts?: ScopedClearOptions): boolean;
   clearAll(opts?: ScopedClearOptions): boolean;
@@ -483,19 +490,19 @@ export function createScopedStore<T, K = void>(
     return resolveEntry(decoded, gens);
   };
 
-  const commit = (key: string, cacheScope: string | null, value: T | undefined, serialized: string | null, gens: CacheInvalidationGenerations, storage: StorageWriter | null): boolean => {
+  const commit = (key: string, cacheScope: string | null, value: T | undefined, serialized: string | null, gens: CacheInvalidationGenerations, storage: StorageWriter | null, verifyPersisted = false): ScopedWriteResult => {
     const reader = asStorageReader(storage);
     const bucket = bucketFor(storage);
     const cached = bucket ? cache.get(bucket)?.get(key) : undefined;
     const valid = bucket !== null && cached !== undefined && cached.stamp === epochStamp(bucket, cacheScope, key);
-    if (valid && (cached.memOnly ? cached.memRaw === serialized : cached.raw === serialized && (isEventTracked(storage) || (reader !== null && readStorageItem(reader, key) === serialized)))) {
-      return false;
+    if (valid && (cached.memOnly ? cached.memRaw === serialized : cached.raw === serialized && ((!verifyPersisted && isEventTracked(storage)) || (reader !== null && readStorageItem(reader, key) === serialized)))) {
+      return { changed: false, persisted: !cached.memOnly, memoryOnly: cached.memOnly && serialized !== null };
     }
     if (serialized === null && (!valid || (!cached.memOnly && !cached.hasValue)) && reader !== null) {
       const probe = tryRead(reader, key);
       if (probe.ok && probe.raw === null) {
         if (bucket) cache.get(bucket)?.delete(key);
-        return false;
+        return { changed: false, persisted: true, memoryOnly: false };
       }
     }
     const persisted = serialized === null ? removeStorageItem(storage, key) : writeStorageItem(storage, key, serialized);
@@ -519,24 +526,28 @@ export function createScopedStore<T, K = void>(
       }
       if (persisted) broadcast(key, storage);
       notify(key);
-      return true;
+      return { changed: true, persisted, memoryOnly: !persisted && serialized !== null };
     }
     if (bucket) {
       bumpEpoch(bucket, `k:${key}`);
       cache.get(bucket)?.delete(key);
     }
-    return false;
+    return { changed: false, persisted: false, memoryOnly: false };
   };
 
-  const set = (scope: K, value: T, opts?: ScopedWriteOptions): boolean => {
+  const writeWith = (scope: K, value: T, opts: ScopedWriteOptions | undefined, verifyPersisted: boolean): ScopedWriteResult => {
     const key = keyFn(scope);
     const cacheScope = scopeOf(scope);
-    if (!key || (options.accountScoped && isAccountScopeSigningOut(cacheScope))) return false;
+    if (!key || (options.accountScoped && isAccountScopeSigningOut(cacheScope))) {
+      return { changed: false, persisted: false, memoryOnly: false };
+    }
     const storage = opts?.storage !== undefined ? opts.storage : getDefaultLocalStorage();
     let gens = ZERO_GENS;
     if (options.versioned) {
       const current = readInvalidationGenerations(cacheScope, asStorageReader(storage));
-      if (opts?.expectedGenerations && isGenerationStale(opts.expectedGenerations, current)) return false;
+      if (opts?.expectedGenerations && isGenerationStale(opts.expectedGenerations, current)) {
+        return { changed: false, persisted: false, memoryOnly: false };
+      }
       gens = opts?.expectedGenerations ?? current;
     }
     let serialized: string | null;
@@ -546,12 +557,16 @@ export function createScopedStore<T, K = void>(
     } else {
       serialized = options.encode(value);
     }
-    return commit(key, cacheScope, value, serialized, gens, storage);
+    return commit(key, cacheScope, value, serialized, gens, storage, verifyPersisted);
   };
+
+  const write = (scope: K, value: T, opts?: ScopedWriteOptions): ScopedWriteResult => writeWith(scope, value, opts, true);
+
+  const set = (scope: K, value: T, opts?: ScopedWriteOptions): boolean => writeWith(scope, value, opts, false).changed;
 
   const remove = (scope: K, opts?: ScopedWriteOptions): boolean => {
     const key = keyFn(scope);
-    return key ? commit(key, scopeOf(scope), undefined, null, ZERO_GENS, opts?.storage !== undefined ? opts.storage : getDefaultLocalStorage()) : false;
+    return key ? commit(key, scopeOf(scope), undefined, null, ZERO_GENS, opts?.storage !== undefined ? opts.storage : getDefaultLocalStorage()).changed : false;
   };
 
   const clearMatching = (matcher: (storageKey: string) => boolean, opts?: ScopedClearOptions, clearedScope: string | null = null): boolean => {
@@ -632,11 +647,12 @@ export function createScopedStore<T, K = void>(
       key: options.key,
       get: (opts) => get(undefined as K, opts),
       set: (value, opts) => set(undefined as K, value, opts),
+      write: (value, opts) => write(undefined as K, value, opts),
       remove: (opts) => remove(undefined as K, opts),
       subscribe: (listener) => subscribe(undefined as K, listener),
       matchesStorageEvent: (eventKey) => matchesStorageEvent(undefined as K, eventKey),
     };
     return singleton;
   }
-  return { prefix, keyOf: keyFn, get, set, remove, clearScope, clearAll, subscribe, matchesStorageEvent };
+  return { prefix, keyOf: keyFn, get, set, write, remove, clearScope, clearAll, subscribe, matchesStorageEvent };
 }

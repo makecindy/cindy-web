@@ -220,14 +220,14 @@ function nextOrder(): number {
   return lastOrder;
 }
 
-function save(scope: string, id: string, entry: OutboxEntry): void {
+function save(scope: string, id: string, entry: OutboxEntry): boolean {
   const address = { scope, id, clientId: entry.clientId };
   const key = store.keyOf(address);
-  if (!key) return;
-  store.set(address, entry);
-  const raw = getDefaultLocalStorage()?.getItem(key) ?? '';
-  if (raw.includes(JSON.stringify(entry))) unsavedEntries.delete(key);
-  else unsavedEntries.set(key, address);
+  if (!key) return false;
+  const { persisted, memoryOnly } = store.write(address, entry);
+  if (memoryOnly) unsavedEntries.set(key, address);
+  else unsavedEntries.delete(key);
+  return persisted || memoryOnly;
 }
 
 function erase(scope: string, id: string, clientId: string): void {
@@ -293,8 +293,11 @@ function readSnapshot(scope: string, id: string): readonly OutboxEntry[] {
   return next;
 }
 
-export const isOutboxEntrySaved = (scope: string, id: string, clientId: string): boolean =>
-  !unsavedEntries.has(store.keyOf({ scope, id, clientId }) ?? '');
+export const isOutboxEntrySaved = (scope: string, id: string, clientId: string): boolean => {
+  const address = { scope, id, clientId };
+  const key = store.keyOf(address);
+  return Boolean(key && !unsavedEntries.has(key) && store.get(address, { fresh: true }) !== null);
+};
 
 export function putOutboxEntry(
   scope: string,
@@ -306,8 +309,7 @@ export function putOutboxEntry(
   }: { first?: boolean; files?: readonly StashedDraftAttachment[] } = {},
 ): boolean {
   const head = first ? listOutbox(scope, id)[0]?.order : undefined;
-  save(scope, id, { ...entry, order: head === undefined ? nextOrder() : head - 1 });
-  const saved = store.get({ scope, id, clientId: entry.clientId }, { fresh: true }) !== null;
+  const saved = save(scope, id, { ...entry, order: head === undefined ? nextOrder() : head - 1 });
   if (saved && files?.some((file) => file.file)) {
     uploadedFiles.set(entry.clientId, { scope: extractCacheScope(scope), files });
   }

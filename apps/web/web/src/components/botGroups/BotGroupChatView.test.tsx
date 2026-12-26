@@ -13,7 +13,7 @@ import {
 import { api } from '../../api';
 import { formatBotGroupSelectionQuotes } from '@cindy/maker-shared/botGroupChat';
 import { useGroupSelectionQuotes, type UpdateGroupSelectionQuotes } from '../../groupSelectionQuotes';
-import { groupConversationId, listOutbox } from '../../outbox';
+import { groupConversationId, listOutbox, putOutboxEntry } from '../../outbox';
 import { reconcileGroupSends, type PendingBotGroupSend } from '../../groupOutbox';
 import {
   DEMO_HOUSEHOLD_GROUP_ID,
@@ -721,7 +721,7 @@ describe('BuddyStrip and BotGroupChatView', () => {
   it.each([
     ['while the account is still signing out', true],
     ['after sign-out advanced the generation', false],
-  ])('does not bring snippets back when a send fails %s', async (_when, signingOut) => {
+  ])('clears snippets and outbox on sign-out and ignores late send failures %s', async (_when, signingOut) => {
     const scope = `test-scope-sign-out-${signingOut}`;
     const demo = createDemoBotGroups('default', () => undefined);
     vi.spyOn(api, 'retainBotGroupView').mockReturnValue(() => undefined);
@@ -763,31 +763,94 @@ describe('BuddyStrip and BotGroupChatView', () => {
     };
     const chips = () => container.querySelectorAll('.nara-bg-composer-snippets .nara-bg-composer-quote');
     const snippet = { authorName: 'Maya Lin', text: 'private words' };
+    let signOutActive = false;
 
-    await render();
-    act(() => updateQuotes(() => [snippet]));
-    expect(chips()).toHaveLength(1);
-    act(() => container.querySelector<HTMLButtonElement>('.nara-send-circle')!.click());
-    await flushUi(2);
-    expect(chips()).toHaveLength(0);
-
-    if (signingOut) beginAccountStoreSignOut(scope);
-    else bumpInvalidationGeneration(scope);
-    act(() => invalidateAccountStores(scope));
-    await act(async () => rejectSend(new Error('RPC timeout')));
-    await flushUi(3);
-    expect(listOutbox(scope, groupConversationId(DEMO_HOUSEHOLD_GROUP_ID))).toEqual([]);
-    if (signingOut) {
+    try {
+      await render();
       act(() => updateQuotes(() => [snippet]));
-      endAccountStoreSignOut(scope);
-    }
+      expect(chips()).toHaveLength(1);
+      act(() => container.querySelector<HTMLButtonElement>('.nara-send-circle')!.click());
+      await flushUi(2);
+      expect(chips()).toHaveLength(0);
+      act(() => updateQuotes(() => [snippet]));
+      expect(chips()).toHaveLength(1);
 
-    act(() => root.render(null));
-    await render();
-    expect(chips()).toHaveLength(0);
-    act(() => updateQuotes(() => [snippet]));
-    expect(chips()).toHaveLength(1);
-    demo.dispose();
+      if (signingOut) {
+        beginAccountStoreSignOut(scope);
+        signOutActive = true;
+      } else {
+        bumpInvalidationGeneration(scope);
+      }
+      act(() => invalidateAccountStores(scope));
+      expect(chips()).toHaveLength(0);
+      await act(async () => rejectSend(new Error('RPC timeout')));
+      await flushUi(3);
+      expect(listOutbox(scope, groupConversationId(DEMO_HOUSEHOLD_GROUP_ID))).toEqual([]);
+      expect(container.querySelector('.nara-bg-msg.is-failed')).toBeNull();
+      if (signingOut) {
+        act(() => updateQuotes(() => [snippet]));
+        expect(chips()).toHaveLength(0);
+        endAccountStoreSignOut(scope);
+        signOutActive = false;
+      }
+
+      act(() => root.render(null));
+      await render();
+      expect(chips()).toHaveLength(0);
+      act(() => updateQuotes(() => [snippet]));
+      expect(chips()).toHaveLength(1);
+    } finally {
+      if (signOutActive) endAccountStoreSignOut(scope);
+      act(() => invalidateAccountStores(scope));
+      demo.dispose();
+    }
+  });
+
+  it('delivers a bound group outbox entry to unifiedGroup.primaryDeviceId even when omitted from hostDeviceIds', async () => {
+    const scope = 'test-scope-primary-host';
+    const primaryRunner = makeRunner();
+    const otherRunner: RunnerDevice = { ...makeRunner(), deviceId: 'runner-other', name: 'Other Mac' };
+    const demo = createDemoBotGroups('default', () => undefined);
+    const { items } = demo.handleList(primaryRunner.deviceId, {
+      client: { protocolVersion: 1, primitives: [BOT_GROUP_CHAT_PRIMITIVE], locale: 'en' },
+      collectionId: BOT_GROUP_REMOTE_COLLECTION_ID,
+      limit: 200,
+    });
+    const baseGroup = buildUnifiedBotGroups(
+      items.map((item) => ({ deviceId: primaryRunner.deviceId, deviceName: primaryRunner.name, item, fetchedAt: Date.now() })),
+      [primaryRunner, otherRunner],
+    ).find((group) => group.id === DEMO_HOUSEHOLD_GROUP_ID)!;
+    const unifiedGroup = { ...baseGroup, hostDeviceIds: [otherRunner.deviceId] };
+    vi.spyOn(api, 'retainBotGroupView').mockReturnValue(() => undefined);
+    vi.spyOn(api, 'subscribeEvents').mockReturnValue(() => undefined);
+    vi.spyOn(api, 'fetchRemoteMedia').mockRejectedValue(new Error('offline-test'));
+    vi.spyOn(api, 'remoteResourceGet').mockImplementation(async (deviceId, req) => demo.handleGet(deviceId, req));
+    const invokeSpy = vi.spyOn(api, 'remoteResourceInvoke').mockImplementation(async (deviceId, req) => demo.handleInvoke(deviceId, req));
+    putOutboxEntry(scope, groupConversationId(DEMO_HOUSEHOLD_GROUP_ID), {
+      clientId: 'c-primary', state: 'waiting', createdAt: Date.now(), text: 'deliver via primary',
+      attachments: [], deviceId: primaryRunner.deviceId, reason: '', uncertain: true,
+    });
+    try {
+      act(() => {
+        root.render(
+          <I18nProvider>
+            <BotGroupChatView
+              authenticated accountScope={scope} groupId={DEMO_HOUSEHOLD_GROUP_ID}
+              unifiedGroup={unifiedGroup} buddies={[]} runners={[primaryRunner, otherRunner]}
+              sendMode="enter" isMobile={false}
+            />
+          </I18nProvider>,
+        );
+      });
+      await flushUi(6);
+      const sendCalls = invokeSpy.mock.calls.filter(([, req]) => req.actionId === 'send');
+      expect(sendCalls).toHaveLength(1);
+      expect(sendCalls[0]![0]).toBe(primaryRunner.deviceId);
+      expect(listOutbox(scope, groupConversationId(DEMO_HOUSEHOLD_GROUP_ID))).toEqual([]);
+    } finally {
+      act(() => invalidateAccountStores(scope));
+      demo.dispose();
+    }
   });
 
   it('omits manual refresh button on initial load error and renders interactive file links', async () => {

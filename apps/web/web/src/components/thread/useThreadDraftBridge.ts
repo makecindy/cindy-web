@@ -8,7 +8,6 @@ import {
   type SetStateAction,
 } from 'react';
 import { api } from '../../api';
-import type { NaraSerializedAttachment } from '../../attachments';
 import {
   hasDraftContent,
   popStashedDraft,
@@ -180,49 +179,15 @@ export function useThreadDraftBridge({
       targetThreadId: string,
       targetExecutorId: string,
       focusAfter = true,
-      opts?: { expectedRev?: number | null; scope?: string; hydrateIfDiverged?: boolean },
+      opts?: { scope?: string },
     ) => {
       const scope = opts?.scope ?? accountScopeRef.current;
       const isViewingTarget = mountedRef.current && activeThreadIdRef.current === targetThreadId;
-      if (scope && typeof opts?.expectedRev === 'number') {
-        const currentShared = threadDraftSync.getDraft(scope, targetThreadId);
-        if (currentShared.rev !== opts.expectedRev) {
-          if (opts.hydrateIfDiverged && isViewingTarget) {
-            applyExternalDraft(currentShared.text);
-            lastSyncedAttachmentsKeyRef.current = currentShared.attachments
-              .map((a) => a.path)
-              .join('\u0000');
-            attachments.syncReadyAttachments(currentShared.attachments, targetExecutorId);
-            const nextStashed = deserializeStashedDrafts(currentShared.stashedDrafts);
-            setStashedDraftsByThread((prev) => {
-              const next = { ...prev };
-              if (nextStashed.length > 0) next[targetThreadId] = nextStashed;
-              else delete next[targetThreadId];
-              return next;
-            });
-            if (focusAfter) focusComposerEnd();
-          }
-          return;
-        }
-      }
       const currentStack = stashedDraftsRef.current[targetThreadId] ?? EMPTY_STASHED_DRAFTS;
       const { restored, remaining } = popStashedDraft(currentStack);
       if (restored) {
         const restoredAtts = restored.attachments.map((a) => a.uploaded);
-        if (scope && typeof opts?.expectedRev === 'number') {
-          const res = threadDraftSync.updateDraftIfRevisionMatches(
-            scope,
-            targetThreadId,
-            opts.expectedRev,
-            {
-              text: restored.text,
-              attachments: restoredAtts,
-              stashedDrafts: serializeStashedDrafts(remaining),
-            },
-            { immediatePersist: true },
-          );
-          if (!res.applied) return;
-        } else if (scope) {
+        if (scope) {
           threadDraftSync.updateDraft(
             scope,
             targetThreadId,
@@ -245,23 +210,12 @@ export function useThreadDraftBridge({
         if (isViewingTarget) {
           applyExternalDraft(restored.text);
           lastSyncedAttachmentsKeyRef.current = restoredAtts.map((a) => a.path).join('\u0000');
-          attachments.restoreReadyAttachments(restored.attachments, targetExecutorId, {
-            reupload: Boolean(restored.reuploadOnRestore),
-          });
+          attachments.restoreReadyAttachments(restored.attachments, targetExecutorId);
           if (restored.sendClientId) pendingSendClientIdRef.current = restored.sendClientId;
           if (focusAfter) focusComposerEnd();
         }
       } else {
-        if (scope && typeof opts?.expectedRev === 'number') {
-          const res = threadDraftSync.updateDraftIfRevisionMatches(
-            scope,
-            targetThreadId,
-            opts.expectedRev,
-            { text: '', attachments: [], stashedDrafts: [] },
-            { immediatePersist: true },
-          );
-          if (!res.applied) return;
-        } else if (scope) {
+        if (scope) {
           threadDraftSync.updateDraft(
             scope,
             targetThreadId,
@@ -280,6 +234,7 @@ export function useThreadDraftBridge({
     [
       accountScopeRef,
       activeThreadIdRef,
+      applyExternalDraft,
       attachments,
       composerRef,
       focusComposerEnd,
@@ -306,8 +261,6 @@ export function useThreadDraftBridge({
             text: opts.text,
             attachments: opts.attachments,
             createdAt: Date.now(),
-            ...(opts.sendClientId ? { sendClientId: opts.sendClientId } : {}),
-            ...(opts.reuploadOnRestore ? { reuploadOnRestore: true } : {}),
           };
           const nextStashed = pushStashedDraft(
             stashedDraftsRef.current[opts.threadId] ?? EMPTY_STASHED_DRAFTS,
@@ -334,7 +287,6 @@ export function useThreadDraftBridge({
         const currentReadyAttachments = attachmentsItemsRef.current
           .filter((entry) => entry.status === 'ready' && entry.uploaded !== null)
           .map((entry) => ({ file: entry.file, uploaded: entry.uploaded! }));
-        const hadUncertainPendingSend = pendingSendClientIdRef.current !== null;
         let nextStashed = stashedDraftsRef.current[opts.threadId] ?? EMPTY_STASHED_DRAFTS;
         if (hasDraftContent(currentText, currentReadyAttachments)) {
           const stashed: StashedComposerDraft = {
@@ -342,7 +294,6 @@ export function useThreadDraftBridge({
             text: currentText,
             attachments: currentReadyAttachments,
             createdAt: Date.now(),
-            ...(hadUncertainPendingSend ? { reuploadOnRestore: true } : {}),
           };
           nextStashed = pushStashedDraft(nextStashed, stashed);
           stashedDraftsRef.current = {
@@ -437,7 +388,6 @@ export function useThreadDraftBridge({
     const currentReadyAttachments = attachments.items
       .filter((entry) => entry.status === 'ready' && entry.uploaded !== null)
       .map((entry) => ({ file: entry.file, uploaded: entry.uploaded! }));
-    const hadUncertainPendingSend = pendingSendClientIdRef.current !== null;
     const withoutTarget = removeStashedDraft(
       stashedDraftsRef.current[targetThreadId] ?? EMPTY_STASHED_DRAFTS,
       target.id,
@@ -448,7 +398,6 @@ export function useThreadDraftBridge({
           text: currentText,
           attachments: currentReadyAttachments,
           createdAt: Date.now(),
-          ...(hadUncertainPendingSend ? { reuploadOnRestore: true } : {}),
         })
       : withoutTarget;
     setStashedDraftsByThread((prev) => {
@@ -461,9 +410,7 @@ export function useThreadDraftBridge({
     applyExternalDraft(target.text);
     const restoredAtts = target.attachments.map((a) => a.uploaded);
     lastSyncedAttachmentsKeyRef.current = restoredAtts.map((a) => a.path).join('\u0000');
-    attachments.restoreReadyAttachments(target.attachments, activeThread.executorId, {
-      reupload: Boolean(target.reuploadOnRestore),
-    });
+    attachments.restoreReadyAttachments(target.attachments, activeThread.executorId);
     if (accountScopeRef.current) {
       threadDraftSync.updateDraft(
         accountScopeRef.current,

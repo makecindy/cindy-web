@@ -84,8 +84,6 @@ function setSending(clientId: string, active: boolean): void {
   for (const listener of [...sendingListeners]) listener();
 }
 
-export const isOutboxSending = (clientId: string): boolean => sending.has(clientId);
-
 export function useOutboxSending(entries: readonly OutboxEntry[]): string {
   const subscribe = useCallback((listener: () => void) => {
     sendingListeners.add(listener);
