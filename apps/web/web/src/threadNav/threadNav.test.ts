@@ -80,6 +80,10 @@ describe('find in conversation', () => {
   it('ignores case and does not overlap matches', () => {
     expect(findOccurrences('Aaaa', 'aa')).toEqual([0, 2]);
     expect(findOccurrences('text', '')).toEqual([]);
+    expect(findOccurrences('İstanbul Settings', 'settings')).toEqual([9]);
+    expect(findOccurrences('İstanbul', 'istanbul')).toEqual([0]);
+    expect(findOccurrences('IŞIK', 'ışık')).toEqual([0]);
+    expect(findOccurrences('ΟΔΟΣ οδος', 'οδοσ')).toEqual([0, 5]);
   });
 
   it('matches across inline marks but not across blocks or controls', () => {

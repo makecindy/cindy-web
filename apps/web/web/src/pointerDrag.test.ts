@@ -26,4 +26,18 @@ describe('trackPointerDrag', () => {
     expect(onMove).toHaveBeenCalledTimes(1);
     expect(onEnd.mock.calls).toEqual([[committed]]);
   });
+
+  it.each([
+    ['a move without a pressed button', () => window.dispatchEvent(Object.assign(new Event('pointermove'), { pointerId: 1, buttons: 0 }))],
+    ['the window losing focus', () => window.dispatchEvent(new Event('blur'))],
+  ])('cancels once on %s', (_name, interrupt) => {
+    const onMove = vi.fn();
+    const onEnd = vi.fn();
+    trackPointerDrag(1, onMove, onEnd);
+    interrupt();
+    interrupt();
+    send('pointerup', 1);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onEnd.mock.calls).toEqual([[false]]);
+  });
 });

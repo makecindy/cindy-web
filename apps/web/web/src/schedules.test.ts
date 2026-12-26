@@ -227,6 +227,15 @@ describe('Nara schedules model & formatting', () => {
       ),
     ).toBe('Every 30m');
     expect(
+      [30_000, 60_000, 90_000, 5_400_000, 7_200_000, 86_400_000].map((intervalMs) =>
+        formatScheduleCadence(
+          { manual: false, recurring: true, intervalMs, cronExpr: '', hasWebhook: false },
+          tEn,
+          'en',
+        ),
+      ),
+    ).toEqual(['Every 30s', 'Every minute', 'Every 90s', 'Every 90m', 'Every 2h', 'Daily']);
+    expect(
       formatScheduleCadence(
         { manual: true, recurring: true, intervalMs: null, cronExpr: '0 9 * * *', hasWebhook: true },
         tZh,

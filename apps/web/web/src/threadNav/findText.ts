@@ -11,10 +11,11 @@ interface TextSpan {
 }
 
 export function findOccurrences(text: string, query: string, limit = MAX_FIND_MATCHES): number[] {
-  const needle = query.toLocaleLowerCase();
-  const haystack = text.toLocaleLowerCase();
-  if (!needle || haystack.length !== text.length) return needle ? scan(text, query, limit) : [];
-  return scan(haystack, needle, limit);
+  return query ? scan(foldCase(text), foldCase(query), limit) : [];
+}
+
+function foldCase(text: string): string {
+  return text.replace(/[İı]/g, 'i').toLowerCase().replaceAll('ς', 'σ');
 }
 
 function scan(haystack: string, needle: string, limit: number): number[] {

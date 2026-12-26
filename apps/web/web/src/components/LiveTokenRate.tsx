@@ -10,6 +10,7 @@ import {
 import { formatLocalizedNumber, useI18n } from '../i18n';
 import { formatLiveTokenCount, formatTokenRate, type LiveGeneration } from '../liveGeneration';
 import { meterLevels } from '../liveMeter';
+import { normalizeAgentKindToHarness } from '../modelPickerPure';
 import type { ThreadLiveTelemetrySource } from '../threadSessionStore';
 import { useLiveTokenRate } from '../useLiveTokenRate';
 
@@ -142,6 +143,7 @@ interface MeterView {
   rateLead: string;
   rateUnit: string;
   label: string;
+  hint: string;
   levels: number[];
   live: boolean;
 }
@@ -150,7 +152,7 @@ function Meter({ view, leaving }: { view: MeterView; leaving: boolean }) {
   return (
     <div
       className="nara-live-meter"
-      title={leaving ? undefined : view.label}
+      title={leaving ? undefined : view.hint}
       aria-label={leaving ? undefined : view.label}
       aria-hidden={leaving || undefined}
       data-live-rate
@@ -188,6 +190,7 @@ function Meter({ view, leaving }: { view: MeterView; leaving: boolean }) {
 
 function LiveMeterSource({
   threadId,
+  agentKind,
   generation,
   telemetrySource,
   paused,
@@ -195,6 +198,7 @@ function LiveMeterSource({
   onView,
 }: {
   threadId: string;
+  agentKind?: string;
   generation: LiveGeneration | null;
   telemetrySource: ThreadLiveTelemetrySource | null;
   paused: boolean;
@@ -223,6 +227,8 @@ function LiveMeterSource({
   ]
     .filter(Boolean)
     .join(' · ');
+  const explainsClaudeTokens =
+    normalizeAgentKindToHarness(agentKind) === 'claude-code' && tokenText !== null && (activeGeneration?.tokenUsage ?? 0) > 0;
   const view: MeterView | null =
     tokenText !== null || rateText !== null
       ? {
@@ -231,13 +237,14 @@ function LiveMeterSource({
           rateLead,
           rateUnit,
           label,
+          hint: explainsClaudeTokens ? `${label}\n${t('thread.liveRate.claudeTokensHint')}` : label,
           levels: meterLevels(rateText !== null ? recentRates : []),
           live: streaming,
         }
       : null;
   const viewRef = useRef(view);
   viewRef.current = view;
-  const viewKey = view ? `${view.label}|${view.levels.join(',')}|${view.live}` : null;
+  const viewKey = view ? `${view.hint}|${view.levels.join(',')}|${view.live}` : null;
   useLayoutEffect(() => {
     onView(viewRef.current);
   }, [onView, threadId, viewKey]);
@@ -247,6 +254,7 @@ function LiveMeterSource({
 
 export function LiveTokenRate({
   threadId,
+  agentKind,
   generation = null,
   telemetrySource = null,
   paused,
@@ -254,6 +262,7 @@ export function LiveTokenRate({
   visible = true,
 }: {
   threadId: string;
+  agentKind?: string;
   generation?: LiveGeneration | null;
   telemetrySource?: ThreadLiveTelemetrySource | null;
   paused: boolean;
@@ -299,6 +308,7 @@ export function LiveTokenRate({
       {active && (
         <LiveMeterSource
           threadId={threadId}
+          agentKind={agentKind}
           generation={generation}
           telemetrySource={telemetrySource}
           paused={paused}
