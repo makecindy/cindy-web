@@ -11,8 +11,7 @@ import { I18nProvider } from '../i18n';
 import {
   MessageActionBar,
   buildUsageDisplay,
-  buildVideoSettlementDisplay,
-} from './MessageActionBar';
+  buildVideoSettlementDisplay, formatTurnCostMoney } from './MessageActionBar';
 import { ForkSessionConfirmModal } from './ThreadActionModals';
 
 describe('MessageActionBar and ForkSessionConfirmModal', () => {
@@ -255,4 +254,14 @@ describe('MessageActionBar and ForkSessionConfirmModal', () => {
     );
     expect(malformed).toBeNull();
   });
+});
+
+it.each([
+  [0, '$0.00'],
+  [0.004, '<$0.01'],
+  [1.005, '$1.01'],
+  [2.675, '$2.68'],
+  [1234.5, '$1234.50'],
+])('formats a turn cost of %s as %s', (amount, text) => {
+  expect(formatTurnCostMoney({ amount, currency: 'USD', approximate: false, kind: 'actual-cost' })).toBe(text);
 });
