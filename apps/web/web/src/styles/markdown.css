@@ -1362,11 +1362,11 @@
   }
 }
 
-.nara-bg-other-bubble .nara-table-frame {
+:is(.nara-bg-other-bubble, .nara-bg-self-bubble) .nara-table-frame {
   container-type: normal;
 }
 
-.nara-bg-other-bubble .nara-prose :is(th, td).is-phrase {
+:is(.nara-bg-other-bubble, .nara-bg-self-bubble) .nara-prose :is(th, td).is-phrase {
   min-width: 10em;
   white-space: normal;
 }

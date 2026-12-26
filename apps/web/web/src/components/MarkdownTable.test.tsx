@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -155,5 +158,19 @@ describe('Tables in a reply', () => {
     const { markdown, html } = readSelectionContent(range, container);
     expect(markdown).toBe('前文\n\n| 谁 | 应该看到 |\n| --- | ---: |\n| 同事 | 被拒绝 |\n\n后文');
     expect(html).not.toMatch(/<button|<svg/);
+  });
+
+  it('exempts both other and self bot-group shrink-to-fit bubbles from inline-size containment', () => {
+    const css = readFileSync(
+      resolve(dirname(fileURLToPath(import.meta.url)), '../styles/markdown.css'),
+      'utf8',
+    );
+    expect(css).toMatch(/\.nara-table-frame\s*\{[^}]*container:\s*nara-table\s*\/\s*inline-size;/);
+    expect(css).toMatch(
+      /:is\(\.nara-bg-other-bubble,\s*\.nara-bg-self-bubble\)\s+\.nara-table-frame\s*\{[^}]*container-type:\s*normal;/,
+    );
+    expect(css).toMatch(
+      /:is\(\.nara-bg-other-bubble,\s*\.nara-bg-self-bubble\)\s+\.nara-prose\s+:is\(th,\s*td\)\.is-phrase\s*\{[^}]*white-space:\s*normal;/,
+    );
   });
 });
