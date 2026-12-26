@@ -1,3 +1,4 @@
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { useEffect, useRef } from 'react';
 import { api } from '../api';
 import {
@@ -60,7 +61,7 @@ const TOAST_TEXT_LIMIT = 40;
 
 const excerpt = (entry: OutboxEntry): string => {
   const text = entry.text.replace(/\s+/g, ' ').trim() || (entry.attachments[0]?.name ?? '');
-  return text.length > TOAST_TEXT_LIMIT ? `${text.slice(0, TOAST_TEXT_LIMIT)}…` : text;
+  return text.length > TOAST_TEXT_LIMIT ? `${clipPreviewText(text, TOAST_TEXT_LIMIT)}…` : text;
 };
 
 async function resolveCommand(

@@ -582,6 +582,10 @@ export function AskUserInteractionCard({
               onChange={(e) => handleCustomChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !isImeComposing(e)) {
+                  if (e.repeat) {
+                    if (!e.shiftKey) e.preventDefault();
+                    return;
+                  }
                   if (e.metaKey || e.ctrlKey) {
                     if (
                       (currentHasAnswer || currentIsSkipped) &&

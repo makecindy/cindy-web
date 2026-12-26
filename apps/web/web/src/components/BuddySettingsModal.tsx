@@ -1,3 +1,4 @@
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import {
   useCallback,
   useEffect,
@@ -968,7 +969,7 @@ export function BuddySettingsModal({
             ? {
                 ...item,
                 title: updated.title,
-                preview: updated.body.replace(/\s+/g, ' ').trim().slice(0, 120),
+                preview: clipPreviewText(updated.body.replace(/\s+/g, ' ').trim(), 120),
                 updatedAt: updated.updatedAt,
               }
             : item,

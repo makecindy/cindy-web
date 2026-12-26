@@ -1428,7 +1428,7 @@ export function InputHandoffInteractionCard({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && !e.shiftKey && !isImeComposing(e)) {
                           e.preventDefault();
-                          e.currentTarget.form?.requestSubmit();
+                          if (!e.repeat) e.currentTarget.form?.requestSubmit();
                         }
                       }}
                     />
@@ -1459,6 +1459,10 @@ export function InputHandoffInteractionCard({
                             e.metaKey ||
                             e.altKey
                           ) {
+                            return;
+                          }
+                          if (e.repeat) {
+                            e.preventDefault();
                             return;
                           }
                           const form = e.currentTarget.form;

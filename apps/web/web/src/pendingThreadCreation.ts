@@ -1,3 +1,4 @@
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { asRecord } from './record';
 import { normalizeAgentTaskTerminalStatus } from '@cindy/maker-shared/agent-task';
 import { projectSlashCommandsInText } from '@cindy/maker-shared/composer-palette';
@@ -106,11 +107,11 @@ export function buildOptimisticThread(input: {
       : rawTrimmedPrompt;
   const firstAttachmentName = input.attachments?.[0]?.name?.trim() ?? '';
   const rawTitle = trimmedPrompt || firstAttachmentName || input.fallbackTitle;
-  const title = rawTitle.replace(/\s+/g, ' ').trim().slice(0, 64) || input.fallbackTitle;
+  const title = clipPreviewText(rawTitle.replace(/\s+/g, ' ').trim(), 64) || input.fallbackTitle;
   const preview = trimmedPrompt
-    ? trimmedPrompt.replace(/\s+/g, ' ').trim().slice(0, 140)
+    ? clipPreviewText(trimmedPrompt.replace(/\s+/g, ' ').trim(), 140)
     : firstAttachmentName
-      ? firstAttachmentName.slice(0, 140)
+      ? clipPreviewText(firstAttachmentName, 140)
       : null;
   const workingDir = input.workingDir?.trim() || null;
   const projectName =

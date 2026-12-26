@@ -1,3 +1,4 @@
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { answeredAsyncQuestionRequestId } from '@cindy/maker-shared/interaction';
 import { managedToolMediaKind } from '@cindy/maker-shared/payload-summary';
 import { failedImageDeliveryId } from './imageDelivery';
@@ -617,7 +618,7 @@ function appendOrphanToolResult(
     category: 'other',
     verb: failed ? 'Error' : 'Result',
     verbKey: failed ? 'error' : 'result',
-    target: collapseSingleLine(ev.outputText).slice(0, 120),
+    target: clipPreviewText(collapseSingleLine(ev.outputText), 120),
     monoTarget: true,
     outputText: ev.outputText,
     isError: failed,
@@ -1618,7 +1619,7 @@ export function buildActivityStepsFromWorkMessages(
         category: 'thinking',
         verb: item.failedAttempt ? 'Failed attempt' : 'Thought',
         verbKey: item.failedAttempt ? 'failedAttempt' : 'thought',
-        target: collapseSingleLine(trimmed).slice(0, 160),
+        target: clipPreviewText(collapseSingleLine(trimmed), 160),
         monoTarget: false,
         outputText: trimmed,
       });

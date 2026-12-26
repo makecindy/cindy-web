@@ -1,3 +1,4 @@
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { isDeliveryProseText } from '@cindy/maker-shared/message-render';
 import { registerAccountCacheReset } from './accountCacheReset';
 import { historyDetailRevision } from './historyView';
@@ -347,7 +348,7 @@ function factOf(step: ActivityStep): StepFact {
           label: {
             verb: step.verb,
             ...(step.verbKey ? { verbKey: step.verbKey } : {}),
-            target: step.target.slice(0, 160),
+            target: clipPreviewText(step.target, 160),
             ...(step.targetFileCount !== undefined ? { targetFileCount: step.targetFileCount } : {}),
           },
         }

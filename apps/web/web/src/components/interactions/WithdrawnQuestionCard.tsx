@@ -140,7 +140,7 @@ export function WithdrawnQuestionCard({
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.shiftKey || isImeComposing(event)) return;
                 event.preventDefault();
-                send();
+                if (!event.repeat) send();
               }}
             />
           </div>
