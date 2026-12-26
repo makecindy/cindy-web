@@ -2522,8 +2522,6 @@ const es: MessageCatalog = {
   'sessionAction.reviewStarted': 'Revisión iniciada',
   'sessionAction.busy': 'Espera a que termine el turno actual',
   'atMention.label': 'Archivos y carpetas',
-  'shortcuts.action.steerMessage.label': 'Orientar',
-  'shortcuts.action.steerMessage.desc': 'Enviar al turno en curso en lugar de a la cola',
   'workspace.diff.showAll': 'Mostrar las {count} líneas',
   'workspace.unsupported': 'Actualiza Cindy en este dispositivo para usarlo',
   'workspace.tool.copyCommand': 'Copiar comando',

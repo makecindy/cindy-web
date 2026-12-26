@@ -62,7 +62,9 @@ export function isConfirmedStreamingState(opts: {
  * Contract:
  * 1. Send never waits for the network, an earlier send, a model switch or a turn start: every
  *    message goes to the local outbox, which holds it until the computer can take it.
- * 2. While streaming, an empty composer shows Stop and any input shows Send (`enqueue`).
+ * 2. The two never show together. While streaming, only an empty composer shows Stop; any text or
+ *    attachment, even one still uploading or failed, shows Send (`enqueue`). When the conversation
+ *    takes no input, Stop stays, since a draft could not be sent anyway.
  * 3. Send is disabled only when there is nothing to send, when an attachment has no bytes to
  *    send, or when the conversation itself takes no input (`canCompose`).
  */

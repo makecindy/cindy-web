@@ -2522,8 +2522,6 @@ export const en = {
   'sessionAction.reviewStarted': 'Review started',
   'sessionAction.busy': 'Wait for the current turn to finish',
   'atMention.label': 'Files and folders',
-  'shortcuts.action.steerMessage.label': 'Steer',
-  'shortcuts.action.steerMessage.desc': 'Send into the running turn instead of the queue',
   'workspace.diff.showAll': 'Show all {count} lines',
   'workspace.unsupported': 'Update Cindy on this device to use this',
   'workspace.tool.copyCommand': 'Copy command',

@@ -2521,8 +2521,6 @@ const zhCN: MessageCatalog = {
   'sessionAction.reviewStarted': '审查已开始',
   'sessionAction.busy': '请等待当前轮次完成',
   'atMention.label': '文件和文件夹',
-  'shortcuts.action.steerMessage.label': '插话',
-  'shortcuts.action.steerMessage.desc': '不排队，直接送入正在运行的轮次',
   'workspace.diff.showAll': '显示全部 {count} 行',
   'workspace.unsupported': '更新这台设备上的 Cindy 后可用',
   'workspace.tool.copyCommand': '复制命令',

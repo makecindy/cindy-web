@@ -2522,8 +2522,6 @@ const ja: MessageCatalog = {
   'sessionAction.reviewStarted': 'レビューを開始しました',
   'sessionAction.busy': '現在のターン完了までお待ちください',
   'atMention.label': 'ファイルとフォルダー',
-  'shortcuts.action.steerMessage.label': '割り込み',
-  'shortcuts.action.steerMessage.desc': 'キューではなく実行中のターンに送信',
   'workspace.diff.showAll': '全 {count} 行を表示',
   'workspace.unsupported': 'このデバイスの Cindy を更新すると使えます',
   'workspace.tool.copyCommand': 'コマンドをコピー',

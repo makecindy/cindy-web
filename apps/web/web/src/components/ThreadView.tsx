@@ -43,11 +43,9 @@ import {
 } from '../responsive';
 import {
   DEFAULT_COMPOSER_SEND_MODE,
-  STEER_SHORTCUT,
   detectIsMac,
   formatShortcutForDisplay,
   formatShortcutForAria,
-  matchesShortcut,
 } from '../shortcuts';
 import type { StartedTask } from '../startedTaskReceipt';
 import { placeStartedTasks } from '../startedTasks';
@@ -877,19 +875,6 @@ export function ThreadView({
     attachmentsSendable: attachments.sendable,
   });
 
-  const stopButton = isStreaming
-    ? resolveComposerActionButton({
-        canCompose,
-        canAbort: activeThread.executorOnline && !taskMoveFence && !isPluginPage,
-        aborting,
-        awaitingTurnStart: false,
-        isStreaming,
-        hasText: false,
-        attachmentCount: 0,
-        attachmentsSendable: true,
-      })
-    : null;
-
   const useModEnterShortcut = !plainEnterSends || isTouchOnly;
   const findCombo = shortcutBindings?.findInThread;
   const headerShortcuts = useMemo(
@@ -963,14 +948,6 @@ export function ThreadView({
   const { handleSubmit, handleAbort } = submit;
 
   const canSendNow = actionButton.kind === 'send' && !actionButton.disabled;
-  const steerable =
-    isStreaming &&
-    acceptsInput &&
-    !creationPending &&
-    !session.plan.enabled &&
-    !inputProjection?.steerUnsupported &&
-    !resolveQueuePauseState(inputProjection).paused;
-  const steerReady = steerable && canSendNow && actionButton.mode === 'enqueue';
   const submitDraft = async () => {
     const written = draftBridge.draft;
     const action = canSendNow ? parseSessionAction(written) : null;
@@ -997,12 +974,7 @@ export function ThreadView({
   });
   const handleComposerKeyDown = (event: KeyboardEvent): boolean => {
     if (slash.onKeyDownIntercept(event) || mentions.onKeyDownIntercept(event)) return true;
-    if (recallPrompt(event)) return true;
-    const steers = steerReady && matchesShortcut(event, STEER_SHORTCUT, detectIsMac());
-    if (!steers) return false;
-    event.preventDefault();
-    if (!event.repeat) handleSubmit({ steer: true });
-    return true;
+    return recallPrompt(event);
   };
 
   const projectBadgeLabel =
@@ -2408,7 +2380,6 @@ export function ThreadView({
           telemetrySource={telemetrySource}
           recoveryProgress={recoveryProgress}
           actionButton={actionButton}
-          stopButton={stopButton}
           sendTooltipId={sendTooltipId}
           sendTooltip={sendTooltip}
           onSubmit={submitDraft}
@@ -2416,12 +2387,6 @@ export function ThreadView({
           session={session}
           mentions={mentions}
           queueHold={queueHold}
-          steer={{
-            offered: steerable,
-            ready: steerReady,
-            shortcut: formatShortcutForDisplay(STEER_SHORTCUT, detectIsMac()),
-            onSteer: () => void handleSubmit({ steer: true }),
-          }}
           planShortcut={
             shortcutBindings?.togglePlanMode
               ? formatShortcutForDisplay(shortcutBindings.togglePlanMode, detectIsMac())

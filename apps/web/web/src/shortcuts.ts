@@ -26,7 +26,6 @@ export type ShortcutActionId =
   | 'closeTab'
   | 'findInThread'
   | 'sendMessage'
-  | 'steerMessage'
   | 'togglePlanMode'
   | 'replyToSelection'
   | 'copySelectionMarkdown'
@@ -45,7 +44,6 @@ export type NumberShortcutActionId = 'switchBuddy' | 'switchTask';
 export type LocalShortcutActionId =
   | 'findInThread'
   | 'sendMessage'
-  | 'steerMessage'
   | 'togglePlanMode'
   | SelectionShortcutActionId
   | NumberShortcutActionId;
@@ -54,7 +52,6 @@ export type GlobalShortcutActionId = Exclude<ShortcutActionId, LocalShortcutActi
 const LOCAL_SHORTCUT_IDS: ReadonlySet<ShortcutActionId> = new Set<LocalShortcutActionId>([
   'findInThread',
   'sendMessage',
-  'steerMessage',
   'togglePlanMode',
   'replyToSelection',
   'copySelectionMarkdown',
@@ -90,8 +87,6 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
   'selection',
   'general',
 ];
-
-export const STEER_SHORTCUT = 'Alt+Enter';
 
 export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
   {
@@ -240,15 +235,6 @@ export const SHORTCUT_DEFINITIONS: readonly ShortcutDefinition[] = [
     labelKey: 'shortcuts.action.sendMessage.label',
     descKey: 'shortcuts.action.sendMessage.desc',
     defaultCombo: 'Mod+Enter',
-    allowInInput: true,
-    editable: false,
-  },
-  {
-    id: 'steerMessage',
-    category: 'composer',
-    labelKey: 'shortcuts.action.steerMessage.label',
-    descKey: 'shortcuts.action.steerMessage.desc',
-    defaultCombo: STEER_SHORTCUT,
     allowInInput: true,
     editable: false,
   },

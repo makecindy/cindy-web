@@ -11,7 +11,7 @@ type UserItem = Extract<TranscriptItem, { kind: 'user' }>;
 
 export interface PendingSend {
   clientId: string;
-  mode: 'send' | 'enqueue' | 'steer';
+  mode: 'send' | 'enqueue';
   item: QueuedInputItem;
   userItem: UserItem;
   acked: boolean;

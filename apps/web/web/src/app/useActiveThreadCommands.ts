@@ -370,7 +370,7 @@ export function useActiveThreadCommands({
   const handleSend = useCallback(
     async (
       text: string,
-      mode: 'send' | 'steer' | 'enqueue',
+      mode: 'send' | 'enqueue',
       attachments?: readonly NaraSerializedAttachment[],
       opts?: ThreadSendOptions,
     ) => {

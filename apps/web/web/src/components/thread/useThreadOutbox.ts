@@ -106,7 +106,7 @@ export function useThreadOutbox({
           shown.get(entry.clientId) ??
           createPendingSend({
             clientId: entry.clientId,
-            mode: !inFlight || !isStreaming ? 'send' : entry.steer ? 'steer' : 'enqueue',
+            mode: inFlight && isStreaming ? 'enqueue' : 'send',
             text: entry.text,
             attachments: withLocalPreviews(outboxScope, entry.attachments),
             now: entry.createdAt,

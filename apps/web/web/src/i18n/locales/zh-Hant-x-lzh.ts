@@ -2519,8 +2519,6 @@ const zhHantLzh: MessageCatalog = {
   'sessionAction.reviewStarted': '審已始',
   'sessionAction.busy': '須待此輪畢',
   'atMention.label': '文卷與夾',
-  'shortcuts.action.steerMessage.label': '插言',
-  'shortcuts.action.steerMessage.desc': '不列候，徑入方行之輪',
   'workspace.diff.showAll': '盡示 {count} 行',
   'workspace.unsupported': '更新此器之 Cindy 乃可用',
   'workspace.tool.copyCommand': '錄其令',

@@ -2519,8 +2519,6 @@ const zhTW: MessageCatalog = {
   'sessionAction.reviewStarted': '審查已開始',
   'sessionAction.busy': '請等待目前回合完成',
   'atMention.label': '檔案和資料夾',
-  'shortcuts.action.steerMessage.label': '插話',
-  'shortcuts.action.steerMessage.desc': '不排隊，直接送入執行中的回合',
   'workspace.diff.showAll': '顯示全部 {count} 行',
   'workspace.unsupported': '更新這台裝置上的 Cindy 後即可使用',
   'workspace.tool.copyCommand': '複製指令',
