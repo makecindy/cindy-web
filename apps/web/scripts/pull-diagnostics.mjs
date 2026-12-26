@@ -9,7 +9,7 @@
  *
  * Examples:
  *   CLOUDFLARE_ACCOUNT_ID=<id> pnpm --filter @cindy/nara diagnostics:pull
- *   CLOUDFLARE_ACCOUNT_ID=<id> node apps/nara/scripts/pull-diagnostics.mjs --days 3 --user <passportId> --json
+ *   CLOUDFLARE_ACCOUNT_ID=<id> node apps/web/scripts/pull-diagnostics.mjs --days 3 --user <passportId> --json
  */
 
 import { execFile } from 'node:child_process';
