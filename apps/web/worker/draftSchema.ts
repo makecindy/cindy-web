@@ -67,7 +67,6 @@ export interface DraftSyncStashedDraft {
   text: string;
   attachments: DraftSyncUploadedAttachment[];
   createdAt: number;
-  reuploadOnRestore?: boolean;
   sendClientId?: string;
 }
 
@@ -389,7 +388,6 @@ export function parseThreadUpsertInput(
         text: typeof e.text === 'string' ? e.text : '',
         attachments: stashedAtts,
         createdAt,
-        ...(e.reuploadOnRestore === true ? { reuploadOnRestore: true } : {}),
         ...(typeof e.sendClientId === 'string' && e.sendClientId.trim() && e.sendClientId.length <= 128
           ? { sendClientId: e.sendClientId.trim() }
           : {}),

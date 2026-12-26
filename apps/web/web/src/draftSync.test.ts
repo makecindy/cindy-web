@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThreadDraftSyncStore, type SyncedThreadDraft } from './draftSync';
+import { sanitizeThreadDraft } from './draftSyncModel';
 import type { NaraSerializedAttachment } from './attachments';
 
 class MockBroadcastChannel {
@@ -286,5 +287,33 @@ describe('ThreadDraftSyncStore', () => {
 
     winA.dispose();
     winB.dispose();
+  });
+
+  it('preserves sendClientId while ignoring legacy reuploadOnRestore on stashed drafts', () => {
+    const sanitized = sanitizeThreadDraft({
+      text: '',
+      attachments: [],
+      stashedDrafts: [
+        {
+          id: 'st-legacy',
+          text: 'failed message',
+          attachments: [],
+          createdAt: 1000,
+          reuploadOnRestore: true,
+          sendClientId: 'cid-42',
+        },
+      ],
+      rev: 2,
+      updatedAt: 2000,
+    });
+    expect(sanitized?.stashedDrafts).toEqual([
+      {
+        id: 'st-legacy',
+        text: 'failed message',
+        attachments: [],
+        createdAt: 1000,
+        sendClientId: 'cid-42',
+      },
+    ]);
   });
 });
