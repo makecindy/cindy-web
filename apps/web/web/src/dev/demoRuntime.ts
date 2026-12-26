@@ -167,7 +167,7 @@ import {
   demoPrStatuses,
   isDemoPrSession,
 } from './demoPrStates';
-import { demoCommandImage } from './demoCommandImages';
+import { DEMO_COMMAND_IMAGES_SESSION_ID, demoCommandImage } from './demoCommandImages';
 import { createDemoAgents, DEMO_AGENTS_THREAD_ID, DEMO_WORKFLOW_TASK_ID } from './demoAgents';
 import {
   DEMO_WORK_DETAILS_SESSION_ID,
@@ -247,6 +247,11 @@ function demoAbsolutePath(rawPath: string): string {
 function basenameOf(dir: string): string {
   return dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
 }
+
+const DEMO_HISTORY_VIEW_SESSION_IDS: ReadonlySet<string> = new Set([
+  DEMO_WORK_DETAILS_SESSION_ID,
+  DEMO_COMMAND_IMAGES_SESSION_ID,
+]);
 
 function formatDemoMessages(rec: DemoThreadRecord): RawMessage[] {
   return rec.messages.map((msg, idx) => ({
@@ -2095,7 +2100,7 @@ function createDemoController(
       case 'local-db:messages:view': {
         const rec = recOf(args[0]);
         const before = (args[1] as { before?: string } | undefined)?.before;
-        if (!rec || before || rec.thread.sessionId !== DEMO_WORK_DETAILS_SESSION_ID) {
+        if (!rec || before || !DEMO_HISTORY_VIEW_SESSION_IDS.has(rec.thread.sessionId)) {
           throw demoError('[UNSUPPORTED_CAPABILITY] History view scan budget exceeded', {
             code: 'UNSUPPORTED_CAPABILITY',
           });
