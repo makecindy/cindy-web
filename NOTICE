@@ -1,0 +1,10 @@
+Cindy Web
+Copyright 2026 XD Inc.
+
+This product includes software developed by XD Inc.
+
+vendor/cindy/ contains source code copied from https://github.com/makecindy/cindy
+under the same license. mirror.lock.json records the exact commit.
+
+Third-party components keep their own copyright and license terms. Their notices
+are collected in THIRD-PARTY-NOTICES.txt.

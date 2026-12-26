@@ -1,0 +1,87 @@
+name: deploy
+
+# Releases a tested commit, using the web bundle the same run built.
+# Releasing is on only while the repository variable DEPLOY_ENABLED is `true`.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Tested commit to release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER_SEND_METRICS: 'false'
+  NARA_WRANGLER_CONFIG: wrangler.runcindy.jsonc
+
+jobs:
+  # Runs before the production queue, so an older commit can never replace a newer one waiting in it.
+  current:
+    if: vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.tip.outputs.release }}
+    steps:
+      - id: tip
+        name: Skip a commit that is no longer the tip of main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+        run: |
+          tip="$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)"
+          if [ "$tip" = "$REF" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "main has moved to $tip, whose own run releases it."
+          fi
+
+  deploy:
+    needs: current
+    if: needs.current.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://runcindy.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: apps/web/dist/web
+      - name: Release
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          wrangler="$(node -p 'require("./package.json").scripts["cf:deploy"].match(/wrangler@[\d.]+/)[0]')"
+          npx --yes "$wrangler" deploy --config "$NARA_WRANGLER_CONFIG"
+      - name: Confirm the live site runs this commit
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          for _ in 1 2 3 4 5 6 7 8; do
+            version="$(curl -fsS https://runcindy.com/version.json | jq -r .version || true)"
+            health="$(curl -fsS https://runcindy.com/proxy/health | jq -r .ok || true)"
+            if [ "$health" = true ] && [ "${version%%-*}" = "${REF:0:10}" ]; then
+              echo "runcindy.com is healthy on $version"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Expected ${REF:0:10}, got version '$version' and health '$health'" >&2
+          exit 1

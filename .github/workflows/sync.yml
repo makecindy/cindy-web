@@ -1,0 +1,108 @@
+name: sync
+
+# Refreshes vendor/cindy, tests the result in full, then moves main forward and releases it.
+# This organization does not let Actions open pull requests, so the candidate waits on `sync/next`.
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    outputs:
+      candidate: ${{ steps.commit.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: ./.github/actions/setup
+      - run: pnpm run sync
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm notices
+      - id: commit
+        name: Commit the candidate
+        run: |
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Everything is already up to date."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          node scripts/sync-message.mjs | git commit --quiet --file=-
+          git push --quiet --force origin HEAD:refs/heads/sync/next
+          echo "candidate=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: prepare
+    if: needs.prepare.outputs.candidate != ''
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.candidate }}
+
+  land:
+    needs: [prepare, verify]
+    if: needs.prepare.outputs.candidate != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      landed: ${{ steps.push.outputs.landed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.candidate }}
+          fetch-depth: 2
+      - id: push
+        name: Fast-forward main to the tested commit
+        env:
+          CANDIDATE: ${{ needs.prepare.outputs.candidate }}
+        run: |
+          tip="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$tip" != "$(git rev-parse "$CANDIDATE^")" ]; then
+            echo "::warning::main moved while this update was tested. The next sync tries again."
+            exit 0
+          fi
+          git push origin "$CANDIDATE:refs/heads/main"
+          echo "landed=true" >> "$GITHUB_OUTPUT"
+
+  # A push made with the workflow token does not start release.yml, so release from here.
+  deploy:
+    needs: [prepare, land]
+    if: needs.land.outputs.landed == 'true'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      ref: ${{ needs.prepare.outputs.candidate }}
+    secrets: inherit
+
+  report:
+    needs: [prepare, verify, land, deploy]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC_ALERT_ASSIGNEE: xdanger
+          SYNC_RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+        run: node scripts/sync-status.mjs

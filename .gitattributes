@@ -1,0 +1,5 @@
+vendor/cindy/** linguist-vendored=true
+pnpm-lock.yaml linguist-generated=true
+THIRD-PARTY-NOTICES.txt linguist-generated=true
+*.cgz binary
+*.wasm binary

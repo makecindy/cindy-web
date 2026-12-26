@@ -1,0 +1,26 @@
+name: sync-watch
+
+# Raises an issue when no sync has succeeded for 24 hours, including when the sync never started.
+
+on:
+  schedule:
+    - cron: '53 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC_ALERT_ASSIGNEE: xdanger
+        run: node scripts/sync-status.mjs

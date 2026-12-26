@@ -1,0 +1,25 @@
+{
+  "name": "cindy-web",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "packageManager": "pnpm@11.28.9+sha512.35421cea2720eca3f5ad722b67e8ef18f4d3cd4745ed2fcfeb0dc288d4e9437fad3870d91ee6e83f268f0f6f7e0f62723317b19617bb45ee4333172ef51159f8",
+  "engines": {
+    "node": ">=22.13",
+    "pnpm": ">=11.25 <12"
+  },
+  "scripts": {
+    "dev": "pnpm --filter ./apps/web dev:web",
+    "dev:worker": "pnpm --filter ./apps/web dev:worker",
+    "start": "pnpm --filter ./apps/web start",
+    "build": "pnpm --filter ./apps/web build",
+    "cf:dry-run": "pnpm --filter ./apps/web cf:dry-run",
+    "cf:deploy": "pnpm --filter ./apps/web cf:deploy",
+    "typecheck": "pnpm --filter ./apps/web typecheck",
+    "test": "pnpm --filter ./apps/web test",
+    "test:scripts": "node --test scripts/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "notices": "node scripts/notices.mjs",
+    "sync": "node scripts/sync.mjs"
+  }
+}

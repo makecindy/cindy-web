@@ -1,0 +1,745 @@
+import { isAutoRunInBackground, taskSnoozeUntil } from '@cindy/maker-shared/live-task-priority';
+import { foldProjectOrderKey, hostLocalProjectKeysOnly } from '@cindy/maker-shared/project-order-sync';
+import { matchesSearchText, normalizeSearchText } from '@cindy/maker-shared/search-text';
+import { collapseWorktreeDir } from './net/projectNaming';
+import { isArchivedOrcaWorkerThread, isOrcaWorkerThread } from './orca';
+import {
+  createScopedStore,
+  extractCacheScope,
+  getDefaultLocalStorage as getDefaultStorage,
+  readInvalidationGenerations,
+  type CacheInvalidationGenerations,
+  type StorageClearer,
+  type StorageReader,
+  type StorageWriter,
+} from './scopedStorage';
+import type { NaraProjectOrderSnapshot, ThreadWaitingOn, UnifiedThread } from './types';
+
+export type SidebarStatusFilter = 'all' | 'needs_you' | 'running';
+export type TimeRangeFilter = 'all' | '6h' | '12h' | '24h' | '72h';
+export type WaitingOnFilter = 'all' | 'anything' | 'user' | 'schedule';
+
+export const NO_PROJECT_KEY = '__no_project__';
+
+export interface ThreadFiltersState {
+  timeRange: TimeRangeFilter;
+  /** 'all' | NO_PROJECT_KEY | projectName */
+  project: string;
+  waitingOn: WaitingOnFilter;
+  groupByProject: boolean;
+}
+
+export const DEFAULT_THREAD_FILTERS: ThreadFiltersState = {
+  timeRange: 'all',
+  project: 'all',
+  waitingOn: 'all',
+  groupByProject: true,
+};
+
+export const TIME_RANGE_STORAGE_KEY = 'nara_thread_time_range';
+export const WAITING_ON_STORAGE_KEY = 'nara_thread_waiting_on';
+const THREAD_PROJECT_FILTER_STORAGE_PREFIX = 'nara_thread_project_filter_v1:';
+export const GROUP_BY_PROJECT_STORAGE_KEY = 'nara_group_by_project';
+
+const VALID_TIME_RANGES: ReadonlySet<TimeRangeFilter> = new Set([
+  'all',
+  '6h',
+  '12h',
+  '24h',
+  '72h',
+]);
+
+const VALID_WAITING_ON: ReadonlySet<WaitingOnFilter> = new Set([
+  'all',
+  'anything',
+  'user',
+  'schedule',
+]);
+
+function isTimeRangeFilter(value: unknown): value is TimeRangeFilter {
+  return typeof value === 'string' && VALID_TIME_RANGES.has(value as TimeRangeFilter);
+}
+
+function isWaitingOnFilter(value: unknown): value is WaitingOnFilter {
+  return typeof value === 'string' && VALID_WAITING_ON.has(value as WaitingOnFilter);
+}
+
+export function areThreadFiltersEqual(a: ThreadFiltersState, b: ThreadFiltersState): boolean {
+  return (
+    a.timeRange === b.timeRange &&
+    a.project === b.project &&
+    a.waitingOn === b.waitingOn &&
+    a.groupByProject === b.groupByProject
+  );
+}
+
+export function diffThreadFilters(
+  prev: ThreadFiltersState,
+  next: ThreadFiltersState,
+): Partial<ThreadFiltersState> {
+  const patch: Partial<ThreadFiltersState> = {};
+  if (prev.timeRange !== next.timeRange) patch.timeRange = next.timeRange;
+  if (prev.project !== next.project) patch.project = next.project;
+  if (prev.waitingOn !== next.waitingOn) patch.waitingOn = next.waitingOn;
+  if (prev.groupByProject !== next.groupByProject) patch.groupByProject = next.groupByProject;
+  return patch;
+}
+
+export function threadProjectFilterStorageKey(
+  accountScope: string | null | undefined,
+): string | null {
+  const trimmed = typeof accountScope === 'string' ? accountScope.trim() : '';
+  return trimmed ? `${THREAD_PROJECT_FILTER_STORAGE_PREFIX}${trimmed}` : null;
+}
+
+function normalizeTimeRangeFilter(value: unknown): TimeRangeFilter {
+  return isTimeRangeFilter(value) ? value : DEFAULT_THREAD_FILTERS.timeRange;
+}
+
+function normalizeWaitingOnFilter(value: unknown): WaitingOnFilter {
+  return isWaitingOnFilter(value) ? value : DEFAULT_THREAD_FILTERS.waitingOn;
+}
+
+function normalizeGroupByProject(value: unknown): boolean {
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  return DEFAULT_THREAD_FILTERS.groupByProject;
+}
+
+function normalizeProjectFilter(value: unknown): string {
+  return typeof value === 'string' && value.trim().length > 0
+    ? value
+    : DEFAULT_THREAD_FILTERS.project;
+}
+
+export type ThreadFilterInvalidationGenerations = CacheInvalidationGenerations;
+
+const timeRangeStore = createScopedStore<TimeRangeFilter>({
+  key: TIME_RANGE_STORAGE_KEY,
+  defaultValue: DEFAULT_THREAD_FILTERS.timeRange,
+  decode: normalizeTimeRangeFilter,
+  encode: (value) => {
+    const normalized = normalizeTimeRangeFilter(value);
+    return normalized === DEFAULT_THREAD_FILTERS.timeRange ? null : normalized;
+  },
+});
+
+const waitingOnStore = createScopedStore<WaitingOnFilter>({
+  key: WAITING_ON_STORAGE_KEY,
+  defaultValue: DEFAULT_THREAD_FILTERS.waitingOn,
+  decode: normalizeWaitingOnFilter,
+  encode: (value) => {
+    const normalized = normalizeWaitingOnFilter(value);
+    return normalized === DEFAULT_THREAD_FILTERS.waitingOn ? null : normalized;
+  },
+});
+
+const groupByProjectStore = createScopedStore<boolean>({
+  key: GROUP_BY_PROJECT_STORAGE_KEY,
+  defaultValue: DEFAULT_THREAD_FILTERS.groupByProject,
+  decode: normalizeGroupByProject,
+  encode: (value) => String(Boolean(value)),
+});
+
+const projectFilterStore = createScopedStore<string, string | null | undefined>({
+  key: threadProjectFilterStorageKey,
+  prefix: THREAD_PROJECT_FILTER_STORAGE_PREFIX,
+  accountScoped: true,
+  versioned: true,
+  dataField: 'project',
+  defaultValue: DEFAULT_THREAD_FILTERS.project,
+  decode: (value) => (typeof value === 'string' ? normalizeProjectFilter(value) : DEFAULT_THREAD_FILTERS.project),
+  decodeLegacy: normalizeProjectFilter,
+  encode: (value) => {
+    const normalized = normalizeProjectFilter(value);
+    return normalized === DEFAULT_THREAD_FILTERS.project ? null : normalized;
+  },
+});
+
+export function readThreadFilterInvalidationGenerations(
+  accountScope: string | null | undefined,
+  storage: StorageReader | null = getDefaultStorage(),
+): ThreadFilterInvalidationGenerations {
+  return readInvalidationGenerations(extractCacheScope(accountScope), storage);
+}
+
+export function loadThreadFilters(
+  accountScope?: string | null,
+  storage: StorageReader | null = getDefaultStorage(),
+): ThreadFiltersState {
+  if (!storage) return { ...DEFAULT_THREAD_FILTERS };
+  const opts = { storage };
+  return {
+    timeRange: timeRangeStore.get(opts),
+    project: projectFilterStore.get(accountScope, opts),
+    waitingOn: waitingOnStore.get(opts),
+    groupByProject: groupByProjectStore.get(opts),
+  };
+}
+
+export function applyThreadFilterStorageEvent(
+  prev: ThreadFiltersState,
+  eventKey: string | null,
+  accountScope?: string | null,
+  storage: StorageReader | null = getDefaultStorage(),
+): ThreadFiltersState | null {
+  if (!storage) return null;
+  const opts = { storage, fresh: true };
+  if (eventKey === null) {
+    return {
+      timeRange: timeRangeStore.get(opts),
+      project: projectFilterStore.get(accountScope, opts),
+      waitingOn: waitingOnStore.get(opts),
+      groupByProject: groupByProjectStore.get(opts),
+    };
+  }
+  if (eventKey === TIME_RANGE_STORAGE_KEY) {
+    return { ...prev, timeRange: timeRangeStore.get(opts) };
+  }
+  if (eventKey === WAITING_ON_STORAGE_KEY) {
+    return { ...prev, waitingOn: waitingOnStore.get(opts) };
+  }
+  if (eventKey === GROUP_BY_PROJECT_STORAGE_KEY) {
+    return { ...prev, groupByProject: groupByProjectStore.get(opts) };
+  }
+  const projectKey = threadProjectFilterStorageKey(accountScope);
+  if (projectKey !== null && eventKey === projectKey) {
+    return { ...prev, project: projectFilterStore.get(accountScope, opts) };
+  }
+  return null;
+}
+
+export function clearScopedThreadProjectFilters(
+  accountScope: string | null | undefined,
+  storage: StorageClearer | null = getDefaultStorage(),
+  opts?: { onlyIfStale?: boolean },
+): void {
+  projectFilterStore.clearScope(accountScope, { storage, onlyIfStale: opts?.onlyIfStale });
+}
+
+export function saveThreadFiltersPatch(
+  patch: Partial<ThreadFiltersState>,
+  accountScope?: string | null,
+  storage: StorageWriter | null = getDefaultStorage(),
+  expectedGenerations?: ThreadFilterInvalidationGenerations,
+): void {
+  if (!storage) return;
+  if (patch.timeRange !== undefined) timeRangeStore.set(patch.timeRange, { storage });
+  if (patch.waitingOn !== undefined) waitingOnStore.set(patch.waitingOn, { storage });
+  if (patch.groupByProject !== undefined) groupByProjectStore.set(patch.groupByProject, { storage });
+  if (patch.project !== undefined) {
+    projectFilterStore.set(accountScope, patch.project, { storage, expectedGenerations });
+  }
+}
+
+export function saveThreadFilters(
+  filters: ThreadFiltersState,
+  accountScope?: string | null,
+  storage: StorageWriter | null = getDefaultStorage(),
+): void {
+  saveThreadFiltersPatch(filters, accountScope, storage);
+}
+
+export const TIME_RANGE_OPTIONS: ReadonlyArray<{
+  value: TimeRangeFilter;
+  label: string;
+  shortLabel: string;
+  ms: number | null;
+}> = [
+  { value: 'all', label: 'All Time', shortLabel: 'All Time', ms: null },
+  { value: '6h', label: 'Last 6 Hours', shortLabel: '6h', ms: 6 * 60 * 60 * 1000 },
+  { value: '12h', label: 'Last 12 Hours', shortLabel: '12h', ms: 12 * 60 * 60 * 1000 },
+  { value: '24h', label: 'Last 24 Hours', shortLabel: '24h', ms: 24 * 60 * 60 * 1000 },
+  { value: '72h', label: 'Last 72 Hours', shortLabel: '72h', ms: 72 * 60 * 60 * 1000 },
+];
+
+export const WAITING_ON_LABELS: Record<WaitingOnFilter, string> = {
+  all: 'All Threads',
+  anything: 'Anything',
+  user: 'Needs You',
+  schedule: 'A Schedule',
+};
+
+export interface ProjectFacet {
+  key: string;
+  label: string;
+  count: number;
+  fullPath: string | null;
+}
+
+export interface ThreadProjectGroup {
+  key: string;
+  label: string;
+  fullPath: string | null;
+  hasProject: boolean;
+  threads: UnifiedThread[];
+}
+
+export function deriveThreadProject(thread: UnifiedThread): {
+  key: string;
+  label: string;
+  fullPath: string | null;
+  hasProject: boolean;
+} {
+  if (thread.workspaceKind === 'dialogue') {
+    return {
+      key: NO_PROJECT_KEY,
+      label: 'No Project',
+      fullPath: null,
+      hasProject: false,
+    };
+  }
+  if (thread.projectName && thread.projectName.trim()) {
+    const name = thread.projectName.trim();
+    return {
+      key: name,
+      label: name,
+      fullPath: thread.projectDir ?? thread.workingDir,
+      hasProject: true,
+    };
+  }
+  const rawPath = (thread.projectDir ?? thread.workingDir ?? '').trim();
+  if (rawPath) {
+    const cleaned = rawPath.replace(/[\\/]+$/, '');
+    const parts = cleaned.split(/[\\/]/).filter(Boolean);
+    const base = parts[parts.length - 1] ?? cleaned;
+    if (base) {
+      return {
+        key: base,
+        label: base,
+        fullPath: cleaned,
+        hasProject: true,
+      };
+    }
+  }
+  return {
+    key: NO_PROJECT_KEY,
+    label: 'No Project',
+    fullPath: null,
+    hasProject: false,
+  };
+}
+
+export function hasActiveFilters(filters: ThreadFiltersState): boolean {
+  return (
+    filters.timeRange !== 'all' ||
+    filters.project !== 'all' ||
+    filters.waitingOn !== 'all'
+  );
+}
+
+export function getActiveFilterBadge(filters: ThreadFiltersState): {
+  active: boolean;
+  kind: 'none' | 'project' | 'time' | 'waiting' | 'multiple';
+  label: string;
+} {
+  const activeParts: Array<{ kind: 'project' | 'time' | 'waiting'; label: string }> = [];
+  if (filters.project !== 'all') {
+    activeParts.push({
+      kind: 'project',
+      label: filters.project === NO_PROJECT_KEY ? 'No Project' : filters.project,
+    });
+  }
+  if (filters.timeRange !== 'all') {
+    const opt = TIME_RANGE_OPTIONS.find((o) => o.value === filters.timeRange);
+    activeParts.push({ kind: 'time', label: opt?.shortLabel ?? filters.timeRange });
+  }
+  if (filters.waitingOn !== 'all') {
+    activeParts.push({ kind: 'waiting', label: WAITING_ON_LABELS[filters.waitingOn] });
+  }
+  if (activeParts.length === 0) {
+    return { active: false, kind: 'none', label: '' };
+  }
+  if (activeParts.length === 1) {
+    return { active: true, kind: activeParts[0].kind, label: activeParts[0].label };
+  }
+  return {
+    active: true,
+    kind: 'multiple',
+    label: `${activeParts.length} Filters`,
+  };
+}
+
+function isAutomationSource(thread: Pick<UnifiedThread, 'source' | 'title'>): boolean {
+  const source = thread.source?.toLowerCase().trim() ?? '';
+  return (
+    source === 'scheduler' ||
+    source === 'schedule' ||
+    source === 'routine' ||
+    thread.title.startsWith('[Schedule] ')
+  );
+}
+
+export function resolveEffectiveWaitingOn(
+  thread: UnifiedThread,
+  now = Date.now(),
+): ThreadWaitingOn {
+  if (thread.needsYou) return 'user';
+  if (thread.hasActiveBoundSchedule) return 'schedule';
+  const snoozedUntilMs = taskSnoozeUntil({
+    snoozedUntil: thread.snoozedUntil,
+    snoozedAt: thread.snoozedAt,
+    userSendAt: thread.userSendAt,
+  });
+  if (snoozedUntilMs > now) return 'schedule';
+  if (
+    thread.waitingOn === 'schedule' &&
+    thread.snoozedUntil &&
+    !thread.isAutomationThread &&
+    !isAutomationSource(thread)
+  ) {
+    return 'none';
+  }
+  return thread.waitingOn ?? 'none';
+}
+
+export function matchesWaitingOn(
+  thread: UnifiedThread,
+  waitingOn: WaitingOnFilter,
+  now = Date.now(),
+): boolean {
+  if (waitingOn === 'all') return true;
+  const effective = resolveEffectiveWaitingOn(thread, now);
+  if (waitingOn === 'anything') return effective !== 'none';
+  if (waitingOn === 'user') return effective === 'user';
+  if (waitingOn === 'schedule') return effective === 'schedule';
+  return true;
+}
+
+export function countWaitingOnFacets(
+  threads: UnifiedThread[],
+  now = Date.now(),
+): {
+  anything: number;
+  user: number;
+  schedule: number;
+} {
+  let anything = 0;
+  let user = 0;
+  let schedule = 0;
+  for (const t of threads) {
+    const effective = resolveEffectiveWaitingOn(t, now);
+    if (effective !== 'none') anything += 1;
+    if (effective === 'user') user += 1;
+    if (effective === 'schedule') schedule += 1;
+  }
+  return { anything, user, schedule };
+}
+
+/**
+ * Project facets for the Filters -> Project submenu.
+ * Sorted by thread count descending, then alphabetically.
+ * Merges threads across ALL runners sharing the same project name.
+ */
+export function listProjectFacets(
+  threads: UnifiedThread[],
+  opts?: { includeArchivedWorkers?: boolean },
+): ProjectFacet[] {
+  const byKey = new Map<string, ProjectFacet>();
+  for (const thread of threads) {
+    if (
+      isOrcaWorkerThread(thread) &&
+      !(opts?.includeArchivedWorkers && isArchivedOrcaWorkerThread(thread))
+    ) {
+      continue;
+    }
+    const proj = deriveThreadProject(thread);
+    const existing = byKey.get(proj.key);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      byKey.set(proj.key, {
+        key: proj.key,
+        label: proj.label,
+        count: 1,
+        fullPath: proj.fullPath,
+      });
+    }
+  }
+  return [...byKey.values()].sort((a, b) => {
+    if (a.key === NO_PROJECT_KEY && b.key !== NO_PROJECT_KEY) return 1;
+    if (b.key === NO_PROJECT_KEY && a.key !== NO_PROJECT_KEY) return -1;
+    return (
+      b.count - a.count ||
+      a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })
+    );
+  });
+}
+
+function getOwnRunningActivityAt(thread: UnifiedThread): number {
+  const ownRunning = thread.orcaLeadOwn ? thread.orcaLeadOwn.running : thread.running;
+  return thread.executorOnline &&
+    thread.status !== 'archived' &&
+    ownRunning &&
+    typeof thread.runningActivityAt === 'number' &&
+    Number.isFinite(thread.runningActivityAt) &&
+    thread.runningActivityAt > 0
+    ? thread.runningActivityAt
+    : 0;
+}
+
+export function isThreadAutoRunInBackground(thread: UnifiedThread): boolean {
+  if (!thread.executorOnline || !thread.running || thread.autoRunStartedAtMs === undefined) return false;
+  const settledAt = thread.updatedAt || thread.createdAt;
+  return isAutoRunInBackground(
+    {
+      lastActivityAt: settledAt > 0 ? new Date(settledAt).toISOString() : null,
+      userSendAt: thread.userSendAt,
+      orcaRole: thread.orcaRole,
+    },
+    thread.autoRunStartedAtMs,
+  );
+}
+
+export function getThreadLatestActivityAt(thread: UnifiedThread): number {
+  const autoRunStartedAt = isThreadAutoRunInBackground(thread) ? (thread.autoRunStartedAtMs ?? 0) : 0;
+  return Math.max(
+    getThreadRecencyTimestamp(thread),
+    getOwnRunningActivityAt(thread),
+    autoRunStartedAt,
+  );
+}
+
+export function getThreadRecencyTimestamp(thread: UnifiedThread): number {
+  const persisted = thread.updatedAt || thread.createdAt || 0;
+  if (thread.status === 'archived') return persisted;
+  let latest = isThreadAutoRunInBackground(thread)
+    ? persisted
+    : Math.max(persisted, getOwnRunningActivityAt(thread));
+  if (thread.orcaWorkers && thread.orcaWorkers.length > 0) {
+    for (const worker of thread.orcaWorkers) {
+      const workerRunningAt = getOwnRunningActivityAt(worker);
+      if (workerRunningAt > latest) latest = workerRunningAt;
+    }
+  }
+  return latest;
+}
+
+export function compareThreadsByRecency(a: UnifiedThread, b: UnifiedThread): number {
+  return (
+    getThreadRecencyTimestamp(b) - getThreadRecencyTimestamp(a) ||
+    (b.updatedAt || 0) - (a.updatedAt || 0) ||
+    (b.createdAt || 0) - (a.createdAt || 0) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+export function sortThreadsByRecency(threads: readonly UnifiedThread[]): UnifiedThread[] {
+  return [...threads].sort(compareThreadsByRecency);
+}
+
+export function filterThreads(
+  threads: UnifiedThread[],
+  opts: {
+    statusFilter: SidebarStatusFilter;
+    filters: ThreadFiltersState;
+    searchQuery: string;
+    now?: number;
+    resolveTitle?: (thread: UnifiedThread) => string;
+    resolveWorkerName?: (worker: UnifiedThread, team: readonly UnifiedThread[]) => string;
+  },
+): UnifiedThread[] {
+  const now = opts.now ?? Date.now();
+  const rangeMs = TIME_RANGE_OPTIONS.find((o) => o.value === opts.filters.timeRange)?.ms ?? null;
+  const cutoff = rangeMs == null ? null : now - rangeMs;
+  const rawQ = opts.searchQuery.trim().toLowerCase();
+  const q = normalizeSearchText(rawQ);
+
+  return threads
+    .filter((t) => {
+      if (isOrcaWorkerThread(t) && (!q || !isArchivedOrcaWorkerThread(t))) return false;
+      if (opts.statusFilter === 'needs_you' && !t.needsYou) return false;
+      if (opts.statusFilter === 'running' && !t.running) return false;
+
+      if (cutoff != null) {
+        const ts = getThreadLatestActivityAt(t);
+        if (ts < cutoff) return false;
+      }
+
+      if (opts.filters.project !== 'all') {
+        const proj = deriveThreadProject(t);
+        if (proj.key !== opts.filters.project) return false;
+      }
+
+      if (!matchesWaitingOn(t, opts.filters.waitingOn, now)) return false;
+
+      if (q) {
+        const proj = deriveThreadProject(t);
+        const displayTitle = opts.resolveTitle ? opts.resolveTitle(t) : t.title;
+        // A Lead's Workers are rows under it, so a search for one finds its Lead.
+        const workersText = (t.orcaWorkers ?? [])
+          .map((w, _index, team) => `${opts.resolveWorkerName?.(w, team) ?? ''} ${w.title} ${w.preview ?? ''}`)
+          .join(' ');
+        const hay = `${displayTitle} ${t.title} ${t.preview ?? ''} ${proj.label} ${t.workingDir ?? ''} ${workersText}`;
+        if (!matchesSearchText(hay, q) && !(rawQ !== q && hay.toLowerCase().includes(rawQ))) return false;
+      }
+
+      return true;
+    })
+    .sort(compareThreadsByRecency);
+}
+
+export type CustomProjectOrders = ReadonlyMap<string, readonly string[]>;
+
+export function customProjectOrders(
+  snapshots: ReadonlyMap<string, NaraProjectOrderSnapshot>,
+): CustomProjectOrders {
+  const orders = new Map<string, string[]>();
+  for (const [deviceId, snapshot] of snapshots) {
+    if (snapshot.projectOrder !== 'custom') continue;
+    const keys = hostLocalProjectKeysOnly(snapshot.manualProjectOrder).map(foldProjectOrderKey);
+    if (keys.length > 0) orders.set(deviceId, keys);
+  }
+  return orders;
+}
+
+function projectOrderRank(thread: UnifiedThread, orders: CustomProjectOrders): number | null {
+  if (thread.remoteHostId || thread.workspaceKind === 'dialogue') return null;
+  const order = orders.get(thread.executorId);
+  const dir = (thread.projectDir ?? thread.workingDir ?? '').trim();
+  if (!order || !dir) return null;
+  const index = order.indexOf(foldProjectOrderKey(`local:${dir}`));
+  return index < 0 ? null : index;
+}
+
+/**
+ * Group threads by project ("Group by Project" mode).
+ * - Runner-agnostic: threads from different runners in the same project merge into one group.
+ * - Threads within each group are always ordered newest-updated first.
+ * - Groups are ordered by their most recently updated thread first, with named projects
+ *   ahead of `No Project` and alphabetical label order as deterministic tie-breakers.
+ */
+export function groupThreadsByProject(
+  threads: UnifiedThread[],
+  orders: CustomProjectOrders = new Map(),
+  opts?: { includeArchivedWorkers?: boolean },
+): ThreadProjectGroup[] {
+  const map = new Map<string, ThreadProjectGroup>();
+  const ranks = new Map<string, number>();
+  for (const thread of sortThreadsByRecency(threads)) {
+    if (
+      isOrcaWorkerThread(thread) &&
+      !(opts?.includeArchivedWorkers && isArchivedOrcaWorkerThread(thread))
+    ) {
+      continue;
+    }
+    const proj = deriveThreadProject(thread);
+    let group = map.get(proj.key);
+    if (!group) {
+      group = {
+        key: proj.key,
+        label: proj.label,
+        fullPath: proj.fullPath,
+        hasProject: proj.hasProject,
+        threads: [],
+      };
+      map.set(proj.key, group);
+    }
+    group.threads.push(thread);
+    const rank = projectOrderRank(thread, orders);
+    if (rank !== null && rank < (ranks.get(proj.key) ?? Infinity)) ranks.set(proj.key, rank);
+  }
+
+  return [...map.values()].sort((a, b) => {
+    const rankDiff = (ranks.get(a.key) ?? Infinity) - (ranks.get(b.key) ?? Infinity);
+    if (rankDiff !== 0 && !Number.isNaN(rankDiff)) return rankDiff;
+    const aLatest = a.threads[0];
+    const bLatest = b.threads[0];
+    const recencyDiff =
+      (bLatest ? getThreadRecencyTimestamp(bLatest) : 0) -
+      (aLatest ? getThreadRecencyTimestamp(aLatest) : 0);
+    if (recencyDiff !== 0) return recencyDiff;
+    if (!a.hasProject && b.hasProject) return 1;
+    if (a.hasProject && !b.hasProject) return -1;
+    return a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
+  });
+}
+
+export interface ProjectGroupNewThreadTarget {
+  executorId: string;
+  executorName: string;
+  workingDir: string;
+  online: boolean;
+}
+
+function normalizeProjectPathIdentity(dir: string): string {
+  const trimmed = dir.trim().replace(/[\\/]+$/, '');
+  return trimmed.includes('\\') || /^[A-Za-z]:/.test(trimmed)
+    ? trimmed.replace(/\//g, '\\').toLowerCase()
+    : trimmed;
+}
+
+function extractLocalProjectTarget(
+  thread: UnifiedThread,
+  onlineRunnerIds?: ReadonlySet<string>,
+): ProjectGroupNewThreadTarget | null {
+  if (thread.remoteHostId || !thread.executorId) return null;
+  const rawDir = (thread.projectDir ?? thread.workingDir ?? '').trim();
+  if (!rawDir) return null;
+  const workingDir = collapseWorktreeDir(rawDir) ?? rawDir;
+  const online = onlineRunnerIds
+    ? onlineRunnerIds.has(thread.executorId)
+    : thread.executorOnline;
+  return {
+    executorId: thread.executorId,
+    executorName: thread.executorName,
+    workingDir,
+    online,
+  };
+}
+
+/**
+ * Resolves the `(executorId, workingDir)` target for starting a new thread from a sidebar
+ * project group header.
+ *
+ * - Runner-agnostic groups may merge threads from multiple devices: always prefer the most
+ *   recently updated local thread on a live online Runner so we never pass an offline computer's
+ *   path to another machine.
+ * - Ignores SSH (`remoteHostId`) sessions because `NewThreadModal` only targets local Runner dirs.
+ * - Only borrows a thread outside `group.threads` (for example, a pinned thread) when the group
+ *   itself already contains local threads and the candidate matches one of those local project
+ *   directory identities, so an SSH-only group or unrelated same-named directory can never be
+ *   substituted by display label alone.
+ */
+export function resolveProjectGroupNewThreadTarget(
+  group: Pick<ThreadProjectGroup, 'key' | 'hasProject' | 'threads'>,
+  opts?: {
+    allThreads?: readonly UnifiedThread[];
+    onlineRunnerIds?: ReadonlySet<string>;
+  },
+): ProjectGroupNewThreadTarget | null {
+  if (!group.hasProject) return null;
+
+  const onlineRunnerIds = opts?.onlineRunnerIds;
+  let firstOffline: ProjectGroupNewThreadTarget | null = null;
+  const groupLocalPathKeys = new Set<string>();
+
+  for (const thread of group.threads) {
+    const candidate = extractLocalProjectTarget(thread, onlineRunnerIds);
+    if (!candidate) continue;
+    groupLocalPathKeys.add(normalizeProjectPathIdentity(candidate.workingDir));
+    if (candidate.online) return candidate;
+    if (!firstOffline) firstOffline = candidate;
+  }
+
+  // Never borrow a local target from outside the group when the group has no local threads
+  // (e.g. an SSH-only group whose basename happens to collide with a pinned local project).
+  if (!firstOffline) return null;
+
+  const allThreads = opts?.allThreads;
+  if (allThreads && allThreads.length > 0) {
+    const seen = new Set(group.threads.map((th) => th.id));
+    const extras = sortThreadsByRecency(
+      allThreads.filter((th) => !seen.has(th.id) && deriveThreadProject(th).key === group.key),
+    );
+    for (const thread of extras) {
+      const candidate = extractLocalProjectTarget(thread, onlineRunnerIds);
+      if (!candidate || !candidate.online) continue;
+      if (groupLocalPathKeys.has(normalizeProjectPathIdentity(candidate.workingDir))) {
+        return candidate;
+      }
+    }
+  }
+
+  return firstOffline;
+}

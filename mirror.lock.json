@@ -1,0 +1,19 @@
+{
+  "repo": "makecindy/cindy",
+  "commit": "20a5a6cb57889d4ef23ead6b68c1501d3d97c46a",
+  "packages": [
+    "packages/agent-net",
+    "packages/agent-net-core",
+    "packages/agent-net-protocol",
+    "packages/agent-net-relay",
+    "packages/auth-client",
+    "packages/device-link",
+    "packages/device-link-protocol",
+    "packages/device-link-relay",
+    "packages/device-link-sharing",
+    "packages/maker-shared",
+    "packages/model-compat",
+    "packages/model-providers"
+  ],
+  "hash": "d81ce3bb47aaf5c1fc8a951fa9a44fcafd9b3b5e99f418aa883caba82e487004"
+}

@@ -1,0 +1,165 @@
+/* Tokens shared by every palette. Palette colors live in themes.css. */
+:root {
+  --nara-avatar-ring-width: 2.5px;
+  --nara-avatar-ring-gap: 1.5px;
+  --nara-avatar-sheen-opacity: 0.22;
+  --nara-avatar-connected-deep: #045f44;
+  --nara-avatar-connected-core: var(--nara-green);
+  --nara-avatar-connected-mid: #06939a;
+  --nara-avatar-connected-highlight: #0386bb;
+  --nara-avatar-connecting-deep: #884412;
+  --nara-avatar-connecting-core: var(--nara-amber);
+  --nara-avatar-connecting-mid: #ba730d;
+  --nara-avatar-connecting-highlight: #c8750a;
+  --nara-tag-red: #ed615f;
+  --nara-tag-orange: #eea34e;
+  --nara-tag-yellow: #e5c744;
+  --nara-tag-green: #70b568;
+  --nara-tag-blue: #609bd4;
+  --nara-tag-purple: #ab7bc6;
+  --nara-tag-gray: #969696;
+  --nara-tag-pink: #df83b0;
+  --nara-tag-coral: #de8970;
+  --nara-tag-teal: #53a89d;
+  --nara-tag-indigo: #7c83cf;
+  --nara-tag-white: #ffffff;
+  --nara-tag-white-check: #525252;
+
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+
+  --rail-width: 52px;
+  --sidebar-width: 268px;
+  --thread-max-width: 760px;
+
+  --nara-safe-top: 0px;
+  --nara-safe-right: 0px;
+  --nara-safe-bottom: 0px;
+  --nara-safe-left: 0px;
+
+  --nara-z-base: 0;
+  --nara-z-raised: 1;
+  --nara-z-sticky: 2;
+  --nara-z-local-overlay: 3;
+  --nara-z-local-badge: 4;
+  --nara-z-drop-overlay: 6;
+
+  --nara-z-header: 10;
+  --nara-z-canvas-float: 15;
+  --nara-z-resizer: 20;
+  --nara-z-inline-toolbar: 40;
+  --nara-z-drawer-scrim: 45;
+  --nara-z-drawer: 50;
+  --nara-z-tooltip: 50;
+  --nara-z-account-menu: 55;
+  --nara-z-modal: 60;
+  --nara-z-panel-popover: 60;
+  --nara-z-menu: 65;
+  --nara-z-menu-submenu: 70;
+  --nara-z-composer-popover: 80;
+  --nara-z-queue-menu: 90;
+  --nara-z-slash-palette: 95;
+  --nara-z-hover-card: 110;
+  --nara-z-file-preview: 110;
+  --nara-z-lightbox: 120;
+  --nara-z-context-menu: 120;
+  --nara-z-context-submenu: 125;
+  --nara-z-task-move-waits: 140;
+  --nara-z-toast: 150;
+  --nara-z-floating-tooltip: 160;
+}
+
+@supports (padding: env(safe-area-inset-bottom)) {
+  :root {
+    --nara-safe-top: env(safe-area-inset-top);
+    --nara-safe-right: env(safe-area-inset-right);
+    --nara-safe-bottom: env(safe-area-inset-bottom);
+    --nara-safe-left: env(safe-area-inset-left);
+  }
+}
+
+html[data-nara-mobile-keyboard="open"] {
+  --nara-safe-bottom: 0px;
+}
+
+/* Locale-specific CJK font stacks so Traditional Chinese, Japanese, and Korean render native glyphs */
+:root:lang(zh-CN),
+:root:lang(zh-Hans) {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
+}
+
+:root:lang(zh-TW),
+:root:lang(zh-Hant) {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "PingFang TC", "Hiragino Sans CNS", "Microsoft JhengHei", "Segoe UI", Roboto, sans-serif;
+}
+
+:root:lang(ja) {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Segoe UI", Roboto, sans-serif;
+}
+
+:root:lang(ko) {
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
+}
+
+:root[data-theme="dark"] {
+  --nara-avatar-sheen-opacity: 0.78;
+  --nara-avatar-connected-deep: #168964;
+  --nara-avatar-connected-core: var(--nara-green);
+  --nara-avatar-connected-mid: #36c4da;
+  --nara-avatar-connected-highlight: #c8eef4;
+  --nara-avatar-connecting-deep: #cb6b1f;
+  --nara-avatar-connecting-core: var(--nara-amber);
+  --nara-avatar-connecting-mid: #eeb52b;
+  --nara-avatar-connecting-highlight: #f9eeb7;
+  --nara-tag-pink: #e79fc1;
+  --nara-tag-coral: #e6a08c;
+  --nara-tag-teal: #75bfb4;
+  --nara-tag-indigo: #999fdf;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --nara-avatar-sheen-opacity: 0.78;
+    --nara-avatar-connected-deep: #168964;
+    --nara-avatar-connected-core: var(--nara-green);
+    --nara-avatar-connected-mid: #36c4da;
+    --nara-avatar-connected-highlight: #c8eef4;
+    --nara-avatar-connecting-deep: #cb6b1f;
+    --nara-avatar-connecting-core: var(--nara-amber);
+    --nara-avatar-connecting-mid: #eeb52b;
+    --nara-avatar-connecting-highlight: #f9eeb7;
+    --nara-tag-pink: #e79fc1;
+    --nara-tag-coral: #e6a08c;
+    --nara-tag-teal: #75bfb4;
+    --nara-tag-indigo: #999fdf;
+  }
+}
+
+@supports (color: color-mix(in srgb, white 50%, black)) {
+  :root {
+    --nara-avatar-connected-deep: color-mix(in srgb, var(--nara-green) 38%, #043d2e);
+    --nara-avatar-connected-mid: color-mix(in srgb, var(--nara-green) 42%, #0891b2);
+    --nara-avatar-connected-highlight: color-mix(in srgb, var(--nara-green) 14%, #0284c7);
+    --nara-avatar-connecting-deep: color-mix(in srgb, var(--nara-amber) 34%, #7c2d12);
+    --nara-avatar-connecting-mid: color-mix(in srgb, var(--nara-amber) 54%, #d97706);
+    --nara-avatar-connecting-highlight: color-mix(in srgb, var(--nara-amber) 30%, #d97706);
+  }
+  :root[data-theme="dark"] {
+    --nara-avatar-connected-deep: color-mix(in srgb, var(--nara-green) 36%, #065f46);
+    --nara-avatar-connected-mid: color-mix(in srgb, var(--nara-green) 36%, #38bdf8);
+    --nara-avatar-connected-highlight: color-mix(in srgb, var(--nara-green) 14%, #e0f2fe);
+    --nara-avatar-connecting-deep: color-mix(in srgb, var(--nara-amber) 44%, #c2410c);
+    --nara-avatar-connecting-mid: color-mix(in srgb, var(--nara-amber) 34%, #fbbf24);
+    --nara-avatar-connecting-highlight: color-mix(in srgb, var(--nara-amber) 12%, #fef9c3);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --nara-avatar-connected-deep: color-mix(in srgb, var(--nara-green) 36%, #065f46);
+      --nara-avatar-connected-mid: color-mix(in srgb, var(--nara-green) 36%, #38bdf8);
+      --nara-avatar-connected-highlight: color-mix(in srgb, var(--nara-green) 14%, #e0f2fe);
+      --nara-avatar-connecting-deep: color-mix(in srgb, var(--nara-amber) 44%, #c2410c);
+      --nara-avatar-connecting-mid: color-mix(in srgb, var(--nara-amber) 34%, #fbbf24);
+      --nara-avatar-connecting-highlight: color-mix(in srgb, var(--nara-amber) 12%, #fef9c3);
+    }
+  }
+}

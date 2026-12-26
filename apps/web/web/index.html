@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Cindy</title>
+    <link rel="manifest" href="/site.webmanifest" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon.png?v=5" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=5" />
+    <meta name="application-name" content="Cindy" />
+    <meta name="apple-mobile-web-app-title" content="Cindy" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#ededea" media="(prefers-color-scheme: light)" data-nara-theme-color="light" />
+    <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)" data-nara-theme-color="dark" />
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+          var supportedLocales = {
+            en: 1,
+            'zh-CN': 1,
+            'zh-TW': 1,
+            ja: 1,
+            ko: 1,
+            es: 1,
+            fr: 1,
+            de: 1,
+            'pt-PT': 1,
+            'pt-BR': 1,
+            'zh-Hant-x-lzh': 1,
+            'zh-Hans-x-lzh': 1
+          };
+          var savedLocale = localStorage.getItem('nara_locale');
+          if (savedLocale && Object.prototype.hasOwnProperty.call(supportedLocales, savedLocale)) {
+            root.lang = savedLocale;
+          } else if (typeof navigator !== 'undefined' && navigator.language) {
+            var navLang = String(navigator.language).trim().replace(/_/g, '-').toLowerCase();
+            if (navLang.indexOf('zh-tw') === 0 || navLang.indexOf('zh-hk') === 0 || navLang.indexOf('zh-mo') === 0 || navLang.indexOf('zh-hant') === 0) {
+              root.lang = 'zh-TW';
+            } else if (navLang === 'zh' || navLang.indexOf('zh-') === 0) {
+              root.lang = 'zh-CN';
+            } else if (navLang === 'ja' || navLang.indexOf('ja-') === 0) {
+              root.lang = 'ja';
+            } else if (navLang === 'ko' || navLang.indexOf('ko-') === 0) {
+              root.lang = 'ko';
+            } else if (navLang === 'es' || navLang.indexOf('es-') === 0) {
+              root.lang = 'es';
+            } else if (navLang === 'fr' || navLang.indexOf('fr-') === 0) {
+              root.lang = 'fr';
+            } else if (navLang === 'de' || navLang.indexOf('de-') === 0) {
+              root.lang = 'de';
+            } else if (navLang === 'pt-br' || navLang.indexOf('pt-br-') === 0) {
+              root.lang = 'pt-BR';
+            } else if (navLang === 'pt' || navLang.indexOf('pt-') === 0) {
+              root.lang = 'pt-PT';
+            }
+          }
+          var palettes = {
+            'paper': { l: '#ededea', d: '#111111', ls: '#f9f9f6', ds: '#181818' },
+            'mono': { l: '#f1f1f1', d: '#000000', ls: '#ffffff', ds: '#000000' },
+            'black-cat': { l: '#f0eeee', d: '#0c0b0b', ls: '#ffffff', ds: '#161414' },
+            'rim-light': { l: '#e6edf8', d: '#0a0e1b', ls: '#fafcff', ds: '#10172a' },
+            'moss': { l: '#e5ebe1', d: '#0a0f0b', ls: '#f7faf4', ds: '#121913' },
+            'wisteria': { l: '#e9e4f3', d: '#0e0b16', ls: '#faf8fd', ds: '#181326' }
+          };
+          var renamedPalettes = {
+            'theme-0': 'moss',
+            'theme-1': 'mono',
+            'theme-2': 'black-cat',
+            'theme-3': 'wisteria',
+            'theme-4': 'paper',
+            'theme-5': 'rim-light',
+            'theme-6': 'mono'
+          };
+          var savedPalette = localStorage.getItem('nara_palette');
+          if (savedPalette && Object.prototype.hasOwnProperty.call(renamedPalettes, savedPalette)) {
+            savedPalette = renamedPalettes[savedPalette];
+          }
+          var paletteId = savedPalette && Object.prototype.hasOwnProperty.call(palettes, savedPalette) ? savedPalette : 'paper';
+          var pal = palettes[paletteId];
+          root.setAttribute('data-palette', paletteId);
+
+          var savedTextSize = localStorage.getItem('nara_text_size');
+          if (
+            savedTextSize === 'small' ||
+            savedTextSize === 'large' ||
+            savedTextSize === 'x-large' ||
+            savedTextSize === 'xx-large'
+          ) {
+            root.setAttribute('data-text-size', savedTextSize);
+          }
+
+          if (localStorage.getItem('nara_color_blind') === '1') {
+            root.setAttribute('data-color-filters', 'on');
+          }
+
+          var theme = localStorage.getItem('nara_theme');
+          var lightMeta = document.querySelector('meta[data-nara-theme-color="light"]');
+          var darkMeta = document.querySelector('meta[data-nara-theme-color="dark"]');
+          var isDark =
+            theme === 'dark' ||
+            (theme !== 'light' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+          var isMobileViewport =
+            Boolean(window.matchMedia && window.matchMedia('(max-width: 767px)').matches);
+          var metaLight = isMobileViewport ? pal.ls : pal.l;
+          var metaDark = isMobileViewport ? pal.ds : pal.d;
+
+          root.style.setProperty('--boot-shell', isDark ? pal.d : pal.l);
+          root.style.setProperty('--boot-surface', isDark ? pal.ds : pal.ls);
+
+          if (theme === 'light' || theme === 'dark') {
+            root.setAttribute('data-theme', theme);
+            var color = theme === 'dark' ? metaDark : metaLight;
+            if (lightMeta) {
+              lightMeta.setAttribute('content', color);
+              lightMeta.removeAttribute('media');
+            }
+            if (darkMeta) {
+              darkMeta.setAttribute('content', color);
+              darkMeta.removeAttribute('media');
+            }
+          } else {
+            if (lightMeta) lightMeta.setAttribute('content', metaLight);
+            if (darkMeta) darkMeta.setAttribute('content', metaDark);
+          }
+
+          var rawWidth = localStorage.getItem('nara_sidebar_width');
+          if (rawWidth) {
+            var width = Number(rawWidth);
+            if (Number.isFinite(width)) {
+              var clamped = Math.round(Math.min(420, Math.max(220, width)));
+              root.style.setProperty('--sidebar-width', clamped + 'px');
+            }
+          }
+          window.__naraDeferredInstallPrompt = null;
+          window.addEventListener('beforeinstallprompt', function (event) {
+            event.preventDefault();
+            window.__naraDeferredInstallPrompt = event;
+          });
+          window.addEventListener('appinstalled', function () {
+            window.__naraDeferredInstallPrompt = null;
+          });
+          // Last-resort boot recovery: if the entry shell script under `/assets/*` fails to load
+          // (e.g. a stale cached HTML referencing a superseded hash that now 404s, or a poisoned
+          // HTTP cache entry on a tab not yet controlled by the service worker) before `shell.ts`
+          // installs `moduleLoadRecovery`, bypass the HTTP cache once and reload (rate-limited).
+          var bootRecoveryStarted = false;
+          window.addEventListener(
+            'error',
+            function (event) {
+              var el = event && event.target;
+              if (!el || el.tagName !== 'SCRIPT') return;
+              var src = el.getAttribute && el.getAttribute('src');
+              if (!src || src.indexOf('/assets/') !== 0) return;
+              if (bootRecoveryStarted || window.__NARA_SHELL__) return;
+              if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+              var recorded = false;
+              try {
+                var retryKey = 'nara_boot_script_retry_v1';
+                var now = Date.now();
+                var prev = Number(sessionStorage.getItem(retryKey) || '0');
+                if (Number.isFinite(prev) && prev > 0 && now - prev < 30000) return;
+                sessionStorage.setItem(retryKey, String(now));
+                recorded = true;
+              } catch (e) {}
+              if (!recorded) return;
+              bootRecoveryStarted = true;
+              var reloaded = false;
+              var finishReload = function () {
+                if (reloaded) return;
+                reloaded = true;
+                window.location.reload();
+              };
+              if (typeof fetch === 'function') {
+                setTimeout(finishReload, 5000);
+                var drainReload = function (url) {
+                  return fetch(url, { cache: 'reload', credentials: 'same-origin' })
+                    .then(function (res) {
+                      return res && typeof res.text === 'function' ? res.text() : undefined;
+                    })
+                    .catch(function () {});
+                };
+                Promise.all([drainReload(src), drainReload('/')]).then(finishReload, finishReload);
+              } else {
+                finishReload();
+              }
+            },
+            true
+          );
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --boot-shell: #ededea;
+        --boot-surface: #f9f9f6;
+        --boot-border: rgba(0, 0, 0, 0.06);
+        --boot-pill: rgba(0, 0, 0, 0.06);
+        --rail-width: 52px;
+        --sidebar-width: 268px;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --boot-shell: #111111;
+        --boot-surface: #181818;
+        --boot-border: rgba(255, 255, 255, 0.07);
+        --boot-pill: rgba(255, 255, 255, 0.09);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --boot-shell: #111111;
+          --boot-surface: #181818;
+          --boot-border: rgba(255, 255, 255, 0.07);
+          --boot-pill: rgba(255, 255, 255, 0.09);
+        }
+      }
+      html,
+      body,
+      #root {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        width: 100%;
+        overflow: hidden;
+        background: var(--boot-shell);
+      }
+      .nara-boot-shell {
+        display: flex;
+        height: 100%;
+        height: 100dvh;
+        width: 100%;
+        background: var(--boot-shell);
+        box-sizing: border-box;
+      }
+      .nara-boot-rail {
+        width: var(--rail-width);
+        flex-shrink: 0;
+      }
+      .nara-boot-sidebar {
+        width: var(--sidebar-width);
+        flex-shrink: 0;
+        padding: 16px 14px;
+        box-sizing: border-box;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .nara-boot-bar {
+        height: 12px;
+        border-radius: 6px;
+        background: var(--boot-pill);
+      }
+      .nara-boot-main {
+        flex: 1;
+        min-width: 0;
+        margin: 8px 8px 8px 0;
+        border-radius: 14px;
+        background: var(--boot-surface);
+        border: 1px solid var(--boot-border);
+      }
+      @media (max-width: 767px) {
+        html,
+        body,
+        #root,
+        .nara-boot-shell {
+          background: var(--boot-surface);
+        }
+        .nara-boot-rail,
+        .nara-boot-sidebar {
+          display: none;
+        }
+        .nara-boot-main {
+          margin: 0;
+          border-radius: 0;
+          border: none;
+          background: var(--boot-surface);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="nara-boot-shell" aria-hidden="true">
+        <div class="nara-boot-rail"></div>
+        <div class="nara-boot-sidebar">
+          <div class="nara-boot-bar" style="width: 54%; height: 14px; margin-bottom: 6px"></div>
+          <div class="nara-boot-bar" style="width: 82%"></div>
+          <div class="nara-boot-bar" style="width: 68%"></div>
+          <div class="nara-boot-bar" style="width: 76%"></div>
+        </div>
+        <div class="nara-boot-main"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/shell.ts"></script>
+  </body>
+</html>
