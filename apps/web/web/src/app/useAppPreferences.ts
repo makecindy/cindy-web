@@ -459,6 +459,10 @@ export function useAppPreferences({
     [isMobile, rightSidebarWidth],
   );
 
+  const cancelRightSidebarResize = useCallback(() => {
+    rightSidebarDragRef.current?.cancel();
+  }, []);
+
   const resetRightSidebarWidth = useCallback(() => {
     setRightSidebarWidth(RIGHT_SIDEBAR_DEFAULT_WIDTH);
     saveRightSidebarWidth(RIGHT_SIDEBAR_DEFAULT_WIDTH);
@@ -669,6 +673,7 @@ export function useAppPreferences({
     rightSidebarWidth,
     resizingRightSidebar,
     startRightSidebarResize,
+    cancelRightSidebarResize,
     resetRightSidebarWidth,
     handleRightSidebarResizerKeyDown,
     handleShellTouchStart,

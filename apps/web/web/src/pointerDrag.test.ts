@@ -233,4 +233,31 @@ describe('sidebar resize pointer drag lifecycle', () => {
     expect(removeDoc).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
     expect(localStorage.getItem(RIGHT_SIDEBAR_WIDTH_STORAGE_KEY)).toBeNull();
   });
+
+  it('cancels a delegated right-sidebar drag when cancelRightSidebarResize is called', () => {
+    const setCapture = vi.fn();
+    const releaseCapture = vi.fn();
+    const down = pointerEvent({
+      button: 0,
+      pointerId: 12,
+      clientX: 600,
+      setPointerCapture: setCapture,
+      releasePointerCapture: releaseCapture,
+    });
+
+    act(() => latest!.startRightSidebarResize(down));
+    act(() => send('pointermove', 12, { clientX: 540, buttons: 1 }));
+    expect(latest!.rightSidebarWidth).toBe(RIGHT_SIDEBAR_DEFAULT_WIDTH + 60);
+
+    act(() => latest!.cancelRightSidebarResize());
+    expect(latest!.resizingRightSidebar).toBe(false);
+    expect(latest!.rightSidebarWidth).toBe(RIGHT_SIDEBAR_DEFAULT_WIDTH);
+    expect(releaseCapture).toHaveBeenCalledWith(12);
+
+    // Subsequent pointermove/pointerup after cancel do nothing and never persist.
+    act(() => send('pointermove', 12, { clientX: 500, buttons: 1 }));
+    act(() => send('pointerup', 12, { clientX: 500 }));
+    expect(latest!.rightSidebarWidth).toBe(RIGHT_SIDEBAR_DEFAULT_WIDTH);
+    expect(localStorage.getItem(RIGHT_SIDEBAR_WIDTH_STORAGE_KEY)).toBeNull();
+  });
 });

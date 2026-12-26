@@ -1816,9 +1816,12 @@ export function ThreadView({
   }, []);
 
   const localRightDragRef = useRef<{ cancel: () => void; rollbackWidth: number } | null>(null);
+  const cancelRightResizeRef = useRef(rightSidebar?.cancelResize);
+  cancelRightResizeRef.current = rightSidebar?.cancelResize;
   useEffect(
     () => () => {
       localRightDragRef.current?.cancel();
+      cancelRightResizeRef.current?.();
     },
     [],
   );

@@ -42,6 +42,7 @@ export interface ThreadRightSidebarController {
   width: number;
   resizing: boolean;
   startResize: (e: ReactPointerEvent<HTMLDivElement>, maxWidth?: number) => void;
+  cancelResize?: () => void;
   resetWidth: () => void;
   handleResizerKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>, maxWidth?: number) => void;
   shortcutLabel?: string;
