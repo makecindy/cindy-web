@@ -43,6 +43,7 @@ import {
   resolveStableAssistantKeys,
 } from './stableAssistantKeys';
 import { useUnseenMessages } from '../../threadNav/unseenMessages';
+import { TranscriptScrollAnchor } from '../../transcriptScrollAnchor';
 import { TranscriptItemRow } from './TranscriptItemRow';
 import type { OutboxActions } from './useThreadOutbox';
 import type { useQueuedItemEditor } from './useQueuedItemEditor';
@@ -286,13 +287,17 @@ export function ThreadTranscriptPane({
   } = helpers;
   const {
     autoBackfillPaused,
+    contentRef,
     handleReplyResized: onReplyResized,
+    handleBeforeTranscriptCommit,
+    handleAfterTranscriptCommit,
     scrollRef,
     showScrollToBottom,
     scrollToBottom: onScrollToBottom,
     triggerManualLoadOlder: onTriggerManualLoadOlder,
     handleTranscriptScroll: onScroll,
     handleTranscriptWheel: onWheel,
+    handleTranscriptClickCapture: onClickCapture,
     handleTranscriptTouchStart: onTouchStart,
     handleTranscriptTouchMove: onTouchMove,
     handleTranscriptTouchEnd: onTouchEnd,
@@ -586,6 +591,7 @@ export function ThreadTranscriptPane({
         className="nara-thread-scroll"
         onScroll={onScroll}
         onWheel={onWheel}
+        onClickCapture={onClickCapture}
         onTouchStart={onTouchStart}
         onTouchMove={onTouchMove}
         onTouchEnd={onTouchEnd}
@@ -596,7 +602,11 @@ export function ThreadTranscriptPane({
             <MarkdownResizedContext.Provider value={onReplyResized}>
               <RouteDeviceNameContext.Provider value={routeDeviceName}>
               <RouteProviderNameContext.Provider value={routeProviderName}>
-              <div className="nara-thread-column">
+              <div ref={contentRef} className="nara-thread-column">
+                <TranscriptScrollAnchor
+                  onBeforeUpdate={handleBeforeTranscriptCommit}
+                  onAfterUpdate={handleAfterTranscriptCommit}
+                >
                 {hasMoreOlder &&
                   !loadingOlder &&
                   !loadingMessages &&
@@ -685,6 +695,7 @@ export function ThreadTranscriptPane({
                     </div>
                   )
                 )}
+                </TranscriptScrollAnchor>
               </div>
               </RouteProviderNameContext.Provider>
               </RouteDeviceNameContext.Provider>

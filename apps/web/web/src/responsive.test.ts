@@ -186,6 +186,40 @@ describe('responsive helpers', () => {
       }),
     ).toEqual({ nearBottom: true, scrolledUp: false, atBottom: false, upwardTravelPx: 0 });
 
+    // Gentle 2-3px upward step from the bottom detaches immediately even within 4px of bottom
+    expect(
+      resolveNextNearBottom({
+        prevNearBottom: true,
+        prevScrollTop: 1200,
+        scrollTop: 1197,
+        clientHeight: 800,
+        scrollHeight: 2000,
+      }),
+    ).toEqual({ nearBottom: false, scrolledUp: true, atBottom: false, upwardTravelPx: 3 });
+
+    // Layout shrink / viewport growth clamping scrollTop to maxScrollTop while detached must
+    // NOT silently re-engage follow-bottom (user never scrolled downward)
+    expect(
+      resolveNextNearBottom({
+        prevNearBottom: false,
+        prevScrollTop: 1120,
+        scrollTop: 1050,
+        clientHeight: 800,
+        scrollHeight: 1850,
+      }),
+    ).toEqual({ nearBottom: false, scrolledUp: false, atBottom: true, upwardTravelPx: 0 });
+
+    // Gentle 1px downward scroll that lands at the bottom DOES re-engage follow-bottom
+    expect(
+      resolveNextNearBottom({
+        prevNearBottom: false,
+        prevScrollTop: 1199,
+        scrollTop: 1200,
+        clientHeight: 800,
+        scrollHeight: 2000,
+      }),
+    ).toEqual({ nearBottom: true, scrolledUp: false, atBottom: true, upwardTravelPx: 0 });
+
     // Non-overflowing container stays pinned
     expect(
       resolveNextNearBottom({

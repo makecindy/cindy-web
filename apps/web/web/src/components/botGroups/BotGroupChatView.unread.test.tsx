@@ -263,11 +263,17 @@ describe('opening a group with unread messages', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
     ) {
-      const height = this.matches('.nara-bg-column') ? contentHeight() : 0;
       const isBlock = blocks().includes(this as HTMLElement);
+      const height = this.matches('.nara-bg-column')
+        ? contentHeight()
+        : this.matches('.nara-bg-scroll')
+          ? VIEW
+          : isBlock
+            ? heightOf(this as HTMLElement)
+            : 0;
       const top = isBlock ? topOf(this) - scroller().scrollTop : 0;
       const bottom = isBlock
-        ? top + heightOf(this as HTMLElement)
+        ? top + height
         : this.matches('.nara-bg-scroll')
           ? VIEW
           : top + height;
@@ -445,9 +451,12 @@ describe('opening a group with unread messages', () => {
     resize();
     expect(scroller().scrollTop).toBe(250 + 10 * ROW - CONTEXT);
     scrollBy(1_500);
+    const readingRow = container.querySelector<HTMLElement>('[data-bot-group-msg-id="m14"]')!;
+    const readingTopBefore = readingRow.getBoundingClientRect().top;
     extraAbove = 300;
     resize();
-    expect(scroller().scrollTop).toBe(1_500);
+    expect(scroller().scrollTop).toBe(1_550);
+    expect(readingRow.getBoundingClientRect().top).toBe(readingTopBefore);
     expect(reads).toEqual([]);
   });
 
@@ -921,5 +930,66 @@ describe('opening a group with unread messages', () => {
     const scrollToSpy = vi.spyOn(Element.prototype, 'scrollTo');
     resize();
     expect(scrollToSpy).toHaveBeenCalledWith({ top: contentHeight(), behavior: 'auto' });
+  });
+
+  it('disengages immediately on a small upward scroll and keeps the reading anchor stable when content changes above', async () => {
+    served.g1 = unreadGroup({
+      messages: range(1, 20),
+      readSequence: '20',
+      serverUnread: { count: 0, mentioned: false },
+    });
+    render();
+    await settle();
+    resize();
+    const bottomTop = maxTop();
+    expect(scroller().scrollTop).toBe(bottomTop);
+
+    // Small upward scroll (40px, still within NEAR_BOTTOM_PX=72) must detach immediately!
+    scrollBy(bottomTop - 40);
+    await settle(50);
+    expect(jumpPill()).not.toBeNull();
+
+    // New message / tail growth must NOT yank the reader back to the bottom.
+    extraTail = 180;
+    resize();
+    await settle(50);
+    expect(scroller().scrollTop).toBe(bottomTop - 40);
+    expect(jumpPill()).not.toBeNull();
+
+    // Content above the viewport growing by +120px must shift scrollTop by +120px to keep the visible row anchored.
+    const visibleRow = container.querySelector<HTMLElement>('[data-bot-group-msg-id="m17"]')!;
+    const topBefore = visibleRow.getBoundingClientRect().top;
+    extraAbove = 120;
+    resize();
+    await settle(50);
+    expect(visibleRow.getBoundingClientRect().top).toBe(topBefore);
+  });
+
+  it('reports read when clicking jump-to-latest after tail shrink clamped scrollTop to max', async () => {
+    served.g1 = unreadGroup({ messages: range(1, 20), readSequence: '10', serverUnread: { count: 10, mentioned: false } });
+    extraTail = 300;
+    render();
+    await settle();
+    resize();
+    // Scroll down near the end (still detached, 80px above maxTop)
+    scrollBy(maxTop() - 80);
+    await settle(50);
+    expect(reads).toEqual([]);
+    expect(jumpPill()).not.toBeNull();
+
+    // Tail shrinks by 300px -> browser clamps scrollTop to new maxTop, pill stays visible
+    extraTail = 0;
+    resize();
+    await settle(50);
+    expect(scroller().scrollTop).toBe(maxTop());
+    expect(jumpPill()).not.toBeNull();
+
+    // Clicking the jump pill at the already-clamped bottom must dismiss it and report read
+    await act(async () => {
+      jumpPill()!.click();
+    });
+    await settle(50);
+    expect(jumpPill()).toBeNull();
+    expect(reads).toEqual([{ messageId: 'm20' }]);
   });
 });
