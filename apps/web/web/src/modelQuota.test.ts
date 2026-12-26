@@ -365,6 +365,17 @@ describe('modelQuota', () => {
     expect(modelQuota(accounts, opus, NOW + 11 * MIN)).toMatchObject({ remaining: 70 });
   });
 
+  it('waits only for the cooldown when less than one percent is left', () => {
+    const accounts = pooled(claude, [
+      {
+        ...claudeMember('work', { sevenDay: { utilization: 99.6, resetsAt: sec(NOW + 3 * DAY) } }),
+        coolingScopes: { 'claude:sonnet': NOW + 5 * MIN },
+      },
+    ]);
+
+    expect(modelQuota(accounts, sonnet, NOW)).toMatchObject({ remaining: 0, resetsAtMs: NOW + 5 * MIN });
+  });
+
   it('treats the plan as spent with no known reset while on overage without a claim', () => {
     const accounts = pooled(claude, [
       claudeMember('work', { sevenDay: { utilization: 70, resetsAt: sec(NOW + 3 * DAY) }, usingOverage: true }),
@@ -408,6 +419,7 @@ describe('modelQuota', () => {
       modelQuota(pooled(claude, members), sonnet, NOW)!.remaining;
     expect(formatRemainingPercent(left(sliver('a', 99.6), sliver('b', 99.7)), 'en')).toBe('<1%');
     expect(formatRemainingPercent(left(sliver('a', 99), sliver('b', 100), sliver('c', 100)), 'en')).toBe('<1%');
+    expect(formatRemainingPercent(left(sliver('a', 99.4), sliver('b', 99.4)), 'en')).toBe('<1%');
     expect(left(sliver('a', 100), sliver('b', 100))).toBe(0);
     expect(left(sliver('a', 40), sliver('b', 60))).toBe(50);
   });

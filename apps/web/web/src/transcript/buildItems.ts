@@ -1195,6 +1195,8 @@ function recordReplyMediaForDetails(items: readonly TranscriptItem[]): boolean {
       for (const activity of deferred) {
         activity.replyMediaUrls = [...new Set([...(activity.replyMediaUrls ?? []), ...urls])];
         const media = activity.media?.filter((entry) => !entry.fromSummary || !urls.has(entry.url));
+        if (media?.length === activity.media?.length) continue;
+        item.carriesToolMedia = true;
         if (media?.length) activity.media = media;
         else delete activity.media;
       }

@@ -183,7 +183,7 @@ function memberResetMs(member: WeightedQuotaMemberResult): number | null {
 }
 
 function coolingResetMs(member: WeightedQuotaMemberResult, cooling: number): number | null {
-  if (member.usableNowPercent > 0) return cooling;
+  if (memberRemaining(member) > 0) return cooling;
   const spentReset = memberResetMs(member);
   return spentReset === null ? null : Math.max(cooling, spentReset);
 }

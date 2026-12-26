@@ -962,7 +962,8 @@ export function remainingPercent(window: UsageWindow): number {
 const SLIVER_PERCENT = 0.5;
 
 export function pooledPercent(rounded: number, members: readonly (number | null)[]): number {
-  return rounded <= 0 && members.some((left) => left !== null && left > 0) ? SLIVER_PERCENT : rounded;
+  const most = Math.max(0, ...members.map((left) => left ?? 0));
+  return most > 0 && (rounded <= 0 || most < 1) ? SLIVER_PERCENT : rounded;
 }
 
 export function isAntigravityAccount(
