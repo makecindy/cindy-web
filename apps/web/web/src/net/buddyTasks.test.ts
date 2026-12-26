@@ -985,7 +985,7 @@ describe('createBuddyOwnerResolver', () => {
     expect(createBuddyOwnerResolver([]).resolveBuddy(plain)).toBeNull();
   });
 
-  it('keeps a task in place and running while an automatic run works in the background', () => {
+  it('moves a buddy task into running while an automatic run works and restores its place when idle or offline', () => {
     const created = { createdBySession: { sessionId: 's-clara-main', botId: 'bot-clara' } };
     const HOUR = 3_600_000;
     const older = makeThread({ ...created, updatedAt: NOW - 3 * HOUR });
@@ -994,16 +994,18 @@ describe('createBuddyOwnerResolver', () => {
     const rows = (thread: UnifiedThread) =>
       buildDispatchedTasksByBuddy([makeBuddy()], [thread, newer], NOW)
         .get('dev-a::bot-clara')
-        ?.map((item) => [item.thread.sessionId, item.isRunning]);
-    expect(rows(older)).toEqual([['s-task-2', false], ['s-task-1', false]]);
-    expect(rows({ ...running, autoRunStartedAtMs: NOW - 60_000 })).toEqual([
-      ['s-task-2', false],
-      ['s-task-1', true],
+        ?.map((item) => [item.thread.sessionId, item.status, item.isRunning]);
+    expect(rows(older)).toEqual([
+      ['s-task-2', 'pending', false],
+      ['s-task-1', 'pending', false],
     ]);
-    expect(rows(running)).toEqual([['s-task-1', true], ['s-task-2', false]]);
-    expect(rows({ ...running, executorOnline: false, autoRunStartedAtMs: NOW - 60_000 })).toEqual([
-      ['s-task-2', false],
-      ['s-task-1', false],
+    expect(rows(running)).toEqual([
+      ['s-task-1', 'running', true],
+      ['s-task-2', 'pending', false],
+    ]);
+    expect(rows({ ...running, executorOnline: false })).toEqual([
+      ['s-task-2', 'pending', false],
+      ['s-task-1', 'pending', false],
     ]);
   });
 

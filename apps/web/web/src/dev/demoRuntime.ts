@@ -1277,7 +1277,6 @@ function createDemoController(
     rec.thread.updatedAt = now;
     rec.thread.running = true;
     delete rec.thread.runningActivityAt;
-    delete rec.thread.autoRunStartedAtMs;
     rec.thread.unreadAttention = false;
     rec.thread.activityCompletionToken = null;
     rec.thread.needsYou = rec.thread.pendingInteractionCount > 0;
@@ -1787,10 +1786,9 @@ function createDemoController(
                   ? 'completed'
                   : 'idle',
             activityAttention: Boolean(rec.thread.unreadAttention || rec.thread.needsYou),
-            ...(rec.thread.running && rec.thread.autoRunStartedAtMs !== undefined
+            ...(rec.thread.running && rec.thread.runningActivityAt !== undefined
               ? {
                   activityLastActivityAtMs: rec.thread.runningActivityAt,
-                  activityAutoRunStartedAtMs: rec.thread.autoRunStartedAtMs,
                 }
               : {}),
             ...(rec.thread.unreadAttention && rec.thread.activityCompletionToken

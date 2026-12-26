@@ -8,7 +8,7 @@ import {
 import { teammateFolderName, teammateFolderOfProjectPath } from '@cindy/maker-shared/teammate-project';
 import { sessionProjectDirectory } from '@cindy/maker-shared/worktree-paths';
 import { projectSidebarThreadsWithOrca } from '../orca';
-import { getThreadRecencyTimestamp, isThreadAutoRunInBackground } from '../threadFilters';
+import { getThreadRecencyTimestamp } from '../threadFilters';
 import { makeThreadKey } from '../threadKey';
 import type { BuddyProfile, UnifiedThread } from '../types';
 import { isTeammateTaskRole } from './threadAggregator/normalize';
@@ -114,9 +114,6 @@ function toPartnerTaskInput(thread: UnifiedThread): PartnerTaskInput<BuddyTaskSe
       hasPendingInteraction,
       hasError,
       isRunning,
-      ...(isRunning && thread.autoRunStartedAtMs !== undefined
-        ? { autoRunStartedAtMs: thread.autoRunStartedAtMs }
-        : {}),
       hasUnreadCompletion,
     },
     activityAtMs: getThreadRecencyTimestamp(thread),
@@ -302,9 +299,7 @@ export function buildDispatchedTasksByBuddy(
         thread: item.session.thread,
         status: item.status,
         unreadDone: item.unreadDone,
-        isRunning:
-          item.isRunning ||
-          (item.status === 'pending' && isThreadAutoRunInBackground(item.session.thread)),
+        isRunning: item.isRunning,
         activityAtMs: item.activityAtMs,
       })),
     );

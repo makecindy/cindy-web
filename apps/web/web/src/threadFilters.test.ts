@@ -790,7 +790,7 @@ describe('groupThreadsByProject with a hand-set project order', () => {
   });
 });
 
-describe('automatic runs in the background', () => {
+describe('running automatic tasks', () => {
   const autoRun = makeThread({
     id: 'dev-a::auto',
     title: 'Auto',
@@ -799,7 +799,6 @@ describe('automatic runs in the background', () => {
     updatedAt: NOW - 80 * HOUR,
     running: true,
     runningActivityAt: NOW - 1_000,
-    autoRunStartedAtMs: NOW - 60_000,
   });
   const recent = makeThread({
     id: 'dev-a::recent',
@@ -817,34 +816,22 @@ describe('automatic runs in the background', () => {
       now: NOW,
     }).map((t) => t.id);
 
-  it('keeps the row, its age and its project group in place while still listing it as running', () => {
-    expect(getThreadRecencyTimestamp(autoRun)).toBe(getThreadRecencyTimestamp(idle));
-    expect(list(autoRun)).toEqual(list(idle));
-    expect(groupThreadsByProject([autoRun, recent]).map((g) => g.label)).toEqual(['recent', 'auto']);
+  it('floats a running task to the top while active and returns it to its persisted place when idle', () => {
+    expect(getThreadRecencyTimestamp(autoRun)).toBe(NOW - 1_000);
+    expect(list(autoRun)).toEqual(['dev-a::auto', 'dev-a::recent']);
+    expect(list(idle)).toEqual(['dev-a::recent', 'dev-a::auto']);
+    expect(groupThreadsByProject([autoRun, recent]).map((g) => g.label)).toEqual(['auto', 'recent']);
+    expect(groupThreadsByProject([idle, recent]).map((g) => g.label)).toEqual(['recent', 'auto']);
     expect(list(autoRun, 'running')).toEqual(['dev-a::auto']);
     expect(buildHomeDesk([autoRun, recent]).running).toEqual([autoRun]);
   });
 
-  it('keeps a running task inside a time range without moving it up', () => {
-    expect(list(autoRun, 'all', '6h')).toEqual(['dev-a::recent', 'dev-a::auto']);
+  it('includes a running task inside a time range via runningActivityAt and drops it once idle', () => {
+    expect(list(autoRun, 'all', '6h')).toEqual(['dev-a::auto', 'dev-a::recent']);
     expect(list(autoRun, 'running', '6h')).toEqual(['dev-a::auto']);
     expect(list(idle, 'all', '6h')).toEqual(['dev-a::recent']);
-    expect(list({ ...autoRun, runningActivityAt: undefined }, 'running', '6h')).toEqual(['dev-a::auto']);
+    expect(list({ ...autoRun, runningActivityAt: undefined }, 'running', '6h')).toEqual([]);
     expect(getThreadLatestActivityAt(autoRun)).toBe(NOW - 1_000);
-  });
-
-  it('floats user turns, older hosts, runs right after a delivery, and follow-ups sent during the run', () => {
-    const floated = ['dev-a::auto', 'dev-a::recent'];
-    expect(list({ ...autoRun, autoRunStartedAtMs: undefined })).toEqual(floated);
-    expect(list({ ...autoRun, userSendAt: new Date(NOW - 30_000).toISOString() })).toEqual(floated);
-    expect(list({ ...autoRun, updatedAt: NOW - 30_000 })).toEqual(floated);
-    const minute = 60_000;
-    const delivered = NOW - 2 * HOUR;
-    expect(list({ ...autoRun, updatedAt: delivered, autoRunStartedAtMs: delivered + 11 * minute })).toEqual(floated);
-    expect(list({ ...autoRun, updatedAt: delivered, autoRunStartedAtMs: delivered + 11 * minute + 1 })).toEqual([
-      'dev-a::recent',
-      'dev-a::auto',
-    ]);
   });
 
   it('keeps an Orca lead up while it or one of its workers runs', () => {

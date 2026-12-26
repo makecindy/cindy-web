@@ -1,5 +1,4 @@
 import { normalizeTaskTags } from '@cindy/maker-shared';
-import { parseAutoRunStartedAt } from '@cindy/maker-shared/live-task-priority';
 import { parsePluginSessionSource } from '@cindy/maker-shared/mcp-apps';
 import {
   reconcileLegacySessionErrorDeadline,
@@ -178,8 +177,6 @@ export function indexActiveSessions(rawActive: unknown): Map<string, ActiveSessi
       typeof row.activityStartedAtMs === 'number' && Number.isFinite(row.activityStartedAtMs)
         ? row.activityStartedAtMs
         : undefined;
-    const autoRunStartedAtMs =
-      phase === 'running' ? parseAutoRunStartedAt(row.activityAutoRunStartedAtMs) : undefined;
     const pendingCount = hasExplicitPendingCount
       ? Math.max(row.pendingInteractionCount as number, 1)
       : needsInteraction
@@ -226,7 +223,6 @@ export function indexActiveSessions(rawActive: unknown): Map<string, ActiveSessi
       isOrdinaryErrorAttention,
       ...(activityLastActivityAtMs !== undefined ? { activityLastActivityAtMs } : {}),
       ...(activityStartedAtMs !== undefined ? { activityStartedAtMs } : {}),
-      ...(autoRunStartedAtMs !== undefined ? { autoRunStartedAtMs } : {}),
     });
   }
   return activeBySession;
@@ -618,12 +614,6 @@ function buildUnifiedThread(
         : inFlightRunningAt
       : baseRunningAt
     : undefined;
-  const autoRunStartedAtMs = !runningRecencyAllowed
-    ? undefined
-    : hasNewerRunning
-      ? inFlight.autoRunStartedAtMs
-      : (activeMeta?.autoRunStartedAtMs ??
-        (prev?.running && !clearedRunningMidFlight ? prev.autoRunStartedAtMs : undefined));
 
   const modelGroupRouteName = asTrimmedStringOrNull(row.modelGroupRouteName);
   let effectiveCompletionToken =
@@ -758,7 +748,6 @@ function buildUnifiedThread(
     createdAt,
     updatedAt,
     ...(runningActivityAt !== undefined ? { runningActivityAt } : {}),
-    ...(autoRunStartedAtMs !== undefined ? { autoRunStartedAtMs } : {}),
   };
   return {
     thread,

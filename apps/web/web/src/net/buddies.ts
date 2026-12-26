@@ -9,7 +9,6 @@ import {
 import {
   compareThreadsByRecency,
   getThreadRecencyTimestamp,
-  isThreadAutoRunInBackground,
 } from '../threadFilters';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
 import type { BuddyProfile, BuddyReadMark, RunnerDevice, UnifiedThread } from '../types';
@@ -586,7 +585,7 @@ export function pickDefaultBuddy(
 function toPartnerActiveTaskSortItem(thread: UnifiedThread) {
   const status: PartnerTaskStatus = thread.needsYou
     ? 'awaiting'
-    : thread.running && !isThreadAutoRunInBackground(thread)
+    : thread.running
       ? 'running'
       : null;
   return {

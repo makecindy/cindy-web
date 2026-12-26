@@ -1242,14 +1242,13 @@ describe('app badge and Orca Workers', () => {
     expect(count()).toBe(0);
   });
 
-  it('clears stale running plugin page phase and autoRunStartedAtMs across offline and online transitions', () => {
+  it('clears stale running plugin page phase across offline and online transitions', () => {
     start([
       makeThread('page', {
         source: 'plugin-page',
         executorOnline: false,
         running: false,
         pluginPageActivityPhase: 'running',
-        autoRunStartedAtMs: 1_000,
       }),
       makeThread('waiting', {
         source: 'plugin-page',
@@ -1266,7 +1265,6 @@ describe('app badge and Orca Workers', () => {
       }),
     );
     expect(threadsRef.current[0]?.pluginPageActivityPhase).toBeUndefined();
-    expect(threadsRef.current[0]?.autoRunStartedAtMs).toBeUndefined();
     expect(threadsRef.current[1]?.pluginPageActivityPhase).toBe('needs-interaction');
 
     threadsRef.current = [
@@ -1275,7 +1273,6 @@ describe('app badge and Orca Workers', () => {
         executorOnline: false,
         running: false,
         pluginPageActivityPhase: 'running',
-        autoRunStartedAtMs: 2_000,
       }),
       makeThread('waiting', {
         source: 'plugin-page',
@@ -1292,7 +1289,6 @@ describe('app badge and Orca Workers', () => {
     );
     expect(threadsRef.current[0]).toMatchObject({ executorOnline: true, running: false });
     expect(threadsRef.current[0]?.pluginPageActivityPhase).toBeUndefined();
-    expect(threadsRef.current[0]?.autoRunStartedAtMs).toBeUndefined();
     expect(threadsRef.current[1]?.pluginPageActivityPhase).toBe('needs-interaction');
 
     threadsRef.current = [
@@ -1301,7 +1297,6 @@ describe('app badge and Orca Workers', () => {
         executorOnline: false,
         running: false,
         pluginPageActivityPhase: 'running',
-        autoRunStartedAtMs: 3_000,
       }),
     ];
     act(() =>
@@ -1315,7 +1310,6 @@ describe('app badge and Orca Workers', () => {
       }),
     );
     expect(threadsRef.current[0]?.pluginPageActivityPhase).toBeUndefined();
-    expect(threadsRef.current[0]?.autoRunStartedAtMs).toBeUndefined();
 
     threadsRef.current = [
       makeThread('page', {
@@ -1323,7 +1317,6 @@ describe('app badge and Orca Workers', () => {
         executorOnline: false,
         running: false,
         pluginPageActivityPhase: 'running',
-        autoRunStartedAtMs: 4_000,
       }),
     ];
     act(() =>
@@ -1338,7 +1331,6 @@ describe('app badge and Orca Workers', () => {
     );
     expect(threadsRef.current[0]).toMatchObject({ executorOnline: true, running: false });
     expect(threadsRef.current[0]?.pluginPageActivityPhase).toBeUndefined();
-    expect(threadsRef.current[0]?.autoRunStartedAtMs).toBeUndefined();
   });
 
   it('forgets per-thread and per-device session state on delete, runner removal, and auth reset', () => {

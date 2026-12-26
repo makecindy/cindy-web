@@ -110,7 +110,6 @@ interface SessionActivityThreadUpdate {
   running: boolean;
   classified: SessionActivityPush['classified'];
   lastActivityAtMs: number | undefined;
-  autoRunStartedAtMs: number | undefined;
   listNeedsAttention: boolean;
   effectiveAttention: boolean | undefined;
   completionToken: string | undefined;
@@ -132,8 +131,6 @@ function computeNextActivityThread(
     nextRunning,
     u.lastActivityAtMs,
   );
-  const nextAutoRunStartedAtMs =
-    nextRunning && t.status !== 'archived' ? u.autoRunStartedAtMs : undefined;
   const nextNeedsYou = u.listNeedsAttention
     ? true
     : u.effectiveAttention === false || u.clearsPhase
@@ -177,7 +174,6 @@ function computeNextActivityThread(
   if (
     t.running === nextRunning &&
     t.runningActivityAt === nextRunningActivityAt &&
-    t.autoRunStartedAtMs === nextAutoRunStartedAtMs &&
     t.needsYou === nextNeedsYou &&
     Boolean(t.hasError) === nextHasError &&
     Boolean(t.unreadAttention) === Boolean(resolvedUnreadAttention) &&
@@ -187,15 +183,12 @@ function computeNextActivityThread(
   ) {
     return t;
   }
-  const { runningActivityAt: _runningActivityAt, autoRunStartedAtMs: _autoRunStartedAtMs, hasError: _hasError, ...rest } = t;
+  const { runningActivityAt: _runningActivityAt, hasError: _hasError, ...rest } = t;
   return {
     ...rest,
     running: nextRunning,
     ...(nextRunningActivityAt !== undefined
       ? { runningActivityAt: nextRunningActivityAt }
-      : {}),
-    ...(nextAutoRunStartedAtMs !== undefined
-      ? { autoRunStartedAtMs: nextAutoRunStartedAtMs }
       : {}),
     needsYou: nextNeedsYou,
     ...(nextHasError ? { hasError: true } : {}),
@@ -372,14 +365,12 @@ function clearThreadRunningForOffline(t: UnifiedThread): UnifiedThread {
     !t.executorOnline &&
     !t.running &&
     t.runningActivityAt === undefined &&
-    t.autoRunStartedAtMs === undefined &&
     t.pluginPageActivityPhase !== 'running'
   ) {
     return t;
   }
   const {
     runningActivityAt: _runningActivityAt,
-    autoRunStartedAtMs: _autoRunStartedAtMs,
     ...rest
   } = withoutRunningPluginPagePhase(t);
   return { ...rest, executorOnline: false, running: false };
@@ -389,7 +380,6 @@ function markThreadOnlineIdle(t: UnifiedThread): UnifiedThread {
   if (t.executorOnline) return t;
   const {
     runningActivityAt: _runningActivityAt,
-    autoRunStartedAtMs: _autoRunStartedAtMs,
     ...rest
   } = withoutRunningPluginPagePhase(t);
   return { ...rest, executorOnline: true, running: false };
@@ -1022,7 +1012,6 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
           running,
           classified,
           lastActivityAtMs: item.lastActivityAtMs,
-          autoRunStartedAtMs: item.autoRunStartedAtMs,
           listNeedsAttention,
           effectiveAttention,
           completionToken,

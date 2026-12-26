@@ -1,4 +1,4 @@
-import { isAutoRunInBackground, taskSnoozeUntil } from '@cindy/maker-shared/live-task-priority';
+import { taskSnoozeUntil } from '@cindy/maker-shared/live-task-priority';
 import { foldProjectOrderKey, hostLocalProjectKeysOnly } from '@cindy/maker-shared/project-order-sync';
 import { matchesSearchText, normalizeSearchText } from '@cindy/maker-shared/search-text';
 import { collapseWorktreeDir } from './net/projectNaming';
@@ -478,34 +478,14 @@ function getOwnRunningActivityAt(thread: UnifiedThread): number {
     : 0;
 }
 
-export function isThreadAutoRunInBackground(thread: UnifiedThread): boolean {
-  if (!thread.executorOnline || !thread.running || thread.autoRunStartedAtMs === undefined) return false;
-  const settledAt = thread.updatedAt || thread.createdAt;
-  return isAutoRunInBackground(
-    {
-      lastActivityAt: settledAt > 0 ? new Date(settledAt).toISOString() : null,
-      userSendAt: thread.userSendAt,
-      orcaRole: thread.orcaRole,
-    },
-    thread.autoRunStartedAtMs,
-  );
-}
-
 export function getThreadLatestActivityAt(thread: UnifiedThread): number {
-  const autoRunStartedAt = isThreadAutoRunInBackground(thread) ? (thread.autoRunStartedAtMs ?? 0) : 0;
-  return Math.max(
-    getThreadRecencyTimestamp(thread),
-    getOwnRunningActivityAt(thread),
-    autoRunStartedAt,
-  );
+  return getThreadRecencyTimestamp(thread);
 }
 
 export function getThreadRecencyTimestamp(thread: UnifiedThread): number {
   const persisted = thread.updatedAt || thread.createdAt || 0;
   if (thread.status === 'archived') return persisted;
-  let latest = isThreadAutoRunInBackground(thread)
-    ? persisted
-    : Math.max(persisted, getOwnRunningActivityAt(thread));
+  let latest = Math.max(persisted, getOwnRunningActivityAt(thread));
   if (thread.orcaWorkers && thread.orcaWorkers.length > 0) {
     for (const worker of thread.orcaWorkers) {
       const workerRunningAt = getOwnRunningActivityAt(worker);
