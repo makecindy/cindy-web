@@ -644,43 +644,34 @@ describe('groupThreadsByProject with a hand-set project order', () => {
     ).toEqual(['dev-a::s-2', 'dev-a::s-3']);
   });
 
-  it('includes runningActivityAt for active running threads across 6h, 12h, 24h, and 72h boundaries while ignoring non-running or archived threads', () => {
+  it('orders threads and applies 6h/12h/24h/72h boundaries strictly by persisted activity timestamps regardless of running state', () => {
     const longRunning = inProject('dev-a::long-run', '/w/long', NOW - 10 * HOUR, {
       running: true,
-      runningActivityAt: NOW - 60_000,
     });
     const newerIdle = inProject('dev-a::idle-recent', '/w/recent', NOW - 5 * 60_000, {
       running: false,
     });
     const staleRunning = inProject('dev-a::stale-run', '/w/stale', NOW - 80 * HOUR, {
       running: true,
-      runningActivityAt: NOW - 20 * HOUR,
     });
-    const idleWithStaleField = inProject('dev-a::idle-old', '/w/old', NOW - 10 * HOUR, {
+    const idleOld = inProject('dev-a::idle-old', '/w/old', NOW - 10 * HOUR, {
       running: false,
-      runningActivityAt: NOW - 1_000,
     });
-    const archivedWithField = inProject('dev-a::arch', '/w/arch', NOW - 10 * HOUR, {
+    const archivedOld = inProject('dev-a::arch', '/w/arch', NOW - 10 * HOUR, {
       status: 'archived',
       running: true,
-      runningActivityAt: NOW - 1_000,
     });
 
-    expect(getThreadRecencyTimestamp(longRunning)).toBe(NOW - 60_000);
-    expect(getThreadRecencyTimestamp(idleWithStaleField)).toBe(NOW - 10 * HOUR);
-    expect(getThreadRecencyTimestamp(archivedWithField)).toBe(NOW - 10 * HOUR);
+    expect(getThreadRecencyTimestamp(longRunning)).toBe(NOW - 10 * HOUR);
+    expect(getThreadRecencyTimestamp(idleOld)).toBe(NOW - 10 * HOUR);
+    expect(getThreadRecencyTimestamp(archivedOld)).toBe(NOW - 10 * HOUR);
     expect(
       getThreadRecencyTimestamp(
-        makeThread({ id: 'dev-a::older-progress', title: 'Older', running: true, updatedAt: NOW - 1_000, runningActivityAt: NOW - 10_000 }),
-      ),
-    ).toBe(NOW - 1_000);
-    expect(
-      getThreadRecencyTimestamp(
-        makeThread({ id: 'dev-a::bad-progress', title: 'Bad', running: true, updatedAt: NOW - 2_000, runningActivityAt: Number.NaN }),
+        makeThread({ id: 'dev-a::fallback-created', title: 'Created Only', updatedAt: 0, createdAt: NOW - 2_000 }),
       ),
     ).toBe(NOW - 2_000);
 
-    const pool = [newerIdle, longRunning, staleRunning, idleWithStaleField, archivedWithField];
+    const pool = [newerIdle, longRunning, staleRunning, idleOld, archivedOld];
     expect(
       filterThreads(pool, {
         statusFilter: 'all',
@@ -688,7 +679,7 @@ describe('groupThreadsByProject with a hand-set project order', () => {
         searchQuery: '',
         now: NOW,
       }).map((t) => t.id),
-    ).toEqual(['dev-a::long-run', 'dev-a::idle-recent']);
+    ).toEqual(['dev-a::idle-recent']);
 
     expect(
       filterThreads(pool, {
@@ -697,11 +688,11 @@ describe('groupThreadsByProject with a hand-set project order', () => {
         searchQuery: '',
         now: NOW,
       }).map((t) => t.id),
-    ).toEqual(['dev-a::long-run', 'dev-a::idle-recent', 'dev-a::arch', 'dev-a::idle-old', 'dev-a::stale-run']);
+    ).toEqual(['dev-a::idle-recent', 'dev-a::arch', 'dev-a::idle-old', 'dev-a::long-run']);
 
     expect(groupThreadsByProject([newerIdle, longRunning]).map((g) => g.label)).toEqual([
-      'long',
       'recent',
+      'long',
     ]);
 
     const ranges: ReadonlyArray<readonly ['6h' | '12h' | '24h' | '72h', number]> = [
@@ -715,15 +706,13 @@ describe('groupThreadsByProject with a hand-set project order', () => {
         id: `dev-a::at-${timeRange}`,
         title: `At ${timeRange}`,
         running: true,
-        updatedAt: NOW - 96 * HOUR,
-        runningActivityAt: NOW - rangeMs,
+        updatedAt: NOW - rangeMs,
       });
       const pastBoundary = makeThread({
         id: `dev-a::past-${timeRange}`,
         title: `Past ${timeRange}`,
         running: true,
-        updatedAt: NOW - 96 * HOUR,
-        runningActivityAt: NOW - rangeMs - 1,
+        updatedAt: NOW - rangeMs - 1,
       });
       expect(
         filterThreads([atBoundary, pastBoundary], {
@@ -736,14 +725,7 @@ describe('groupThreadsByProject with a hand-set project order', () => {
     }
   });
 
-  it('folds active online Orca worker running progress into Lead recency and ignores offline running threads', () => {
-    const offlineRunning = inProject('dev-a::offline-run', '/w/offline', NOW - 10 * HOUR, {
-      executorOnline: false,
-      running: true,
-      runningActivityAt: NOW - 5_000,
-    });
-    expect(getThreadRecencyTimestamp(offlineRunning)).toBe(NOW - 10 * HOUR);
-
+  it('keeps Orca lead recency anchored to the Lead persisted timestamp while preserving running status aggregation', () => {
     const idleLead = inProject('dev-a::lead-1', '/w/orca', NOW - 10 * HOUR, {
       orcaRole: 'lead',
       running: false,
@@ -755,42 +737,31 @@ describe('groupThreadsByProject with a hand-set project order', () => {
       orcaRole: 'worker',
       orcaLeadSessionId: 'lead-1',
       running: true,
-      runningActivityAt: NOW - 30_000,
     });
-    const offlineWorker = inProject('dev-b::worker-2', '/w/orca', NOW - 9 * HOUR, {
-      executorId: 'dev-b',
-      executorOnline: false,
-      orcaRole: 'worker',
-      running: true,
-      runningActivityAt: NOW - 1_000,
-    });
-    const projectedLead = attachOrcaWorkers(idleLead, [activeWorker, offlineWorker]);
+    const projectedLead = attachOrcaWorkers(idleLead, [activeWorker]);
+    expect(projectedLead.running).toBe(true);
     expect(projectedLead.updatedAt).toBe(NOW - 10 * HOUR);
-    expect(getThreadRecencyTimestamp(projectedLead)).toBe(NOW - 30_000);
+    expect(getThreadRecencyTimestamp(projectedLead)).toBe(NOW - 10 * HOUR);
     expect(
-      filterThreads([recentIdle, projectedLead, offlineRunning], {
+      filterThreads([recentIdle, projectedLead], {
         statusFilter: 'all',
         filters: { ...DEFAULT_THREAD_FILTERS, timeRange: '6h' },
         searchQuery: '',
         now: NOW,
       }).map((t) => t.id),
-    ).toEqual(['dev-a::lead-1', 'dev-a::recent-idle']);
-
-    const leadWithIdleWorkers = attachOrcaWorkers(idleLead, [
-      { ...activeWorker, running: false },
-      offlineWorker,
-    ]);
-    expect(getThreadRecencyTimestamp(leadWithIdleWorkers)).toBe(NOW - 10 * HOUR);
-
-    const archivedLeadWithRunningWorker = attachOrcaWorkers(
-      { ...idleLead, status: 'archived' },
-      [activeWorker],
-    );
-    expect(getThreadRecencyTimestamp(archivedLeadWithRunningWorker)).toBe(NOW - 10 * HOUR);
+    ).toEqual(['dev-a::recent-idle']);
+    expect(
+      filterThreads([recentIdle, projectedLead], {
+        statusFilter: 'running',
+        filters: DEFAULT_THREAD_FILTERS,
+        searchQuery: '',
+        now: NOW,
+      }).map((t) => t.id),
+    ).toEqual(['dev-a::lead-1']);
   });
 });
 
-describe('running automatic tasks', () => {
+describe('running tasks and persisted ordering', () => {
   const autoRun = makeThread({
     id: 'dev-a::auto',
     title: 'Auto',
@@ -798,7 +769,6 @@ describe('running automatic tasks', () => {
     projectDir: '/w/auto',
     updatedAt: NOW - 80 * HOUR,
     running: true,
-    runningActivityAt: NOW - 1_000,
   });
   const recent = makeThread({
     id: 'dev-a::recent',
@@ -816,30 +786,39 @@ describe('running automatic tasks', () => {
       now: NOW,
     }).map((t) => t.id);
 
-  it('floats a running task to the top while active and returns it to its persisted place when idle', () => {
-    expect(getThreadRecencyTimestamp(autoRun)).toBe(NOW - 1_000);
-    expect(list(autoRun)).toEqual(['dev-a::auto', 'dev-a::recent']);
+  it('keeps running tasks in their persisted order while still surfacing them in running filters and HomeDesk running', () => {
+    expect(getThreadRecencyTimestamp(autoRun)).toBe(NOW - 80 * HOUR);
+    expect(getThreadLatestActivityAt(autoRun)).toBe(NOW - 80 * HOUR);
+    expect(list(autoRun)).toEqual(['dev-a::recent', 'dev-a::auto']);
     expect(list(idle)).toEqual(['dev-a::recent', 'dev-a::auto']);
-    expect(groupThreadsByProject([autoRun, recent]).map((g) => g.label)).toEqual(['auto', 'recent']);
-    expect(groupThreadsByProject([idle, recent]).map((g) => g.label)).toEqual(['recent', 'auto']);
+    expect(groupThreadsByProject([autoRun, recent]).map((g) => g.label)).toEqual(['recent', 'auto']);
     expect(list(autoRun, 'running')).toEqual(['dev-a::auto']);
+    expect(list(autoRun, 'running', '6h')).toEqual([]);
     expect(buildHomeDesk([autoRun, recent]).running).toEqual([autoRun]);
+
+    // Once persisted updatedAt advances (e.g. new message or turn completion), order updates accordingly.
+    const completed = { ...autoRun, running: false, updatedAt: NOW };
+    expect(list(completed)).toEqual(['dev-a::auto', 'dev-a::recent']);
+    expect(groupThreadsByProject([completed, recent]).map((g) => g.label)).toEqual(['auto', 'recent']);
   });
 
-  it('includes a running task inside a time range via runningActivityAt and drops it once idle', () => {
-    expect(list(autoRun, 'all', '6h')).toEqual(['dev-a::auto', 'dev-a::recent']);
-    expect(list(autoRun, 'running', '6h')).toEqual(['dev-a::auto']);
-    expect(list(idle, 'all', '6h')).toEqual(['dev-a::recent']);
-    expect(list({ ...autoRun, runningActivityAt: undefined }, 'running', '6h')).toEqual([]);
-    expect(getThreadLatestActivityAt(autoRun)).toBe(NOW - 1_000);
-  });
-
-  it('keeps an Orca lead up while it or one of its workers runs', () => {
-    expect(list({ ...autoRun, orcaRole: 'lead' })).toEqual(['dev-a::auto', 'dev-a::recent']);
-    const lead = attachOrcaWorkers({ ...idle, orcaRole: 'lead' }, [
-      { ...autoRun, id: 'dev-a::worker', orcaRole: 'worker' },
+  it('keeps multiple concurrently running tasks stably ordered by persisted updatedAt in sidebar and HomeDesk', () => {
+    const runA = makeThread({ id: 'dev-a::run-a', title: 'Run A', running: true, updatedAt: NOW - 3 * HOUR });
+    const runB = makeThread({ id: 'dev-a::run-b', title: 'Run B', running: true, updatedAt: NOW - 2 * HOUR });
+    const runC = makeThread({ id: 'dev-a::run-c', title: 'Run C', running: true, updatedAt: NOW - HOUR });
+    expect(
+      filterThreads([runA, runC, runB], {
+        statusFilter: 'running',
+        filters: DEFAULT_THREAD_FILTERS,
+        searchQuery: '',
+        now: NOW,
+      }).map((t) => t.id),
+    ).toEqual(['dev-a::run-c', 'dev-a::run-b', 'dev-a::run-a']);
+    expect(buildHomeDesk([runA, runC, runB]).running.map((t) => t.id)).toEqual([
+      'dev-a::run-c',
+      'dev-a::run-b',
+      'dev-a::run-a',
     ]);
-    expect(getThreadRecencyTimestamp(lead)).toBe(NOW - 1_000);
   });
 
   it('matches macOS NFD project paths with NFC, NFD, literal NFD prefix, and ASCII queries', () => {

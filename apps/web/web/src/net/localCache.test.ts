@@ -1385,7 +1385,7 @@ describe('NaraLocalCache (IndexedDB SWR cache)', () => {
     cache.dispose();
   });
 
-  it('strips ephemeral runningActivityAt from persisted snapshots and ignores running progress and order swaps in snapshot fingerprints', async () => {
+  it('ignores thread array order swaps in snapshot fingerprints and preserves persisted updatedAt', async () => {
     const factory = createFakeIdbFactory();
     const cache = new NaraLocalCache({ indexedDBFactory: factory, nowFn: () => 5_000 });
     const baseA = makeThreadsResponse('dev-1::s1', 'Long Run A');
@@ -1394,17 +1394,11 @@ describe('NaraLocalCache (IndexedDB SWR cache)', () => {
     const threadB = { ...baseB.threads[0]!, updatedAt: 2_000, createdAt: 2_000, running: true };
     const orderAB: ThreadsResponse = {
       ...baseA,
-      threads: [
-        { ...threadA, runningActivityAt: 12_000 },
-        { ...threadB, runningActivityAt: 9_000 },
-      ],
+      threads: [threadA, threadB],
     };
     const orderBA: ThreadsResponse = {
       ...baseA,
-      threads: [
-        { ...threadB, runningActivityAt: 15_000 },
-        { ...threadA, runningActivityAt: 12_000 },
-      ],
+      threads: [threadB, threadA],
     };
 
     expect(computeThreadsSnapshotFingerprint(orderAB)).toBe(
@@ -1412,9 +1406,8 @@ describe('NaraLocalCache (IndexedDB SWR cache)', () => {
     );
     await cache.putThreadsSnapshot('cn:u1', 'active', orderAB);
     const restored = await cache.getThreadsSnapshot('cn:u1', 'active');
-    expect(restored?.data.threads[0]?.runningActivityAt).toBeUndefined();
-    expect(restored?.data.threads[1]?.runningActivityAt).toBeUndefined();
     expect(restored?.data.threads[0]?.updatedAt).toBe(1_000);
+    expect(restored?.data.threads[1]?.updatedAt).toBe(2_000);
     cache.dispose();
   });
 

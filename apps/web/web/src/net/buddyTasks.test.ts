@@ -990,7 +990,7 @@ describe('createBuddyOwnerResolver', () => {
     const HOUR = 3_600_000;
     const older = makeThread({ ...created, updatedAt: NOW - 3 * HOUR });
     const newer = makeThread({ ...created, id: 'dev-a::s-task-2', sessionId: 's-task-2', updatedAt: NOW - HOUR });
-    const running = { ...older, running: true, runningActivityAt: NOW };
+    const running = { ...older, running: true };
     const rows = (thread: UnifiedThread) =>
       buildDispatchedTasksByBuddy([makeBuddy()], [thread, newer], NOW)
         .get('dev-a::bot-clara')
@@ -1007,6 +1007,16 @@ describe('createBuddyOwnerResolver', () => {
       ['s-task-2', 'pending', false],
       ['s-task-1', 'pending', false],
     ]);
+
+    // Multiple concurrently running buddy tasks stay ordered by persisted updatedAt.
+    const bothRunning = buildDispatchedTasksByBuddy(
+      [makeBuddy()],
+      [running, { ...newer, running: true }],
+      NOW,
+    )
+      .get('dev-a::bot-clara')
+      ?.map((item) => item.thread.sessionId);
+    expect(bothRunning).toEqual(['s-task-2', 's-task-1']);
   });
 
   it('dates a deep-linked silent task by its creation instead of later record updates', () => {

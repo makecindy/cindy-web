@@ -441,13 +441,7 @@ export function computeThreadsSnapshotFingerprint(data: ThreadsResponse): string
     linked: r.linked,
     isSelf: r.isSelf,
   }));
-  const stableThreads = data.threads
-    .map((thread) => {
-      if (thread.runningActivityAt === undefined) return thread;
-      const { runningActivityAt: _runningActivityAt, ...persisted } = thread;
-      return persisted;
-    })
-    .sort(compareThreadsByRecency);
+  const stableThreads = [...data.threads].sort(compareThreadsByRecency);
   return JSON.stringify({
     threads: stableThreads,
     buddies: data.buddies ?? [],

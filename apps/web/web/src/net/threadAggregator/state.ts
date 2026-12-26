@@ -52,10 +52,6 @@ export function createThreadAggregatorContext(
     lastConnectable: new Map(),
     runnerPresenceEpoch: new Map(),
     runnerControlDisabledEpoch: new Map(),
-    runnerBaselineEpoch: new Map(),
-    runnerBaselineWriteSeq: new Map(),
-    runnerSyncedPresenceEpoch: new Map(),
-    lastRunningProgressFingerprint: new Map(),
     runnerAliasesCache: new Map(),
     runnerRecentWorkdirsCache: new Map(),
     liveSyncedStatuses: new Set(),
@@ -77,7 +73,6 @@ export function createThreadAggregatorContext(
     lastForcedRunnerAttemptSeq: new Map(),
     generationChangeWaiters: new Set(),
     nextRunnerSyncSeq: 0,
-    globalRunningBaselineEpoch: 0,
     runnerCooldownOverrideEpoch: 0,
     directorySnapshotSeq: 0,
     lastDirectorySnapshot: null,
@@ -347,7 +342,6 @@ export function clearThreadCachedInteractionMeta(
   ctx.pendingCountKind.delete(key);
   ctx.failedWorktreeThreads.delete(key);
   ctx.lastKnownInteractionIds.delete(key);
-  ctx.lastRunningProgressFingerprint.delete(key);
   const retainedManualUnread = options?.preserveManualUnread
     ? ctx.confirmedManualUnreadByThread.get(key)
     : undefined;
@@ -454,11 +448,6 @@ export function clearRunnerCachedInteractionMeta(
       ctx.lastKnownInteractionIds.delete(key);
     }
   }
-  for (const key of ctx.lastRunningProgressFingerprint.keys()) {
-    if (key.startsWith(keyPrefix)) {
-      ctx.lastRunningProgressFingerprint.delete(key);
-    }
-  }
   for (const key of ctx.confirmedManualUnreadByThread.keys()) {
     if (key.startsWith(keyPrefix)) {
       ctx.confirmedManualUnreadByThread.delete(key);
@@ -537,10 +526,6 @@ export function clearThreadAggregatorContext(ctx: ThreadAggregatorContext): void
   ctx.lastConnectable.clear();
   ctx.runnerPresenceEpoch.clear();
   ctx.runnerControlDisabledEpoch.clear();
-  ctx.runnerBaselineEpoch.clear();
-  ctx.runnerBaselineWriteSeq.clear();
-  ctx.runnerSyncedPresenceEpoch.clear();
-  ctx.lastRunningProgressFingerprint.clear();
   ctx.runnerAliasesCache.clear();
   ctx.runnerRecentWorkdirsCache.clear();
   ctx.liveSyncedStatuses.clear();
@@ -554,7 +539,6 @@ export function clearThreadAggregatorContext(ctx: ThreadAggregatorContext): void
   ctx.lastActivityPushSeqByThread.clear();
   ctx.inFlightRunnerSyncCounts.clear();
   ctx.nextRunnerSyncSeq = 0;
-  ctx.globalRunningBaselineEpoch = 0;
   ctx.runnerCooldownOverrideEpoch = 0;
   ctx.runnerAppliedSeqByLimit.clear();
   ctx.inFlightRunnerLimits.clear();
@@ -699,12 +683,6 @@ export function clearOfflineRunnerState(
       ctx.inFlightThreadActivity.delete(key);
     }
   }
-  for (const key of [...ctx.lastRunningProgressFingerprint.keys()]) {
-    const id = executorIdOfThreadKey(key);
-    if (id && isOfflineOrRemoved(id)) {
-      ctx.lastRunningProgressFingerprint.delete(key);
-    }
-  }
 }
 
 export function syncDirectoryRunnerConnectability(
@@ -715,7 +693,6 @@ export function syncDirectoryRunnerConnectability(
   const seenDeviceIds = new Set<string>(runnerById.keys());
   for (const id of ctx.lastConnectable.keys()) seenDeviceIds.add(id);
   for (const id of ctx.inFlightRunnerSyncCounts.keys()) seenDeviceIds.add(id);
-  for (const id of ctx.runnerSyncedPresenceEpoch.keys()) seenDeviceIds.add(id);
   for (const thread of ctx.cache.values()) seenDeviceIds.add(thread.executorId);
   for (const buddy of ctx.buddyCache.values()) seenDeviceIds.add(buddy.executorId);
 
@@ -728,7 +705,6 @@ export function syncDirectoryRunnerConnectability(
         ctx.lastConnectable.set(deviceId, nextConnectable);
         if (!nextConnectable) {
           ctx.runnerPresenceEpoch.set(deviceId, (ctx.runnerPresenceEpoch.get(deviceId) ?? 0) + 1);
-          ctx.runnerSyncedPresenceEpoch.delete(deviceId);
         } else if (prevConnectable === false) {
           ctx.runnerPresenceEpoch.set(deviceId, (ctx.runnerPresenceEpoch.get(deviceId) ?? 0) + 1);
           expediteRunnerBackoffOnRecovery(ctx, deviceId);
@@ -737,7 +713,6 @@ export function syncDirectoryRunnerConnectability(
     } else if (isAbsentOffline(deviceId) && prevConnectable !== false) {
       ctx.lastConnectable.set(deviceId, false);
       ctx.runnerPresenceEpoch.set(deviceId, (ctx.runnerPresenceEpoch.get(deviceId) ?? 0) + 1);
-      ctx.runnerSyncedPresenceEpoch.delete(deviceId);
     }
   }
 }
@@ -752,8 +727,7 @@ export function syncCachedEntitiesOnlineState(
     if (runner) {
       const nextOnline = runner.online && runner.remoteControlEnabled;
       if (!nextOnline) {
-        const { runningActivityAt: _runningActivityAt, ...rest } =
-          withoutRunningPluginPagePhase(thread);
+        const rest = withoutRunningPluginPagePhase(thread);
         ctx.cache.set(key, {
           ...rest,
           executorName: runner.name,
@@ -768,8 +742,7 @@ export function syncCachedEntitiesOnlineState(
         });
       }
     } else if (isAbsentOffline(thread.executorId)) {
-      const { runningActivityAt: _runningActivityAt, ...rest } =
-        withoutRunningPluginPagePhase(thread);
+      const rest = withoutRunningPluginPagePhase(thread);
       ctx.cache.set(key, {
         ...rest,
         executorOnline: false,

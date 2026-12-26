@@ -188,11 +188,6 @@ export function indexActiveSessions(rawActive: unknown): Map<string, ActiveSessi
         : interactionPending
           ? 'synthesized'
           : 'attention';
-    const runningRecencyEligible =
-      running &&
-      !worktreeProvisioningFailed &&
-      !interactionPending &&
-      (phase === '' || phase === 'running');
     const unreadAttention = isClearableUnreadActivity(
       running ? 'running' : phase,
       row.activityAttention === true && !worktreeProvisioningFailed,
@@ -212,7 +207,6 @@ export function indexActiveSessions(rawActive: unknown): Map<string, ActiveSessi
       (worktreeProvisioningFailed || (phase === 'error' && needsInteraction));
     activeBySession.set(sid, {
       running,
-      runningRecencyEligible,
       needsYou: pendingCount > 0 || needsInteraction,
       hasError,
       unreadAttention,
@@ -330,7 +324,6 @@ function buildUnifiedThread(
     parsedAliases: ParsedProjectAliases;
     projectNames: ReadonlyMap<string, string>;
     presenceInvalidated: boolean;
-    baselineInvalidated: boolean;
     executorOnline: boolean;
   },
 ): {
@@ -552,68 +545,6 @@ function buildUnifiedThread(
         : isBuddyThread
           ? 'active'
           : params.status;
-  const clearedRunningMidFlight =
-    params.presenceInvalidated ||
-    (inFlight !== undefined && inFlight.clearedRunningSeq > params.activitySeqBeforeFetch);
-  const snapshotEligibleForRunningRecency = Boolean(activeMeta?.runningRecencyEligible);
-  const snapshotRunningAt =
-    snapshotEligibleForRunningRecency && !clearedRunningMidFlight
-      ? readPositiveTimeMs(activeMeta?.activityLastActivityAtMs)
-      : undefined;
-  const confirmedInFlightCandidateAt =
-    params.activeFetchOk &&
-    !params.presenceInvalidated &&
-    !params.baselineInvalidated &&
-    hasNewerRunning &&
-    inFlight.running
-      ? readPositiveTimeMs(inFlight.progressCandidateAt)
-      : undefined;
-  const transitionedToRunningMidFlightAt =
-    params.activeFetchOk &&
-    !params.presenceInvalidated &&
-    !params.baselineInvalidated &&
-    hasNewerRunning &&
-    inFlight.running &&
-    !snapshotEligibleForRunningRecency
-      ? readPositiveTimeMs(inFlight.runningReceivedAtMs)
-      : undefined;
-  const rawInFlightRunningAt = hasNewerRunning
-    ? (readPositiveTimeMs(inFlight.runningActivityAt) ?? transitionedToRunningMidFlightAt)
-    : undefined;
-  const inFlightRunningAt =
-    rawInFlightRunningAt !== undefined && confirmedInFlightCandidateAt !== undefined
-      ? Math.max(rawInFlightRunningAt, confirmedInFlightCandidateAt)
-      : (rawInFlightRunningAt ?? confirmedInFlightCandidateAt);
-  const prevRunningAt =
-    !clearedRunningMidFlight && prev?.running ? readPositiveTimeMs(prev.runningActivityAt) : undefined;
-  const fallbackTurnStartAt =
-    snapshotEligibleForRunningRecency && !clearedRunningMidFlight
-      ? (readPositiveTimeMs(activeMeta?.activityStartedAtMs) ??
-        readPositiveTimeMs(turnTimes.activeTurnStartedAt))
-      : undefined;
-  const fallbackHostRunningAt =
-    prevRunningAt !== undefined && fallbackTurnStartAt !== undefined
-      ? Math.max(prevRunningAt, fallbackTurnStartAt)
-      : (prevRunningAt ?? fallbackTurnStartAt);
-  const baseRunningAt =
-    snapshotRunningAt !== undefined
-      ? prevRunningAt !== undefined
-        ? Math.max(prevRunningAt, snapshotRunningAt)
-        : snapshotRunningAt
-      : fallbackHostRunningAt;
-  const runningRecencyAllowed =
-    params.executorOnline &&
-    effectiveStatus === 'active' &&
-    running &&
-    !worktreeProvisioningFailed &&
-    (hasNewerRunning ? Boolean(inFlight.running) : snapshotEligibleForRunningRecency);
-  const runningActivityAt = runningRecencyAllowed
-    ? inFlightRunningAt !== undefined
-      ? baseRunningAt !== undefined
-        ? Math.max(inFlightRunningAt, baseRunningAt)
-        : inFlightRunningAt
-      : baseRunningAt
-    : undefined;
 
   const modelGroupRouteName = asTrimmedStringOrNull(row.modelGroupRouteName);
   let effectiveCompletionToken =
@@ -747,7 +678,6 @@ function buildUnifiedThread(
     pendingInteractionCount: effectivePendingCount,
     createdAt,
     updatedAt,
-    ...(runningActivityAt !== undefined ? { runningActivityAt } : {}),
   };
   return {
     thread,
@@ -865,7 +795,6 @@ export function reconcileRunnerThreads(
     reconcileNow: number;
     isSoleRunnerSync: boolean;
     presenceInvalidated?: boolean;
-    baselineInvalidated?: boolean;
     executorOnline?: boolean;
   },
 ): void {
@@ -913,7 +842,6 @@ export function reconcileRunnerThreads(
       parsedAliases: params.parsedAliases,
       projectNames,
       presenceInvalidated: params.presenceInvalidated ?? false,
-      baselineInvalidated: params.baselineInvalidated ?? false,
       executorOnline: params.executorOnline ?? true,
     });
     const existingWriteSeq = ctx.threadWriteSeq.get(item.key) ?? 0;
@@ -972,9 +900,6 @@ export function reconcileRunnerThreads(
       }
       if (thread.pendingInteractionCount === 0) {
         ctx.lastKnownInteractionIds.delete(item.key);
-      }
-      if (!thread.running) {
-        ctx.lastRunningProgressFingerprint.delete(item.key);
       }
     }
   }
