@@ -1,8 +1,21 @@
 import {
+  answerKey,
   interactionBlocksRemoteComposer,
   type PendingInteractionLike,
 } from '@cindy/maker-shared/interaction';
-import type { InteractionRequest, PendingInteractionEntry } from './types';
+import { registerAccountCacheReset } from './accountCacheReset';
+import { isThreadOnDevice } from './threadKey';
+import type { InteractionQuestion, InteractionRequest, PendingInteractionEntry } from './types';
+
+export function normalizeQuestionKey(question: InteractionQuestion, index: number): string {
+  return (
+    answerKey({
+      ...(question.id ? { id: question.id } : {}),
+      ...(question.header ? { header: question.header } : {}),
+      question: question.question ?? '',
+    }) || `q_${index}`
+  );
+}
 
 export interface ParsedRecommendedOption {
   /** Cleaned text for UI display only. Never use as the submitted answer value. */
@@ -226,12 +239,40 @@ function cloneNullProtoRecord<T>(src: Record<string, T>, cloneVal: (v: T) => T):
   return out;
 }
 
+function makeDraftKey(threadId: string | undefined, requestId: string): string {
+  return JSON.stringify([threadId ?? null, requestId]);
+}
+
+function readDraftKey(key: string): [string | null, string] | null {
+  try {
+    const parsed: unknown = JSON.parse(key);
+    if (
+      Array.isArray(parsed) &&
+      (parsed[0] === null || typeof parsed[0] === 'string') &&
+      typeof parsed[1] === 'string'
+    ) {
+      return [parsed[0], parsed[1]];
+    }
+  } catch {
+  }
+  return null;
+}
+
+function readSubmissionThreadId(key: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(key);
+    if (Array.isArray(parsed) && typeof parsed[1] === 'string') return parsed[1];
+  } catch {
+  }
+  return null;
+}
+
 class AskUserDraftCache {
   private entries = new Map<string, AskUserWizardDraft>();
   private sources = new Map<string, { threadId: string; entry: PendingInteractionEntry }>();
 
   private makeKey(threadId: string | undefined, requestId: string): string {
-    return `${threadId ?? '_'}::${requestId}`;
+    return makeDraftKey(threadId, requestId);
   }
 
   get(threadId: string | undefined, requestId: string): AskUserWizardDraft | null {
@@ -286,6 +327,16 @@ class AskUserDraftCache {
     return null;
   }
 
+  requestIds(threadId: string): string[] {
+    if (!threadId) return [];
+    const ids: string[] = [];
+    for (const key of this.entries.keys()) {
+      const parsed = readDraftKey(key);
+      if (parsed && parsed[0] === threadId) ids.push(parsed[1]);
+    }
+    return ids;
+  }
+
   startedRequestIds(threadId: string): string[] {
     const ids: string[] = [];
     for (const [key, source] of this.sources) {
@@ -293,11 +344,41 @@ class AskUserDraftCache {
       const draft = this.entries.get(key);
       if (source.threadId !== threadId || !requestId || !draft) continue;
       const started =
-        Object.values(draft.selectedOptions).some((list) => list.length > 0) ||
-        Object.values(draft.customTexts).some((text) => text.trim().length > 0);
+        Object.values(draft.selectedOptions).some((list) =>
+          list.some((item) => typeof item === 'string' && item.trim().length > 0),
+        ) || Object.values(draft.customTexts).some((text) => text.trim().length > 0);
       if (started) ids.push(requestId);
     }
     return ids;
+  }
+
+  deleteThread(threadId: string): void {
+    if (!threadId) return;
+    for (const key of [...this.entries.keys()]) {
+      if (readDraftKey(key)?.[0] === threadId) this.entries.delete(key);
+    }
+    for (const [key, source] of [...this.sources.entries()]) {
+      if (source.threadId === threadId || readDraftKey(key)?.[0] === threadId) {
+        this.sources.delete(key);
+      }
+    }
+  }
+
+  deleteDevice(deviceId: string): void {
+    if (!deviceId) return;
+    for (const key of [...this.entries.keys()]) {
+      const keyThread = readDraftKey(key)?.[0];
+      if (keyThread && isThreadOnDevice(keyThread, deviceId)) this.entries.delete(key);
+    }
+    for (const [key, source] of [...this.sources.entries()]) {
+      const keyThread = readDraftKey(key)?.[0];
+      if (
+        isThreadOnDevice(source.threadId, deviceId) ||
+        (keyThread && isThreadOnDevice(keyThread, deviceId))
+      ) {
+        this.sources.delete(key);
+      }
+    }
   }
 
   clear(): void {
@@ -324,10 +405,15 @@ const IDLE_SUBMISSION_STATE: InteractionSubmissionState = Object.freeze({
  */
 class InteractionSubmissionStore {
   private states = new Map<string, InteractionSubmissionState>();
+  private tokens = new Map<string, symbol>();
   private listeners = new Map<string, Set<() => void>>();
 
-  makeKey(threadId: string | undefined, requestId: string): string {
-    return `${threadId ?? '_'}::${requestId}`;
+  makeKey(
+    threadId: string | undefined,
+    requestId: string,
+    kind: 'interaction' | 'withdrawn' = 'interaction',
+  ): string {
+    return JSON.stringify([kind, threadId ?? null, requestId]);
   }
 
   get(key: string): InteractionSubmissionState {
@@ -349,15 +435,50 @@ class InteractionSubmissionStore {
     };
   }
 
+  begin(key: string): symbol | null {
+    if (this.states.get(key)?.submitting) return null;
+    const token = Symbol();
+    this.tokens.set(key, token);
+    this.set(key, { submitting: true, error: null });
+    return token;
+  }
+
+  finish(key: string, token: symbol): boolean {
+    if (this.tokens.get(key) !== token) return false;
+    this.tokens.delete(key);
+    this.delete(key);
+    return true;
+  }
+
+  fail(key: string, token: symbol, error: string | null): void {
+    if (this.tokens.get(key) !== token) return;
+    this.tokens.delete(key);
+    if (error === null) {
+      this.delete(key);
+    } else {
+      this.set(key, { submitting: false, error });
+    }
+  }
+
   set(key: string, next: InteractionSubmissionState): void {
     if (!next.submitting && next.error === null) {
       this.states.delete(key);
+      this.tokens.delete(key);
     } else {
       if (this.states.has(key)) {
         this.states.delete(key);
       } else if (this.states.size >= MAX_DRAFT_ENTRIES) {
-        const oldest = this.states.keys().next().value;
-        if (oldest !== undefined) this.states.delete(oldest);
+        let evicted: string | undefined;
+        for (const [candidate, state] of this.states) {
+          if (!state.submitting) {
+            evicted = candidate;
+            break;
+          }
+        }
+        if (evicted !== undefined) {
+          this.states.delete(evicted);
+          this.tokens.delete(evicted);
+        }
       }
       this.states.set(key, next);
     }
@@ -365,13 +486,47 @@ class InteractionSubmissionStore {
   }
 
   delete(key: string): void {
+    this.tokens.delete(key);
     if (this.states.delete(key)) {
       this.notify(key);
     }
   }
 
+  deleteThread(threadId: string): void {
+    if (!threadId) return;
+    const deleted: string[] = [];
+    for (const key of [...this.tokens.keys()]) {
+      if (readSubmissionThreadId(key) === threadId) this.tokens.delete(key);
+    }
+    for (const key of [...this.states.keys()]) {
+      if (readSubmissionThreadId(key) === threadId) {
+        this.states.delete(key);
+        deleted.push(key);
+      }
+    }
+    for (const key of deleted) this.notify(key);
+  }
+
+  deleteDevice(deviceId: string): void {
+    if (!deviceId) return;
+    const deleted: string[] = [];
+    for (const key of [...this.tokens.keys()]) {
+      const keyThread = readSubmissionThreadId(key);
+      if (keyThread && isThreadOnDevice(keyThread, deviceId)) this.tokens.delete(key);
+    }
+    for (const key of [...this.states.keys()]) {
+      const keyThread = readSubmissionThreadId(key);
+      if (keyThread && isThreadOnDevice(keyThread, deviceId)) {
+        this.states.delete(key);
+        deleted.push(key);
+      }
+    }
+    for (const key of deleted) this.notify(key);
+  }
+
   clear(): void {
     const keys = [...this.states.keys()];
+    this.tokens.clear();
     this.states.clear();
     for (const k of keys) this.notify(k);
   }
@@ -389,7 +544,7 @@ class PlanReviewDraftCache {
   private entries = new Map<string, PlanReviewDraft>();
 
   private makeKey(threadId: string | undefined, requestId: string): string {
-    return `${threadId ?? '_'}::${requestId}`;
+    return makeDraftKey(threadId, requestId);
   }
 
   get(threadId: string | undefined, requestId: string): PlanReviewDraft | null {
@@ -416,6 +571,21 @@ class PlanReviewDraftCache {
     this.entries.delete(this.makeKey(threadId, requestId));
   }
 
+  deleteThread(threadId: string): void {
+    if (!threadId) return;
+    for (const key of [...this.entries.keys()]) {
+      if (readDraftKey(key)?.[0] === threadId) this.entries.delete(key);
+    }
+  }
+
+  deleteDevice(deviceId: string): void {
+    if (!deviceId) return;
+    for (const key of [...this.entries.keys()]) {
+      const keyThread = readDraftKey(key)?.[0];
+      if (keyThread && isThreadOnDevice(keyThread, deviceId)) this.entries.delete(key);
+    }
+  }
+
   clear(): void {
     this.entries.clear();
   }
@@ -427,7 +597,7 @@ class IssueConfirmDraftCache {
   private entries = new Map<string, IssueConfirmDraft>();
 
   private makeKey(threadId: string | undefined, requestId: string): string {
-    return `${threadId ?? '_'}::${requestId}`;
+    return makeDraftKey(threadId, requestId);
   }
 
   get(threadId: string | undefined, requestId: string): IssueConfirmDraft | null {
@@ -454,6 +624,21 @@ class IssueConfirmDraftCache {
     this.entries.delete(this.makeKey(threadId, requestId));
   }
 
+  deleteThread(threadId: string): void {
+    if (!threadId) return;
+    for (const key of [...this.entries.keys()]) {
+      if (readDraftKey(key)?.[0] === threadId) this.entries.delete(key);
+    }
+  }
+
+  deleteDevice(deviceId: string): void {
+    if (!deviceId) return;
+    for (const key of [...this.entries.keys()]) {
+      const keyThread = readDraftKey(key)?.[0];
+      if (keyThread && isThreadOnDevice(keyThread, deviceId)) this.entries.delete(key);
+    }
+  }
+
   clear(): void {
     this.entries.clear();
   }
@@ -473,10 +658,26 @@ export function shouldOptimisticallyDropInteraction(decision: unknown): boolean 
   return decisionKind !== 'plugin_setup' && decisionKind !== 'input_handoff';
 }
 
+export function clearThreadInteractionDrafts(threadId: string): void {
+  askUserDraftStore.deleteThread(threadId);
+  planReviewDraftStore.deleteThread(threadId);
+  issueConfirmDraftStore.deleteThread(threadId);
+  interactionSubmissionStore.deleteThread(threadId);
+}
+
+export function clearDeviceInteractionDrafts(deviceId: string): void {
+  askUserDraftStore.deleteDevice(deviceId);
+  planReviewDraftStore.deleteDevice(deviceId);
+  issueConfirmDraftStore.deleteDevice(deviceId);
+  interactionSubmissionStore.deleteDevice(deviceId);
+}
+
 export function clearAllInteractionDrafts(): void {
   askUserDraftStore.clear();
   planReviewDraftStore.clear();
   issueConfirmDraftStore.clear();
   interactionSubmissionStore.clear();
 }
+
+registerAccountCacheReset(clearAllInteractionDrafts);
 

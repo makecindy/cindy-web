@@ -1,7 +1,6 @@
-import { answerKey } from '@cindy/maker-shared/interaction';
 import type { MessageKey } from '../../i18n';
 import { stripRedundantQuestionPrefix } from '../../transcriptModel';
-import type { InteractionQuestion, InteractionRequest } from '../../types';
+import type { InteractionRequest } from '../../types';
 
 export type TranslateFn = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -184,15 +183,6 @@ export function ghostGrantLaneKey(lane: string | undefined): MessageKey {
     default:
       return 'thread.interaction.ghostGrantLane.default';
   }
-}
-
-export function normalizeQuestionKey(q: InteractionQuestion, idx: number): string {
-  const fromShared = answerKey({
-    ...(q.id ? { id: q.id } : {}),
-    ...(q.header ? { header: q.header } : {}),
-    question: q.question ?? '',
-  });
-  return fromShared || `q_${idx}`;
 }
 
 export function isDistinctHeader(header: string | undefined, questionText: string): boolean {

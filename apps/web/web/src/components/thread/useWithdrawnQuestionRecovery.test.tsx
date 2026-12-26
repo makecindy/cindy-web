@@ -20,20 +20,43 @@ const withdrawnRow: RawMessage = {
 describe('useWithdrawnQuestionRecovery', () => {
   let root: Root;
 
-  function Probe({ scope, online = true, messages }: { scope: string; online?: boolean; messages: RawMessage[] }) {
+  function Probe({
+    scope,
+    online = true,
+    ready = true,
+    messages,
+  }: {
+    scope: string;
+    online?: boolean;
+    ready?: boolean;
+    messages: RawMessage[];
+  }) {
     useWithdrawnQuestionRecovery({
       accountScope: scope,
       threadId: THREAD,
       online,
-      ready: true,
+      ready,
       messages,
       pendingInteractions: NONE,
     });
     return null;
   }
 
-  const render = (scope: string, online = true) =>
-    act(async () => root.render(<Probe scope={scope} online={online} messages={[]} />));
+  const render = (
+    scope: string,
+    online = true,
+    opts: { ready?: boolean; messages?: RawMessage[] } = {},
+  ) =>
+    act(async () =>
+      root.render(
+        <Probe
+          scope={scope}
+          online={online}
+          ready={opts.ready ?? true}
+          messages={opts.messages ?? []}
+        />,
+      ),
+    );
 
   const startDraft = () =>
     askUserDraftStore.set(
@@ -102,5 +125,31 @@ describe('useWithdrawnQuestionRecovery', () => {
     await act(async () => finish([withdrawnRow]));
     expect(withdrawnQuestionStore.list(THREAD)).toHaveLength(0);
     expect(askUserDraftStore.startedRequestIds(THREAD)).toEqual(['q-1']);
+  });
+
+  it('does not re-query expired or non-withdrawn cancelled questions after reconnecting', async () => {
+    const lookup = vi.spyOn(api, 'getMessagesAroundClientId').mockResolvedValue([
+      { role: 'ask_user', clientId: 'row-1', content: { requestId: 'q-1', status: 'cancelled' } },
+    ]);
+    await render('a');
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(askUserDraftStore.get(THREAD, 'q-1')).toBeNull();
+
+    await render('a', false);
+    await render('a', true);
+    expect(lookup).toHaveBeenCalledTimes(1);
+  });
+
+  it('defers destructive cancelled cleanup while pending interaction state is not yet ready', async () => {
+    const cancelledRow: RawMessage = {
+      role: 'ask_user',
+      clientId: 'row-1',
+      content: { requestId: 'q-1', status: 'cancelled' },
+    };
+    await render('a', true, { ready: false, messages: [cancelledRow] });
+    expect(askUserDraftStore.get(THREAD, 'q-1')?.customTexts).toEqual({ 'q-1': 'CSV' });
+
+    await render('a', true, { ready: true, messages: [cancelledRow] });
+    expect(askUserDraftStore.get(THREAD, 'q-1')).toBeNull();
   });
 });

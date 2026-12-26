@@ -7,9 +7,9 @@ import { api } from '../api';
 import { threadDraftSync } from '../draftSync';
 import { I18nProvider } from '../i18n';
 import { askUserDraftStore, interactionSubmissionStore } from '../interactionQuestionModel';
+import { EMPTY_STREAMING } from '../streamingReconcile';
 import type {
   PendingInteractionEntry,
-  StreamingState,
   ThreadInputProjection,
   UnifiedThread,
 } from '../types';
@@ -54,14 +54,6 @@ function installJsdomPolyfills(): void {
     };
   }
 }
-
-const EMPTY_STREAMING: StreamingState = {
-  text: '',
-  thinking: '',
-  tools: [],
-  segments: [],
-  active: true,
-};
 
 function makeThread(overrides: Partial<UnifiedThread> = {}): UnifiedThread {
   return {
@@ -280,7 +272,7 @@ describe('ThreadView withdrawn questions', () => {
     expect(textarea().value).toBe('CSV');
   });
 
-  it('looks a vanished question up once, not on every new message', async () => {
+  it('looks a vanished question up once, not on every new message, thread switch, or reconnect', async () => {
     const entry = question('q-1', 'Which format?');
     const lookup = vi.spyOn(api, 'getMessagesAroundClientId').mockResolvedValue([
       { role: 'ask_user', clientId: 'row-q-1', content: { requestId: 'q-1', status: 'expired' } },
@@ -288,7 +280,10 @@ describe('ThreadView withdrawn questions', () => {
     await renderView([{ request: { ...entry.request!, persistId: 'row-q-1' } }]);
     type('CSV');
     for (let i = 0; i < 4; i += 1) await renderView([]);
+    await renderView([], undefined, undefined, 'dev-1::s-other');
+    await renderView([]);
     expect(lookup).toHaveBeenCalledTimes(1);
+    expect(askUserDraftStore.get(THREAD, 'q-1')).toBeNull();
   });
 
   it('does not carry text between tasks that share a question id', async () => {
@@ -363,15 +358,94 @@ describe('ThreadView withdrawn questions', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('keeps the text when the withdrawal overtakes a normal submit', async () => {
+  it('keeps the text clean and editable when withdrawal overtakes a normal submit', async () => {
     let refuse: (error: Error) => void = () => undefined;
     const resolve = () => new Promise<void>((_, reject) => { refuse = reject; });
     await renderView([question('q-1', 'Which format?')], undefined, resolve);
     type('CSV');
     await act(async () => button('Submit answer').click());
     await withdraw('q-1');
+    expect(textarea().value).toBe('CSV');
+    expect(textarea().disabled).toBe(false);
+    expect(button('Send additional information').disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
     await act(async () => refuse(new Error('not accepted')));
     expect(textarea().value).toBe('CSV');
     expect(textarea().disabled).toBe(false);
+    expect(button('Send additional information').disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('does not inherit a failed normal submit error when withdrawal arrives afterwards', async () => {
+    const resolve = vi.fn().mockRejectedValue(new Error('not accepted'));
+    await renderView([question('q-1', 'Which format?')], undefined, resolve);
+    type('CSV');
+    await act(async () => button('Submit answer').click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Could not send response');
+
+    await withdraw('q-1');
+    expect(textarea().value).toBe('CSV');
+    expect(textarea().disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('prevents double-submit on withdrawn supplement across collapse and expand', async () => {
+    let finishSend: () => void = () => undefined;
+    const send = vi
+      .spyOn(api, 'sendQuestionSupplement')
+      .mockImplementation(() => new Promise<void>((resolve) => { finishSend = resolve; }));
+    await renderView([question('q-1', 'Which format?')]);
+    type('CSV');
+    await withdraw('q-1');
+
+    act(() => button('Send additional information').click());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(textarea().disabled).toBe(true);
+
+    act(() => button('Collapse').click());
+    expect(container.querySelector('.nara-icard-mini')?.getAttribute('data-composer-busy')).toBe('true');
+    act(() => (container.querySelector('.nara-icard-mini') as HTMLButtonElement).click());
+    expect(textarea().disabled).toBe(true);
+    act(() => button('Send additional information').click());
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishSend();
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.nara-icard')).toBeNull();
+  });
+
+  it('ignores stale submission failure or completion after cache invalidation', async () => {
+    let settleFirst: (err?: Error) => void = () => undefined;
+    const resolve = vi.fn(
+      () =>
+        new Promise<void>((res, rej) => {
+          settleFirst = (err) => (err ? rej(err) : res());
+        }),
+    );
+    await renderView([question('q-1', 'Which format?')], undefined, resolve);
+    type('CSV');
+    act(() => button('Submit answer').click());
+    expect(textarea().disabled).toBe(true);
+
+    // Simulate logout/device-removal clearing interaction submission state while request is in-flight.
+    act(() => {
+      interactionSubmissionStore.clear();
+    });
+    expect(textarea().disabled).toBe(false);
+
+    // Late rejection from the invalidated submission must not recreate an error banner.
+    await act(async () => {
+      settleFirst(new Error('offline'));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(
+      interactionSubmissionStore.get(
+        interactionSubmissionStore.makeKey(THREAD, 'q-1', 'interaction'),
+      ),
+    ).toEqual({ submitting: false, error: null });
   });
 });

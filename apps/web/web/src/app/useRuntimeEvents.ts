@@ -98,6 +98,10 @@ import type {
 } from '../types';
 import type { createUnsentRetryTracker } from '../unsentRetryTracker';
 import type { AppSharedState } from './types';
+import {
+  clearDeviceInteractionDrafts,
+  clearThreadInteractionDrafts,
+} from '../interactionQuestionModel';
 import { withdrawnQuestionStore } from '../withdrawnQuestionStore';
 
 const TERMINAL_ACTIVITY_BURST_THRESHOLD = 3;
@@ -1348,6 +1352,7 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
         });
         deleteActiveRowLookup(threadKey);
         session.forgetThreadSessionState?.(threadKey);
+        clearThreadInteractionDrafts(threadKey);
         withdrawnQuestionStore.releaseThread(threadKey);
         notifications.setThreadActiveAttention(threadKey, false, { removed: true });
         void closeThreadNotifications(threadKey);
@@ -1561,6 +1566,8 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
             verifiedRunningUnlistedPages.delete(key);
           }
         }
+        clearDeviceInteractionDrafts(targetId);
+        withdrawnQuestionStore.releaseDevice(targetId);
         session.forgetDeviceSessionState?.(targetId);
         notifications.syncActiveAttentionSnapshot(nextThreads, nextBuddies);
         sync.scheduleThreadsSync('runner-removed', true);

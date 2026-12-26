@@ -6,7 +6,11 @@ import {
 } from '@cindy/maker-shared/interaction';
 import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../ime';
-import { askUserDraftStore, findNextUnaddressedIndex } from '../../interactionQuestionModel';
+import {
+  askUserDraftStore,
+  findNextUnaddressedIndex,
+  normalizeQuestionKey,
+} from '../../interactionQuestionModel';
 import { stripRedundantQuestionPrefix } from '../../transcriptModel';
 import type { InteractionRequest } from '../../types';
 import { withdrawnQuestionStore } from '../../withdrawnQuestionStore';
@@ -20,7 +24,6 @@ import {
 import { CardShell } from './CardShell';
 import {
   isDistinctHeader,
-  normalizeQuestionKey,
   ownGet,
   setOwnKey,
   type InteractionQueueMeta,

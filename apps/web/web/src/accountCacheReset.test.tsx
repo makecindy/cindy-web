@@ -17,11 +17,19 @@ import { TemplateCards } from './components/automation/TemplateCards';
 import { readWriteSupport, refreshWriteSupport } from './components/automation/useAutomationDevice';
 import { createVitalsStore, useDeviceVitals } from './deviceVitals';
 import { I18nProvider, setActiveLocaleForTests } from './i18n';
+import {
+  askUserDraftStore,
+  interactionSubmissionStore,
+  issueConfirmDraftStore,
+  planReviewDraftStore,
+} from './interactionQuestionModel';
 import { isPrRowUnanswered, showPrRow } from './prRowReads';
 import { subagentRunsStore, useSubagentRunFor } from './subagents/useSubagentRuns';
 import { noteThreadGoal, readTaskActivity } from './taskOps/taskActivity';
 import { clearThreadPrStatusCache } from './threadPrStatusCache';
-import type { RunnerDevice } from './types';
+import type { RawMessage, RunnerDevice } from './types';
+import { useWithdrawnQuestionRecovery } from './components/thread/useWithdrawnQuestionRecovery';
+import { withdrawnQuestionStore } from './withdrawnQuestionStore';
 import { useSilentResource } from './workspace/useSilentResource';
 
 describe('account cache reset on scope switch and logout', () => {
@@ -637,5 +645,145 @@ describe('account cache reset on scope switch and logout', () => {
     expect(buddyReadReports.position(mark)).toBe(400);
     clearAccountCaches();
     expect(buddyReadReports.position(mark)).toBe(0);
+  });
+
+  it('clears interaction drafts, withdrawn questions, and in-flight recovery on org switch, user scope collision, and logout', async () => {
+    vi.useFakeTimers();
+    const threadId = 'dev-1::s-q';
+    const seedDrafts = () => {
+      askUserDraftStore.set(
+        threadId,
+        'q-pending',
+        { currentIndex: 0, selectedOptions: {}, customTexts: { 'q-pending': 'secret' }, skippedKeys: [] },
+        {
+          persistId: 'row-pending',
+          request: {
+            kind: 'ask_user_question',
+            requestId: 'q-pending',
+            questions: [{ id: 'q-pending', question: 'Format?' }],
+          },
+        },
+      );
+      askUserDraftStore.set(
+        threadId,
+        'q-withdrawn',
+        { currentIndex: 0, selectedOptions: {}, customTexts: { 'q-withdrawn': 'draft' }, skippedKeys: [] },
+        {
+          persistId: 'row-withdrawn',
+          request: {
+            kind: 'ask_user_question',
+            requestId: 'q-withdrawn',
+            questions: [{ id: 'q-withdrawn', question: 'Target?' }],
+          },
+        },
+      );
+      withdrawnQuestionStore.retain(threadId, 'q-withdrawn', 'Already handled');
+      planReviewDraftStore.set(threadId, 'plan-1', {
+        expanded: true,
+        requestingChanges: true,
+        feedback: 'revise',
+      });
+      issueConfirmDraftStore.set(threadId, 'issue-1', {
+        title: 't',
+        body: 'b',
+        type: 'bug',
+        identityKind: 'platform',
+        publicName: 'p',
+      });
+      interactionSubmissionStore.set(
+        interactionSubmissionStore.makeKey(threadId, 'q-withdrawn', 'withdrawn'),
+        { submitting: true, error: null },
+      );
+    };
+
+    const aliceOrg1 = scopeFor('global', 'team:alice', 'org-1');
+    const aliceOrg2 = scopeFor('global', 'team:alice', 'org-2');
+    const colliding = scopeFor('global', 'team', 'alice:org-2');
+    expect(colliding.auth).toBe(aliceOrg2.auth);
+
+    let finishLookup: (rows: RawMessage[]) => void = () => undefined;
+    const lookup = vi
+      .spyOn(api, 'getMessagesAroundClientId')
+      .mockImplementationOnce(() => new Promise((resolve) => (finishLookup = resolve)))
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValue([]);
+
+    function RecoveryProbe() {
+      useWithdrawnQuestionRecovery({
+        accountScope: 'global:team:alice',
+        threadId,
+        online: true,
+        ready: true,
+        messages: [],
+        pendingInteractions: [],
+      });
+      return null;
+    }
+
+    // 1. Org switch clears caches synchronously and drops in-flight lookup even when accountScope stays the same.
+    syncAccountCacheScope(aliceOrg1.auth, aliceOrg1.user);
+    seedDrafts();
+    await act(async () => {
+      root.render(<RecoveryProbe />);
+    });
+    expect(lookup).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      syncAccountCacheScope(aliceOrg2.auth, aliceOrg2.user);
+    });
+    expect(askUserDraftStore.get(threadId, 'q-pending')).toBeNull();
+    expect(planReviewDraftStore.get(threadId, 'plan-1')).toBeNull();
+    expect(issueConfirmDraftStore.get(threadId, 'issue-1')).toBeNull();
+    expect(
+      interactionSubmissionStore.get(
+        interactionSubmissionStore.makeKey(threadId, 'q-withdrawn', 'withdrawn'),
+      ).submitting,
+    ).toBe(false);
+    expect(withdrawnQuestionStore.hasAny()).toBe(false);
+
+    // Late response from pre-switch lookup must not promote a newly started draft in the new org.
+    askUserDraftStore.set(
+      threadId,
+      'q-pending',
+      { currentIndex: 0, selectedOptions: {}, customTexts: { 'q-pending': 'new-org' }, skippedKeys: [] },
+      {
+        persistId: 'row-pending',
+        request: {
+          kind: 'ask_user_question',
+          requestId: 'q-pending',
+          questions: [{ id: 'q-pending', question: 'Format?' }],
+        },
+      },
+    );
+    await act(async () => {
+      finishLookup([
+        {
+          role: 'ask_user',
+          clientId: 'row-pending',
+          content: { requestId: 'q-pending', status: 'cancelled', withdrawalReason: 'Old org' },
+        },
+      ]);
+    });
+    expect(withdrawnQuestionStore.list(threadId)).toEqual([]);
+
+    // 2. Colliding authScopeKey with different userCacheScope clears caches and cancels scheduled retry timer.
+    await act(async () => {
+      root.render(<RecoveryProbe />);
+    });
+    expect(lookup).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      syncAccountCacheScope(colliding.auth, colliding.user);
+    });
+    expect(askUserDraftStore.get(threadId, 'q-pending')).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(lookup).toHaveBeenCalledTimes(2);
+
+    // 3. Logout clears all interaction and withdrawn caches.
+    seedDrafts();
+    syncAccountCacheScope('', '');
+    expect(askUserDraftStore.get(threadId, 'q-pending')).toBeNull();
+    expect(withdrawnQuestionStore.hasAny()).toBe(false);
   });
 });
