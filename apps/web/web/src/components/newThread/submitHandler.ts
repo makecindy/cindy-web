@@ -262,8 +262,6 @@ export function createNewThreadSubmitHandler({
           uploaded ?? stageLocalAttachment(accountScope || 'anonymous', file!, upload),
       );
       attachments.releaseUploads();
-      attachments.beginSubmission(readyAttachments);
-      attachments.endSubmission(readyAttachments, { accepted: true });
       clearDraftAfterAcceptedSubmit({
         restoreStashedOnSuccess: true,
         clearSubmittingBeforeClose: true,

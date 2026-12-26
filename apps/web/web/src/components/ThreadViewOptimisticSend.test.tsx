@@ -7,7 +7,7 @@ import { api } from '../api';
 import { threadDraftSync } from '../draftSync';
 import { listOutbox, putOutboxEntry } from '../outbox';
 import { I18nProvider } from '../i18n';
-import { resumeOutbox } from '../outboxRunner';
+import { onTooLateWithdrawal, resumeOutbox } from '../outboxRunner';
 import { SEND_RECEIPT_DELAY_MS } from '../pendingSends';
 import type { RawMessage, StreamingState, ThreadInputProjection, UnifiedThread } from '../types';
 import { ThreadView } from './ThreadView';
@@ -160,6 +160,7 @@ describe('ThreadView optimistic send', () => {
 
   function renderView(opts: {
     onSend: (...args: unknown[]) => Promise<void>;
+    onWithdraw?: (threadId: string, clientId: string) => Promise<{ removed: boolean }>;
     messages?: RawMessage[];
     inputProjection?: ThreadInputProjection;
     thread?: UnifiedThread;
@@ -185,6 +186,7 @@ describe('ThreadView optimistic send', () => {
             onSelectTab={() => undefined}
             onCloseTab={() => undefined}
             onSend={opts.onSend}
+            onWithdrawQueuedInput={opts.onWithdraw}
             onGetQueuedInputReceipt={opts.receipt}
             onAbort={async () => undefined}
             onRemoveQueuedInput={async () => undefined}
@@ -812,5 +814,54 @@ describe('ThreadView optimistic send', () => {
     });
     expect(receipt).toHaveBeenCalledExactlyOnceWith(THREAD_A, clientId);
     expect(Boolean(pendingRow())).toBe(state !== 'removed');
+  });
+
+  it('does not rescan storage on unrelated renders while waiting, and delivers once ready', async () => {
+    putOutboxEntry(SCOPE, THREAD_A, {
+      clientId: 'c-wait', state: 'waiting', createdAt: T0 + 1_000, text: 'wait for reconnect',
+      attachments: [], deviceId: 'dev-1', reason: '',
+    });
+    const onSend = vi.fn(async () => undefined);
+    renderView({ onSend, thread: makeThread({ executorOnline: false }) });
+    await flushMicrotasks();
+    const keySpy = vi.spyOn(localStorage, 'key');
+    for (let i = 0; i < 3; i += 1) {
+      renderView({ onSend, thread: makeThread({ executorOnline: false, title: `Render ${i}` }) });
+    }
+    await flushMicrotasks();
+    expect(keySpy).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+    renderView({ onSend, thread: makeThread({ executorOnline: true }) });
+    await flushMicrotasks();
+    expect(keySpy).toHaveBeenCalled();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(listOutbox(SCOPE, THREAD_A)).toEqual([]);
+  });
+
+  it('treats an authoritative missing session as withdrawn in foreground outbox', async () => {
+    const tooLate = vi.fn();
+    const unsub = onTooLateWithdrawal(tooLate);
+    try {
+      putOutboxEntry(SCOPE, THREAD_A, {
+        clientId: 'c-gone', state: 'withdrawn', createdAt: T0 + 1_000, text: 'deleted thread message',
+        attachments: [], deviceId: 'dev-1', reason: '', uncertain: true,
+      });
+      putOutboxEntry(SCOPE, THREAD_A, {
+        clientId: 'c-next', state: 'waiting', createdAt: T0 + 2_000, text: 'next waiting message',
+        attachments: [], deviceId: 'dev-1', reason: '',
+      });
+      const onWithdraw = vi.fn().mockRejectedValueOnce(
+        Object.assign(new Error('[NOT_FOUND] session not found'), { code: 'NOT_FOUND' }),
+      );
+      const onSend = vi.fn(async () => undefined);
+      renderView({ onSend, onWithdraw });
+      await flushMicrotasks();
+      expect(onWithdraw).toHaveBeenCalledExactlyOnceWith(THREAD_A, 'c-gone');
+      expect(tooLate).not.toHaveBeenCalled();
+      expect(sentIds(onSend)).toEqual(['c-next']);
+      expect(listOutbox(SCOPE, THREAD_A)).toEqual([]);
+    } finally {
+      unsub();
+    }
   });
 });

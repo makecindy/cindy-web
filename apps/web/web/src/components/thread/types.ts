@@ -197,8 +197,6 @@ export interface ApplyWithdrawnPromptArgs {
   attachments: readonly { file: File | null; uploaded: NaraSerializedAttachment }[];
   focusAfter?: boolean;
   fromRecovery?: boolean;
-  sendClientId?: string;
-  reuploadOnRestore?: boolean;
 }
 
 export interface PendingQueueWithdrawalRecord {

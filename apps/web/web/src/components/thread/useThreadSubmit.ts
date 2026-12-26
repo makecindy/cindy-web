@@ -3,6 +3,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import { api } from '../../api';
 import type { ComposerActionButtonState } from '../../composerState';
 import { threadDraftSync } from '../../draftSync';
+import { isAuthoritativeSessionNotFoundError } from '../../net/channelErrors';
 import { putOutboxEntry, stageLocalAttachment, turnsPlanOff, type OutboxEntry } from '../../outbox';
 import { kickOutbox, outboxNotReady, registerOutboxRoute } from '../../outboxRunner';
 import { createPendingSend } from '../../pendingSends';
@@ -95,6 +96,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     Boolean(hasPendingModelSwitch?.(threadId)) ||
     inFlightPermissionSwitchThreadsRef.current.has(threadId) ||
     queuedPermissionSwitchesRef.current.has(threadId);
+  const canDeliver = acceptsInput && !creationPending && !aborting && !sendBlocked();
   const canDeliverRef = useRef<() => boolean>(() => false);
   canDeliverRef.current = () => acceptsInput && !creationPending && !aborting && !sendBlocked();
 
@@ -173,7 +175,13 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
       },
       withdraw: async (entry) => {
         const withdraw = latestRef.current.onWithdrawQueuedInput;
-        return withdraw ? (await withdraw(threadId, entry.clientId)).removed : false;
+        if (!withdraw) return false;
+        try {
+          return (await withdraw(threadId, entry.clientId)).removed;
+        } catch (error) {
+          if (isAuthoritativeSessionNotFoundError(error)) return true;
+          throw error;
+        }
       },
       describeError: formatErrorMessage,
       onStopped: (entry) => {
@@ -183,8 +191,8 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
   }, [outboxScope, threadId, creationPending, activeThreadIdRef, mountedRef]);
 
   useEffect(() => {
-    if (waitingCount > 0) kickOutbox(outboxScope, threadId);
-  });
+    if (waitingCount > 0 && canDeliver) kickOutbox(outboxScope, threadId);
+  }, [outboxScope, threadId, waitingCount, canDeliver]);
 
   const handleSubmit = (options: { steer?: boolean } = {}): void => {
     if (actionButton.kind !== 'send' || actionButton.disabled) return;

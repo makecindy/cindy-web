@@ -427,8 +427,11 @@ export function useBotGroupChat({
   );
 
   const canHost = (deviceId: string) =>
-    Boolean(unifiedGroup?.hostDeviceIds.includes(deviceId)) &&
-    isRunnerConnectable(runnerById.get(deviceId));
+    Boolean(
+      unifiedGroup &&
+        (deviceId === unifiedGroup.primaryDeviceId ||
+          unifiedGroup.hostDeviceIds.includes(deviceId)),
+    ) && isRunnerConnectable(runnerById.get(deviceId));
   const routeRef = useRef({ loadFromHost, canHost, messages: ownGroup?.messages ?? [] });
   routeRef.current = { loadFromHost, canHost, messages: ownGroup?.messages ?? [] };
   const sendDeviceId = authenticated && hostOnline ? activeDeviceId : null;

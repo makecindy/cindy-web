@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { api } from '../api';
 import {
@@ -10,9 +10,10 @@ import {
 } from '../components/thread/modelSwitchCoordinator';
 import { leavingLosesOutbox, listOutbox, putOutboxEntry, removeOutboxEntries, type OutboxEntry } from '../outbox';
 import { kickOutbox, withdrawOutboxEntry } from '../outboxRunner';
-import { readStoredCreations, storeCreationsPatch } from '../pendingCreationStore';
+import { hasUnsavedCreations, readStoredCreations, storeCreationsPatch } from '../pendingCreationStore';
 import type { NewThreadDraftSubmission, PendingThreadCreation } from '../pendingThreadCreation';
 import { ThreadNotificationTracker } from '../pwa';
+import { invalidateAccountStores } from '../scopedStorage';
 import { ThreadSessionStore } from '../threadSessionStore';
 import type { RunnerDevice, UnifiedThread } from '../types';
 import type { AppSharedState } from './types';
@@ -50,8 +51,8 @@ describe('new task without a connection', () => {
   let actions: ReturnType<typeof usePendingThreadCreations>;
   let threads: UnifiedThread[];
   const toast = vi.fn();
-  const createThread = vi.spyOn(api, 'createThread');
-  const sendMessage = vi.spyOn(api, 'sendMessage');
+  let createThread: MockInstance<typeof api.createThread>;
+  let sendMessage: MockInstance<typeof api.sendMessage>;
 
   function Harness({ online }: { online: boolean }) {
     const refs = useRef({
@@ -115,7 +116,7 @@ describe('new task without a connection', () => {
 
   const flush = () =>
     act(async () => {
-      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     });
   const render = async (online: boolean) => {
     act(() => root.render(<Harness online={online} />));
@@ -146,7 +147,7 @@ describe('new task without a connection', () => {
     SCOPE = `global:u${(seq += 1)}`;
     AUTH = `${SCOPE}:org`;
     toast.mockReset();
-    createThread.mockReset().mockImplementation(
+    createThread = vi.spyOn(api, 'createThread').mockImplementation(
       async (payload) =>
         ({
           threadId: `${payload.executorId}::${payload.sessionId}`,
@@ -154,7 +155,7 @@ describe('new task without a connection', () => {
           sessionId: payload.sessionId!,
         }) as Awaited<ReturnType<typeof api.createThread>>,
     );
-    sendMessage.mockReset().mockResolvedValue({ inputProjection: null } as never);
+    sendMessage = vi.spyOn(api, 'sendMessage').mockResolvedValue({ inputProjection: null } as never);
     vi.spyOn(api, 'publishPendingCreationsPatch').mockReturnValue(undefined);
     vi.spyOn(api, 'peekPendingCreations').mockReturnValue({});
     vi.spyOn(api, 'unsubscribeThread').mockResolvedValue(undefined as never);
@@ -162,7 +163,11 @@ describe('new task without a connection', () => {
     mount();
   });
 
-  afterEach(() => act(() => root.unmount()));
+  afterEach(() => {
+    act(() => root.unmount());
+    if (SCOPE) invalidateAccountStores(SCOPE);
+    vi.restoreAllMocks();
+  });
 
   it('waits offline, survives a reload with its follow-ups and starts once, in order', async () => {
     await render(false);
@@ -218,15 +223,15 @@ describe('new task without a connection', () => {
         threadId, executorId: 'dev-1', sessionId: threadId, clientId: `c-${threadId}`,
         payload: {}, optimisticThread: {}, status: 'waiting',
       }) as unknown as PendingThreadCreation;
-    storeCreationsPatch(AUTH, { a: creation('a') });
-    const otherTab = { ...creation('b') };
-    const [key] = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter(
+    storeCreationsPatch(AUTH, { b: creation('b') });
+    const [keyB] = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!).filter(
       (name) => name.startsWith('nara_pending_tasks_v1::'),
     );
-    localStorage.setItem(
-      key!.replace(/::a$/, '::b'),
-      localStorage.getItem(key!)!.replace(/"data":\{.*\}(?=,|\}$)/, `"data":${JSON.stringify(otherTab)}`),
-    );
+    const otherTabRaw = localStorage.getItem(keyB!)!;
+    storeCreationsPatch(AUTH, { b: null });
+    storeCreationsPatch(AUTH, { a: creation('a') });
+    localStorage.setItem(keyB!, otherTabRaw);
+    window.dispatchEvent(new StorageEvent('storage', { key: keyB! }));
     storeCreationsPatch(AUTH, { a: { ...creation('a'), sessionCreated: true } });
     expect(Object.keys(readStoredCreations(AUTH)).sort()).toEqual(['a', 'b']);
     storeCreationsPatch(AUTH, { a: null });
@@ -244,18 +249,28 @@ describe('new task without a connection', () => {
     expect(readStoredCreations(AUTH)).toEqual({});
   });
 
-  it('warns before leaving when a task could not be saved', async () => {
+  it('warns before leaving when a task could not be saved and clears on sign-out', async () => {
     const setItem = localStorage.setItem.bind(localStorage);
     const full = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
       if (key.startsWith('nara_pending_tasks_v1::')) throw new Error('QuotaExceededError');
       setItem(key, value);
     });
-    await render(false);
-    const threadId = await submit();
-    expect(leavingLosesOutbox()).toBe(true);
-    full.mockRestore();
-    act(() => actions.handleDismissPendingCreation(threadId));
-    expect(leavingLosesOutbox()).toBe(false);
+    try {
+      await render(false);
+      const threadId = await submit();
+      expect(leavingLosesOutbox()).toBe(true);
+      expect(hasUnsavedCreations()).toBe(true);
+      act(() => actions.handleDismissPendingCreation(threadId));
+      expect(leavingLosesOutbox()).toBe(false);
+      const secondId = await submit({ clientId: 'c-second-unsaved', prompt: 'cleared on sign-out' });
+      expect(hasUnsavedCreations()).toBe(true);
+      expect(Object.keys(readStoredCreations(AUTH))).toEqual([secondId]);
+      act(() => invalidateAccountStores(SCOPE));
+      expect(hasUnsavedCreations()).toBe(false);
+      expect(readStoredCreations(AUTH)).toEqual({});
+    } finally {
+      full.mockRestore();
+    }
   });
 
   it('sends what another tab left behind, but never into a task that moved away', async () => {

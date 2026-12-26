@@ -212,4 +212,29 @@ describe('scopedStorage', () => {
     expect(store.get('k0', { storage })).toBe('zero');
     expect(decode).toHaveBeenCalledTimes(2);
   });
+
+  it('reports write persistence status across persisted, unchanged, memory-only, and sign-out writes', () => {
+    const prefix = 'test_write_result_v1:';
+    const store = createScopedStore<string, string>({
+      key: (scope) => (scope ? `${prefix}${scope}` : null),
+      prefix, accountScoped: true, versioned: true, fallbackToMemory: true,
+      defaultValue: '', decode: (data) => (typeof data === 'string' ? data : ''), encode: (value) => value || null,
+    });
+    expect(store.write('cn:u-write', 'v1')).toEqual({ changed: true, persisted: true, memoryOnly: false });
+    expect(store.write('cn:u-write', 'v1')).toEqual({ changed: false, persisted: true, memoryOnly: false });
+    activeStorage.data.delete(`${prefix}cn:u-write`);
+    expect(store.write('cn:u-write', 'v1')).toEqual({ changed: true, persisted: true, memoryOnly: false });
+    expect(store.get('cn:u-write', { fresh: true })).toBe('v1');
+    activeStorage.setItem.mockImplementationOnce(() => { throw new Error('QuotaExceededError'); });
+    expect(store.write('cn:u-write', 'v2')).toEqual({ changed: true, persisted: false, memoryOnly: true });
+    expect(store.write('cn:u-write', 'v2')).toEqual({ changed: false, persisted: false, memoryOnly: true });
+    expect(store.get('cn:u-write', { fresh: true })).toBe('v2');
+    expect(store.write('cn:u-write', 'v3')).toEqual({ changed: true, persisted: true, memoryOnly: false });
+    beginAccountStoreSignOut('cn:u-write');
+    try {
+      expect(store.write('cn:u-write', 'blocked')).toEqual({ changed: false, persisted: false, memoryOnly: false });
+    } finally {
+      endAccountStoreSignOut('cn:u-write');
+    }
+  });
 });

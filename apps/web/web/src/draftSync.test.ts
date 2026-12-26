@@ -188,38 +188,6 @@ describe('ThreadDraftSyncStore', () => {
     winB.dispose();
   });
 
-  // Basis: Revision-guarded send clear — if Window B types a follow-up while Window A's send is
-  // in flight, Window A's completion clear must NOT wipe Window B's newer edit.
-  // Coverage gap: `updateDraftIfRevisionMatches` was added to guard send clear/restore races.
-  // Minimal failing input: Window B updates draft before Window A clears with stale `expectedRev`.
-  // Tier: unit
-  it('preserves newer sibling-window edits when updateDraftIfRevisionMatches sees a newer revision', () => {
-    const winA = new ThreadDraftSyncStore({ tabId: 'win-a', channelName: 'draft_test_3', persistDebounceMs: 10 });
-    const winB = new ThreadDraftSyncStore({ tabId: 'win-b', channelName: 'draft_test_3', persistDebounceMs: 10 });
-
-    // Both windows have the thread open (subscribed)
-    winA.subscribe('cn:u1', 'dev-1::s1', () => undefined);
-    winB.subscribe('cn:u1', 'dev-1::s1', () => undefined);
-
-    const submitted = winA.updateDraft('cn:u1', 'dev-1::s1', { text: 'First prompt' });
-    // Sibling starts typing a follow-up before Window A's send resolves
-    winB.updateDraft('cn:u1', 'dev-1::s1', { text: 'Follow-up prompt' });
-
-    const cleared = winA.updateDraftIfRevisionMatches(
-      'cn:u1',
-      'dev-1::s1',
-      submitted.rev,
-      { text: '', attachments: [] },
-      { immediatePersist: true },
-    );
-    expect(cleared.applied).toBe(false);
-    expect(winA.getDraft('cn:u1', 'dev-1::s1').text).toBe('Follow-up prompt');
-    expect(winB.getDraft('cn:u1', 'dev-1::s1').text).toBe('Follow-up prompt');
-
-    winA.dispose();
-    winB.dispose();
-  });
-
   // Basis: Cross-window in-flight attachment guard — while Window A is submitting an attachment,
   // Window B sees it as in-flight and will not discard the remote object until Window A releases it.
   // Coverage gap: Pass-2 review fix protecting shared uploaded attachments across tabs during send.

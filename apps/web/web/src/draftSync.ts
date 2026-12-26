@@ -397,23 +397,6 @@ export class ThreadDraftSyncStore {
     }));
   }
 
-  updateDraftIfRevisionMatches(
-    scope: string,
-    threadId: string,
-    expectedRev: number,
-    patch: ThreadDraftPatch,
-    opts?: { immediatePersist?: boolean },
-  ): { applied: boolean; draft: SyncedThreadDraft } {
-    const current = this.getDraft(scope, threadId);
-    if (current.rev !== expectedRev) {
-      return { applied: false, draft: current };
-    }
-    return {
-      applied: true,
-      draft: this.updateDraft(scope, threadId, patch, opts),
-    };
-  }
-
   clearScope(scope: string): void {
     if (!scope) return;
     this.transport.start();

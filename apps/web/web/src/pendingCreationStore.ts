@@ -41,6 +41,8 @@ const readAddress = (key: string): CreationAddress | null => {
   return address && { scope: address.scope, threadId: address.subKey };
 };
 
+const unsaved = new Set<string>();
+
 const store = createScopedStore<PendingThreadCreation | null, CreationAddress>({
   key: ({ scope, threadId }) =>
     scope && threadId ? encodeScopedStorageKey(STORAGE_PREFIX, scope, threadId) : null,
@@ -52,15 +54,21 @@ const store = createScopedStore<PendingThreadCreation | null, CreationAddress>({
     return Boolean(owner && matchesAccountScopePrefix(scope, owner));
   },
   accountScoped: true,
+  onClear: (scope, onlyIfStale) => {
+    if (onlyIfStale) return;
+    for (const key of unsaved) {
+      const owner = readAddress(key)?.scope;
+      if (scope === null || (owner && matchesAccountScopePrefix(scope, owner))) {
+        unsaved.delete(key);
+      }
+    }
+  },
   fallbackToMemory: true,
   defaultValue: null,
   versioned: true,
   decode: (data) => (isCreation(data) ? data : null),
   encode: (creation) => creation,
 });
-
-const writtenHere = new Set<string>();
-const unsaved = new Set<string>();
 
 export const hasUnsavedCreations = (): boolean =>
   [...unsaved].some((key) => {
@@ -73,7 +81,7 @@ export function readStoredCreations(accountScope: string): PendingCreations {
   if (!scope) return EMPTY;
   const keys = new Set([
     ...listStorageKeys(getDefaultLocalStorage(), (key) => key.startsWith(STORAGE_PREFIX)),
-    ...writtenHere,
+    ...unsaved,
   ]);
   return Object.fromEntries(
     [...keys].flatMap((key) => {
@@ -97,22 +105,18 @@ export function storeCreationsPatch(
     if (!key) continue;
     if (!creation) {
       store.remove(address);
-      writtenHere.delete(key);
       unsaved.delete(key);
       continue;
     }
     const { draftFiles, ...rest } = creation;
-    const record = {
+    const { memoryOnly } = store.write(address, {
       ...rest,
       ...(draftFiles
         ? { draftFiles: draftFiles.map(({ uploaded }) => ({ file: null, uploaded })) }
         : {}),
-    };
-    store.set(address, record);
-    writtenHere.add(key);
-    const saved = getDefaultLocalStorage()?.getItem(key)?.includes(JSON.stringify(record));
-    if (saved) unsaved.delete(key);
-    else unsaved.add(key);
+    });
+    if (memoryOnly) unsaved.add(key);
+    else unsaved.delete(key);
   }
 }
 
