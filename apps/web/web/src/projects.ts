@@ -10,8 +10,7 @@ import {
 import { matchesSearchText, normalizeSearchText } from '@cindy/maker-shared/search-text';
 import { isTeammateProjectPath } from '@cindy/maker-shared/teammate-project';
 import { collapseWorktreeDir, extractProjectBasename } from './net/projectNaming';
-import { resolveOrcaLeadThreadKeyForWorker } from './orca';
-import { compareThreadsByRecency, getThreadLatestActivityAt, getThreadRecencyTimestamp } from './threadFilters';
+import { compareThreadsByRecency, getThreadRecencyTimestamp } from './threadFilters';
 import { makeThreadKey, parseThreadKey } from './threadKey';
 import type { RunnerDevice, RunnerProjectCatalog, UnifiedThread } from './types';
 
@@ -117,24 +116,6 @@ function threadProjectDir(thread: UnifiedThread): string | null {
   return dir && !isTeammateProjectPath(dir) ? dir : null;
 }
 
-function indexBoundOrcaWorkersByLeadId(
-  threads: readonly UnifiedThread[],
-): Map<string, UnifiedThread[]> {
-  const byLead = new Map<string, UnifiedThread[]>();
-  for (const thread of threads) {
-    if (thread.status !== 'active') continue;
-    const leadKey = resolveOrcaLeadThreadKeyForWorker(thread);
-    if (!leadKey) continue;
-    const list = byLead.get(leadKey);
-    if (list) {
-      list.push(thread);
-    } else {
-      byLead.set(leadKey, [thread]);
-    }
-  }
-  return byLead;
-}
-
 export function buildProjects(input: {
   runners: readonly RunnerDevice[];
   threads: readonly UnifiedThread[];
@@ -208,34 +189,17 @@ export function buildProjects(input: {
     }
   }
 
-  const boundWorkersByLeadId = indexBoundOrcaWorkersByLeadId(threads);
   for (const thread of threads) {
     if (thread.status !== 'active') continue;
     const dir = threadProjectDir(thread);
     const project = dir ? projectFor(thread.executorId, dir, thread.executorName) : null;
     if (!project) continue;
-    const boundWorkers = boundWorkersByLeadId.get(thread.id);
-    const projectThread =
-      boundWorkers && boundWorkers.length > 0
-        ? {
-            ...thread,
-            orcaLeadOwn: thread.orcaLeadOwn ?? { running: thread.running },
-            orcaWorkers: thread.orcaWorkers
-              ? [
-                  ...thread.orcaWorkers,
-                  ...boundWorkers.filter(
-                    (worker) => !thread.orcaWorkers?.some((existing) => existing.id === worker.id),
-                  ),
-                ]
-              : boundWorkers,
-          }
-        : thread;
-    project.threads.push(projectThread);
+    project.threads.push(thread);
     if (thread.running) project.runningCount += 1;
     if (thread.needsYou) project.needsYouCount += 1;
-    const threadActiveAt = getThreadRecencyTimestamp(projectThread);
+    const threadActiveAt = getThreadRecencyTimestamp(thread);
     project.lastActiveAt = Math.max(project.lastActiveAt ?? 0, threadActiveAt) || null;
-    for (const day of new Set([thread.createdAt, thread.updatedAt, getThreadLatestActivityAt(projectThread)].map((at) => Math.floor(at / DAY_MS)))) {
+    for (const day of new Set([thread.createdAt, thread.updatedAt, threadActiveAt].map((at) => Math.floor(at / DAY_MS)))) {
       const slot = PROJECT_ACTIVITY_DAYS - 1 - (today - day);
       if (slot >= 0 && slot < PROJECT_ACTIVITY_DAYS) project.activity[slot]! += 1;
     }

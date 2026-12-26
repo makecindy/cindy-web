@@ -455,40 +455,6 @@ export function bindControllerEvents(runtime: BrowserRuntimeContext): () => void
               };
             }
           }
-        } else if (push.kind === 'session-activity' && push.classified === 'running') {
-          const raw =
-            ev.data && typeof ev.data === 'object' ? (ev.data as Record<string, unknown>) : null;
-          const rawPayload =
-            raw?.payload && typeof raw.payload === 'object'
-              ? (raw.payload as Record<string, unknown>)
-              : null;
-          if (raw && rawPayload) {
-            const cachedThread = runtime.aggregator.getCachedThread(push.threadId);
-            const resolvedRunningAt = cachedThread?.runningActivityAt;
-            if (resolvedRunningAt !== undefined && push.lastActivityAtMs !== resolvedRunningAt) {
-              outboundEvent = {
-                ...ev,
-                data: {
-                  ...raw,
-                  payload: { ...rawPayload, lastActivityAtMs: resolvedRunningAt },
-                },
-              };
-            } else if (
-              cachedThread !== undefined &&
-              resolvedRunningAt === undefined &&
-              'lastActivityAtMs' in rawPayload
-            ) {
-              const nextPayload = { ...rawPayload };
-              delete nextPayload.lastActivityAtMs;
-              outboundEvent = {
-                ...ev,
-                data: {
-                  ...raw,
-                  payload: nextPayload,
-                },
-              };
-            }
-          }
         }
         runtime.applyRemotePushToLocalCache(push, changed);
         runtime.deviceConfigs.handleRemotePush(push);
@@ -592,7 +558,6 @@ export function bindControllerEvents(runtime: BrowserRuntimeContext): () => void
       const closedDeviceId = (ev.data as { deviceId?: unknown }).deviceId;
       if (typeof closedDeviceId === 'string' && closedDeviceId) {
         runtime.clearConfirmedSubscriptionsForDevice(closedDeviceId);
-        runtime.aggregator.invalidateRunningProgressBaseline?.(closedDeviceId);
         runtime.deviceConfigs.handleLinkClosed(closedDeviceId);
         runtime.invalidateUsageProviderList(closedDeviceId);
         invalidateRunnerModelAutoRefreshForDevice(runtime, closedDeviceId);
@@ -622,7 +587,6 @@ export function bindControllerEvents(runtime: BrowserRuntimeContext): () => void
         runtime.confirmedThreadSubscriptions.clear();
         invalidateAllUnsupportedModelAutoRefresh(runtime);
         resetSlashCommandCache();
-        runtime.aggregator.invalidateRunningProgressBaseline?.();
         runtime.dropLiveGenerations();
         if (runtime.cachedRunners.some((r) => r.rttMs !== null)) {
           runtime.cachedRunners = runtime.cachedRunners.map((r) =>

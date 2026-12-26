@@ -68,7 +68,6 @@ export function hydrateFromCache(
     }
     if (ctx.liveTouchedThreads.has(thread.id) || ctx.cache.has(thread.id)) continue;
     const {
-      runningActivityAt: _runningActivityAt,
       activityCompletionToken: _activityCompletionToken,
       hasError: _hasError,
       autoContinuePending: _autoContinuePending,
@@ -215,26 +214,6 @@ export function expireBackoffCooldownForErrorCode(
   return expired;
 }
 
-export function invalidateRunningProgressBaseline(
-  ctx: ThreadAggregatorContext,
-  deviceId?: string,
-): void {
-  if (deviceId) {
-    ctx.runnerBaselineEpoch.set(deviceId, (ctx.runnerBaselineEpoch.get(deviceId) ?? 0) + 1);
-    ctx.runnerSyncedPresenceEpoch.delete(deviceId);
-    const keyPrefix = `${deviceId}::`;
-    for (const key of ctx.lastRunningProgressFingerprint.keys()) {
-      if (key.startsWith(keyPrefix)) {
-        ctx.lastRunningProgressFingerprint.delete(key);
-      }
-    }
-    return;
-  }
-  ctx.globalRunningBaselineEpoch += 1;
-  ctx.runnerSyncedPresenceEpoch.clear();
-  ctx.lastRunningProgressFingerprint.clear();
-}
-
 export function markExecutorOnline(
   ctx: ThreadAggregatorContext,
   deviceId: string,
@@ -260,21 +239,11 @@ export function markExecutorOnline(
     clearLivePatchesForRunner(ctx, deviceId);
     clearLiveInteractionsForRunner(ctx, deviceId);
     clearInFlightThreadActivityForRunner(ctx, deviceId);
-    if (!online) {
-      ctx.runnerSyncedPresenceEpoch.delete(deviceId);
-    }
-    const keyPrefix = `${deviceId}::`;
-    for (const key of ctx.lastRunningProgressFingerprint.keys()) {
-      if (key.startsWith(keyPrefix)) {
-        ctx.lastRunningProgressFingerprint.delete(key);
-      }
-    }
   }
   for (const [key, thread] of ctx.cache.entries()) {
     if (thread.executorId !== deviceId) continue;
     if (!online) {
-      const { runningActivityAt: _runningActivityAt, ...rest } =
-        withoutRunningPluginPagePhase(thread);
+      const rest = withoutRunningPluginPagePhase(thread);
       ctx.cache.set(key, {
         ...rest,
         executorOnline: false,
@@ -341,9 +310,6 @@ export function removeRunner(ctx: ThreadAggregatorContext, deviceId: string): vo
     ctx.runnerMetaFreshUntil,
     ctx.runnerMetaVersion,
     ctx.lastConnectable,
-    ctx.runnerBaselineEpoch,
-    ctx.runnerBaselineWriteSeq,
-    ctx.runnerSyncedPresenceEpoch,
     ctx.runnerAliasesCache,
     ctx.runnerRecentWorkdirsCache,
     ctx.runnerMaxSyncedLimit,
@@ -461,8 +427,6 @@ export function applyLocalThreadPatch(
       }
     }
     if (patch.status === 'archived') {
-      delete thread.runningActivityAt;
-      ctx.lastRunningProgressFingerprint.delete(threadId);
       ctx.confirmedManualUnreadByThread.delete(threadId);
     }
   }

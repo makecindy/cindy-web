@@ -31,7 +31,6 @@ import {
   asIsoTimestampOrNull,
   isExemptErrorAttentionThread,
   readPositiveTimeMs,
-  resolveNextRunningActivityAt,
   resolveThreadWaitingOn,
 } from '../net/threadAggregator/normalize';
 import { parseOrcaRemoteLead } from '../orca';
@@ -113,7 +112,6 @@ type SessionActivityPush = Extract<DecodedRemotePush, { kind: 'session-activity'
 interface SessionActivityThreadUpdate {
   running: boolean;
   classified: SessionActivityPush['classified'];
-  lastActivityAtMs: number | undefined;
   listNeedsAttention: boolean;
   effectiveAttention: boolean | undefined;
   completionToken: string | undefined;
@@ -130,11 +128,6 @@ function computeNextActivityThread(
   u: SessionActivityThreadUpdate,
 ): UnifiedThread {
   const nextRunning = u.running && t.executorOnline;
-  const nextRunningActivityAt = resolveNextRunningActivityAt(
-    t,
-    nextRunning,
-    u.lastActivityAtMs,
-  );
   const nextNeedsYou = u.listNeedsAttention
     ? true
     : u.effectiveAttention === false || u.clearsPhase
@@ -177,7 +170,6 @@ function computeNextActivityThread(
         : t.pendingInteractionCount;
   if (
     t.running === nextRunning &&
-    t.runningActivityAt === nextRunningActivityAt &&
     t.needsYou === nextNeedsYou &&
     Boolean(t.hasError) === nextHasError &&
     Boolean(t.unreadAttention) === Boolean(resolvedUnreadAttention) &&
@@ -187,13 +179,10 @@ function computeNextActivityThread(
   ) {
     return t;
   }
-  const { runningActivityAt: _runningActivityAt, hasError: _hasError, ...rest } = t;
+  const { hasError: _hasError, ...rest } = t;
   return {
     ...rest,
     running: nextRunning,
-    ...(nextRunningActivityAt !== undefined
-      ? { runningActivityAt: nextRunningActivityAt }
-      : {}),
     needsYou: nextNeedsYou,
     ...(nextHasError ? { hasError: true } : {}),
     unreadAttention: resolvedUnreadAttention,
@@ -368,24 +357,17 @@ function clearThreadRunningForOffline(t: UnifiedThread): UnifiedThread {
   if (
     !t.executorOnline &&
     !t.running &&
-    t.runningActivityAt === undefined &&
     t.pluginPageActivityPhase !== 'running'
   ) {
     return t;
   }
-  const {
-    runningActivityAt: _runningActivityAt,
-    ...rest
-  } = withoutRunningPluginPagePhase(t);
+  const rest = withoutRunningPluginPagePhase(t);
   return { ...rest, executorOnline: false, running: false };
 }
 
 function markThreadOnlineIdle(t: UnifiedThread): UnifiedThread {
   if (t.executorOnline) return t;
-  const {
-    runningActivityAt: _runningActivityAt,
-    ...rest
-  } = withoutRunningPluginPagePhase(t);
+  const rest = withoutRunningPluginPagePhase(t);
   return { ...rest, executorOnline: true, running: false };
 }
 
@@ -1015,7 +997,6 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
         const update: SessionActivityThreadUpdate = {
           running,
           classified,
-          lastActivityAtMs: item.lastActivityAtMs,
           listNeedsAttention,
           effectiveAttention,
           completionToken,

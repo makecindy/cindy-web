@@ -199,7 +199,6 @@ function createRuntimeHarness(opts: {
       isErrorAttentionExpired: () => false,
       getCachedThread: () => undefined,
       markExecutorOnline: () => undefined,
-      invalidateRunningProgressBaseline: () => undefined,
       expireBackoffCooldownForErrorCode: () => undefined,
     } as unknown as BrowserRuntimeContext['aggregator'],
     tabLeader: {

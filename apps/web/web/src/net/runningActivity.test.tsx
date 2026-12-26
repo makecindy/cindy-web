@@ -85,7 +85,7 @@ describe('running activity live events and hover timestamp', () => {
     document.body.innerHTML = '';
   });
 
-  it('propagates live running lastActivityAtMs through useRuntimeEvents and clears it on error and offline presence', async () => {
+  it('keeps concurrent running threads stably ordered by persisted updatedAt across live activity pushes, offline/online transitions, and updates order only on persisted patches', async () => {
     let emitEvent: ((event: NaraRuntimeEvent) => void) | null = null;
     apiMocks.subscribeEvents.mockImplementation((listener) => {
       emitEvent = listener;
@@ -102,6 +102,7 @@ describe('running activity live events and hover timestamp', () => {
         if (channel === 'local-db:sessions:list') {
           return [
             { id: 's-long', title: 'Long Run', status: 'active', updatedAt: NOW - 10 * HOUR, createdAt: NOW - 12 * HOUR },
+            { id: 's-mid', title: 'Mid Run', status: 'active', updatedAt: NOW - 2 * HOUR, createdAt: NOW - 3 * HOUR },
             { id: 's-idle', title: 'Idle Recent', status: 'active', updatedAt: NOW - 5 * 60_000, createdAt: NOW - 1 * HOUR },
           ];
         }
@@ -218,6 +219,17 @@ describe('running activity live events and hover timestamp', () => {
       root!.render(<Harness />);
     });
 
+    const order = (timeRange: 'all' | '6h' = 'all') =>
+      filterThreads(threadsRef.current, {
+        statusFilter: 'all',
+        filters: { ...DEFAULT_THREAD_FILTERS, timeRange },
+        searchQuery: '',
+        now: Date.now(),
+      }).map((t) => t.sessionId);
+
+    expect(order()).toEqual(['s-idle', 's-mid', 's-long']);
+
+    // Multiple concurrent running threads receive interleaved live progress pushes with advancing timestamps.
     act(() => {
       controllerListener?.({
         type: 'remote-push',
@@ -229,24 +241,37 @@ describe('running activity live events and hover timestamp', () => {
             phase: 'running',
             workingPhase: 'tool',
             compactDetail: 'Running build',
+            lastActivityAtMs: NOW + 10_000,
+            attention: false,
+          },
+        },
+      });
+      controllerListener?.({
+        type: 'remote-push',
+        data: {
+          deviceId: 'dev-1',
+          channel: 'local-db:sessions:activity',
+          payload: {
+            sessionId: 's-mid',
+            phase: 'running',
+            workingPhase: 'thinking',
+            compactDetail: 'Planning edit',
+            lastActivityAtMs: NOW + 20_000,
             attention: false,
           },
         },
       });
     });
 
-    expect(
-      filterThreads(threadsRef.current, {
-        statusFilter: 'all',
-        filters: { ...DEFAULT_THREAD_FILTERS, timeRange: '6h' },
-        searchQuery: '',
-        now: NOW,
-      }).map((t) => t.sessionId),
-    ).toEqual(['s-long', 's-idle']);
+    expect(order()).toEqual(['s-idle', 's-mid', 's-long']);
+    expect(order('6h')).toEqual(['s-idle', 's-mid']);
     expect(threadsRef.current.find((t) => t.sessionId === 's-long')).toMatchObject({
       updatedAt: NOW - 10 * HOUR,
       running: true,
-      runningActivityAt: NOW,
+    });
+    expect(threadsRef.current.find((t) => t.sessionId === 's-mid')).toMatchObject({
+      updatedAt: NOW - 2 * HOUR,
+      running: true,
     });
 
     vi.advanceTimersByTime(30_000);
@@ -259,33 +284,17 @@ describe('running activity live events and hover timestamp', () => {
           payload: {
             sessionId: 's-long',
             phase: 'running',
-            workingPhase: 'tool',
-            compactDetail: 'Still building',
+            workingPhase: 'responding',
+            compactDetail: 'Streaming output',
+            lastActivityAtMs: NOW + 40_000,
             attention: false,
           },
         },
       });
     });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBe(NOW + 30_000);
-
-    vi.advanceTimersByTime(15_000);
-    act(() => {
-      controllerListener?.({
-        type: 'remote-push',
-        data: {
-          deviceId: 'dev-1',
-          channel: 'local-db:sessions:activity',
-          payload: {
-            sessionId: 's-long',
-            phase: 'running',
-            workingPhase: 'tool',
-            compactDetail: 'Still building',
-            attention: false,
-          },
-        },
-      });
-    });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBe(NOW + 30_000);
+    // Order and updatedAt remain completely stable while running.
+    expect(order()).toEqual(['s-idle', 's-mid', 's-long']);
+    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.updatedAt).toBe(NOW - 10 * HOUR);
 
     const threadsBeforeDisconnect = threadsRef.current;
     act(() => {
@@ -304,15 +313,6 @@ describe('running activity live events and hover timestamp', () => {
       running: false,
       updatedAt: NOW - 10 * HOUR,
     });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBeUndefined();
-    expect(
-      filterThreads(threadsRef.current, {
-        statusFilter: 'all',
-        filters: { ...DEFAULT_THREAD_FILTERS, timeRange: '6h' },
-        searchQuery: '',
-        now: NOW + 45_000,
-      }).map((t) => t.sessionId),
-    ).toEqual(['s-idle']);
 
     act(() => {
       controllerListener?.({
@@ -336,33 +336,6 @@ describe('running activity live events and hover timestamp', () => {
       running: false,
       updatedAt: NOW - 10 * HOUR,
     });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBeUndefined();
-    expect(
-      filterThreads(threadsRef.current, {
-        statusFilter: 'all',
-        filters: { ...DEFAULT_THREAD_FILTERS, timeRange: '6h' },
-        searchQuery: '',
-        now: NOW + 45_000,
-      }).map((t) => t.sessionId),
-    ).toEqual(['s-idle']);
-
-    act(() => {
-      controllerListener?.({
-        type: 'remote-push',
-        data: {
-          deviceId: 'dev-1',
-          channel: 'local-db:sessions:activity',
-          payload: {
-            sessionId: 's-long',
-            phase: 'error',
-            attention: true,
-            lastActivityAtMs: NOW,
-          },
-        },
-      });
-    });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBeUndefined();
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.updatedAt).toBe(NOW - 10 * HOUR);
 
     act(() => {
       controllerListener?.({
@@ -380,29 +353,6 @@ describe('running activity live events and hover timestamp', () => {
       running: false,
       updatedAt: NOW - 10 * HOUR,
     });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBeUndefined();
-
-    act(() => {
-      controllerListener?.({
-        type: 'remote-push',
-        data: {
-          deviceId: 'dev-1',
-          channel: 'local-db:sessions:activity',
-          payload: {
-            sessionId: 's-long',
-            phase: 'running',
-            workingPhase: 'tool',
-            compactDetail: 'Reconnect replay without timestamp',
-            attention: false,
-          },
-        },
-      });
-    });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')).toMatchObject({
-      executorOnline: true,
-      running: true,
-    });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBeUndefined();
 
     act(() => {
       controllerListener?.({
@@ -414,7 +364,7 @@ describe('running activity live events and hover timestamp', () => {
             sessionId: 's-long',
             phase: 'running',
             workingPhase: 'responding',
-            compactDetail: 'Fresh timestamped progress',
+            compactDetail: 'Fresh progress after reconnect',
             lastActivityAtMs: NOW + 60_000,
             attention: false,
           },
@@ -424,8 +374,9 @@ describe('running activity live events and hover timestamp', () => {
     expect(threadsRef.current.find((t) => t.sessionId === 's-long')).toMatchObject({
       executorOnline: true,
       running: true,
-      runningActivityAt: NOW + 60_000,
+      updatedAt: NOW - 10 * HOUR,
     });
+    expect(order()).toEqual(['s-idle', 's-mid', 's-long']);
 
     act(() => {
       controllerListener?.({
@@ -441,7 +392,6 @@ describe('running activity live events and hover timestamp', () => {
       executorOnline: false,
       running: false,
     });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBeUndefined();
 
     act(() => {
       controllerListener?.({
@@ -457,50 +407,23 @@ describe('running activity live events and hover timestamp', () => {
       executorOnline: true,
       running: false,
     });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBeUndefined();
 
-    const order = () =>
-      filterThreads(threadsRef.current, {
-        statusFilter: 'all',
-        filters: DEFAULT_THREAD_FILTERS,
-        searchQuery: '',
-        now: NOW,
-      }).map((t) => t.sessionId);
-    const push = (channel: string, payload: Record<string, unknown>) =>
-      act(() => {
-        controllerListener?.({
-          type: 'remote-push',
-          data: { deviceId: 'dev-1', channel, payload: { sessionId: 's-long', ...payload } },
-        });
-      });
-    const autoRun = { phase: 'running', lastActivityAtMs: NOW + 90_000, autoRunStartedAtMs: NOW };
-    push('local-db:sessions:activity', autoRun);
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')).toMatchObject({
-      running: true,
-      runningActivityAt: NOW + 90_000,
-    });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')).not.toHaveProperty(
-      'autoRunStartedAtMs',
-    );
-    expect(order()).toEqual(['s-long', 's-idle']);
-
-    push('local-db:sessions:activity', { phase: 'completed', attention: false });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')).toMatchObject({
-      running: false,
-    });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBeUndefined();
-    expect(order()).toEqual(['s-idle', 's-long']);
-
-    push('local-db:sessions:activity', autoRun);
-    expect(order()).toEqual(['s-long', 's-idle']);
+    // Persisted boundary updates (userSendAt or turn-end lastActivityAt) move the thread to the top.
     act(() => {
       controllerListener?.({
-        type: 'presence',
-        data: { deviceId: 'dev-1', online: false, remoteControlEnabled: true },
+        type: 'remote-push',
+        data: {
+          deviceId: 'dev-1',
+          channel: 'local-db:sessions:patched',
+          payload: {
+            sessionId: 's-long',
+            patch: { lastActivityAt: NOW + 90_000 },
+          },
+        },
       });
     });
-    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.runningActivityAt).toBeUndefined();
-    expect(order()).toEqual(['s-idle', 's-long']);
+    expect(threadsRef.current.find((t) => t.sessionId === 's-long')?.updatedAt).toBe(NOW + 90_000);
+    expect(order()).toEqual(['s-long', 's-idle', 's-mid']);
 
     act(() => {
       root?.unmount();
@@ -508,7 +431,7 @@ describe('running activity live events and hover timestamp', () => {
     });
   });
 
-  it('displays runningActivityAt relative time in ThreadHoverCard only while running', () => {
+  it('displays persisted relative activity time in ThreadHoverCard regardless of running state', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = createRoot(container);
@@ -518,7 +441,6 @@ describe('running activity live events and hover timestamp', () => {
       sessionId: 's-long',
       running: true,
       updatedAt: NOW - 10 * HOUR,
-      runningActivityAt: NOW - 15_000,
     });
     act(() => {
       root.render(
@@ -531,7 +453,7 @@ describe('running activity live events and hover timestamp', () => {
         </I18nProvider>,
       );
     });
-    expect(document.body.querySelector('.nara-thread-hover-time')?.textContent).toBe('just now');
+    expect(document.body.querySelector('.nara-thread-hover-time')?.textContent).toBe('10 hours ago');
 
     const idleThread = { ...runningThread, running: false };
     act(() => {
@@ -725,7 +647,7 @@ describe('running activity live events and hover timestamp', () => {
     expect(latestThreads.find((t) => t.sessionId === 's-batch')).toMatchObject({
       executorOnline: true,
       running: true,
-      runningActivityAt: NOW + 15_000,
+      updatedAt: NOW - 10 * HOUR,
     });
     expect(storeApplyRemotePush).toHaveBeenCalledTimes(1);
 
@@ -771,7 +693,6 @@ describe('running activity live events and hover timestamp', () => {
       running: false,
       updatedAt: NOW - 1_000,
     });
-    expect(latestThreads.find((t) => t.sessionId === 's-batch')?.runningActivityAt).toBeUndefined();
     expect(storeApplyRemotePush).toHaveBeenCalledTimes(2);
 
     act(() => {
@@ -806,7 +727,7 @@ describe('running activity live events and hover timestamp', () => {
     });
   });
 
-  it('invalidates running progress baseline on link-closed and status disconnect and still re-renders React on in-place cache mutations', async () => {
+  it('skips redundant re-renders on repeated running progress pushes and still re-renders React on persisted patches and new messages', async () => {
     let emitEvent: ((event: NaraRuntimeEvent) => void) | null = null;
     apiMocks.subscribeEvents.mockImplementation((listener) => {
       emitEvent = listener;
@@ -960,6 +881,8 @@ describe('running activity live events and hover timestamp', () => {
       root.render(<SharedCacheHarness />);
     });
 
+    const rendersBeforeProgress = renderCount;
+    const threadsBeforeProgress = latestThreads;
     act(() => {
       controllerListener?.({
         type: 'remote-push',
@@ -971,12 +894,15 @@ describe('running activity live events and hover timestamp', () => {
             phase: 'running',
             workingPhase: 'thinking',
             compactDetail: 'Before link close',
+            lastActivityAtMs: NOW + 5_000,
             attention: false,
           },
         },
       });
     });
-    expect(agg.getCachedThread('dev-1::s-link')?.runningActivityAt).toBe(NOW - 10 * HOUR);
+    expect(renderCount).toBe(rendersBeforeProgress);
+    expect(latestThreads).toBe(threadsBeforeProgress);
+    expect(agg.getCachedThread('dev-1::s-link')?.updatedAt).toBe(NOW - 10 * HOUR);
 
     act(() => {
       controllerListener?.({
@@ -997,13 +923,14 @@ describe('running activity live events and hover timestamp', () => {
             phase: 'running',
             workingPhase: 'tool',
             compactDetail: 'Replay after transport reconnect',
+            lastActivityAtMs: NOW + 60_000,
             attention: false,
           },
         },
       });
     });
-    expect(agg.getCachedThread('dev-1::s-link')?.runningActivityAt).toBe(NOW - 10 * HOUR);
-    expect(latestThreads.find((t) => t.sessionId === 's-link')?.runningActivityAt).toBe(NOW - 10 * HOUR);
+    expect(agg.getCachedThread('dev-1::s-link')?.updatedAt).toBe(NOW - 10 * HOUR);
+    expect(latestThreads.find((t) => t.sessionId === 's-link')?.updatedAt).toBe(NOW - 10 * HOUR);
 
     const rendersBeforePatch = renderCount;
     const threadsBeforePatch = latestThreads;

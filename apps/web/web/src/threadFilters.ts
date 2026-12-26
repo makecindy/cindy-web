@@ -466,33 +466,12 @@ export function listProjectFacets(
   });
 }
 
-function getOwnRunningActivityAt(thread: UnifiedThread): number {
-  const ownRunning = thread.orcaLeadOwn ? thread.orcaLeadOwn.running : thread.running;
-  return thread.executorOnline &&
-    thread.status !== 'archived' &&
-    ownRunning &&
-    typeof thread.runningActivityAt === 'number' &&
-    Number.isFinite(thread.runningActivityAt) &&
-    thread.runningActivityAt > 0
-    ? thread.runningActivityAt
-    : 0;
-}
-
 export function getThreadLatestActivityAt(thread: UnifiedThread): number {
   return getThreadRecencyTimestamp(thread);
 }
 
 export function getThreadRecencyTimestamp(thread: UnifiedThread): number {
-  const persisted = thread.updatedAt || thread.createdAt || 0;
-  if (thread.status === 'archived') return persisted;
-  let latest = Math.max(persisted, getOwnRunningActivityAt(thread));
-  if (thread.orcaWorkers && thread.orcaWorkers.length > 0) {
-    for (const worker of thread.orcaWorkers) {
-      const workerRunningAt = getOwnRunningActivityAt(worker);
-      if (workerRunningAt > latest) latest = workerRunningAt;
-    }
-  }
-  return latest;
+  return thread.updatedAt || thread.createdAt || 0;
 }
 
 export function compareThreadsByRecency(a: UnifiedThread, b: UnifiedThread): number {

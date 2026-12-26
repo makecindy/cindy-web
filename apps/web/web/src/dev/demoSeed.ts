@@ -1727,7 +1727,6 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       pendingInteractionCount: 0,
       createdAt: now - 10 * HOUR,
       updatedAt: now - 3 * HOUR,
-      ...(allOffline ? {} : { runningActivityAt: now - 10_000 }),
     },
     inTurn: !allOffline,
     pendingInteractions: [],

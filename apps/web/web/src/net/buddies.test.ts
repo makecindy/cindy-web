@@ -693,13 +693,13 @@ describe('buddies', () => {
     const executorId = buddy.executorId;
     const older = makeThread({ id: `${executorId}::s-older`, sessionId: 's-older', executorId, updatedAt: at });
     const newer = makeThread({ id: `${executorId}::s-newer`, sessionId: 's-newer', executorId, updatedAt: at + 1_000 });
-    const running = { ...older, running: true, runningActivityAt: at + 3_600_000 };
+    const running = { ...older, running: true };
     const order = (thread: UnifiedThread) => listThreadsForBuddy([thread, newer], buddy).map((t) => t.sessionId);
     expect(order(older)).toEqual(['s-newer', 's-older']);
     expect(order(running)).toEqual(['s-older', 's-newer']);
   });
 
-  it('orders running buddy tasks by runningActivityAt ahead of older running progress', () => {
+  it('orders concurrently running buddy tasks strictly by persisted activity timestamp', () => {
     const buddy = makeBuddy({
       id: 'dev-a::clara',
       botId: 'clara',
@@ -725,7 +725,6 @@ describe('buddies', () => {
         companionId: 'clara',
         running: true,
         updatedAt: 1_000,
-        runningActivityAt: 9_000,
       }),
       makeThread({
         id: 'dev-a::s-main',
@@ -737,8 +736,8 @@ describe('buddies', () => {
     ];
     expect(listThreadsForBuddy(threads, buddy).map((t) => t.id)).toEqual([
       'dev-a::s-main',
-      'dev-a::s-run-older-db',
       'dev-a::s-run-newer-db',
+      'dev-a::s-run-older-db',
     ]);
   });
 

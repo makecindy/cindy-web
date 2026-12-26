@@ -245,7 +245,7 @@ describe('projects', () => {
     expect(projects[0]!.deviceOnline).toBe(false);
   });
 
-  it('uses runningActivityAt for project lastActiveAt and intra-project thread ordering while retaining persisted activity days', () => {
+  it('uses persisted activity timestamps for project lastActiveAt and intra-project thread ordering while preserving running counts', () => {
     const projects = buildProjects({
       now: NOW,
       runners: [runner('dev-mac')],
@@ -256,7 +256,6 @@ describe('projects', () => {
           running: true,
           createdAt: NOW - 5 * DAY,
           updatedAt: NOW - 3 * DAY,
-          runningActivityAt: NOW - 60_000,
         }),
         thread('t-idle', {
           projectDir: '/work/app',
@@ -266,12 +265,12 @@ describe('projects', () => {
         }),
       ],
     });
-    expect(projects[0]).toMatchObject({ lastActiveAt: NOW - 60_000, runningCount: 1 });
-    expect(projects[0]?.threads.map((item) => item.sessionId)).toEqual(['t-old-run', 't-idle']);
-    expect(projects[0]?.activity.slice(-6)).toEqual([1, 0, 1, 1, 1, 1]);
+    expect(projects[0]).toMatchObject({ lastActiveAt: NOW - DAY, runningCount: 1 });
+    expect(projects[0]?.threads.map((item) => item.sessionId)).toEqual(['t-idle', 't-old-run']);
+    expect(projects[0]?.activity.slice(-6)).toEqual([1, 0, 1, 1, 1, 0]);
   });
 
-  it('includes bound online Orca worker running progress in buildProjects while preserving counts and worker exclusion', () => {
+  it('keeps project recency and thread ordering tied to persisted Lead timestamps and excludes Orca workers', () => {
     const projects = buildProjects({
       now: NOW,
       runners: [runner('dev-mac'), runner('dev-remote')],
@@ -291,7 +290,6 @@ describe('projects', () => {
           running: true,
           createdAt: NOW - 4 * DAY,
           updatedAt: NOW - 3 * DAY,
-          runningActivityAt: NOW - 60_000,
         }),
         thread('worker-offline', {
           id: 'dev-remote::worker-offline',
@@ -302,7 +300,6 @@ describe('projects', () => {
           running: true,
           createdAt: NOW - 4 * DAY,
           updatedAt: NOW - 3 * DAY,
-          runningActivityAt: NOW - 1_000,
         }),
         thread('t-idle', {
           projectDir: '/work/app',
@@ -314,40 +311,11 @@ describe('projects', () => {
     });
     const app = projects.find((project) => project.dir === '/work/app');
     expect(app).toBeDefined();
-    expect(app?.threads.map((item) => item.sessionId)).toEqual(['lead-1', 't-idle']);
+    expect(app?.threads.map((item) => item.sessionId)).toEqual(['t-idle', 'lead-1']);
     expect(app?.runningCount).toBe(0);
-    expect(app?.lastActiveAt).toBe(NOW - 60_000);
-    expect(app?.threads[0]?.updatedAt).toBe(NOW - 3 * DAY);
-    expect(getThreadRecencyTimestamp(app!.threads[0]!)).toBe(NOW - 60_000);
-    expect(app?.activity.slice(-6)).toEqual([1, 0, 1, 1, 1, 1]);
-
-    const withRemoteOnline = buildProjects({
-      now: NOW,
-      runners: [runner('dev-mac'), runner('dev-remote')],
-      catalogs: new Map(),
-      threads: [
-        thread('lead-1', {
-          projectDir: '/work/app',
-          orcaRole: 'lead',
-          running: false,
-          createdAt: NOW - 5 * DAY,
-          updatedAt: NOW - 3 * DAY,
-        }),
-        thread('worker-remote', {
-          id: 'dev-remote::worker-remote',
-          executorId: 'dev-remote',
-          executorOnline: true,
-          projectDir: '/work/remote-app',
-          orcaRemoteLead: { leadDeviceId: 'dev-mac', leadSessionId: 'lead-1', workerLabel: 'w-on', releasedAt: null },
-          running: true,
-          createdAt: NOW - 4 * DAY,
-          updatedAt: NOW - 3 * DAY,
-          runningActivityAt: NOW - 10_000,
-        }),
-      ],
-    });
-    const appWithRemote = withRemoteOnline.find((project) => project.dir === '/work/app');
-    expect(appWithRemote?.lastActiveAt).toBe(NOW - 10_000);
-    expect(getThreadRecencyTimestamp(appWithRemote!.threads[0]!)).toBe(NOW - 10_000);
+    expect(app?.lastActiveAt).toBe(NOW - DAY);
+    expect(app?.threads[1]?.updatedAt).toBe(NOW - 3 * DAY);
+    expect(getThreadRecencyTimestamp(app!.threads[1]!)).toBe(NOW - 3 * DAY);
+    expect(app?.activity.slice(-6)).toEqual([1, 0, 1, 1, 1, 0]);
   });
 });
