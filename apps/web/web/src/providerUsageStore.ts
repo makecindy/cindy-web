@@ -1,6 +1,9 @@
 import {
+  mergeProviderBalances,
   mergeUsageAccounts,
   retainedUsageAccount,
+  type DeviceProviderBalances,
+  type NamedProviderBalance,
   type UsageAccount,
   type UsageOverview,
 } from './providerUsage';
@@ -42,8 +45,9 @@ export interface UsageRunner {
 export interface ProviderUsageSnapshot {
   accounts: UsageAccount[];
   overview: UsageOverview | null;
+  /** Balances read on any computer, each naming the computers that reported it. */
+  providerBalances: NamedProviderBalance[];
   overviewDeviceName: string | null;
-  overviewSourceName: string | null;
   loading: boolean;
   hasOnlineRunner: boolean;
   unreadableDeviceIds: string[];
@@ -53,6 +57,7 @@ export interface ProviderUsageSnapshot {
 
 export interface ProviderUsageCacheState {
   devices: Record<string, ProviderUsageDeviceRead>;
+  balances?: Record<string, DeviceProviderBalances>;
   overview: UsageOverview | null;
   overviewSourceId: string | null;
   overviewReadAtMs: number;
@@ -66,6 +71,13 @@ export interface ProviderUsageCachePort {
     overview: UsageOverview,
     sourceId: string,
     readAtMs: number,
+    writeToken?: unknown,
+    nowMs?: number,
+  ): void;
+  saveBalances?(
+    scope: string,
+    deviceId: string,
+    entry: DeviceProviderBalances,
     writeToken?: unknown,
     nowMs?: number,
   ): void;
@@ -95,8 +107,8 @@ interface DeviceState {
 export const EMPTY_USAGE_SNAPSHOT: ProviderUsageSnapshot = {
   accounts: [],
   overview: null,
+  providerBalances: [],
   overviewDeviceName: null,
-  overviewSourceName: null,
   loading: false,
   hasOnlineRunner: false,
   unreadableDeviceIds: [],
@@ -121,9 +133,11 @@ export class ProviderUsageStore {
   private overview: UsageOverview | null = null;
   private overviewSourceId: string | null = null;
   private overviewReadAtMs = 0;
-  private overviewRetryAtMs = 0;
+  private readonly balances = new Map<string, DeviceProviderBalances>();
+  private readonly overviewRetryAtMs = new Map<string, number>();
+  private readonly spareOverviews = new Map<string, { overview: UsageOverview; readAtMs: number }>();
   private accountScope: string | undefined;
-  private overviewInFlight = false;
+  private readonly overviewInFlight = new Set<string>();
   private watch = new AbortController();
   onRelease: (() => void) | null = null;
 
@@ -200,21 +214,17 @@ export class ProviderUsageStore {
         state.dirty = true;
       }
     }
-    let anyNewlyOnline = false;
     for (const runner of next) {
       if (!runner.online) continue;
       const becameOnline = !wasOnline.has(runner.deviceId);
       if (becameOnline) {
-        anyNewlyOnline = true;
+        this.overviewRetryAtMs.delete(runner.deviceId);
         if (wasKnown.has(runner.deviceId) && this.seenOnline.has(runner.deviceId)) {
           const state = this.devices.get(runner.deviceId);
           if (state) state.dirty = true;
         }
       }
       this.seenOnline.add(runner.deviceId);
-    }
-    if (anyNewlyOnline) {
-      this.overviewRetryAtMs = 0;
     }
     this.publish();
     if (this.isActive()) this.refreshStale();
@@ -253,11 +263,13 @@ export class ProviderUsageStore {
     const queuedIdx = this.queue.indexOf(deviceId);
     if (queuedIdx >= 0) this.queue.splice(queuedIdx, 1);
     let changed = Boolean(state);
+    if (this.balances.delete(deviceId)) changed = true;
+    this.overviewRetryAtMs.delete(deviceId);
+    this.spareOverviews.delete(deviceId);
     if (this.overviewSourceId === deviceId) {
       this.overview = null;
       this.overviewSourceId = null;
       this.overviewReadAtMs = 0;
-      this.overviewRetryAtMs = 0;
       changed = true;
     }
     if (this.accountScope) {
@@ -352,8 +364,10 @@ export class ProviderUsageStore {
     this.overview = null;
     this.overviewSourceId = null;
     this.overviewReadAtMs = 0;
-    this.overviewRetryAtMs = 0;
-    this.overviewInFlight = false;
+    this.balances.clear();
+    this.overviewRetryAtMs.clear();
+    this.spareOverviews.clear();
+    this.overviewInFlight.clear();
     this.publish();
   }
 
@@ -424,6 +438,11 @@ export class ProviderUsageStore {
         changed = true;
       }
     }
+    for (const [deviceId, entry] of this.balances) {
+      if (now - entry.readAtMs <= USAGE_CACHE_MAX_AGE_MS) continue;
+      this.balances.delete(deviceId);
+      changed = true;
+    }
     if (
       this.overview !== null &&
       this.overviewReadAtMs > 0 &&
@@ -443,7 +462,7 @@ export class ProviderUsageStore {
     if (!this.deps.cache || !this.accountScope) return changed;
     const cached = this.deps.cache.load(this.accountScope, now);
     if (!cached) {
-      if (clearIfEmpty && (this.devices.size > 0 || this.overview !== null)) {
+      if (clearIfEmpty && (this.devices.size > 0 || this.balances.size > 0 || this.overview !== null)) {
         this.clearInMemory();
         if (this.isActive()) this.scheduleNextPoll();
         return false;
@@ -481,6 +500,15 @@ export class ProviderUsageStore {
       }
       changed = true;
     }
+    for (const [deviceId, entry] of Object.entries(cached.balances ?? {})) {
+      const currentReadAtMs = this.balances.get(deviceId)?.readAtMs ?? 0;
+      const currentIsFuture = currentReadAtMs > now;
+      const incomingIsFuture = entry.readAtMs > now;
+      if (currentReadAtMs > 0 && !currentIsFuture && incomingIsFuture) continue;
+      if (currentIsFuture === incomingIsFuture && entry.readAtMs <= currentReadAtMs) continue;
+      this.balances.set(deviceId, entry);
+      changed = true;
+    }
     if (
       cached.overview &&
       cached.overviewSourceId &&
@@ -497,7 +525,6 @@ export class ProviderUsageStore {
         this.overview = cached.overview;
         this.overviewSourceId = cached.overviewSourceId;
         this.overviewReadAtMs = cached.overviewReadAtMs;
-        this.overviewRetryAtMs = 0;
         changed = true;
       }
     }
@@ -563,16 +590,17 @@ export class ProviderUsageStore {
         }
       }
     }
-    if (hasOnline && this.overviewDemand > 0 && this.deps.readOverview && !this.overviewInFlight) {
-      if (this.overviewRetryAtMs > now && this.overviewRetryAtMs <= now + USAGE_POLL_MS) {
-        if (this.overviewRetryAtMs < earliestDue) earliestDue = this.overviewRetryAtMs;
-      } else if (
-        this.overviewReadAtMs > 0 &&
-        this.overviewSourceId !== null &&
-        this.runners.some((runner) => runner.deviceId === this.overviewSourceId)
-      ) {
-        const overviewDueAt = this.overviewReadAtMs + USAGE_OVERVIEW_POLL_MS;
-        if (overviewDueAt < earliestDue) earliestDue = overviewDueAt;
+    for (const entry of this.balances.values()) {
+      for (const readAtMs of [entry.readAtMs, ...entry.rows.map((row) => row.fetchedAtMs)]) {
+        const expireAt = readAtMs + USAGE_CACHE_MAX_AGE_MS + 1;
+        if (expireAt > now) earliestDue = Math.min(earliestDue, expireAt);
+      }
+    }
+    if (hasOnline && this.overviewDemand > 0 && this.deps.readOverview) {
+      for (const runner of this.runners) {
+        if (this.overviewInFlight.size >= DEVICE_FANOUT) break;
+        if (!runner.online || this.overviewInFlight.has(runner.deviceId)) continue;
+        earliestDue = Math.min(earliestDue, this.overviewDueAt(runner.deviceId, now));
       }
     } else if (this.overview !== null && this.overviewReadAtMs > 0) {
       const overviewExpireAt = this.overviewReadAtMs + USAGE_CACHE_MAX_AGE_MS + 1;
@@ -598,27 +626,7 @@ export class ProviderUsageStore {
       if (due) this.enqueue(runner.deviceId);
     }
     this.publish();
-    const hasOverviewRunner =
-      this.overviewSourceId !== null &&
-      this.runners.some((runner) => runner.deviceId === this.overviewSourceId);
-    const retryBackoffActive =
-      this.overviewRetryAtMs > now && this.overviewRetryAtMs <= now + USAGE_POLL_MS;
-    const overviewAge = now - this.overviewReadAtMs;
-    const overviewDue =
-      !retryBackoffActive &&
-      (!hasOverviewRunner ||
-        this.overviewReadAtMs === 0 ||
-        overviewAge < 0 ||
-        overviewAge >= USAGE_OVERVIEW_POLL_MS);
-    if (
-      this.overviewDemand > 0 &&
-      this.deps.readOverview &&
-      !this.overviewInFlight &&
-      this.runners.some((runner) => runner.online) &&
-      overviewDue
-    ) {
-      void this.refreshOverview();
-    }
+    this.askOverviews(now);
     this.scheduleNextPoll();
   }
 
@@ -720,55 +728,91 @@ export class ProviderUsageStore {
     this.scheduleNextPoll();
   }
 
-  private async refreshOverview(): Promise<void> {
+  private overviewDueAt(deviceId: string, now: number): number {
+    const retryAtMs = this.overviewRetryAtMs.get(deviceId) ?? 0;
+    if (retryAtMs > now && retryAtMs <= now + USAGE_POLL_MS) return retryAtMs;
+    if (!this.runners.some((runner) => runner.deviceId === this.overviewSourceId)) return now;
+    const readAtMs = Math.max(
+      this.balances.get(deviceId)?.readAtMs ?? 0,
+      this.overviewSourceId === deviceId ? this.overviewReadAtMs : 0,
+    );
+    return readAtMs > now ? now : Math.max(now, readAtMs + USAGE_OVERVIEW_POLL_MS);
+  }
+
+  private askOverviews(now: number): void {
+    if (!this.isActive() || this.overviewDemand <= 0 || !this.deps.readOverview) return;
+    for (const { deviceId, online } of this.runners) {
+      if (this.overviewInFlight.size >= DEVICE_FANOUT) return;
+      if (!online || this.overviewInFlight.has(deviceId) || this.overviewDueAt(deviceId, now) > now) continue;
+      void this.askOverview(deviceId);
+    }
+  }
+
+  private async askOverview(deviceId: string): Promise<void> {
     const generation = this.generation;
     const scope = this.accountScope;
     const writeToken = scope ? this.deps.cache?.captureWriteToken?.(scope) : undefined;
-    this.overviewInFlight = true;
     const startedAtMs = this.deps.now();
     const signal = this.watch.signal;
-    let overview: UsageOverview | null = null;
-    let sourceId: string | null = null;
-    for (const runner of this.runners.filter((r) => r.online)) {
-      if (!this.isActive() || this.overviewDemand <= 0) break;
-      try {
-        overview = (await this.deps.readOverview?.(runner.deviceId, signal)) ?? null;
-      } catch {
-        overview = null;
-      }
-      if (generation !== this.generation) return;
-      if (overview && !this.runners.some((r) => r.deviceId === runner.deviceId)) overview = null;
-      if (overview) {
-        sourceId = runner.deviceId;
-        break;
-      }
+    this.overviewInFlight.add(deviceId);
+    let answer: UsageOverview | null = null;
+    try {
+      answer = (await this.deps.readOverview?.(deviceId, signal)) ?? null;
+    } catch {
+      answer = null;
     }
-    this.overviewInFlight = false;
+    if (generation !== this.generation) return;
+    this.overviewInFlight.delete(deviceId);
     if (signal.aborted) {
       if (this.isActive()) this.refreshStale();
       return;
     }
+    const rank = this.runners.findIndex((runner) => runner.deviceId === deviceId);
     const now = this.deps.now();
-    const currentIsFuture = this.overviewReadAtMs > now;
-    const superseded = !currentIsFuture && this.overviewReadAtMs > startedAtMs;
-    if (overview && sourceId) {
-      if (!superseded) {
-        this.overview = overview;
-        this.overviewSourceId = sourceId;
-        this.overviewReadAtMs = now;
-        this.overviewRetryAtMs = 0;
-        if (scope && this.accountScope === scope) {
-          this.deps.cache?.saveOverview(scope, overview, sourceId, now, writeToken, now);
-        }
-        this.publish();
+    const cache = scope && this.accountScope === scope ? this.deps.cache : undefined;
+    const useOverview = (overview: UsageOverview, sourceId: string, readAtMs: number) => {
+      this.overview = overview;
+      this.overviewSourceId = sourceId;
+      this.overviewReadAtMs = readAtMs;
+      if (scope) cache?.saveOverview(scope, overview, sourceId, readAtMs, writeToken, now);
+    };
+    if (answer && rank >= 0) {
+      const newer = (readAtMs: number) => readAtMs > startedAtMs && readAtMs <= now;
+      this.overviewRetryAtMs.delete(deviceId);
+      if (!newer(this.balances.get(deviceId)?.readAtMs ?? 0)) {
+        const entry = { readAtMs: now, rows: answer.providerBalances ?? [] };
+        this.balances.set(deviceId, entry);
+        if (scope) cache?.saveBalances?.(scope, deviceId, entry, writeToken, now);
       }
-      if (this.isActive()) this.scheduleNextPoll();
+      const sourceRank = this.runners.findIndex((runner) => runner.deviceId === this.overviewSourceId);
+      const sourceCurrent = sourceRank >= 0 && now - this.overviewReadAtMs < USAGE_OVERVIEW_POLL_MS;
+      const preferred = !sourceCurrent || rank <= sourceRank;
+      if (preferred && (rank < sourceRank || !newer(this.overviewReadAtMs))) {
+        useOverview(answer, deviceId, now);
+      }
+      this.spareOverviews.set(deviceId, { overview: answer, readAtMs: now });
+      this.publish();
     } else {
-      if (!superseded) {
-        this.overviewRetryAtMs = startedAtMs + USAGE_POLL_MS;
+      this.overviewRetryAtMs.set(deviceId, startedAtMs + USAGE_POLL_MS);
+      if (deviceId === this.overviewSourceId) {
+        for (const runner of this.runners) {
+          const spare = this.spareOverviews.get(runner.deviceId);
+          if (!spare || spare.readAtMs <= this.overviewReadAtMs) continue;
+          useOverview(spare.overview, runner.deviceId, spare.readAtMs);
+          break;
+        }
       }
-      if (this.isActive()) this.scheduleNextPoll();
     }
+    if (this.isActive()) this.refreshStale();
+  }
+
+  private namedBalances(runners: readonly UsageRunner[], now: number): NamedProviderBalance[] {
+    return mergeProviderBalances(
+      runners.map(({ deviceId, name }) => {
+        const rows = this.balances.get(deviceId)?.rows ?? [];
+        return { name, rows: rows.filter((row) => now - row.fetchedAtMs <= USAGE_CACHE_MAX_AGE_MS) };
+      }),
+    );
   }
 
   private buildSnapshot(runners: readonly UsageRunner[]): ProviderUsageSnapshot {
@@ -813,8 +857,8 @@ export class ProviderUsageStore {
     return {
       accounts: mergeUsageAccounts(accounts),
       overview,
+      providerBalances: this.namedBalances(runners, now),
       overviewDeviceName: overview?.scope === 'local' ? (overviewSource?.name ?? null) : null,
-      overviewSourceName: overview ? (overviewSource?.name ?? null) : null,
       loading,
       hasOnlineRunner,
       unreadableDeviceIds,

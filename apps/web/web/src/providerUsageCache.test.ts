@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { modelQuota } from './modelQuota';
 import type { ProviderUsageDeviceRead } from './net/providerUsageRead';
 import type { UsageAccount, UsageOverview } from './providerUsage';
@@ -8,7 +8,7 @@ import {
   createProviderUsageCachePort,
   providerUsageCacheKey,
 } from './providerUsageCache';
-import { USAGE_CACHE_MAX_AGE_MS } from './providerUsageStore';
+import { ProviderUsageStore, USAGE_CACHE_MAX_AGE_MS } from './providerUsageStore';
 import {
   beginAccountStoreSignOut,
   bumpInvalidationGeneration,
@@ -191,6 +191,55 @@ describe('providerUsageCache', () => {
     createProviderUsageCachePort(storage).saveOverview(scope, overview, 'mac', 1_900_000_200_000);
 
     expect(createProviderUsageCachePort(storage).load(scope)!.overview!.providerBalances).toEqual([balance]);
+  });
+
+  it('keeps each computer\'s balances apart from the summary and forgets only the removed computer', () => {
+    const cache = createProviderUsageCachePort(createMemoryStorage());
+    const scope = 'global:u1:orgA';
+    const row = { providerId: 'ds', name: 'DeepSeek', currency: 'CNY', totalBalance: '8.20', fetchedAtMs: 1_900_000_000_000 };
+    const at = 1_900_000_200_000;
+    cache.saveOverview(scope, makeOverview(), 'mac', at);
+    cache.saveBalances!(scope, 'pc', { readAtMs: at, rows: [row, { ...row, currency: 'USD', totalBalance: 'lots' }] });
+    cache.saveBalances!(scope, 'pc', { readAtMs: at - 1, rows: [] }, undefined, at);
+    cache.saveBalances!(scope, 'mini', { readAtMs: at, rows: [] });
+    cache.removeDevice!(scope, 'mac');
+    const { overview, balances } = cache.load(scope)!;
+    expect(overview).toBeNull();
+    expect({ ...balances }).toEqual({ pc: { readAtMs: at, rows: [row] }, mini: { readAtMs: at, rows: [] } });
+    cache.removeDevice!(scope, 'pc');
+    expect(Object.keys(cache.load(scope)!.balances!)).toEqual(['mini']);
+  });
+
+  it('carries a balance cached with an older summary over a reload after another computer takes over', async () => {
+    const older = createMemoryStorage();
+    const scope = 'global:u1:orgA';
+    const now = Date.now();
+    const row = { providerId: 'ds', name: 'DeepSeek', currency: 'CNY', totalBalance: '8.20', fetchedAtMs: now - 1_000 };
+    createProviderUsageCachePort(older).saveOverview(scope, { ...makeOverview(1), providerBalances: [row] }, 'mac', now - 1_000);
+    const key = providerUsageCacheKey(scope)!;
+    const storage = createMemoryStorage();
+    storage.setItem(key, older.getItem(key)!);
+    const open = () => {
+      const store = new ProviderUsageStore({
+        readDevice: () => new Promise(() => undefined),
+        readOverview: async () => makeOverview(2),
+        cache: createProviderUsageCachePort(storage),
+        now: () => Date.now(),
+      });
+      store.setAccountScope(scope);
+      store.setRunners([
+        { deviceId: 'pc', name: 'PC', online: true },
+        { deviceId: 'mac', name: 'Mac', online: false },
+      ]);
+      store.subscribe(() => undefined);
+      return store;
+    };
+    const first = open();
+    await vi.waitFor(() => expect(first.getSnapshot().overview?.generatedAtMs).toBe(2));
+    first.dispose();
+    const reloaded = open();
+    expect(reloaded.getSnapshot().providerBalances).toEqual([{ ...row, deviceNames: ['Mac'] }]);
+    reloaded.dispose();
   });
 
   it('merges devices and overview monotonically without letting older reads overwrite newer ones', () => {
