@@ -464,15 +464,25 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
     expect(Number(r5.headers.get('retry-after'))).toBeGreaterThan(0);
   });
 
-  it('coalesces concurrent TURN cache misses per verified passportId and enforces edge TURN_RATE_LIMITER', async () => {
+  it('isolates TURN mints per request so a stalled or canceled request never poisons subsequent requests, and enforces edge TURN_RATE_LIMITER', async () => {
     const limiter = createTurnCredentialLimiter();
     let mintCalls = 0;
+    let firstMintStarted!: () => void;
+    const firstMintStartedPromise = new Promise<void>((resolve) => {
+      firstMintStarted = resolve;
+    });
     const upstream = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.endsWith('/api/me')) {
         return new Response(JSON.stringify({ passportId: 'pp-shared', membership: { id: 'm-shared' }, identities: [] }), { status: 200 });
       }
       mintCalls += 1;
+      if (mintCalls === 1) {
+        firstMintStarted();
+        // Simulate a canceled Worker request whose promise never settles under
+        // handle_cross_request_promise_resolution.
+        return new Promise<Response>(() => {});
+      }
       return new Response(
         JSON.stringify({
           iceServers: [
@@ -495,28 +505,178 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
         body: JSON.stringify({ region: 'cn' }),
       });
 
-    // Two concurrent requests from different devices/tokens of the same passportId share ONE mint.
-    const [a, b] = await Promise.all([
-      handleProxyRequest(reqForToken('tok-device-a'), { CF_TURN_TOKEN_ID: 'key-abc', CF_TURN_API_TOKEN: 'secret-tok' }, upstream as typeof fetch, limiter),
-      handleProxyRequest(reqForToken('tok-device-b'), { CF_TURN_TOKEN_ID: 'key-abc', CF_TURN_API_TOKEN: 'secret-tok' }, upstream as typeof fetch, limiter),
-    ]);
-    expect(a.status).toBe(200);
-    expect(b.status).toBe(200);
-    expect(mintCalls).toBe(1);
+    // Start a first request whose upstream mint hangs indefinitely (canceled client),
+    // then issue a second request for the same verified passportId. It must not await
+    // the first request's promise; it must mint independently and populate the cache.
+    void handleProxyRequest(
+      reqForToken('tok-device-a'),
+      { CF_TURN_TOKEN_ID: 'key-abc', CF_TURN_API_TOKEN: 'secret-tok' },
+      upstream as typeof fetch,
+      limiter,
+    );
+    await firstMintStartedPromise;
 
-    // Edge TURN_RATE_LIMITER rejection returns 429 without minting.
-    const edgeDenied = await handleProxyRequest(
+    const second = await handleProxyRequest(
+      reqForToken('tok-device-b'),
+      { CF_TURN_TOKEN_ID: 'key-abc', CF_TURN_API_TOKEN: 'secret-tok' },
+      upstream as typeof fetch,
+      limiter,
+    );
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ turnConfigured: true, ttlSeconds: 3600 });
+    expect(mintCalls).toBe(2);
+
+    // Once cached as plain data, subsequent requests for the same passportId hit cache without minting.
+    const cachedHit = await handleProxyRequest(
       reqForToken('tok-device-c'),
+      { CF_TURN_TOKEN_ID: 'key-abc', CF_TURN_API_TOKEN: 'secret-tok' },
+      upstream as typeof fetch,
+      limiter,
+    );
+    expect(cachedHit.status).toBe(200);
+    expect(mintCalls).toBe(2);
+
+    // Edge TURN_RATE_LIMITER rejection returns 429 without minting, using a short
+    // retry-after when another same-account mint is already pending.
+    const edgeLimiter = createTurnCredentialLimiter();
+    const edgeDenied = await handleProxyRequest(
+      reqForToken('tok-device-d'),
       {
         CF_TURN_TOKEN_ID: 'key-abc',
         CF_TURN_API_TOKEN: 'secret-tok',
         TURN_RATE_LIMITER: { limit: async () => ({ success: false }) },
       },
       upstream as typeof fetch,
-      createTurnCredentialLimiter(),
+      edgeLimiter,
     );
     expect(edgeDenied.status).toBe(429);
-    expect(mintCalls).toBe(1);
+    expect(edgeDenied.headers.get('retry-after')).toBe('60');
+    expect(mintCalls).toBe(2);
+
+    edgeLimiter.tryConsumeMint('cn:key-abc:pp-shared', 5_000);
+    const edgeDeniedWhilePending = await handleProxyRequest(
+      reqForToken('tok-device-e'),
+      {
+        CF_TURN_TOKEN_ID: 'key-abc',
+        CF_TURN_API_TOKEN: 'secret-tok',
+        TURN_RATE_LIMITER: {
+          limit: async (opts) => ({ success: !opts.key.startsWith('turn:') }),
+        },
+      },
+      upstream as typeof fetch,
+      edgeLimiter,
+    );
+    expect(edgeDeniedWhilePending.status).toBe(429);
+    expect(edgeDeniedWhilePending.headers.get('retry-after')).toBe('5');
+
+    // If a concurrent mint fails after another request populated the cache, serve the
+    // cached TURN credentials instead of a degraded STUN-only fallback.
+    const cacheOnFailureLimiter = createTurnCredentialLimiter();
+    let resolveFailingMint!: (res: Response) => void;
+    let failingMintStarted!: () => void;
+    const failingMintStartedPromise = new Promise<void>((resolve) => {
+      failingMintStarted = resolve;
+    });
+    const cacheOnFailureUpstream = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/me')) {
+        return new Response(JSON.stringify({ passportId: 'pp-shared' }), { status: 200 });
+      }
+      failingMintStarted();
+      return new Promise<Response>((resolve) => {
+        resolveFailingMint = resolve;
+      });
+    });
+    const failingReq = handleProxyRequest(
+      reqForToken('tok-fail-cache'),
+      { CF_TURN_TOKEN_ID: 'key-fail-cache', CF_TURN_API_TOKEN: 'secret-tok' },
+      cacheOnFailureUpstream as typeof fetch,
+      cacheOnFailureLimiter,
+    );
+    await failingMintStartedPromise;
+    cacheOnFailureLimiter.storeCached(
+      'cn:key-fail-cache:pp-shared',
+      [{ urls: ['turns:turn.cloudflare.com:443?transport=tcp'], username: 'u-ok', credential: 'c' }],
+      3600,
+    );
+    resolveFailingMint(new Response('bad gateway', { status: 502 }));
+    const recoveredFromCache = await failingReq;
+    expect(recoveredFromCache.status).toBe(200);
+    expect(await recoveredFromCache.json()).toMatchObject({ turnConfigured: true, ttlSeconds: 3600 });
+
+    // If another request populates the cache while edge TURN_RATE_LIMITER is awaiting,
+    // serve the cached credentials instead of returning a spurious 429.
+    const raceLimiter = createTurnCredentialLimiter();
+    let releaseEdgeCheck!: () => void;
+    const edgeCheckStarted = new Promise<void>((resolve) => {
+      const orig = resolve;
+      releaseEdgeCheck = orig;
+    });
+    let resolveEdgeDeny!: (value: { success: boolean }) => void;
+    const edgeDenyPromise = new Promise<{ success: boolean }>((resolve) => {
+      resolveEdgeDeny = resolve;
+    });
+    const racingReq = handleProxyRequest(
+      reqForToken('tok-race-a'),
+      {
+        CF_TURN_TOKEN_ID: 'key-race',
+        CF_TURN_API_TOKEN: 'secret-tok',
+        TURN_RATE_LIMITER: {
+          limit: async (opts) => {
+            if (opts.key.startsWith('turn:')) {
+              releaseEdgeCheck();
+              return edgeDenyPromise;
+            }
+            return { success: true };
+          },
+        },
+      },
+      upstream as typeof fetch,
+      raceLimiter,
+    );
+    await edgeCheckStarted;
+    raceLimiter.storeCached('cn:key-race:pp-shared', [{ urls: ['stun:stun.cloudflare.com:3478'] }], 3600);
+    resolveEdgeDeny({ success: false });
+    expect((await racingReq).status).toBe(200);
+
+    // Concurrent mints refund only their own reservation ID on failure, cap Retry-After
+    // while another mint is still in-flight, and expire abandoned reservations after
+    // their pending deadline while keeping completed mints for the full hourly window.
+    let nowMs = 1_000_000;
+    const budgetLimiter = createTurnCredentialLimiter({ now: () => nowMs, maxMintsPerWindow: 1, mintWindowMs: 3_600_000 });
+    const firstRes = budgetLimiter.tryConsumeMint('acct', 5_000);
+    expect(firstRes.allowed).toBe(true);
+    const burstDenied = budgetLimiter.tryConsumeMint('acct', 5_000);
+    expect(burstDenied).toEqual({ allowed: false, retryAfterSec: 5 });
+    // After the abandoned reservation's pending deadline expires without completeMint,
+    // the slot is reclaimed instead of locking the account for an hour.
+    nowMs += 6_000;
+    const reclaimedRes = budgetLimiter.tryConsumeMint('acct', 5_000);
+    expect(reclaimedRes.allowed).toBe(true);
+    if (reclaimedRes.allowed) {
+      budgetLimiter.completeMint('acct', reclaimedRes.reservationId);
+    }
+    nowMs += 6_000;
+    const completedDenied = budgetLimiter.tryConsumeMint('acct', 5_000);
+    expect(completedDenied.allowed).toBe(false);
+    if (!completedDenied.allowed) {
+      expect(completedDenied.retryAfterSec).toBeGreaterThan(3500);
+    }
+
+    const twoSlotLimiter = createTurnCredentialLimiter({ now: () => nowMs, maxMintsPerWindow: 2, mintWindowMs: 3_600_000 });
+    const resA = twoSlotLimiter.tryConsumeMint('acct2', 5_000);
+    nowMs += 4_000;
+    const resB = twoSlotLimiter.tryConsumeMint('acct2', 5_000);
+    expect(resA.allowed && resB.allowed).toBe(true);
+    if (resA.allowed && resB.allowed) {
+      twoSlotLimiter.completeMint('acct2', resB.reservationId);
+      twoSlotLimiter.refundMint('acct2', resA.reservationId);
+      // Advance past A's original expiry window while B is still inside its window.
+      nowMs += 3_598_000;
+      const resC = twoSlotLimiter.tryConsumeMint('acct2', 5_000);
+      expect(resC.allowed).toBe(true);
+      const resD = twoSlotLimiter.tryConsumeMint('acct2', 5_000);
+      expect(resD.allowed).toBe(false);
+    }
 
     // Missing passportId & membership.id degrades safely to STUN without minting.
     const missingIdUpstream = vi.fn(async () => new Response(JSON.stringify({ unexpected: true }), { status: 200 }));
@@ -3125,6 +3285,74 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
     );
     expect(recoveredMintRes.status).toBe(200);
     expect(await recoveredMintRes.json()).toMatchObject({ turnConfigured: true, ttlSeconds: 3600 });
+
+    const assertRefundsOnFailure = async (
+      passportId: string,
+      keyId: string,
+      failFirst: () => Promise<Response>,
+    ) => {
+      let attempts = 0;
+      const upstreamFetch = vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/api/me')) {
+          return new Response(JSON.stringify({ passportId }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        attempts += 1;
+        if (attempts === 1) return failFirst();
+        return new Response(
+          JSON.stringify({
+            iceServers: [
+              { urls: ['stun:stun.cloudflare.com:3478'] },
+              { urls: ['turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'c' },
+            ],
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        );
+      });
+      const limiter = createTurnCredentialLimiter({ maxMintsPerWindow: 1 });
+      const makeReq = () =>
+        new Request('https://runcindy.com/proxy/turn-credentials', {
+          method: 'POST',
+          headers: {
+            origin: 'https://runcindy.com',
+            'sec-fetch-site': 'same-origin',
+            'content-type': 'application/json',
+            authorization: `Bearer tok-${passportId}`,
+          },
+          body: JSON.stringify({ region: 'cn' }),
+        });
+      const first = await handleProxyRequest(
+        makeReq(),
+        { CF_TURN_TOKEN_ID: keyId, CF_TURN_API_TOKEN: 'secret-refund' },
+        upstreamFetch as typeof fetch,
+        limiter,
+      );
+      expect(first.status).toBe(200);
+      expect(await first.json()).toMatchObject({
+        degraded: true,
+        degradedReason: 'cf-turn-unavailable',
+      });
+      const second = await handleProxyRequest(
+        makeReq(),
+        { CF_TURN_TOKEN_ID: keyId, CF_TURN_API_TOKEN: 'secret-refund' },
+        upstreamFetch as typeof fetch,
+        limiter,
+      );
+      expect(second.status).toBe(200);
+      expect(await second.json()).toMatchObject({ turnConfigured: true, ttlSeconds: 3600 });
+    };
+
+    await assertRefundsOnFailure('pp-refund-throw', 'key-refund-throw', async () => {
+      throw new Error('network reset');
+    });
+    await assertRefundsOnFailure('pp-refund-malformed', 'key-refund-malformed', async () =>
+      new Response(JSON.stringify({ iceServers: [] }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
 
     const authDownDiag = await handleProxyRequest(
       new Request('https://runcindy.com/proxy/diagnostics', {

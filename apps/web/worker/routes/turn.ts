@@ -143,63 +143,76 @@ export async function handleTurnCredentialsRequest(
     });
   }
 
-  const outcome = await turnLimiter.coalesceMint(accountKey, async () => {
-    const rechecked = turnLimiter.getCached(accountKey);
-    if (rechecked) {
-      return {
-        status: 200 as const,
-        body: { iceServers: rechecked.iceServers, ttlSeconds: rechecked.ttlSeconds, turnConfigured: true },
-      };
+  const edgeAllowed = await isEdgeRateLimitAllowed(env.TURN_RATE_LIMITER, `turn:${accountKey}`);
+  const rechecked = turnLimiter.getCached(accountKey);
+  if (rechecked) {
+    return jsonResponse(200, {
+      iceServers: rechecked.iceServers,
+      ttlSeconds: rechecked.ttlSeconds,
+      turnConfigured: true,
+    });
+  }
+  if (!edgeAllowed) {
+    const retryAfterSec = turnLimiter.hasPendingMint(accountKey) ? '5' : '60';
+    return jsonResponse(
+      429,
+      { error: 'TURN credential issuance rate limit exceeded' },
+      { 'retry-after': retryAfterSec },
+    );
+  }
+  const mintBudget = turnLimiter.tryConsumeMint(accountKey, TURN_UPSTREAM_TIMEOUT_MS);
+  if (!mintBudget.allowed) {
+    return jsonResponse(
+      429,
+      { error: 'TURN credential issuance budget exceeded' },
+      { 'retry-after': String(mintBudget.retryAfterSec ?? 60) },
+    );
+  }
+  const fallbackAfterMintFailure = () => {
+    turnLimiter.refundMint(accountKey, mintBudget.reservationId);
+    const cachedAfterFailure = turnLimiter.getCached(accountKey);
+    if (cachedAfterFailure) {
+      return jsonResponse(200, {
+        iceServers: cachedAfterFailure.iceServers,
+        ttlSeconds: cachedAfterFailure.ttlSeconds,
+        turnConfigured: true,
+      });
     }
-    if (!(await isEdgeRateLimitAllowed(env.TURN_RATE_LIMITER, `turn:${accountKey}`))) {
-      return {
-        status: 429 as const,
-        body: { error: 'TURN credential issuance rate limit exceeded' },
-        headers: { 'retry-after': '60' },
-      };
-    }
-    const mintBudget = turnLimiter.tryConsumeMint(accountKey);
-    if (!mintBudget.allowed) {
-      return {
-        status: 429 as const,
-        body: { error: 'TURN credential issuance budget exceeded' },
-        headers: { 'retry-after': String(mintBudget.retryAfterSec ?? 60) },
-      };
-    }
-    try {
-      const cfRes = await upstreamFetch(
-        `${CF_TURN_API_ORIGIN}/v1/turn/keys/${encodeURIComponent(turnTokenId)}/credentials/generate-ice-servers`,
-        {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${turnApiToken}`,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({ ttl: TURN_CREDENTIAL_TTL_SECONDS }),
-          redirect: 'manual',
-          signal: AbortSignal.timeout(TURN_UPSTREAM_TIMEOUT_MS),
+    return jsonResponse(200, degradedTurnPayload('cf-turn-unavailable'));
+  };
+  try {
+    const cfRes = await upstreamFetch(
+      `${CF_TURN_API_ORIGIN}/v1/turn/keys/${encodeURIComponent(turnTokenId)}/credentials/generate-ice-servers`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${turnApiToken}`,
+          'content-type': 'application/json',
         },
-      );
-      if (!cfRes.ok) {
-        await cancelBody(cfRes.body);
-        turnLimiter.refundMint(accountKey);
-        return { status: 200 as const, body: degradedTurnPayload('cf-turn-unavailable') };
-      }
-      const dataRead = await readJsonWithByteLimit(cfRes, TURN_MAX_UPSTREAM_RESPONSE_BYTES);
-      const data = dataRead.ok && dataRead.value && typeof dataRead.value === 'object'
-        ? (dataRead.value as { iceServers?: unknown })
-        : null;
-      if (!Array.isArray(data?.iceServers) || data.iceServers.length === 0) {
-        return { status: 200 as const, body: degradedTurnPayload('cf-turn-unavailable') };
-      }
-      turnLimiter.storeCached(accountKey, data.iceServers, TURN_CREDENTIAL_TTL_SECONDS);
-      return {
-        status: 200 as const,
-        body: { iceServers: data.iceServers, ttlSeconds: TURN_CREDENTIAL_TTL_SECONDS, turnConfigured: true },
-      };
-    } catch {
-      return { status: 200 as const, body: degradedTurnPayload('cf-turn-unavailable') };
+        body: JSON.stringify({ ttl: TURN_CREDENTIAL_TTL_SECONDS }),
+        redirect: 'manual',
+        signal: AbortSignal.timeout(TURN_UPSTREAM_TIMEOUT_MS),
+      },
+    );
+    if (!cfRes.ok) {
+      await cancelBody(cfRes.body);
+      return fallbackAfterMintFailure();
     }
-  });
-  return jsonResponse(outcome.status, outcome.body, outcome.headers);
+    const dataRead = await readJsonWithByteLimit(cfRes, TURN_MAX_UPSTREAM_RESPONSE_BYTES);
+    const data = dataRead.ok && dataRead.value && typeof dataRead.value === 'object'
+      ? (dataRead.value as { iceServers?: unknown })
+      : null;
+    if (!Array.isArray(data?.iceServers) || data.iceServers.length === 0) {
+      return fallbackAfterMintFailure();
+    }
+    turnLimiter.completeMint(accountKey, mintBudget.reservationId);
+    turnLimiter.storeCached(accountKey, data.iceServers, TURN_CREDENTIAL_TTL_SECONDS);
+    return jsonResponse(200, {
+      iceServers: data.iceServers,
+      ttlSeconds: TURN_CREDENTIAL_TTL_SECONDS,
+      turnConfigured: true,
+    });
+  } catch {
+    return fallbackAfterMintFailure();
+  }
 }
