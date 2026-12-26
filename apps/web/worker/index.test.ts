@@ -3277,6 +3277,74 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
     expect(recoveredMintRes.status).toBe(200);
     expect(await recoveredMintRes.json()).toMatchObject({ turnConfigured: true, ttlSeconds: 3600 });
 
+    const assertRefundsOnFailure = async (
+      passportId: string,
+      keyId: string,
+      failFirst: () => Promise<Response>,
+    ) => {
+      let attempts = 0;
+      const upstreamFetch = vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).endsWith('/api/me')) {
+          return new Response(JSON.stringify({ passportId }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        attempts += 1;
+        if (attempts === 1) return failFirst();
+        return new Response(
+          JSON.stringify({
+            iceServers: [
+              { urls: ['stun:stun.cloudflare.com:3478'] },
+              { urls: ['turns:turn.cloudflare.com:443?transport=tcp'], username: 'u', credential: 'c' },
+            ],
+          }),
+          { status: 201, headers: { 'content-type': 'application/json' } },
+        );
+      });
+      const limiter = createTurnCredentialLimiter({ maxMintsPerWindow: 1 });
+      const makeReq = () =>
+        new Request('https://runcindy.com/proxy/turn-credentials', {
+          method: 'POST',
+          headers: {
+            origin: 'https://runcindy.com',
+            'sec-fetch-site': 'same-origin',
+            'content-type': 'application/json',
+            authorization: `Bearer tok-${passportId}`,
+          },
+          body: JSON.stringify({ region: 'cn' }),
+        });
+      const first = await handleProxyRequest(
+        makeReq(),
+        { CF_TURN_TOKEN_ID: keyId, CF_TURN_API_TOKEN: 'secret-refund' },
+        upstreamFetch as typeof fetch,
+        limiter,
+      );
+      expect(first.status).toBe(200);
+      expect(await first.json()).toMatchObject({
+        degraded: true,
+        degradedReason: 'cf-turn-unavailable',
+      });
+      const second = await handleProxyRequest(
+        makeReq(),
+        { CF_TURN_TOKEN_ID: keyId, CF_TURN_API_TOKEN: 'secret-refund' },
+        upstreamFetch as typeof fetch,
+        limiter,
+      );
+      expect(second.status).toBe(200);
+      expect(await second.json()).toMatchObject({ turnConfigured: true, ttlSeconds: 3600 });
+    };
+
+    await assertRefundsOnFailure('pp-refund-throw', 'key-refund-throw', async () => {
+      throw new Error('network reset');
+    });
+    await assertRefundsOnFailure('pp-refund-malformed', 'key-refund-malformed', async () =>
+      new Response(JSON.stringify({ iceServers: [] }), {
+        status: 201,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
     const authDownDiag = await handleProxyRequest(
       new Request('https://runcindy.com/proxy/diagnostics', {
         method: 'POST',
