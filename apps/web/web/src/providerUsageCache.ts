@@ -515,9 +515,13 @@ function sanitizeCacheState(raw: unknown): ProviderUsageCacheState | null {
   const overviewSourceId = nonEmptyString(ownGet(rec, 'overviewSourceId'));
   const overviewReadAtMs = finite(ownGet(rec, 'overviewReadAtMs'));
   const validOverview = overview !== null && overviewSourceId !== null && overviewReadAtMs !== null && overviewReadAtMs > 0;
+  const balances = sanitizeBalances(ownGet(rec, 'balances'));
+  if (validOverview && overview.providerBalances && !UNSAFE_KEYS.has(overviewSourceId)) {
+    balances[overviewSourceId] ??= { readAtMs: overviewReadAtMs, rows: overview.providerBalances };
+  }
   const state: ProviderUsageCacheState = {
     devices,
-    balances: sanitizeBalances(ownGet(rec, 'balances')),
+    balances,
     overview: validOverview ? overview : null,
     overviewSourceId: validOverview ? overviewSourceId : null,
     overviewReadAtMs: validOverview ? overviewReadAtMs : 0,

@@ -135,6 +135,7 @@ export class ProviderUsageStore {
   private overviewReadAtMs = 0;
   private readonly balances = new Map<string, DeviceProviderBalances>();
   private readonly overviewRetryAtMs = new Map<string, number>();
+  private readonly spareOverviews = new Map<string, { overview: UsageOverview; readAtMs: number }>();
   private accountScope: string | undefined;
   private readonly overviewInFlight = new Set<string>();
   private watch = new AbortController();
@@ -264,6 +265,7 @@ export class ProviderUsageStore {
     let changed = Boolean(state);
     if (this.balances.delete(deviceId)) changed = true;
     this.overviewRetryAtMs.delete(deviceId);
+    this.spareOverviews.delete(deviceId);
     if (this.overviewSourceId === deviceId) {
       this.overview = null;
       this.overviewSourceId = null;
@@ -364,6 +366,7 @@ export class ProviderUsageStore {
     this.overviewReadAtMs = 0;
     this.balances.clear();
     this.overviewRetryAtMs.clear();
+    this.spareOverviews.clear();
     this.overviewInFlight.clear();
     this.publish();
   }
@@ -497,14 +500,7 @@ export class ProviderUsageStore {
       }
       changed = true;
     }
-    const cachedBalances = { ...cached.balances };
-    if (cached.overviewSourceId && cached.overview?.providerBalances) {
-      cachedBalances[cached.overviewSourceId] ??= {
-        readAtMs: cached.overviewReadAtMs,
-        rows: cached.overview.providerBalances,
-      };
-    }
-    for (const [deviceId, entry] of Object.entries(cachedBalances)) {
+    for (const [deviceId, entry] of Object.entries(cached.balances ?? {})) {
       const currentReadAtMs = this.balances.get(deviceId)?.readAtMs ?? 0;
       const currentIsFuture = currentReadAtMs > now;
       const incomingIsFuture = entry.readAtMs > now;
@@ -772,9 +768,15 @@ export class ProviderUsageStore {
       return;
     }
     const rank = this.runners.findIndex((runner) => runner.deviceId === deviceId);
+    const now = this.deps.now();
+    const cache = scope && this.accountScope === scope ? this.deps.cache : undefined;
+    const useOverview = (overview: UsageOverview, sourceId: string, readAtMs: number) => {
+      this.overview = overview;
+      this.overviewSourceId = sourceId;
+      this.overviewReadAtMs = readAtMs;
+      if (scope) cache?.saveOverview(scope, overview, sourceId, readAtMs, writeToken, now);
+    };
     if (answer && rank >= 0) {
-      const now = this.deps.now();
-      const cache = scope && this.accountScope === scope ? this.deps.cache : undefined;
       const newer = (readAtMs: number) => readAtMs > startedAtMs && readAtMs <= now;
       this.overviewRetryAtMs.delete(deviceId);
       if (!newer(this.balances.get(deviceId)?.readAtMs ?? 0)) {
@@ -786,14 +788,20 @@ export class ProviderUsageStore {
       const sourceCurrent = sourceRank >= 0 && now - this.overviewReadAtMs < USAGE_OVERVIEW_POLL_MS;
       const preferred = !sourceCurrent || rank <= sourceRank;
       if (preferred && (rank < sourceRank || !newer(this.overviewReadAtMs))) {
-        this.overview = answer;
-        this.overviewSourceId = deviceId;
-        this.overviewReadAtMs = now;
-        if (scope) cache?.saveOverview(scope, answer, deviceId, now, writeToken, now);
+        useOverview(answer, deviceId, now);
       }
+      this.spareOverviews.set(deviceId, { overview: answer, readAtMs: now });
       this.publish();
     } else {
       this.overviewRetryAtMs.set(deviceId, startedAtMs + USAGE_POLL_MS);
+      if (deviceId === this.overviewSourceId) {
+        for (const runner of this.runners) {
+          const spare = this.spareOverviews.get(runner.deviceId);
+          if (!spare || spare.readAtMs <= this.overviewReadAtMs) continue;
+          useOverview(spare.overview, runner.deviceId, spare.readAtMs);
+          break;
+        }
+      }
     }
     if (this.isActive()) this.refreshStale();
   }

@@ -573,24 +573,25 @@ describe('ProviderUsageStore', () => {
       store.dispose();
     });
 
-    it('keeps a balance cached with the summary after another computer takes over the summary', async () => {
-      const overview = withBalances(1, ['USD', '8.20']);
+    it('falls back to a summary that arrived just before the usual computer failed', async () => {
+      const delays: Record<string, number> = { mac: 10_000, pc: 0 };
+      let macAnswers = true;
+      let reads = 0;
       const store = new ProviderUsageStore({
         readDevice: () => new Promise(() => undefined),
-        readOverview: async () => withBalances(2),
-        cache: {
-          load: () => ({ devices: {}, overview, overviewSourceId: 'mac', overviewReadAtMs: Date.now() - 1_000 }),
-          saveDevice: () => undefined,
-          saveOverview: () => undefined,
+        readOverview: async (deviceId: string) => {
+          await new Promise((resolve) => setTimeout(resolve, delays[deviceId]));
+          return deviceId === 'mac' && !macAnswers ? null : { ...withBalances((reads += 1)), moneySymbol: deviceId };
         },
         now: () => Date.now(),
       });
-      store.setAccountScope('global:alice:');
-      store.setRunners([runner('pc'), runner('mac')]);
+      store.setRunners([runner('mac'), runner('pc')]);
       store.subscribe(() => undefined);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(store.getSnapshot().overview?.generatedAtMs).toBe(2);
-      expect(shown(store)).toEqual([['USD', '8.20', ['mac']]]);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(store.getSnapshot().overview).toMatchObject({ moneySymbol: 'mac', generatedAtMs: 2 });
+      macAnswers = false;
+      await vi.advanceTimersByTimeAsync(USAGE_OVERVIEW_POLL_MS + 10_000);
+      expect(store.getSnapshot().overview).toMatchObject({ moneySymbol: 'pc', generatedAtMs: 3 });
       store.dispose();
     });
 
