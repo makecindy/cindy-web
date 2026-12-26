@@ -4,7 +4,7 @@ import { buildPlanReviewDecision } from '@cindy/maker-shared/interaction';
 import { useI18n } from '../../i18n';
 import { planReviewDraftStore } from '../../interactionQuestionModel';
 import type { InteractionRequest } from '../../types';
-import { MarkdownProse } from '../MarkdownProse';
+import { MarkdownProse, type MarkdownMediaContext } from '../MarkdownProse';
 import { Spinner } from '../Spinner';
 import { CardShell } from './CardShell';
 import { shortPlanFilePath, type InteractionQueueMeta } from './helpers';
@@ -15,6 +15,7 @@ export function PlanReviewInteractionCard({
   submitting,
   error,
   queueMeta,
+  mediaContext,
   onCollapse,
   onSubmit,
 }: {
@@ -23,6 +24,7 @@ export function PlanReviewInteractionCard({
   submitting: boolean;
   error: string | null;
   queueMeta?: InteractionQueueMeta;
+  mediaContext?: MarkdownMediaContext;
   onCollapse?: () => void;
   onSubmit: (decision: unknown) => Promise<boolean>;
 }) {
@@ -154,7 +156,7 @@ export function PlanReviewInteractionCard({
     >
       {plan && (
         <div className={`nara-icard-plan ${expanded ? 'is-expanded' : ''}`}>
-          <MarkdownProse text={plan} />
+          <MarkdownProse text={plan} mediaContext={mediaContext} />
         </div>
       )}
       {requestingChanges && (

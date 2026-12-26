@@ -154,6 +154,7 @@ export function InteractionCard({
         submitting={submitting}
         error={error}
         queueMeta={queueMeta}
+        mediaContext={mediaContext}
         onCollapse={onCollapse}
         onSubmit={submit}
       />

@@ -269,6 +269,12 @@ function extractBasename(pathOrUrl: string, fallback = 'attachment', isRawFsPath
   return decoded || fallback;
 }
 
+/** What to show for a local image that has no description: its file name, never its whole path. */
+export function localDestinationLabel(rawTarget: string | undefined): string {
+  const raw = rawTarget?.trim() ?? '';
+  return /^(?:file:\/\/|~?\/|[A-Za-z]:[\\/])/i.test(raw) ? extractBasename(raw.replace(/^file:\/\//i, ''), '') : raw;
+}
+
 function isWindowsPath(value: string): boolean {
   return WIN_ABS_RE.test(value);
 }

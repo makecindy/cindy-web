@@ -1800,6 +1800,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
           '- 打包产物：[architecture.zip](dist/architecture.zip)',
           '- 中转日志：[relay.log](logs/relay.log)',
           '- 校验入口：[verify-handshake.ts:15](scripts/verify-handshake.ts:15)，补帧告警见 [relay.log#L12029](logs/relay.log#L12029)',
+          '- 伙伴工作区：[handshake-notes (v2).md](file:///Users/demo/Library/Application Support/Cindy/owners/demo/workspace/handshake-notes (v2).md#L3-L5)',
           '- 协同任务：[Unity 回报](cindy://session/sess-orca-lead?device=runner-studio&message=m-orca-lead-from-unity)',
           '- 设置入口：[打开设置 · MacBook Pro · Studio](cindy://settings-link/providers?device=runner-studio)，[打开设置 · Linux Build Box](cindy://settings-link/providers?device=runner-linux)',
           '',

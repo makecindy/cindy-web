@@ -137,11 +137,13 @@ export function TranscriptPlanReviewCard({
   plan,
   planFilePath,
   feedback,
+  mediaContext,
 }: {
   status: TranscriptPlanReviewStatus;
   plan: string;
   planFilePath?: string;
   feedback?: string;
+  mediaContext?: MarkdownMediaContext;
 }) {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
@@ -176,7 +178,7 @@ export function TranscriptPlanReviewCard({
       {feedback && <p className="nara-tcard-feedback">{feedback}</p>}
       {expanded && plan && (
         <div className="nara-tcard-plan">
-          <MarkdownProse text={plan} />
+          <MarkdownProse text={plan} mediaContext={mediaContext} />
         </div>
       )}
     </div>
