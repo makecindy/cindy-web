@@ -66,6 +66,7 @@ import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../ime';
 import type { ComposerSendMode } from '../../shortcuts';
 import type { StashedDraftAttachment } from '../../composerState';
+import { useActionSlotGuard } from '../../useActionSlotGuard';
 import type { OutboxEntry } from '../../outbox';
 import type { GroupSelectionQuotes, UpdateGroupSelectionQuotes } from '../../groupSelectionQuotes';
 import type {
@@ -686,6 +687,7 @@ export const BotGroupComposer = forwardRef<
     [disposeAttachmentItems],
   );
 
+  const acceptsPress = useActionSlotGuard();
   const hasFailedAttachment = attachments.some((item) => item.failed);
   const outgoingText = formatBotGroupSelectionQuotes(selectionQuotes, text.trim()).trim();
   const tooLong = outgoingText.length > BOT_GROUP_MESSAGE_MAX_CHARS;
@@ -1107,7 +1109,9 @@ export const BotGroupComposer = forwardRef<
                   type="button"
                   className="nara-stop-circle"
                   disabled={busyAction !== null}
-                  onClick={onStop}
+                  onClick={() => {
+                    if (acceptsPress('stop')) onStop();
+                  }}
                   title={t('botGroup.composer.stop')}
                   aria-label={t('botGroup.composer.stop')}
                 >
@@ -1118,7 +1122,9 @@ export const BotGroupComposer = forwardRef<
                   type="button"
                   className="nara-send-circle"
                   disabled={submitDisabled}
-                  onClick={() => handleSubmit()}
+                  onClick={() => {
+                    if (acceptsPress('send')) handleSubmit();
+                  }}
                   title={t('thread.send')}
                   aria-label={t('thread.send')}
                 >

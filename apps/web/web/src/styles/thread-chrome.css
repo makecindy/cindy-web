@@ -54,55 +54,6 @@ kbd.nara-ctx-meta {
   color: var(--nara-fg-muted);
 }
 
-.nara-dock-action.is-running {
-  position: relative;
-  margin-left: calc(var(--nara-dock-control) + 8px);
-}
-
-.nara-dock-action.is-running:has(> .nara-steer-btn) {
-  margin-left: calc(var(--nara-dock-control) * 2 + 12px);
-}
-
-.nara-dock-action.is-running > .nara-steer-btn {
-  right: calc(100% + var(--nara-dock-control) + 8px);
-}
-
-.nara-send-tooltip-wrap.is-aside {
-  position: absolute;
-  right: calc(100% + 4px);
-  transition:
-    transform var(--nara-t-spring) var(--nara-ease-spring),
-    opacity var(--nara-t-state) linear;
-}
-
-.nara-send-tooltip-wrap.is-aside.is-idle {
-  opacity: 0;
-  transform: translateX(10px) scale(0.6);
-  pointer-events: none;
-}
-
-@media (max-width: 640px) {
-  .nara-live-meter:has(+ .nara-dock-action.is-running) {
-    min-width: calc(var(--nara-dock-control) * 2 + 12px);
-  }
-
-  .nara-send-tooltip-wrap.is-aside {
-    right: calc(100% + 6px);
-  }
-
-  .nara-dock-action.is-running > .nara-steer-btn {
-    right: calc(100% + var(--nara-dock-control) + 12px);
-  }
-
-  .nara-live-meter + .nara-dock-action.is-running {
-    margin-left: 2px;
-  }
-
-  .nara-live-meter:has(+ .nara-dock-action > .nara-send-tooltip-wrap.is-aside:not(.is-idle)) {
-    opacity: 0;
-  }
-}
-
 @media (max-width: 767px) {
   .nara-mobile-tray {
     display: grid;
@@ -189,14 +140,9 @@ kbd.nara-ctx-meta {
   .nara-bulk-bar .nara-icon-btn,
   .nara-mobile-topbar .nara-mobile-icon-btn,
   .nara-mobile-topbar .nara-sidebar-toggle-btn,
-  .nara-dock .nara-steer-btn,
   .nara-send-circle,
   .nara-stop-circle {
     position: relative;
-  }
-
-  .nara-dock .nara-steer-btn {
-    position: absolute;
   }
 
   .nara-tab-close::before,
@@ -207,7 +153,6 @@ kbd.nara-ctx-meta {
   .nara-bulk-bar .nara-icon-btn::before,
   .nara-mobile-topbar .nara-mobile-icon-btn::before,
   .nara-mobile-topbar .nara-sidebar-toggle-btn::before,
-  .nara-dock .nara-steer-btn::before,
   .nara-send-circle::before,
   .nara-stop-circle::before {
     content: '';
@@ -288,8 +233,7 @@ kbd.nara-ctx-meta {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .nara-skip-link,
-  .nara-send-tooltip-wrap.is-aside {
+  .nara-skip-link {
     transition: none;
   }
 }

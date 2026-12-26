@@ -853,6 +853,51 @@ describe('BuddyStrip and BotGroupChatView', () => {
     }
   });
 
+  it('shares one button slot between Stop and Send while a round runs', async () => {
+    const demo = createDemoBotGroups('default', () => undefined);
+    onTestFinished(() => demo.dispose());
+    vi.spyOn(api, 'retainBotGroupView').mockReturnValue(() => undefined);
+    vi.spyOn(api, 'subscribeEvents').mockReturnValue(() => undefined);
+    vi.spyOn(api, 'fetchRemoteMedia').mockRejectedValue(new Error('offline-test'));
+    vi.spyOn(api, 'uploadAttachment').mockReturnValue(new Promise(() => undefined));
+    vi.spyOn(api, 'remoteResourceGet').mockImplementation(async (deviceId, req) => {
+      const resource = structuredClone(demo.handleGet(deviceId, req)!);
+      (resource.blocks[0]!.data as unknown as BotGroupRemoteChatData).round = {
+        status: 'running',
+        speakers: [],
+        canContinue: false,
+        canStop: true,
+      };
+      return resource;
+    });
+    act(() => {
+      root.render(
+        <I18nProvider>
+          <BotGroupChatView
+            authenticated
+            accountScope="test-scope-slot"
+            groupId={DEMO_HOUSEHOLD_GROUP_ID}
+            unifiedGroup={null}
+            buddies={[]}
+            runners={[makeRunner()]}
+            sendMode="enter"
+            isMobile={false}
+          />
+        </I18nProvider>,
+      );
+    });
+    await flushUi(6);
+    const buttons = () =>
+      [...container.querySelectorAll('.nara-dock-action button')].map((el) => el.className);
+    expect(buttons()).toEqual(['nara-stop-circle']);
+    const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(picker, 'files', { value: [new File(['beans'], 'coffee.txt')] });
+    await act(async () => void picker.dispatchEvent(new Event('change', { bubbles: true })));
+    expect(buttons()).toEqual(['nara-send-circle']);
+    act(() => container.querySelector<HTMLButtonElement>('.nara-bg-composer-att-rm')!.click());
+    expect(buttons()).toEqual(['nara-stop-circle']);
+  });
+
   it('omits manual refresh button on initial load error and renders interactive file links', async () => {
     vi.spyOn(api, 'retainBotGroupView').mockReturnValue(() => undefined);
     vi.spyOn(api, 'subscribeEvents').mockReturnValue(() => undefined);

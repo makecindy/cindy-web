@@ -2522,8 +2522,6 @@ const de: MessageCatalog = {
   'sessionAction.reviewStarted': 'Review gestartet',
   'sessionAction.busy': 'Warten, bis der aktuelle Durchlauf endet',
   'atMention.label': 'Dateien und Ordner',
-  'shortcuts.action.steerMessage.label': 'Steuern',
-  'shortcuts.action.steerMessage.desc': 'In den laufenden Durchlauf statt in die Warteschlange senden',
   'workspace.diff.showAll': 'Alle {count} Zeilen anzeigen',
   'workspace.unsupported': 'Dafür Cindy auf diesem Gerät aktualisieren',
   'workspace.tool.copyCommand': 'Befehl kopieren',

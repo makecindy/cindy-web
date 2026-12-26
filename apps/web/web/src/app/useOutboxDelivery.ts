@@ -145,14 +145,14 @@ export function useOutboxDelivery(params: OutboxDeliveryParams): void {
           await api.sendMessage(
             threadId,
             resolved.text,
-            entry.steer ? 'steer' : 'enqueue',
+            'enqueue',
             entry.attachments,
             {
               clientId: entry.clientId,
               ...(resolved.slashCommandRanges
                 ? { slashCommandRanges: resolved.slashCommandRanges }
                 : {}),
-              ...(entry.planMode !== undefined && !entry.steer ? { planMode: entry.planMode } : {}),
+              ...(entry.planMode !== undefined ? { planMode: entry.planMode } : {}),
             },
           );
           if (turnsPlanOff(scope, threadId, entry)) void api.setThreadPlanMode(threadId, false).catch(() => undefined);

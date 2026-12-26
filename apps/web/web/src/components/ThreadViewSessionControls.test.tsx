@@ -32,6 +32,7 @@ describe('ThreadView session controls', () => {
   let thread: UnifiedThread;
   const onSend = vi.fn<React.ComponentProps<typeof ThreadView>['onSend']>();
   const onToast = vi.fn();
+  const onAbort = vi.fn(async () => undefined);
 
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -49,6 +50,7 @@ describe('ThreadView session controls', () => {
     localStorage.clear();
     onSend.mockReset().mockResolvedValue(undefined);
     onToast.mockReset();
+    onAbort.mockClear();
     caseIndex += 1;
     thread = {
       id: `dev-1::s-${caseIndex}`,
@@ -126,7 +128,7 @@ describe('ThreadView session controls', () => {
             onSelectTab={() => undefined}
             onCloseTab={() => undefined}
             onSend={onSend}
-            onAbort={async () => undefined}
+            onAbort={onAbort}
             onRemoveQueuedInput={async () => undefined}
             onSteerQueuedInput={async () => true}
             onArchiveToggle={async () => undefined}
@@ -153,27 +155,56 @@ describe('ThreadView session controls', () => {
   const button = (label: string) =>
     container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 
-  it('queues by default during a turn and steers with the alternate key', async () => {
-    await render({ inTurn: true });
-    expect(button('Steer')?.disabled ?? true).toBe(true);
-    await type('look here first');
-    await press({ key: 'Enter', altKey: true });
-    expect(onSend.mock.calls[0]?.slice(0, 2)).toEqual(['look here first', 'steer']);
+  const dockButtons = () =>
+    [...container.querySelectorAll<HTMLButtonElement>('.nara-dock-action button')].map((el) =>
+      el.getAttribute('aria-label'),
+    );
 
+  it('shows only Stop while running with an empty composer and only Send once there is text', async () => {
+    await render({ inTurn: true });
+    expect(dockButtons()).toEqual(['Stop']);
     await type('then this');
+    expect(dockButtons()).toEqual(['Queue message']);
+    await press({ key: 'Enter', altKey: true });
+    expect(onSend.mock.calls.some((call) => (call[1] as string) === 'steer')).toBe(false);
+    await act(async () => void editorElement().editor.commands.setContent('then this'));
     await press({ key: 'Enter', metaKey: true });
-    expect(onSend.mock.calls[1]?.slice(0, 2)).toEqual(['then this', 'enqueue']);
+    expect(onSend.mock.calls.at(-1)?.slice(0, 2)).toEqual(['then this', 'enqueue']);
+    expect(dockButtons()).toEqual(['Stop']);
   });
 
-  it('offers no steering when the host cannot', async () => {
-    await render({
-      inTurn: true,
-      projection: { ...PROJECTION, pendingQueue: [], steerUnsupported: true },
+  it('shows only Send for an attachment alone, while it uploads and after the upload fails', async () => {
+    let fail: (err: Error) => void = () => undefined;
+    vi.spyOn(api, 'uploadAttachment').mockImplementation(
+      () => new Promise((_resolve, reject) => (fail = reject)),
+    );
+    await render({ inTurn: true });
+    const input = container.querySelector<HTMLInputElement>('.nara-dock-body input[type="file"]')!;
+    Object.defineProperty(input, 'files', {
+      value: [new File(['x'], 'notes.txt', { type: 'text/plain' })],
+      configurable: true,
     });
-    await type('look here first');
-    expect(container.querySelector('.nara-steer-btn')).toBeNull();
-    await press({ key: 'Enter', altKey: true });
-    expect(onSend).not.toHaveBeenCalled();
+    await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })));
+    expect(dockButtons()).toEqual(['Queue message']);
+    await act(async () => fail(new Error('offline')));
+    expect(dockButtons()).toEqual(['Queue message']);
+    await act(async () => button('Remove notes.txt')!.click());
+    expect(dockButtons()).toEqual(['Stop']);
+  });
+
+  it('does not let the second tap of a double tap on Send stop the run', async () => {
+    const now = vi.spyOn(Date, 'now');
+    const start = Date.now();
+    await render({ inTurn: true });
+    await type('then this');
+    now.mockReturnValue(start);
+    await act(async () => button('Queue message')!.click());
+    now.mockReturnValue(start + 200);
+    await act(async () => button('Stop')!.click());
+    expect(onAbort).not.toHaveBeenCalled();
+    now.mockReturnValue(start + 600);
+    await act(async () => button('Stop')!.click());
+    expect(onAbort).toHaveBeenCalledTimes(1);
   });
 
   it('runs a session action instead of sending it', async () => {

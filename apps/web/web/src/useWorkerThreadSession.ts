@@ -249,7 +249,7 @@ export interface UseWorkerThreadSessionResult {
   onRegisterScrollAnchorCapture: (capture: (() => void) | null) => void;
   onSend: (
     text: string,
-    mode: 'send' | 'steer' | 'enqueue',
+    mode: 'send' | 'enqueue',
     attachments?: readonly NaraSerializedAttachment[],
     opts?: ThreadSendOptions,
   ) => Promise<void>;
@@ -1409,7 +1409,7 @@ export function useWorkerThreadSession({
   const onSend = useCallback(
     async (
       text: string,
-      mode: 'send' | 'steer' | 'enqueue',
+      mode: 'send' | 'enqueue',
       attachments?: readonly NaraSerializedAttachment[],
       opts?: ThreadSendOptions,
     ) => {

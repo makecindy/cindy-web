@@ -117,7 +117,7 @@ export interface ThreadViewProps {
   renderFeatureTab?: (tab: ThreadFeatureTab, thread: UnifiedThread) => ReactNode;
   onSend: (
     text: string,
-    mode: 'send' | 'steer' | 'enqueue',
+    mode: 'send' | 'enqueue',
     attachments?: readonly NaraSerializedAttachment[],
     opts?: ThreadSendOptions,
   ) => Promise<void>;

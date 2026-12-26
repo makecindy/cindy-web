@@ -2522,8 +2522,6 @@ const fr: MessageCatalog = {
   'sessionAction.reviewStarted': 'Revue démarrée',
   'sessionAction.busy': 'Attendez la fin du tour en cours',
   'atMention.label': 'Fichiers et dossiers',
-  'shortcuts.action.steerMessage.label': 'Réorienter',
-  'shortcuts.action.steerMessage.desc': 'Envoyer dans le tour en cours plutôt que dans la file',
   'workspace.diff.showAll': 'Afficher les {count} lignes',
   'workspace.unsupported': 'Mettez à jour Cindy sur cet appareil pour l’utiliser',
   'workspace.tool.copyCommand': 'Copier la commande',

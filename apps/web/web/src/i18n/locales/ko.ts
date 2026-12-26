@@ -2522,8 +2522,6 @@ const ko: MessageCatalog = {
   'sessionAction.reviewStarted': '검토를 시작했습니다',
   'sessionAction.busy': '현재 턴이 끝날 때까지 기다리세요',
   'atMention.label': '파일 및 폴더',
-  'shortcuts.action.steerMessage.label': '끼어들기',
-  'shortcuts.action.steerMessage.desc': '대기열 대신 실행 중인 턴으로 전송',
   'workspace.diff.showAll': '전체 {count}줄 보기',
   'workspace.unsupported': '이 기기의 Cindy를 업데이트하면 사용할 수 있습니다',
   'workspace.tool.copyCommand': '명령 복사',

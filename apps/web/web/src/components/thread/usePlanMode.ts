@@ -94,7 +94,7 @@ export function usePlanMode({
   const withPlanMode = useCallback(
     (send: ThreadViewProps['onSend']): ThreadViewProps['onSend'] =>
       async (text, mode, attachments, opts) => {
-        if (mode === 'steer' || (!enabled && !turnedOff)) {
+        if (!enabled && !turnedOff) {
           return send(text, mode, attachments, opts);
         }
         await send(text, mode, attachments, { ...opts, planMode: enabled });

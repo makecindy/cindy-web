@@ -57,7 +57,6 @@ export interface OutboxEntry {
   uncertain?: boolean;
   held?: boolean;
   hostKept?: boolean;
-  steer?: boolean;
   planMode?: boolean;
   planKept?: boolean;
   approved?: boolean;
@@ -125,7 +124,6 @@ function readEntry(raw: unknown): OutboxEntry | null {
     ...(raw.held === true ? { held: true } : {}),
     ...(raw.hostKept === true ? { hostKept: true } : {}),
     ...(raw.approved === true ? { approved: true } : {}),
-    ...(raw.steer === true ? { steer: true } : {}),
     ...(typeof raw.planMode === 'boolean' ? { planMode: raw.planMode } : {}),
     ...(raw.planKept === true ? { planKept: true } : {}),
     ...(group ? { group } : {}),

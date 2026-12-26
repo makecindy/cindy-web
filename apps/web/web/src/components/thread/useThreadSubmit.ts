@@ -105,7 +105,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     const targetId = latest.activeThread.id;
     const accountScope = latest.accountScopeRef.current;
     const pendingKey = `${accountScope ?? ''}\u0000${targetId}`;
-    const mode = !latest.isStreaming ? 'send' : entry.steer ? 'steer' : 'enqueue';
+    const mode = latest.isStreaming ? 'enqueue' : 'send';
     const show = (
       text: string,
       acked: boolean,
@@ -143,7 +143,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
       await latest.onSend(resolved.text, mode, entry.attachments, {
         clientId: entry.clientId,
         ...(resolved.slashCommandRanges ? { slashCommandRanges: resolved.slashCommandRanges } : {}),
-        ...(entry.planMode !== undefined && mode !== 'steer' ? { planMode: entry.planMode } : {}),
+        ...(entry.planMode !== undefined ? { planMode: entry.planMode } : {}),
       });
       if (turnsPlanOff(latest.outboxScope, targetId, entry)) void api.setThreadPlanMode(targetId, false).catch(() => undefined);
       show(resolved.text, true, resolved.slashCommandRanges);
@@ -194,7 +194,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     if (waitingCount > 0 && canDeliver) kickOutbox(outboxScope, threadId);
   }, [outboxScope, threadId, waitingCount, canDeliver]);
 
-  const handleSubmit = (options: { steer?: boolean } = {}): void => {
+  const handleSubmit = (): void => {
     if (actionButton.kind !== 'send' || actionButton.disabled) return;
     const written = draftBridge.draft;
     const text = written.trim();
@@ -218,7 +218,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     }
     const outgoing = attachments.outgoing();
     if (!outgoing) return;
-    const planMode = options.steer ? undefined : plan.takeForSend();
+    const planMode = plan.takeForSend();
     const saved = putOutboxEntry(
       outboxScope,
       threadId,
@@ -233,7 +233,6 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         ),
         deviceId: activeThread.executorId,
         reason: '',
-        ...(options.steer ? { steer: true } : {}),
         ...(planMode !== undefined ? { planMode } : {}),
       },
       { files: outgoing.flatMap(({ file, uploaded }) => (uploaded ? [{ file, uploaded }] : [])) },

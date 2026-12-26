@@ -2522,8 +2522,6 @@ const ptPT: MessageCatalog = {
   'sessionAction.reviewStarted': 'Revisão iniciada',
   'sessionAction.busy': 'Aguarde o fim do turno atual',
   'atMention.label': 'Ficheiros e pastas',
-  'shortcuts.action.steerMessage.label': 'Orientar',
-  'shortcuts.action.steerMessage.desc': 'Enviar para o turno em curso em vez da fila',
   'workspace.diff.showAll': 'Mostrar as {count} linhas',
   'workspace.unsupported': 'Atualize o Cindy neste dispositivo para usar',
   'workspace.tool.copyCommand': 'Copiar comando',
