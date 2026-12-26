@@ -166,4 +166,52 @@ describe('images under the command that made them', () => {
     ]);
     expect(onLoadWorkDetails).toHaveBeenCalledTimes(1);
   });
+
+  it('shows the images a saved summary lists before its steps are loaded, then moves them under the steps', async () => {
+    const saved = (letters: string): RawMessage => ({
+      id: 'work',
+      role: 'nara_history_work',
+      content: {
+        kind: 'history_work',
+        key: 'w1',
+        summary: {
+          key: 'w1',
+          firstMessageId: 'use-one',
+          lastMessageId: 'result-two',
+          startedAtMs: 1,
+          endedAtMs: 2,
+          isStreaming: false,
+          messageCount: 4,
+          toolCount: 2,
+          revision: `r-${letters}`,
+          images: [
+            { kind: 'image', url: 'https://example.com/tracker.png', source: 'command' },
+            ...[...letters].map((letter) => ({ kind: 'image', url: url(letter), source: 'command' })),
+          ],
+        },
+      },
+    });
+    const onLoadWorkDetails = vi.fn(async () => ({
+      messages: [use('one'), use('two'), result('two', 'b'), result('one', 'a')],
+      complete: true,
+      nextCursor: null,
+    }));
+    render(rowOf(activityOf([saved('ab')]), { onLoadWorkDetails }));
+    expect(strips()).toEqual([[null, 'ab']]);
+    expect(onLoadWorkDetails).not.toHaveBeenCalled();
+    await toggle();
+    expect(strips()).toEqual([
+      ['one', 'a'],
+      ['two', 'b'],
+    ]);
+    await toggle();
+    expect(strips()).toEqual([[null, 'ab']]);
+
+    const replied = activityOf([
+      { id: 'u', role: 'user', content: 'Plot' },
+      saved('ab'),
+      { id: 'a', role: 'assistant', content: `![chart](${url('b')})` },
+    ]);
+    expect(replied.media?.map((item) => item.url)).toEqual([url('a')]);
+  });
 });

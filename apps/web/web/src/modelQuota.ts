@@ -300,6 +300,20 @@ function isEligible(account: UsageAccount): boolean {
   return account.status === 'unavailable' && !account.pooled && account.usage !== undefined;
 }
 
+function memberRemaining(member: WeightedQuotaMemberResult): number {
+  const raw = member.mainWindow?.remainingPercent ?? 0;
+  const shortSpent = (member.shortWindow?.remainingPercent ?? 1) <= 0;
+  return raw > 0 && raw < 1 && member.usableNowPercent <= 1 && !shortSpent ? raw : Math.round(member.usableNowPercent);
+}
+
+function pooledRemaining(rows: readonly ModelQuotaAccount[], usableNowPercent: number): number {
+  if (rows.every((row) => row.remaining <= 0)) return 0;
+  if (rows.length === 1) return rows[0]!.remaining;
+  const rounded = Math.round(usableNowPercent);
+  const most = Math.max(...rows.map((row) => row.remaining));
+  return rounded <= 1 && most < 1 ? most : rounded;
+}
+
 export function modelQuota(
   accounts: readonly UsageAccount[] | undefined,
   target: ModelQuotaTarget,
@@ -340,7 +354,7 @@ export function modelQuota(
     const account = members.find((candidate) => candidate.id === member.id);
     if (!account) continue;
     const cooling = coolingUntil(account, target, nowMs);
-    const remaining = cooling === null ? Math.round(member.usableNowPercent) : 0;
+    const remaining = cooling === null ? memberRemaining(member) : 0;
     const backup = backupOf(account);
     rows.push({
       id: account.id,
@@ -354,7 +368,7 @@ export function modelQuota(
     });
   }
   if (rows.length === 0) return null;
-  const remaining = rows.every((row) => row.remaining <= 0) ? 0 : Math.round(pool.usableNowPercent);
+  const remaining = pooledRemaining(rows, pool.usableNowPercent);
   return {
     remaining,
     level: quotaLevel(remaining, pool.hasBackup),

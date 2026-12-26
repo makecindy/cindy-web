@@ -7,7 +7,7 @@ import { USAGE_CURRENT_MS, type UsageRunner } from '../providerUsageStore';
 import { ProviderUsageScopeContext, useProviderUsageOf } from '../providerUsageScope';
 import { useVisibleClock } from '../useDocumentVisible';
 import { formatCountdown } from './usageCountdown';
-import { formatMoney } from './usageWindowFormat';
+import { formatMoney, formatRemainingPercent } from './usageWindowFormat';
 
 const QUOTA_CLOCK_MS = 30_000;
 const NO_RUNNERS: readonly UsageRunner[] = [];
@@ -101,10 +101,6 @@ export function useSingleModelQuota(
   }, [enabled, deviceId, target, usage.currentByDevice, usage.currentReadAtByDevice, clockNow]);
 }
 
-function formatPercent(value: number, locale: SupportedLocale): string {
-  return formatLocalizedNumber(value / 100, locale, { style: 'percent', maximumFractionDigits: 0 });
-}
-
 function QuotaBar({ remaining, level }: { remaining: number; level: ModelQuota['level'] }) {
   return (
     <span className={`nara-model-quota-bar ${level}`} aria-hidden="true">
@@ -142,7 +138,7 @@ export function QuotaBackupMark({ backup, showAmount = false }: { backup: QuotaB
 
 export function ModelQuotaMeter({ quota, nowMs }: { quota: ModelQuota; nowMs: number }) {
   const { t, locale } = useI18n();
-  const percent = formatPercent(quota.remaining, locale);
+  const percent = formatRemainingPercent(quota.remaining, locale);
   const parts = [t('modelPicker.quotaLeft', { percent })];
   const backup = quota.accounts.length === 1 ? spentAccountBackup(quota.accounts[0]!) : null;
   if (backup) parts.push(quotaBackupLabel(backup, t, locale));
@@ -171,7 +167,7 @@ export function ModelQuotaDetail({ quota, nowMs }: { quota: ModelQuota; nowMs: n
   return (
     <div className="nara-model-detail-quota" aria-label={t('usage.quotaAria')} role="group">
       {quota.accounts.map((account) => {
-        const percent = formatPercent(account.remaining, locale);
+        const percent = formatRemainingPercent(account.remaining, locale);
         const reset =
           account.resetsAtMs !== null && account.resetsAtMs > nowMs
             ? formatCountdown(account.resetsAtMs - nowMs, t, locale)

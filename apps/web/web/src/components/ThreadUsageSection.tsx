@@ -71,6 +71,7 @@ import { SidebarSection } from './SidebarSection';
 import { formatCountdown } from './usageCountdown';
 import {
   formatUsageDateTime,
+  formatRemainingPercent,
   formatUsagePercent,
   formatUsageWindowName,
 } from './usageWindowFormat';
@@ -277,7 +278,7 @@ function SidebarQuotaBlock({
       account.cooling === true ||
       (account.remaining <= 0 && windows.every((window) => remainingPercent(window) > 0));
     if (useEffectiveSummary) {
-      const percent = formatUsagePercent(account.remaining, locale);
+      const percent = formatRemainingPercent(account.remaining, locale);
       const reset =
         account.resetsAtMs !== null && account.resetsAtMs > nowMs
           ? formatCountdown(account.resetsAtMs - nowMs, t, locale)
@@ -324,7 +325,7 @@ function SidebarQuotaBlock({
             const level = quotaLevel(remaining, account.backup !== null);
             const pace = evenPaceRemaining(window, nowMs);
             const name = formatUsageWindowName(window, t, locale);
-            const percent = formatUsagePercent(remaining, locale);
+            const percent = formatRemainingPercent(remaining, locale);
             const reset =
               window.resetsAtMs !== null && window.resetsAtMs > nowMs
                 ? formatCountdown(window.resetsAtMs - nowMs, t, locale)
@@ -377,7 +378,7 @@ function SidebarQuotaBlock({
   const sortedAccounts = [...quota.accounts].sort((a, b) => a.remaining - b.remaining);
   const shownAccounts = sortedAccounts.slice(0, MAX_POOL_ACCOUNT_ROWS);
   const hiddenCount = sortedAccounts.length - shownAccounts.length;
-  const poolPercent = formatUsagePercent(quota.remaining, locale);
+  const poolPercent = formatRemainingPercent(quota.remaining, locale);
   const poolLabel = quota.weighted ? t('usage.pool.weighted') : t('usage.pool.average');
 
   return (
@@ -393,7 +394,7 @@ function SidebarQuotaBlock({
       </div>
       <div className="nara-rside-quota-rows">
         {shownAccounts.map((account) => {
-          const percent = formatUsagePercent(account.remaining, locale);
+          const percent = formatRemainingPercent(account.remaining, locale);
           const reset =
             account.resetsAtMs !== null && account.resetsAtMs > nowMs
               ? formatCountdown(account.resetsAtMs - nowMs, t, locale)

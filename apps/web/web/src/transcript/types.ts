@@ -41,6 +41,7 @@ export interface TranscriptToolMedia {
   name?: string;
   ghostCardId?: string;
   toolUseId?: string;
+  fromSummary?: true;
 }
 
 export interface TranscriptTurnUsage {

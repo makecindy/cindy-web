@@ -45,5 +45,5 @@ export function withoutInlineStepMedia(
   inlineUrls: readonly string[] | undefined,
 ): readonly TranscriptToolMedia[] {
   if (!inlineUrls?.length) return media;
-  return media.filter((item) => !item.toolUseId || !inlineUrls.includes(item.url));
+  return media.filter((item) => !(item.toolUseId || item.fromSummary) || !inlineUrls.includes(item.url));
 }

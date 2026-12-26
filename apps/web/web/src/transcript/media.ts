@@ -82,19 +82,28 @@ export function isCommandTool(rawToolName: string | undefined, mcpToolName?: str
 
 export function commandStepImages(rawResult: unknown, toolUseId?: string): TranscriptToolMedia[] {
   const envelope = asRecord(rawResult);
-  if (!envelope || !Array.isArray(envelope.cindy_process_media)) return [];
+  return storedImages(envelope?.cindy_process_media).map((url) => ({
+    kind: 'image',
+    url,
+    ...(toolUseId ? { toolUseId } : {}),
+  }));
+}
+
+export function summaryImages(images: unknown): TranscriptToolMedia[] {
+  return storedImages(images).map((url) => ({ kind: 'image', url, fromSummary: true }));
+}
+
+function storedImages(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
   const seen = new Set<string>();
-  const out: TranscriptToolMedia[] = [];
-  for (const value of envelope.cindy_process_media) {
+  for (const value of values) {
     const item = asRecord(value);
     if (item?.kind !== 'image' || typeof item.url !== 'string' || !STORED_IMAGE_URL_RE.test(item.url)) {
       continue;
     }
-    if (seen.has(item.url)) continue;
     seen.add(item.url);
-    out.push({ kind: 'image', url: item.url, ...(toolUseId ? { toolUseId } : {}) });
   }
-  return out;
+  return [...seen];
 }
 
 function isLikelyCodeOrCommandOutput(text: string): boolean {

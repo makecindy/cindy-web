@@ -49,6 +49,14 @@ export function formatUsagePercent(value: number, locale: SupportedLocale): stri
   });
 }
 
+export function isUnderOnePercent(value: number): boolean {
+  return value > 0 && value < 1;
+}
+
+export function formatRemainingPercent(value: number, locale: SupportedLocale): string {
+  return isUnderOnePercent(value) ? `<${formatUsagePercent(1, locale)}` : formatUsagePercent(value, locale);
+}
+
 export function formatMoney(value: number, symbol: string, locale: SupportedLocale): string {
   if (value > 0 && value < 0.01) {
     return `<${symbol}${formatLocalizedNumber(0.01, locale, {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { formatRemainingPercent } from './components/usageWindowFormat';
 import type { ProviderView } from '@cindy/model-providers';
 import { modelQuota, spentAccountBackup } from './modelQuota';
 import {
@@ -384,7 +385,7 @@ describe('modelQuota', () => {
     expect(modelQuota(accounts, opus, NOW)).toMatchObject({ remaining: 0, resetsAtMs: NOW + 2 * DAY });
   });
 
-  it('counts down to the limiting cycle when its share only rounds to nothing', () => {
+  it('counts down to the limiting cycle when less than one percent is left', () => {
     const accounts = pooled(claude, [
       claudeMember('work', {
         fiveHour: { utilization: 10, resetsAt: sec(NOW + HOUR) },
@@ -392,7 +393,22 @@ describe('modelQuota', () => {
       }),
     ]);
 
-    expect(modelQuota(accounts, sonnet, NOW)).toMatchObject({ remaining: 0, resetsAtMs: NOW + 3 * DAY });
+    const quota = modelQuota(accounts, sonnet, NOW)!;
+    expect(quota).toMatchObject({ level: 'error', resetsAtMs: NOW + 3 * DAY });
+    expect(quota.remaining).toBeCloseTo(0.4);
+    expect(formatRemainingPercent(quota.remaining, 'en')).toBe('<1%');
+    expect(formatRemainingPercent(0, 'en')).toBe('0%');
+    expect(formatRemainingPercent(1.2, 'en')).toBe('1%');
+  });
+
+  it('keeps a pool of slivers apart from a spent pool', () => {
+    const sliver = (id: string, utilization: number) =>
+      claudeMember(id, { sevenDay: { utilization, resetsAt: sec(NOW + 3 * DAY) } });
+    const left = (...members: Record<string, unknown>[]) =>
+      modelQuota(pooled(claude, members), sonnet, NOW)!.remaining;
+    expect(left(sliver('a', 99.6), sliver('b', 99.7))).toBeCloseTo(0.4);
+    expect(left(sliver('a', 100), sliver('b', 100))).toBe(0);
+    expect(left(sliver('a', 40), sliver('b', 60))).toBe(50);
   });
 
   it('lets a known spent window recover after its reset while on overage without a claim', () => {
