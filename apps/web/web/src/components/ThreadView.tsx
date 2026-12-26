@@ -554,6 +554,7 @@ export function ThreadView({
     visibleMessagesRef,
     unsentLayoutKey,
     streaming,
+    inTurn,
     hasMoreOlder,
     loadingMessages,
     canLoadOlderRemote,

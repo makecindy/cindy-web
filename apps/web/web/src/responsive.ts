@@ -287,7 +287,9 @@ export function resolveNextNearBottom(input: {
       : upwardStep > 0
         ? prevUpward + upwardStep
         : prevUpward;
-  const scrolledUp = upwardTravelPx > 1 && distanceFromBottom > 4;
+  const scrolledUp =
+    (upwardStep >= 2 && distanceFromBottom > 1.5) ||
+    (upwardTravelPx > 1 && distanceFromBottom > 4);
   if (scrolledUp) {
     return { nearBottom: false, scrolledUp: true, atBottom: false, upwardTravelPx };
   }
@@ -298,10 +300,11 @@ export function resolveNextNearBottom(input: {
     input.threshold,
   );
   if (!input.prevNearBottom) {
-    // Stay detached on tiny (<=1px) upward or stationary scroll events until the user
-    // explicitly scrolls back down into the near-bottom zone or reaches the bottom.
+    // Stay detached unless the user explicitly scrolled downward — layout shrinkage or
+    // viewport growth clamping `scrollTop` to `maxScrollTop` must not silently re-attach.
+    const movedDown = input.scrollTop > input.prevScrollTop + 0.5;
     return {
-      nearBottom: atBottom || (scrolledDown && near),
+      nearBottom: (atBottom && movedDown) || (scrolledDown && near),
       scrolledUp: false,
       atBottom,
       upwardTravelPx,
