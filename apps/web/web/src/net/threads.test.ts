@@ -5237,7 +5237,7 @@ describe('BrowserThreadAggregator unpersisted running activity recency', () => {
     expect(hydratedAgg.getCachedThread('dev-1::s-hydrated')?.runningActivityAt).toBeUndefined();
   });
 
-  it('carries the automatic run start through snapshots, pushes and in-flight merges and clears it with the run', async () => {
+  it('ignores legacy automatic run start fields and restores persisted timestamps after completion or offline', async () => {
     const KEY = 'dev-1::s-auto';
     const runner = makeRunner('dev-1', 'Mac Studio', true);
     const iso = (at: number) => new Date(at).toISOString();
@@ -5297,55 +5297,27 @@ describe('BrowserThreadAggregator unpersisted running activity recency', () => {
     };
 
     await agg.syncAll({ status: 'active' });
-    expect(thread()).toMatchObject({ running: true, autoRunStartedAtMs: started });
-    expect(getThreadRecencyTimestamp(thread())).toBe(NOW - 10 * HOUR);
-    expect(getThreadRecencyTimestamp(agg.getCachedThread('dev-1::s-silent')!)).toBe(NOW - 20 * HOUR);
-
-    push({ phase: 'running', lastActivityAtMs: NOW, autoRunStartedAtMs: 'soon' });
+    expect(thread()).toMatchObject({ running: true, runningActivityAt: NOW });
     expect(thread()).not.toHaveProperty('autoRunStartedAtMs');
     expect(getThreadRecencyTimestamp(thread())).toBe(NOW);
+    expect(getThreadRecencyTimestamp(agg.getCachedThread('dev-1::s-silent')!)).toBe(NOW);
 
-    push({ phase: 'running', lastActivityAtMs: NOW, autoRunStartedAtMs: started });
-    expect(getThreadRecencyTimestamp(thread())).toBe(NOW - 10 * HOUR);
     push({ phase: 'needs-interaction', attention: true, autoRunStartedAtMs: started });
     expect(thread()).toMatchObject({ needsYou: true, running: false });
-    expect(thread()).not.toHaveProperty('autoRunStartedAtMs');
-
-    activeRows = [active('s-auto')];
-    await syncDuring(() => push({ phase: 'running', lastActivityAtMs: NOW, autoRunStartedAtMs: started }));
-    expect(thread()).toMatchObject({ running: true, autoRunStartedAtMs: started });
-
-    await agg.syncAll({ status: 'active', force: true });
-    expect(thread()).toMatchObject({ running: true, autoRunStartedAtMs: started });
     expect(getThreadRecencyTimestamp(thread())).toBe(NOW - 10 * HOUR);
-    push({ phase: 'completed', attention: false });
-    await agg.syncAll({ status: 'active', force: true });
-    expect(thread()).not.toHaveProperty('autoRunStartedAtMs');
 
-    activeRows = [active('s-auto', { activityAutoRunStartedAtMs: started })];
-    await syncDuring(() => push({ phase: 'running', lastActivityAtMs: NOW }));
-    expect(thread().running).toBe(true);
+    activeRows = [active('s-auto'), active('s-silent')];
+    await syncDuring(() => push({ phase: 'running', lastActivityAtMs: NOW, autoRunStartedAtMs: started }));
+    expect(thread()).toMatchObject({ running: true, runningActivityAt: NOW });
     expect(thread()).not.toHaveProperty('autoRunStartedAtMs');
 
     await syncDuring(() => push({ phase: 'completed', attention: false }));
     expect(thread().running).toBe(false);
-    expect(thread()).not.toHaveProperty('autoRunStartedAtMs');
+    expect(getThreadRecencyTimestamp(thread())).toBe(NOW - 10 * HOUR);
 
-    await syncDuring(() =>
-      agg.applyRemotePush('dev-1', 'local-db:sessions:patched', {
-        sessionId: 's-auto',
-        patch: { userSendAt: iso(NOW - 1_000) },
-      }),
-    );
-    expect(thread()).toMatchObject({ running: true, autoRunStartedAtMs: started });
-    expect(getThreadRecencyTimestamp(thread())).toBe(NOW);
-
+    expect(getThreadRecencyTimestamp(agg.getCachedThread('dev-1::s-silent')!)).toBe(NOW);
     agg.markExecutorOnline('dev-1', false);
-    expect(thread()).not.toHaveProperty('autoRunStartedAtMs');
-
-    const hydrated = new BrowserThreadAggregator(controller, () => NOW);
-    hydrated.hydrateFromCache({ threads: [{ ...thread(), running: true, autoRunStartedAtMs: started }] });
-    expect(hydrated.getCachedThread(KEY)).not.toHaveProperty('autoRunStartedAtMs');
+    expect(getThreadRecencyTimestamp(agg.getCachedThread('dev-1::s-silent')!)).toBe(NOW - 20 * HOUR);
   });
 
   it('reconciles in-flight maker:list-active snapshots against concurrent session-activity pushes', async () => {
