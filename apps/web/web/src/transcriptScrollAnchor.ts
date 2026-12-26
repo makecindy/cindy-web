@@ -15,6 +15,8 @@ export interface TranscriptAnchoredItem {
   /** Optional direct element reference (e.g. inner visible block or clicked disclosure header). */
   subNode?: HTMLElement;
   subContentTop?: number;
+  /** When true, only `subNode` is used for matching (never fall back to the straddling outer `key`). */
+  subNodeOnly?: boolean;
 }
 
 export interface TranscriptScrollSnapshot {
@@ -44,26 +46,41 @@ function isHiddenInFold(node: HTMLElement): boolean {
   return Boolean(node.closest(COLLAPSED_FOLD_SELECTOR));
 }
 
+function isInsideInnerVerticalScrollbox(node: HTMLElement, boundary: HTMLElement): boolean {
+  let parent = node.parentElement;
+  while (parent && parent !== boundary) {
+    if (parent.scrollHeight > parent.clientHeight + 1) {
+      const overflowY = window.getComputedStyle(parent).overflowY;
+      if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
+        return true;
+      }
+    }
+    parent = parent.parentElement;
+  }
+  return false;
+}
+
 function findVisibleSubBlock(
   item: HTMLElement,
   containerTop: number,
   containerBottom: number,
   scrollTop: number,
-): { subNode: HTMLElement; subContentTop: number } | null {
+): { subNode: HTMLElement; subContentTop: number; startsInside: boolean } | null {
   const candidates = item.querySelectorAll<HTMLElement>(SUB_BLOCK_SELECTOR);
-  let straddling: { subNode: HTMLElement; subContentTop: number } | null = null;
+  let straddling: { subNode: HTMLElement; subContentTop: number; startsInside: boolean } | null =
+    null;
   for (const child of candidates) {
-    if (isHiddenInFold(child)) continue;
+    if (isHiddenInFold(child) || isInsideInnerVerticalScrollbox(child, item)) continue;
     const rect = child.getBoundingClientRect();
     if (rect.height <= 0) continue;
     if (rect.bottom <= containerTop) continue;
     if (rect.top >= containerBottom) break;
     const contentTop = scrollTop + (rect.top - containerTop);
     if (rect.top >= containerTop - 1) {
-      return { subNode: child, subContentTop: contentTop };
+      return { subNode: child, subContentTop: contentTop, startsInside: true };
     }
     if (!straddling) {
-      straddling = { subNode: child, subContentTop: contentTop };
+      straddling = { subNode: child, subContentTop: contentTop, startsInside: false };
     }
   }
   return straddling;
@@ -90,9 +107,13 @@ export function captureTranscriptScrollSnapshot(
 
   const allNodes = container.querySelectorAll<HTMLElement>(itemSelector);
   const leaves: HTMLElement[] = [];
+  const wrappers: HTMLElement[] = [];
   for (let i = 0; i < allNodes.length; i += 1) {
     const node = allNodes[i]!;
-    if (i + 1 < allNodes.length && node.contains(allNodes[i + 1]!)) continue;
+    if (i + 1 < allNodes.length && node.contains(allNodes[i + 1]!)) {
+      wrappers.push(node);
+      continue;
+    }
     leaves.push(node);
   }
   const count = leaves.length;
@@ -134,6 +155,7 @@ export function captureTranscriptScrollSnapshot(
   }
 
   const scrollTop = container.scrollTop;
+  const straddlingSubAnchors: TranscriptAnchoredItem[] = [];
   const startingInside: TranscriptAnchoredItem[] = [];
   const straddlingLeaves: TranscriptAnchoredItem[] = [];
   const fallbackWrappers: TranscriptAnchoredItem[] = [];
@@ -185,15 +207,64 @@ export function captureTranscriptScrollSnapshot(
       if (startingInside.length >= MAX_VISIBLE_ANCHORS) break;
     } else if (straddlingLeaves.length < 2) {
       const sub = findVisibleSubBlock(node, containerRect.top, containerRect.bottom, scrollTop);
-      straddlingLeaves.push({
-        key,
-        contentTop,
-        ...(sub ?? {}),
-      });
+      if (sub?.startsInside && straddlingSubAnchors.length < 2) {
+        // Promote an inner block starting inside the viewport ahead of later rows (so growth
+        // below the currently read paragraph never scrolls it away), but mark `subNodeOnly` so
+        // if a straddling fold closes and hides the sub-block, matching skips straight to
+        // `startingInside` instead of falling back to the fold's unmoving outer top.
+        straddlingSubAnchors.push({
+          key,
+          contentTop,
+          subNode: sub.subNode,
+          subContentTop: sub.subContentTop,
+          subNodeOnly: true,
+        });
+        straddlingLeaves.push({ key, contentTop });
+      } else {
+        straddlingLeaves.push({
+          key,
+          contentTop,
+          ...(sub ? { subNode: sub.subNode, subContentTop: sub.subContentTop } : {}),
+        });
+      }
     }
   }
 
-  const anchors = [...startingInside, ...straddlingLeaves].slice(0, MAX_VISIBLE_ANCHORS);
+  const anchors = [...straddlingSubAnchors, ...startingInside, ...straddlingLeaves].slice(
+    0,
+    MAX_VISIBLE_ANCHORS,
+  );
+
+  // If no non-hidden leaf was visible (e.g. only a closing TurnFold wrapper is in view while
+  // its keyed descendants are hidden or offscreen), capture visible wrappers directly.
+  if (anchors.length === 0 && fallbackWrappers.length === 0 && wrappers.length > 0) {
+    const wrapperStartingInside: TranscriptAnchoredItem[] = [];
+    const wrapperStraddling: TranscriptAnchoredItem[] = [];
+    for (const wrapper of wrappers) {
+      if (isHiddenInFold(wrapper)) continue;
+      const wrapperKey = wrapper.getAttribute(keyAttr);
+      if (!wrapperKey || seenWrapperKeys.has(wrapperKey)) continue;
+      const wRect = wrapper.getBoundingClientRect();
+      if (wRect.height <= 0 && wRect.width <= 0) continue;
+      if (wRect.bottom <= containerRect.top || wRect.top >= containerRect.bottom) continue;
+      seenWrapperKeys.add(wrapperKey);
+      const item: TranscriptAnchoredItem = {
+        key: wrapperKey,
+        contentTop: scrollTop + (wRect.top - containerRect.top),
+      };
+      if (wRect.top >= containerRect.top - 1) {
+        if (wrapperStartingInside.length < MAX_VISIBLE_ANCHORS) {
+          wrapperStartingInside.push(item);
+        }
+      } else if (wrapperStraddling.length < 2) {
+        wrapperStraddling.push(item);
+      }
+    }
+    fallbackWrappers.push(
+      ...[...wrapperStartingInside, ...wrapperStraddling].slice(0, MAX_VISIBLE_ANCHORS),
+    );
+  }
+
   return {
     anchors,
     fallbackWrappers,
@@ -280,6 +351,8 @@ export function measureTranscriptAnchorShift(
           };
         }
       }
+
+      if (anchor.subNodeOnly) continue;
 
       const selector = `[${keyAttr}="${escapeAttrValue(anchor.key)}"]`;
       const node = container.querySelector<HTMLElement>(selector);
@@ -377,12 +450,12 @@ export function advanceTranscriptScrollSnapshot(
     const isMatched = matched?.item === item;
     if (isMatched && matched.usedSubNode && item.subContentTop !== undefined) {
       item.subContentTop += deltaContentTop;
-      refreshItem(item, false, true);
+      if (!item.subNodeOnly) refreshItem(item, false, true);
     } else if (isMatched && !matched.usedSubNode) {
       item.contentTop += deltaContentTop;
       refreshItem(item, true, false);
     } else {
-      refreshItem(item, false, false);
+      refreshItem(item, Boolean(item.subNodeOnly), false);
     }
   }
   for (const item of snapshot.fallbackWrappers) {

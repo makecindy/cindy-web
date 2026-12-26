@@ -708,11 +708,21 @@ export function BotGroupChatView({
       const target = e.target instanceof Element ? e.target : null;
       if (!target || !el.contains(target)) return;
       const directToggle = target.closest<HTMLElement>('[aria-expanded="false"]');
-      const replyToggle = !directToggle
-        ? target
-            .closest('.nara-bg-thread-reply.is-expandable:not(.is-expanded)')
-            ?.querySelector<HTMLElement>('[aria-expanded="false"]') ?? null
+      const replyRow = !directToggle
+        ? target.closest<HTMLElement>('.nara-bg-thread-reply.is-expandable:not(.is-expanded)')
         : null;
+      let replyToggle: HTMLElement | null = null;
+      if (replyRow && !target.closest('a, button')) {
+        const selection = window.getSelection?.();
+        const hasSelection =
+          Boolean(selection) &&
+          !selection!.isCollapsed &&
+          selection!.rangeCount > 0 &&
+          selection!.getRangeAt(0).intersectsNode(replyRow);
+        if (!hasSelection) {
+          replyToggle = replyRow.querySelector<HTMLElement>('[aria-expanded="false"]');
+        }
+      }
       const toggle = directToggle ?? replyToggle;
       if (!toggle || !el.contains(toggle) || toggle.hasAttribute('aria-haspopup')) return;
       const containerRect = el.getBoundingClientRect();
@@ -851,6 +861,21 @@ export function BotGroupChatView({
     } else if (visit.placedTop > maxTop) {
       visit.placedTop = top;
     }
+    const existingAnchor = readAnchorRef.current;
+    if (
+      !isNearBottomRef.current &&
+      visit.holdId === null &&
+      existingAnchor !== null &&
+      maxTop > 2 &&
+      existingAnchor.prevScrollTop > maxTop &&
+      Math.abs(top - maxTop) < 1
+    ) {
+      // Layout shrank while detached and the browser clamped `scrollTop` before `ResizeObserver`
+      // fired. Reconcile against the pre-shrink anchor instead of overwriting `readAnchorRef`.
+      restoreAnchor(el, existingAnchor);
+      setShowJumpLatest(true);
+      return;
+    }
     const { nearBottom, upwardTravelPx } = resolveNextNearBottom({
       prevNearBottom: isNearBottomRef.current,
       prevScrollTop,
@@ -868,7 +893,14 @@ export function BotGroupChatView({
       if (visit.holdId !== null) queueRead();
       else reportReadRef.current();
     }
-  }, [captureLiveAnchor, clearAutoScrollTimer, queueRead, scheduleAutoScrollSettle, syncNearBottom]);
+  }, [
+    captureLiveAnchor,
+    clearAutoScrollTimer,
+    queueRead,
+    restoreAnchor,
+    scheduleAutoScrollSettle,
+    syncNearBottom,
+  ]);
 
   const handleBeforeGroupCommit = useCallback((): TranscriptScrollSnapshot | null => {
     const el = scrollRef.current;

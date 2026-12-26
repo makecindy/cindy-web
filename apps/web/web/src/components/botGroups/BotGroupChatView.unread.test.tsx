@@ -992,4 +992,81 @@ describe('opening a group with unread messages', () => {
     expect(jumpPill()).toBeNull();
     expect(reads).toEqual([{ messageId: 'm20' }]);
   });
+
+  it('restores anchor when content above shrinks and the browser fires a clamped scroll event before ResizeObserver', async () => {
+    served.g1 = unreadGroup({
+      messages: range(1, 20),
+      readSequence: '20',
+      serverUnread: { count: 0, mentioned: false },
+    });
+    extraAbove = 240;
+    render();
+    await settle();
+    resize();
+    const bottomTop = maxTop();
+    // Detach 40px above bottom
+    scrollBy(bottomTop - 40);
+    await settle(50);
+    const visibleRow = container.querySelector<HTMLElement>('[data-bot-group-msg-id="m18"]')!;
+    const topBefore = visibleRow.getBoundingClientRect().top;
+
+    // Content above collapses by 200px -> browser clamps scrollTop to new maxTop and fires scroll BEFORE resize()
+    extraAbove = 40;
+    act(() => {
+      scroller().dispatchEvent(new Event('scroll'));
+    });
+    expect(scroller().scrollTop).toBe(bottomTop - 40 - 200);
+    expect(visibleRow.getBoundingClientRect().top).toBe(topBefore);
+
+    // ResizeObserver arriving afterwards must keep the restored position intact
+    resize();
+    await settle(50);
+    expect(scroller().scrollTop).toBe(bottomTop - 40 - 200);
+    expect(visibleRow.getBoundingClientRect().top).toBe(topBefore);
+  });
+
+  it('does not detach follow-bottom when releasing a text selection inside a collapsed expandable reply', async () => {
+    served.g1 = unreadGroup({
+      messages: range(1, 20),
+      readSequence: '20',
+      serverUnread: { count: 0, mentioned: false },
+    });
+    render();
+    await settle();
+    resize();
+    expect(scroller().scrollTop).toBe(maxTop());
+
+    // Simulate a collapsed expandable reply row inside the last message
+    const lastRow = container.querySelector<HTMLElement>('[data-bot-group-msg-id="m20"]')!;
+    const replyRow = document.createElement('div');
+    replyRow.className = 'nara-bg-thread-reply is-expandable';
+    const toggleBtn = document.createElement('button');
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    const bodySpan = document.createElement('span');
+    bodySpan.textContent = 'Selectable reply snippet';
+    replyRow.appendChild(toggleBtn);
+    replyRow.appendChild(bodySpan);
+    lastRow.appendChild(replyRow);
+
+    const getSelectionSpy = vi.spyOn(window, 'getSelection').mockReturnValue({
+      isCollapsed: false,
+      rangeCount: 1,
+      getRangeAt: () => ({ intersectsNode: (node: Node) => node === replyRow }),
+    } as unknown as Selection);
+    try {
+      act(() => {
+        bodySpan.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+    } finally {
+      getSelectionSpy.mockRestore();
+      replyRow.remove();
+    }
+
+    // Must remain pinned at bottom and follow new tail growth
+    extraTail = 160;
+    resize();
+    await settle(50);
+    expect(scroller().scrollTop).toBe(maxTop());
+    expect(jumpPill()).toBeNull();
+  });
 });

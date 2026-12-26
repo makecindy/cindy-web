@@ -310,4 +310,85 @@ describe('transcriptScrollAnchor', () => {
     // Viewport offset stays at 100 + 40 = 140 (exact 0px jump, not double-subtracted to 600!)
     expect(row.getBoundingClientRect().top).toBe(140);
   });
+
+  it('prioritizes a visible sub-block inside a straddling message over later rows, while skipping hidden fold sub-blocks', () => {
+    const env = setupContainer(400, 500);
+    let tallTop = 100;
+    let paraTop = 530; // starts inside viewport (+30)
+    let nextRowTop = 820; // also starts inside viewport (+320)
+
+    const tallMsg = document.createElement('div');
+    tallMsg.setAttribute('data-transcript-key', 'm-tall');
+    const foldBody = document.createElement('div');
+    foldBody.className = 'nara-fold-section';
+    foldBody.setAttribute('data-open', 'true');
+    const para = document.createElement('p');
+    para.textContent = 'Currently read paragraph';
+    foldBody.appendChild(para);
+    tallMsg.appendChild(foldBody);
+
+    const nextRow = document.createElement('div');
+    nextRow.setAttribute('data-transcript-key', 'm-next');
+
+    env.container.appendChild(tallMsg);
+    env.container.appendChild(nextRow);
+
+    mockRect(tallMsg, () => ({ top: 100 + tallTop - env.getScrollTop(), height: 700 }));
+    mockRect(para, () => ({ top: 100 + paraTop - env.getScrollTop(), height: 40 }));
+    mockRect(nextRow, () => ({ top: 100 + nextRowTop - env.getScrollTop(), height: 120 }));
+
+    const snap = captureTranscriptScrollSnapshot(
+      env.container,
+      '[data-transcript-key]',
+      'data-transcript-key',
+    )!;
+    expect(snap.anchors[0]?.subNode).toBe(para);
+    expect(snap.anchors[0]?.subNodeOnly).toBe(true);
+    expect(snap.anchors[1]?.key).toBe('m-next');
+
+    // A diagram below `para` inside `m-tall` grows +200px, pushing `m-next` down while `para` stays put.
+    nextRowTop = 1020;
+    const m1 = measureTranscriptAnchorShift(env.container, snap, 'data-transcript-key')!;
+    expect(m1.shift).toBe(0);
+    advanceTranscriptScrollSnapshot(env.container, snap, 'data-transcript-key', 0, 500, m1.matched);
+
+    // Now the straddling fold closes (`data-open="false"`), hiding `para` and pulling `m-next` up -300px.
+    // Because `anchors[0]` is `subNodeOnly`, matching skips `m-tall`'s unmoving outer top and uses `m-next`.
+    foldBody.setAttribute('data-open', 'false');
+    nextRowTop = 720;
+    const m2 = measureTranscriptAnchorShift(env.container, snap, 'data-transcript-key')!;
+    expect(m2.shift).toBe(-300);
+    expect(m2.matched?.item.key).toBe('m-next');
+  });
+
+  it('captures a visible wrapper when its keyed descendants are all hidden inside a closing fold', () => {
+    const env = setupContainer(400, 500);
+    let wrapperTop = 540;
+
+    const wrapper = document.createElement('div');
+    wrapper.setAttribute('data-transcript-key', 'work-closing');
+    const foldBody = document.createElement('div');
+    foldBody.className = 'nara-fold-section';
+    foldBody.setAttribute('data-open', 'false');
+    const hiddenChild = document.createElement('div');
+    hiddenChild.setAttribute('data-transcript-key', 'm-hidden');
+    foldBody.appendChild(hiddenChild);
+    wrapper.appendChild(foldBody);
+    env.container.appendChild(wrapper);
+
+    mockRect(wrapper, () => ({ top: 100 + wrapperTop - env.getScrollTop(), height: 80 }));
+    mockRect(hiddenChild, () => ({ top: 100 + wrapperTop + 30 - env.getScrollTop(), height: 40 }));
+
+    const snap = captureTranscriptScrollSnapshot(
+      env.container,
+      '[data-transcript-key]',
+      'data-transcript-key',
+    )!;
+    expect(snap.anchors).toHaveLength(0);
+    expect(snap.fallbackWrappers).toHaveLength(1);
+    expect(snap.fallbackWrappers[0]?.key).toBe('work-closing');
+
+    wrapperTop = 690;
+    expect(computeTranscriptAnchorShift(env.container, snap, 'data-transcript-key')).toBe(150);
+  });
 });

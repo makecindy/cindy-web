@@ -827,6 +827,23 @@ export function useThreadScrollPagination({
     const prevScrollTop = lastScrollTopRef.current;
     lastScrollTopRef.current = el.scrollTop;
 
+    const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    const existingAnchor = readAnchorRef.current;
+    if (
+      !nearBottomRef.current &&
+      !smoothScrollingToBottomRef.current &&
+      pendingPrependAnchorRef.current === null &&
+      existingAnchor !== null &&
+      maxTop > 2 &&
+      existingAnchor.prevScrollTop > maxTop &&
+      Math.abs(el.scrollTop - maxTop) < 1
+    ) {
+      // Layout shrank while detached and the browser clamped `scrollTop` before `ResizeObserver`
+      // fired. Reconcile against the pre-shrink anchor instead of overwriting `readAnchorRef`.
+      restoreReadingAnchor(el, existingAnchor, 'none');
+      return;
+    }
+
     const { nearBottom, scrolledUp, atBottom, upwardTravelPx } = resolveNextNearBottom({
       prevNearBottom: nearBottomRef.current,
       prevScrollTop,
@@ -863,6 +880,7 @@ export function useThreadScrollPagination({
     clearSmoothScrollTimer,
     maybeTriggerLoadOlder,
     maybeTrimToRecentWindow,
+    restoreReadingAnchor,
     scheduleSmoothScrollSettle,
   ]);
 

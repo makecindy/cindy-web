@@ -560,4 +560,175 @@ describe('ThreadView scroll stability during updates', () => {
     expect(geom.offsetOf('m-11')).toBe(m11TopBefore);
     toggle.remove();
   });
+
+  it('handles touch gestures: upward drag detaches immediately, resting finger pauses follow-bottom, and 1px spacer overflow does not detach', () => {
+    const dispatchTouch = (target: Element, type: 'touchstart' | 'touchmove' | 'touchend', clientY?: number) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      const touches = clientY === undefined ? [] : [{ clientY, target }];
+      Object.defineProperty(ev, 'touches', { value: touches });
+      target.dispatchEvent(ev);
+    };
+
+    const liveStore = new ThreadLiveStateStore();
+    const sessionStore = new ThreadSessionStore(true);
+    sessionStore.setThreadId(THREAD.id);
+    sessionStore.setMessages(makeHistory(12));
+    const callbacks = makePushCallbacks();
+
+    act(() => {
+      root.render(<StoreBackedThreadView store={sessionStore} />);
+    });
+    const scrollEl = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+    let streamExtra = 0;
+    const geom = installGeometry(scrollEl, {
+      getRowHeight: (key) => (key.startsWith('live') ? 120 + streamExtra : 120),
+    });
+
+    // Pin to bottom
+    act(() => {
+      geom.setScrollTop(geom.getScrollHeight());
+      scrollEl.dispatchEvent(new Event('scroll'));
+    });
+
+    // 1) Resting finger (touchstart without upward drag) pauses auto-follow during streaming,
+    //    and lifting finger (touchend) resumes bottom-following.
+    const topBeforeHold = geom.getScrollTop();
+    act(() => {
+      dispatchTouch(scrollEl, 'touchstart', 300);
+      streamExtra = 100;
+      pushThroughRuntime(liveStore, sessionStore, callbacks, 'maker:event', {
+        sessionId: THREAD.sessionId,
+        persistId: 'touch-live-1',
+        event: { type: 'text', data: { text: 'Streaming while finger held', isFinal: false } },
+      });
+    });
+    expect(geom.getScrollTop()).toBe(topBeforeHold);
+
+    act(() => {
+      dispatchTouch(scrollEl, 'touchend');
+    });
+    expect(geom.getScrollTop()).toBe(geom.getScrollHeight() - 600);
+
+    // 2) Upward touch drag (finger moving downward: dy > 2) detaches BEFORE any scroll event fires.
+    const topBeforeDrag = geom.getScrollTop();
+    act(() => {
+      dispatchTouch(scrollEl, 'touchstart', 300);
+      dispatchTouch(scrollEl, 'touchmove', 312);
+      dispatchTouch(scrollEl, 'touchend');
+    });
+    act(() => {
+      streamExtra = 320;
+      pushThroughRuntime(liveStore, sessionStore, callbacks, 'maker:event', {
+        sessionId: THREAD.sessionId,
+        persistId: 'touch-live-1',
+        event: { type: 'text', data: { text: 'Streaming after upward touch drag', isFinal: false } },
+      });
+    });
+    expect(geom.getScrollTop()).toBe(topBeforeDrag);
+
+    // 3) Short transcript with <= 2px coarse-pointer spacer overflow must NOT detach on touchmove.
+    const shortThread: UnifiedThread = {
+      ...THREAD,
+      id: 'dev-1::sess-scroll-short',
+      sessionId: 'sess-scroll-short',
+    };
+    const shortLive = new ThreadLiveStateStore();
+    const shortStore = new ThreadSessionStore(true);
+    shortStore.setThreadId(shortThread.id);
+    shortStore.setMessages(makeHistory(2));
+    const shortCallbacks = makePushCallbacks();
+    function ShortThreadView() {
+      const snap = useSyncExternalStore(shortStore.subscribe, shortStore.getSnapshot);
+      return (
+        <I18nProvider initialLocale="en">
+          <ThreadView
+            activeThread={shortThread}
+            featureTabs={[]}
+            activeTabId="chat"
+            messages={snap.messages}
+            streaming={snap.streaming}
+            pendingInteractions={snap.pendingInteractions}
+            inputProjection={snap.inputProjection}
+            inTurn={snap.inTurn}
+            loadingMessages={false}
+            shortcuts={{ sendMessage: 'Enter', closeTab: 'Mod+W' }}
+            onSelectTab={() => undefined}
+            onCloseTab={() => undefined}
+            onSend={async () => undefined}
+            onAbort={async () => undefined}
+          />
+        </I18nProvider>
+      );
+    }
+    act(() => {
+      root.render(<ShortThreadView />);
+    });
+    const shortScroll = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+    let shortStreamExtra = 0;
+    const shortGeom = installGeometry(shortScroll, {
+      clientHeight: 600,
+      getRowHeight: (key) => (key.startsWith('live') ? 320 + shortStreamExtra : 301), // 2 * 301 = 602 => maxTop = 2
+    });
+    act(() => {
+      shortGeom.setScrollTop(2);
+      shortScroll.dispatchEvent(new Event('scroll'));
+      dispatchTouch(shortScroll, 'touchstart', 300);
+      dispatchTouch(shortScroll, 'touchmove', 320);
+      dispatchTouch(shortScroll, 'touchend');
+    });
+    // Grow transcript past viewport via streaming -> must STILL follow bottom (not detached by 2px spacer!)
+    act(() => {
+      shortStreamExtra = 180;
+      pushThroughRuntime(shortLive, shortStore, shortCallbacks, 'maker:event', {
+        sessionId: shortThread.sessionId,
+        persistId: 'short-live-1',
+        event: { type: 'text', data: { text: 'Still following after 2px spacer touch', isFinal: false } },
+      });
+    });
+    expect(shortGeom.getScrollTop()).toBe(shortGeom.getScrollHeight() - 600);
+  });
+
+  it('restores reading anchor when content above shrinks and the browser fires a clamped scroll event before ResizeObserver', () => {
+    const sessionStore = new ThreadSessionStore(true);
+    sessionStore.setThreadId(THREAD.id);
+    sessionStore.setMessages(makeHistory(12));
+
+    act(() => {
+      root.render(<StoreBackedThreadView store={sessionStore} />);
+    });
+    const scrollEl = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+    let m2Height = 320;
+    const geom = installGeometry(scrollEl, {
+      getRowHeight: (key) => (key === 'm-2' ? m2Height : 120),
+    });
+
+    // Total height = 11 * 120 + 320 = 1640, maxTop = 1040.
+    // Scroll to bottom, then up 40px -> detached at scrollTop = 1000.
+    act(() => {
+      geom.setScrollTop(geom.getScrollHeight());
+      scrollEl.dispatchEvent(new Event('scroll'));
+    });
+    act(() => {
+      geom.setScrollTop(1000);
+      scrollEl.dispatchEvent(new Event('scroll'));
+    });
+    const m10Before = geom.offsetOf('m-10');
+    expect(m10Before).not.toBeNull();
+
+    // m-2 above the viewport collapses by 200px (320 -> 120): maxTop drops 1040 -> 840.
+    // Browser immediately clamps scrollTop from 1000 -> 840 and fires `scroll` BEFORE ResizeObserver.
+    m2Height = 120;
+    act(() => {
+      geom.setScrollTop(840);
+      scrollEl.dispatchEvent(new Event('scroll'));
+    });
+    // Must restore immediately to 1000 - 200 = 800, preserving m-10's exact offset!
+    expect(geom.getScrollTop()).toBe(800);
+    expect(geom.offsetOf('m-10')).toBe(m10Before);
+
+    // Subsequent ResizeObserver callback must be a no-op (no double subtraction).
+    geom.fireColumnResize();
+    expect(geom.getScrollTop()).toBe(800);
+    expect(geom.offsetOf('m-10')).toBe(m10Before);
+  });
 });
