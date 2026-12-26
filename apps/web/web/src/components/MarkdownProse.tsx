@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type CSSProperties,
   type ReactNode,
   type Ref,
@@ -29,6 +30,7 @@ import {
   RAW_NARA_IMAGE_SRC_PROP,
   RAW_NARA_LINK_HREF_PROP,
   desktopMediaUrlTransform,
+  localDestinationLabel,
   remarkPreserveDesktopDestinations,
   resolveDesktopMediaTarget,
   splitLocalLineSuffix,
@@ -62,6 +64,8 @@ import {
   settleMarkdownStreamSplit,
   type MarkdownStreamSplit,
 } from '../markdownStreamBlocks';
+import { NARA_LOCAL_FILE_PROP, remarkSpacedFileLinks } from '../remarkSpacedFileLinks';
+import { MAX_SPACED_DESTINATION_CHARS, isLocalFileDestination, matchSpacedFileDestination } from '../spacedFileDestination';
 import { joinBlocksAcrossDisplayMath, normalizeMarkdownMath } from '../markdownMath';
 import { RAW_NARA_SVG_OPEN_PROP, remarkMarkOpenSvgFences } from '../svgDiagram';
 import { MarkdownCarouselBlock } from './MarkdownCarouselBlock';
@@ -304,7 +308,7 @@ function MarkdownDesktopImageNode({
     );
   }
 
-  const label = altText.trim() || rawSrc || '';
+  const label = altText.trim() || localDestinationLabel(rawSrc);
   return label ? (
     <span className="nara-md-image-slot">
       <span className="nara-msg-attach-chip is-fallback">
@@ -331,6 +335,15 @@ const DESKTOP_REMARK_PLUGINS = [
   remarkSessionLinks,
   remarkPreserveDesktopDestinations,
 ];
+
+type RemarkPlugins = NonNullable<ComponentProps<typeof ReactMarkdown>['remarkPlugins']>;
+const whileWriting = (plugins: RemarkPlugins): RemarkPlugins => [
+  ...plugins,
+  [remarkSpacedFileLinks, { writing: true }],
+];
+const BASE_WRITING_REMARK_PLUGINS = whileWriting(BASE_REMARK_PLUGINS);
+const DESKTOP_SAFE_WRITING_REMARK_PLUGINS = whileWriting(DESKTOP_SAFE_REMARK_PLUGINS);
+const DESKTOP_WRITING_REMARK_PLUGINS = whileWriting(DESKTOP_REMARK_PLUGINS);
 
 const SvgPreviewContext = createContext(false);
 const InsideCarouselContext = createContext(false);
@@ -633,19 +646,21 @@ const BASE_MARKDOWN_COMPONENTS: Components = {
   td({ children, node, style }) {
     return <td className={tableCellClass(node)} style={style}>{children}</td>;
   },
-  a({ href, children, node }) {
+  a({ href, children, node, ...rest }) {
+    if (!href || NARA_LOCAL_FILE_PROP in rest) return <>{children}</>;
     return hasEmbeddedImage(node) ? (
       <NaraLink href={href}>{children}</NaraLink>
     ) : (
       <InlineNaraLink href={href}>{children}</InlineNaraLink>
     );
   },
-  img({ src, alt }) {
-    if (!src) {
-      return alt ? (
+  img({ src, alt, ...rest }) {
+    if (!src || NARA_LOCAL_FILE_PROP in rest) {
+      const label = alt?.trim() || localDestinationLabel(src);
+      return label ? (
         <span className="nara-msg-attach-chip is-fallback">
           <ImageIcon size={13} aria-hidden="true" />
-          <span className="nara-msg-attach-chip-name">{alt}</span>
+          <span className="nara-msg-attach-chip-name">{label}</span>
         </span>
       ) : null;
     }
@@ -673,9 +688,9 @@ const MarkdownBlockView = memo(function MarkdownBlockView({
         remarkPlugins={
           desktop
             ? allowPrivilegedLinks
-              ? DESKTOP_REMARK_PLUGINS
-              : DESKTOP_SAFE_REMARK_PLUGINS
-            : BASE_REMARK_PLUGINS
+              ? writing ? DESKTOP_WRITING_REMARK_PLUGINS : DESKTOP_REMARK_PLUGINS
+              : writing ? DESKTOP_SAFE_WRITING_REMARK_PLUGINS : DESKTOP_SAFE_REMARK_PLUGINS
+            : writing ? BASE_WRITING_REMARK_PLUGINS : BASE_REMARK_PLUGINS
         }
         components={components}
         urlTransform={desktop ? desktopMediaUrlTransform : undefined}
@@ -741,7 +756,7 @@ function useMarkdownComponents(
         if (!allowPrivilegedLinks) {
           const resolved = resolveDesktopMediaTarget(rawSrc, ctx, { kindHint: 'image', fromMarkdown: true });
           if (resolved.kind !== 'direct-image') {
-            const label = altText.trim() || rawSrc || '';
+            const label = altText.trim() || localDestinationLabel(rawSrc);
             return label ? (
               <span className="nara-md-image-slot">
                 <span className="nara-msg-attach-chip is-fallback">
@@ -1128,7 +1143,7 @@ function QuestionMarkdownLink({
   children: ReactNode;
 }) {
   const references = useContext(QuestionReferenceContext);
-  const fallback = (
+  const fallback = isLocalFileDestination(href) ? children : (
     <>
       [{children}
       {closeText}
@@ -1399,6 +1414,7 @@ interface ResolvedLinkSpan {
   endPart: number;
   endOffset: number;
   url: string;
+  openLength: number;
   closeLength: number;
   local: boolean;
   image: boolean;
@@ -1464,25 +1480,36 @@ function findExplicitLinkSpans(parts: readonly InlinePart[], acceptLocalLink: Lo
         if (opener.isImage && (!acceptLocalLink || openStack.length > 0)) continue;
         const webMatch = MD_LINK_CLOSE_RE.exec(part.text.slice(c));
         const localMatch = !webMatch && acceptLocalLink ? MD_LOCAL_LINK_CLOSE_RE.exec(part.text.slice(c)) : null;
-        const localUrl = localMatch ? (localMatch[1] ?? localMatch[2]!).trim() : null;
-        const closeMatch =
-          webMatch ?? (localUrl && (opener.isImage || acceptLocalLink?.(localUrl)) ? localMatch : null);
-        if (!closeMatch) continue;
+        const spaced =
+          !webMatch && !localMatch && acceptLocalLink && part.text.startsWith('](', c)
+            ? matchSpacedFileDestination(part.text.slice(c + 2, c + 2 + MAX_SPACED_DESTINATION_CHARS))
+            : null;
+        const localUrl = localMatch ? (localMatch[1] ?? localMatch[2]!).trim() : (spaced?.url ?? null);
+        const closeText =
+          webMatch?.[0] ??
+          (localUrl && (opener.isImage || acceptLocalLink?.(localUrl))
+            ? (localMatch?.[0] ?? part.text.slice(c, c + 2 + spaced!.close + 1))
+            : null);
+        if (!closeText) continue;
+        // A picture on the reader's device cannot be drawn here, so it becomes a link to the file.
+        const localImage =
+          opener.isImage && opener.offset > 0 && localUrl !== null && isLocalFileDestination(localUrl);
         const hasLabel = opener.partIdx !== pIdx || c > opener.offset + 1;
-        if (!hasLabel) continue;
+        if (!hasLabel && !localImage) continue;
         spans.push({
           startPart: opener.partIdx,
-          startOffset: opener.offset,
+          startOffset: localImage ? opener.offset - 1 : opener.offset,
           endPart: pIdx,
-          endOffset: c + closeMatch[0].length,
+          endOffset: c + closeText.length,
           url: webMatch ? webMatch[1]! : localUrl!,
-          closeLength: closeMatch[0].length,
+          openLength: localImage ? 2 : 1,
+          closeLength: closeText.length,
           local: !webMatch,
-          image: opener.isImage,
-          closeText: closeMatch[0],
+          image: opener.isImage && !localImage,
+          closeText,
         });
         openStack.length = 0;
-        c += closeMatch[0].length - 1;
+        c += closeText.length - 1;
       }
     }
   }
@@ -1539,7 +1566,7 @@ function renderInlineChildren(parent: PMNode, keyPrefix: string, acceptLocalLink
     const labelParts = sliceInlineParts(
       parts,
       span.startPart,
-      span.startOffset + 1,
+      span.startOffset + span.openLength,
       span.endPart,
       closeBracketOffset,
     );
@@ -1553,7 +1580,7 @@ function renderInlineChildren(parent: PMNode, keyPrefix: string, acceptLocalLink
         </Fragment>
       ) : span.local ? (
         <QuestionMarkdownLink key={linkKey} href={span.url} closeText={span.closeText}>
-          {label}
+          {label.length > 0 ? label : localDestinationLabel(span.url)}
         </QuestionMarkdownLink>
       ) : (
         <InlineNaraLink key={linkKey} href={span.url}>
@@ -1641,6 +1668,7 @@ export function UserMessageMarkdown({ text }: { text: string }) {
     return (url) =>
       QUESTION_WEB_LINK_RE.test(url) ||
       isInternalQuestionRoute(url) ||
+      isLocalFileDestination(url) ||
       (Boolean(mediaContext?.executorId) &&
         (isQuestionReference(url) ||
           resolveDesktopMediaTarget(url, mediaContext, { kindHint: 'file', fromMarkdown: true }).kind !==

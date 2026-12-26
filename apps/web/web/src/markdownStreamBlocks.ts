@@ -3,6 +3,7 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
+import { remarkSpacedFileLinks } from './remarkSpacedFileLinks';
 import remarkStrictInlineMath from './remarkStrictInlineMath';
 import { remarkUnicodeListMarkers } from './remarkUnicodeListMarkers';
 
@@ -13,6 +14,7 @@ export const MARKDOWN_SYNTAX_PLUGINS = [
   remarkCjkFriendly,
   remarkMath,
   remarkStrictInlineMath,
+  remarkSpacedFileLinks,
 ];
 
 export interface MarkdownBlock {

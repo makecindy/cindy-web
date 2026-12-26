@@ -36,6 +36,13 @@ export const DEMO_FILE_TEXT: Readonly<Record<string, string>> = {
           : `  const value${i} = useMemo(() => computeLayout(title, ${i}), [title]); // demo line ${i + 1}`,
   ).join('\n'),
   'styles.css': '.nara-activity-file {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n',
+  'handshake-notes (v2).md': [
+    '# Handshake notes',
+    '',
+    'Kept in a folder whose name has a space.',
+    '',
+    '- The relay only forwards ciphertext.',
+  ].join('\n'),
   'e2ee-architecture.md': [
     '# Zero-knowledge E2EE architecture',
     '',

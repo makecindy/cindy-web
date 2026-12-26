@@ -1150,6 +1150,19 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
           plan={item.plan}
           planFilePath={item.planFilePath}
           feedback={item.feedback}
+          mediaContext={{
+            executorId,
+            executorOnline,
+            workingDir,
+            projectDir,
+            sessionId,
+            remoteHostId,
+            visible,
+            cacheScope: item.key,
+            onPreviewImage,
+            onPreviewFile: onOpenFile,
+            onOpenSettingsLink,
+          }}
         />
       </div>
     );
