@@ -243,13 +243,11 @@ function naraMirrorDarkThemePlugin(): Plugin {
 function naraUiShellRuntimeProxyPlugin(): Plugin {
   const srcRoot = path.resolve(__dirname, 'src');
   const normalizedSrcRoot = `${srcRoot.replace(/\\/g, '/')}/`;
-  const demoRuntimeFile = path.resolve(srcRoot, 'dev', 'demoRuntime.ts');
   const keyByResolvedFile = new Map<string, string>();
   for (const key of Object.keys(SHELL_RUNTIME_MODULE_EXPORTS)) {
     keyByResolvedFile.set(path.resolve(srcRoot, `${key}.ts`), key);
   }
   const VIRTUAL_PREFIX = '\0nara-shell-runtime:';
-  const VIRTUAL_DEMO_STUB = '\0nara-ui-demo-stub';
   const allExports: Record<string, readonly string[]> = SHELL_RUNTIME_MODULE_EXPORTS;
 
   return {
@@ -264,9 +262,6 @@ function naraUiShellRuntimeProxyPlugin(): Plugin {
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
       if (!resolved) return null;
       const cleanId = path.resolve(resolved.id.split('?')[0] ?? resolved.id);
-      if (cleanId === demoRuntimeFile) {
-        return VIRTUAL_DEMO_STUB;
-      }
       const key = keyByResolvedFile.get(cleanId);
       if (key) {
         return `${VIRTUAL_PREFIX}${key}`;
@@ -274,9 +269,6 @@ function naraUiShellRuntimeProxyPlugin(): Plugin {
       return null;
     },
     load(id) {
-      if (id === VIRTUAL_DEMO_STUB) {
-        return 'export const parseDemoScenario = () => null; export const createDemoRuntime = () => null;';
-      }
       if (!id.startsWith(VIRTUAL_PREFIX)) return null;
       const key = id.slice(VIRTUAL_PREFIX.length);
       const exportsList = allExports[key];

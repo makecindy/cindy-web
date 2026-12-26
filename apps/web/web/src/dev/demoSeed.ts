@@ -43,7 +43,9 @@ import {
   buildDemoWorkFoldMessages,
 } from './demoWorkFold';
 
-export type DemoScenario = 'default' | 'empty' | 'offline' | 'login' | 'legacy';
+import type { DemoScenario } from './demoScenario';
+
+export type { DemoScenario };
 
 export interface DemoThreadUsage {
   contextTokens: number;
