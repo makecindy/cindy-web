@@ -60,7 +60,12 @@ export function InteractionCard({
   const { t } = useI18n();
   const req = (entry.request ?? entry) as InteractionRequest;
   const requestId = req?.requestId ?? '';
-  const submissionKey = interactionSubmissionStore.makeKey(threadId, requestId);
+  const isWithdrawn = Boolean(threadId && typeof req.withdrawalReason === 'string');
+  const submissionKey = interactionSubmissionStore.makeKey(
+    threadId,
+    requestId,
+    isWithdrawn ? 'withdrawn' : 'interaction',
+  );
   const submissionState = useSyncExternalStore(
     useCallback(
       (listener) =>
@@ -74,23 +79,26 @@ export function InteractionCard({
   if (!requestId) return null;
 
   const track = async (send: () => Promise<void>): Promise<boolean> => {
-    if (interactionSubmissionStore.get(submissionKey).submitting) return false;
-    interactionSubmissionStore.set(submissionKey, { submitting: true, error: null });
+    const token = interactionSubmissionStore.begin(submissionKey);
+    if (!token) return false;
     try {
       await send();
-      interactionSubmissionStore.delete(submissionKey);
-      return true;
+      return interactionSubmissionStore.finish(submissionKey, token);
     } catch {
-      interactionSubmissionStore.set(submissionKey, {
-        submitting: false,
-        error: t('thread.interaction.submitFailed'),
-      });
+      const superseded =
+        !isWithdrawn &&
+        Boolean(threadId && withdrawnQuestionStore.isWithdrawn(threadId, requestId));
+      interactionSubmissionStore.fail(
+        submissionKey,
+        token,
+        superseded ? null : t('thread.interaction.submitFailed'),
+      );
       return false;
     }
   };
   const submit = (decision: unknown) => track(() => onResolve(requestId, decision));
 
-  if (threadId && typeof req.withdrawalReason === 'string') {
+  if (isWithdrawn && threadId) {
     return (
       <WithdrawnQuestionCard
         entry={entry}

@@ -3,7 +3,7 @@ import { controlledErrorCode, warnThrottled } from './throttledWarning';
 
 const EXPECTED_CANCELLATIONS = new Set(['CANCELLED_BY_STOP', 'ACCOUNT_SCOPE_CHANGED']);
 
-export type QuestionFailureStage = 'history' | 'resolve' | 'send' | 'resume';
+export type QuestionFailureStage = 'history' | 'send' | 'resume';
 
 export function warnQuestionFailure(
   op: 'question_draft_recovery' | 'question_supplement',

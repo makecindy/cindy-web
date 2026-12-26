@@ -28,7 +28,12 @@ function hasCachedDraftForEntry(
 ): boolean {
   const req = unwrapInteractionRequest(entry);
   if (!req) return false;
-  if (interactionSubmissionStore.get(interactionSubmissionStore.makeKey(threadId, req.requestId)).submitting) {
+  const submissionKey = interactionSubmissionStore.makeKey(
+    threadId,
+    req.requestId,
+    typeof req.withdrawalReason === 'string' ? 'withdrawn' : 'interaction',
+  );
+  if (interactionSubmissionStore.get(submissionKey).submitting) {
     return true;
   }
   if (typeof req.withdrawalReason === 'string') return true;

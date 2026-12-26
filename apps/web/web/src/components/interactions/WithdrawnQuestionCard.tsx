@@ -3,9 +3,10 @@ import { HelpCircle, Trash2 } from 'lucide-react';
 import { api } from '../../api';
 import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../ime';
+import { normalizeQuestionKey } from '../../interactionQuestionModel';
 import { stripRedundantQuestionPrefix } from '../../transcriptModel';
 import type { PendingInteractionEntry } from '../../types';
-import { withdrawnAnswerKey, withdrawnQuestionStore } from '../../withdrawnQuestionStore';
+import { withdrawnQuestionStore } from '../../withdrawnQuestionStore';
 import { QuestionMarkdown, type MarkdownMediaContext } from '../MarkdownProse';
 import { Spinner } from '../Spinner';
 import { CardShell } from './CardShell';
@@ -41,7 +42,7 @@ export function WithdrawnQuestionCard({
     () =>
       (entry.request?.questions ?? []).map((question, index) => ({
         ...question,
-        key: withdrawnAnswerKey(question, index),
+        key: normalizeQuestionKey(question, index),
         question: question.question ?? '',
       })),
     [entry.request?.questions],

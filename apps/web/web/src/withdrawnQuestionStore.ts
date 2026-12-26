@@ -1,8 +1,13 @@
-import { answerKey, withdrawnQuestionDraftText } from '@cindy/maker-shared/interaction';
-import { askUserDraftStore, unwrapInteractionRequest } from './interactionQuestionModel';
+import { withdrawnQuestionDraftText } from '@cindy/maker-shared/interaction';
+import { registerAccountCacheReset } from './accountCacheReset';
+import {
+  askUserDraftStore,
+  normalizeQuestionKey,
+  unwrapInteractionRequest,
+} from './interactionQuestionModel';
 import { isThreadOnDevice } from './threadKey';
 import { parseContent } from './transcript/contentParsing';
-import type { InteractionQuestion, PendingInteractionEntry, RawMessage } from './types';
+import type { PendingInteractionEntry, RawMessage } from './types';
 
 const NO_ENTRIES: readonly PendingInteractionEntry[] = Object.freeze([]);
 
@@ -11,11 +16,16 @@ function entryRequestId(entry: PendingInteractionEntry): string {
 }
 
 function draftKey(threadId: string, requestId: string): string {
-  return `${threadId}::${requestId}`;
+  return JSON.stringify([threadId, requestId]);
 }
 
-export function withdrawnAnswerKey(question: InteractionQuestion, index: number): string {
-  return answerKey({ ...question, question: question.question ?? '', options: undefined }) || `q_${index}`;
+function readDraftKeyThreadId(key: string): string | null {
+  try {
+    const parsed: unknown = JSON.parse(key);
+    if (Array.isArray(parsed) && typeof parsed[0] === 'string') return parsed[0];
+  } catch {
+  }
+  return null;
 }
 
 class WithdrawnQuestionStore {
@@ -69,17 +79,23 @@ class WithdrawnQuestionStore {
     const source = askUserDraftStore.getSource(threadId, requestId);
     const draft = askUserDraftStore.get(threadId, requestId);
     const request = source ? unwrapInteractionRequest(source) : null;
-    if (!draft || !request || !Array.isArray(request.questions)) return false;
+    if (!draft || !request || !Array.isArray(request.questions)) {
+      askUserDraftStore.delete(threadId, requestId);
+      return false;
+    }
     const texts = Object.create(null) as Record<string, string>;
     request.questions.forEach((question, index) => {
-      const key = withdrawnAnswerKey(question, index);
+      const key = normalizeQuestionKey(question, index);
       const text = withdrawnQuestionDraftText(
         draft.customTexts[key] ?? '',
         draft.selectedOptions[key] ?? [],
       );
       if (text.trim()) texts[key] = text;
     });
-    if (Object.keys(texts).length === 0) return false;
+    if (Object.keys(texts).length === 0) {
+      askUserDraftStore.delete(threadId, requestId);
+      return false;
+    }
     const entryPersistId = source?.persistId ?? persistId;
     this.texts.set(draftKey(threadId, requestId), texts);
     this.withdrawnKeys.add(draftKey(threadId, requestId));
@@ -106,24 +122,40 @@ class WithdrawnQuestionStore {
     return target ? this.retain(target, requestId, withdrawalReason) : false;
   }
 
-  syncFromMessages(threadId: string, messages: readonly RawMessage[]): void {
-    const waiting = new Set(askUserDraftStore.startedRequestIds(threadId));
+  syncFromMessages(
+    threadId: string,
+    messages: readonly RawMessage[],
+    options: { pending?: readonly PendingInteractionEntry[]; pendingKnown?: boolean } = {},
+  ): void {
+    const waiting = new Set(askUserDraftStore.requestIds(threadId));
     for (const entry of this.list(threadId)) {
       if (!entry.persistId || !entry.request?.withdrawalReason) waiting.add(entryRequestId(entry));
     }
     if (waiting.size === 0) return;
+    const pendingKnown = options.pendingKnown !== false;
+    const pending = options.pending ?? NO_ENTRIES;
+    const pendingIds = pending.length > 0 ? new Set(pending.map(entryRequestId)) : null;
     for (const message of messages) {
       if (message.role !== 'ask_user') continue;
       const content = parseContent(message.content);
       if (!content || typeof content !== 'object' || Array.isArray(content)) continue;
       const row = content as Record<string, unknown>;
       if (typeof row.requestId !== 'string' || !waiting.has(row.requestId)) continue;
+      if (row.status === 'cancelled' && typeof row.withdrawalReason === 'string') {
+        this.retain(threadId, row.requestId, row.withdrawalReason, message.clientId ?? undefined);
+        continue;
+      }
       if (row.status === 'answered') {
         askUserDraftStore.delete(threadId, row.requestId);
         continue;
       }
-      if (row.status !== 'cancelled' || typeof row.withdrawalReason !== 'string') continue;
-      this.retain(threadId, row.requestId, row.withdrawalReason, message.clientId ?? undefined);
+      if (
+        pendingKnown &&
+        (row.status === 'expired' || row.status === 'cancelled') &&
+        !pendingIds?.has(row.requestId)
+      ) {
+        askUserDraftStore.delete(threadId, row.requestId);
+      }
     }
   }
 
@@ -164,12 +196,50 @@ class WithdrawnQuestionStore {
     const current = this.list(threadId);
     const next = current.filter((entry) => entryRequestId(entry) !== requestId);
     if (next.length === current.length) return;
+    if (this.focusRequestId === requestId) this.focusRequestId = null;
     this.texts.delete(draftKey(threadId, requestId));
     this.write(threadId, next);
   }
 
   releaseThread(threadId: string): void {
-    for (const entry of this.list(threadId)) this.release(threadId, entryRequestId(entry));
+    if (!threadId) return;
+    const entries = this.byThread.get(threadId);
+    if (entries?.some((entry) => entryRequestId(entry) === this.focusRequestId)) {
+      this.focusRequestId = null;
+    }
+    for (const key of [...this.texts.keys()]) {
+      if (readDraftKeyThreadId(key) === threadId) this.texts.delete(key);
+    }
+    for (const key of [...this.withdrawnKeys]) {
+      if (readDraftKeyThreadId(key) === threadId) this.withdrawnKeys.delete(key);
+    }
+    if (this.byThread.delete(threadId)) {
+      this.notify();
+    }
+  }
+
+  releaseDevice(deviceId: string): void {
+    if (!deviceId) return;
+    let changed = false;
+    for (const [threadId, entries] of [...this.byThread.entries()]) {
+      if (!isThreadOnDevice(threadId, deviceId)) continue;
+      if (entries.some((entry) => entryRequestId(entry) === this.focusRequestId)) {
+        this.focusRequestId = null;
+      }
+      this.byThread.delete(threadId);
+      changed = true;
+    }
+    for (const key of [...this.texts.keys()]) {
+      const keyThread = readDraftKeyThreadId(key);
+      if (keyThread && isThreadOnDevice(keyThread, deviceId)) this.texts.delete(key);
+    }
+    for (const key of [...this.withdrawnKeys]) {
+      const keyThread = readDraftKeyThreadId(key);
+      if (keyThread && isThreadOnDevice(keyThread, deviceId)) this.withdrawnKeys.delete(key);
+    }
+    if (changed) {
+      this.notify();
+    }
   }
 
   clear(): void {
@@ -193,3 +263,5 @@ class WithdrawnQuestionStore {
 }
 
 export const withdrawnQuestionStore = new WithdrawnQuestionStore();
+
+registerAccountCacheReset(() => withdrawnQuestionStore.clear());

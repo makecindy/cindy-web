@@ -1,10 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as cardForm from '@cindy/maker-shared/ghost-card-form';
-import {
-  INPUT_RETAINED_UNSENT_ERROR_CODE,
-  INTERACTION_NOT_ACCEPTED_ERROR_CODE,
-} from '../runtimeErrorCodes';
+import { INTERACTION_NOT_ACCEPTED_ERROR_CODE } from '../runtimeErrorCodes';
 import { resetThrottledWarningsForTest } from '../throttledWarning';
 import { BrowserNaraRuntime } from './browserRuntime';
 
@@ -159,6 +156,11 @@ describe('question answers the computer no longer waits for', () => {
   it('records which stage failed without the answer text', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     resetThrottledWarningsForTest();
+    replies['local-db:messages:around-client-id'] = new Error('timeout checking CSV');
+    await expect(runtime.sendQuestionSupplement(THREAD, supplement)).rejects.toThrow();
+    replies['local-db:messages:around-client-id'] = [
+      { clientId: 'row-1', role: 'ask_user', content: JSON.stringify({ requestId: 'q-1', status: 'cancelled' }) },
+    ];
     replies['maker:input:enqueue'] = new Error('timeout sending CSV');
     await expect(runtime.sendQuestionSupplement(THREAD, supplement)).rejects.toThrow();
     replies['maker:input:enqueue'] = { ...emptyQueue, queuePaused: true };
@@ -166,7 +168,11 @@ describe('question answers the computer no longer waits for', () => {
     setLive({ inTurn: false, queuePaused: true });
     await runtime.sendQuestionSupplement(THREAD, supplement);
     const logged = warn.mock.calls.filter(([label]) => label === '[nara-question] request failed');
-    expect(logged.map(([, detail]) => (detail as { stage: string }).stage)).toEqual(['send', 'resume']);
+    expect(logged.map(([, detail]) => (detail as { stage: string }).stage)).toEqual([
+      'history',
+      'send',
+      'resume',
+    ]);
     expect(JSON.stringify(logged)).not.toContain('CSV');
     warn.mockRestore();
   });
@@ -200,14 +206,27 @@ describe('question answers the computer no longer waits for', () => {
   });
 
   it('counts text the computer holds as unsent as handed over', async () => {
+    let retainedClientId = '';
     vi.mocked(runtime.controller.invoke).mockImplementation(async (_device, channel, args) => {
       calls.push({ channel, args: args ?? [] });
       if (channel === 'maker:input:enqueue') {
-        throw Object.assign(new Error('kept'), { code: INPUT_RETAINED_UNSENT_ERROR_CODE });
+        const queued = args?.[1] as { clientId: string; text: string };
+        retainedClientId = queued.clientId;
+        return {
+          ...emptyQueue,
+          unsentInputs: [{ generation: 'gen-1', item: { clientId: queued.clientId, text: queued.text } }],
+        } as never;
+      }
+      if (channel === 'local-db:messages:around-client-id' && args?.[1] !== 'row-1') {
+        return [] as never;
       }
       return replies[channel] as never;
     });
     await expect(runtime.sendQuestionSupplement(THREAD, supplement)).resolves.toBeUndefined();
+    expect(retainedClientId).toMatch(/^question-reply:q-1:[0-9a-f]{64}$/);
+    expect(
+      runtime.liveThreads.getSnapshot(THREAD)?.inputProjection?.unsentInputs,
+    ).toMatchObject([{ generation: 'gen-1', item: { clientId: retainedClientId } }]);
   });
 
   it('keeps a pending async question when the computer refuses the answer', async () => {

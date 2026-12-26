@@ -24,7 +24,7 @@ import {
 import { isExecutionPausedLocks, isQueueMoveAnchorStaleError } from '@cindy/maker-shared/queue';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
-import { warnQuestionFailure, type QuestionFailureStage } from '../../questionDiagnostics';
+import { warnQuestionFailure } from '../../questionDiagnostics';
 import type { NaraSerializedAttachment } from '../../attachments';
 import {
   QUEUE_MOVE_UNSUPPORTED_ERROR_CODE,
@@ -545,7 +545,6 @@ export async function sendQuestionSupplement(
     async () => {
       const { executorId, sessionId } = runtime.requireThreadKey(threadId);
       const { requestId, persistId, questions, answers } = supplement;
-      let stage: QuestionFailureStage = 'resolve';
       const needsSupplement = await asyncQuestionNeedsSupplement(
         () =>
           runtime.controller.invoke<{ accepted: boolean } | void>(
@@ -555,7 +554,6 @@ export async function sendQuestionSupplement(
           ),
         async () => {
           assertSameAccount();
-          stage = 'history';
           if (!persistId) return undefined;
           const rows = await runtime.controller.invoke(
             executorId,
@@ -568,7 +566,7 @@ export async function sendQuestionSupplement(
         },
         requestId,
       ).catch((err: unknown) => {
-        warnQuestionFailure('question_supplement', stage, err);
+        warnQuestionFailure('question_supplement', 'history', err);
         throw err;
       });
       assertSameAccount();
