@@ -842,7 +842,8 @@ function useMarkdownComponents(
           }
           return /\.[a-z0-9]{1,10}$/i.test(lastSeg);
         })();
-        if (rawHref && !looksLikeRootFilePath && resolveInternalNaraLink(rawHref)) {
+        // A route never holds a raw space; a file path may.
+        if (rawHref && !looksLikeRootFilePath && !/\s/.test(rawHref.trim()) && resolveInternalNaraLink(rawHref)) {
           if (!allowPrivilegedLinks) return <>{children}</>;
           return renderInlineLink(rawHref);
         }
@@ -984,6 +985,7 @@ const QUESTION_MARKDOWN_IMAGE_RE = /!\[[^\]\n]*\]\([^)\n]*\)/g;
 type LocalLinkFilter = ((url: string) => boolean) | null;
 
 function isInternalQuestionRoute(href: string): boolean {
+  if (/\s/.test(href.trim())) return false;
   const rawLastSegment = splitLocalLineSuffix(href).href.split(/[?#]/, 1)[0]!.split('/').pop() ?? '';
   let lastSegment = rawLastSegment;
   try {

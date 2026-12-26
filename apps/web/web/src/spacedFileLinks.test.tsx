@@ -80,6 +80,8 @@ describe('local file links with unencoded spaces', () => {
     ['file:///C:/Program Files (x86)/Cindy/a.md:3', 'C:/Program Files (x86)/Cindy/a.md', 3],
     ['C:\\Program Files\\Cindy\\_a.md', 'C:\\Program Files\\Cindy\\_a.md', undefined],
     ['C:\\My Files\\(draft)\\a.md', 'C:\\My Files\\(draft)\\a.md', undefined],
+    ['/projects/My App/Makefile', '/projects/My App/Makefile', undefined],
+    [`FILE://${DIR}/a.md`, `${DIR}/a.md`, undefined],
     ['~/My Report.md', '/Users/alice/My Report.md', undefined],
   ];
 
@@ -177,7 +179,7 @@ describe('local file links with unencoded spaces', () => {
     expect(fileLinks()).toEqual([]);
   });
 
-  it.each([`file://${DIR}/a (1).md`, `file://${DIR}/a.md "use ) here"`, `file://${DIR.replace(' ', '%20')}/a.md`])(
+  it.each([`file://${DIR}/a (1).md`, `file://${DIR}/a.md "use ) here"`, '/tmp/Application Docs/a.md', `file://${DIR.replace(' ', '%20')}/a.md`])(
     'never shows the destination of %s while it is being written',
     (destination) => {
       const text = `First.\n\nSee [a.md](${destination}) now.\n\nLast.`;
@@ -185,7 +187,9 @@ describe('local file links with unencoded spaces', () => {
       const close = text.indexOf(') now.');
       for (let end = from; end <= text.length; end += 1) {
         draw(text.slice(0, end), { streaming: true });
-        expect(container.textContent).not.toMatch(/\]\(|Application|file:/);
+        expect(container.textContent).not.toMatch(
+          destination.startsWith('/') ? /Application/ : /\]\(|Application|file:/,
+        );
         // Half a path never opens anything.
         expect(fileLinks()).toHaveLength(end > close ? 1 : 0);
       }
@@ -200,5 +204,7 @@ describe('local file links with unencoded spaces', () => {
     expect(container.textContent).toBe('See a.md');
     draw(text);
     expect(container.textContent).toBe(text);
+    draw(`${text} "use ) here"`);
+    expect(fileLinks()).toEqual([]);
   });
 });

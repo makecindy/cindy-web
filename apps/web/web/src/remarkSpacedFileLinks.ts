@@ -19,7 +19,7 @@ const TOKEN_PENDING = 'spacedFilePending' as Token['type'];
 const TOKEN_PADDING = 'spacedFilePadding' as Token['type'];
 
 // Unmistakably a local file even before its closing ")" has arrived.
-const PENDING_START_RE = /^ *<?(?:file:\/\/|~\/|\/(?:Users|home)\/|[a-z]:[\\/])/i;
+const PENDING_START_RE = /^ *<?(?:file:\/\/|~\/|\/(?:Users|home|root|Volumes|private|tmp|var|opt|mnt|srv|workspace)\/|[a-z]:[\\/])/i;
 const PENDING_SCHEME = 'file://';
 
 function isPending(text: string): boolean {

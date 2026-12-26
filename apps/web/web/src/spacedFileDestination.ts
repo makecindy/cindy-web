@@ -28,9 +28,10 @@ export function isLocalFileDestination(url: string): boolean {
   return LOCAL_DESTINATION_START_RE.test(url);
 }
 
-/** Drops Markdown and shell escapes; in a Windows path a backslash is a separator and stays. */
+/** Drops Markdown and shell escapes and settles the case of the scheme; in a Windows path a backslash is a separator and stays. */
 export function unescapeFileDestination(raw: string): string {
-  return WINDOWS_RE.test(raw) ? raw : raw.replace(/\\([ -/:-@[-`{-~])/g, '$1');
+  const url = raw.replace(FILE_URL_RE, 'file://');
+  return WINDOWS_RE.test(url) ? url : url.replace(/\\([ -/:-@[-`{-~])/g, '$1');
 }
 
 // "/this or /that" in brackets is prose; a path has several segments and no space around "/".
@@ -71,8 +72,8 @@ export function matchSpacedFileDestination(text: string): SpacedFileDestination 
   if (!LOCAL_DESTINATION_START_RE.test(text)) return null;
   const start = text.length - text.trimStart().length;
   const windows = WINDOWS_RE.test(text.slice(start));
-  const { close } = findDestinationEnd(text);
-  if (close < 0) return null;
+  const { close, titleOpen } = findDestinationEnd(text);
+  if (close < 0 || titleOpen) return null;
   const inner = text.slice(start, close).trimEnd();
   if (STANDARD_PAREN_TITLE_RE.test(inner)) return null;
   const raw = inner.replace(TITLE_RE, '');
