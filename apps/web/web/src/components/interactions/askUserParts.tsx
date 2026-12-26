@@ -1,3 +1,4 @@
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { Fragment, type RefObject } from 'react';
 import { Check, ChevronLeft, ChevronRight, PenLine, Sparkles } from 'lucide-react';
 import { isImeComposing } from '../../ime';
@@ -72,6 +73,11 @@ export function handleAskUserKeyDown(e: KeyboardEvent, ctx: AskUserKeyDownContex
       active.tagName === 'TEXTAREA' ||
       active.tagName === 'SELECT' ||
       active.isContentEditable);
+
+  if (e.repeat && (e.key === 'Enter' || (e.key >= '1' && e.key <= '9'))) {
+    if (activeCard && !isEditable) e.preventDefault();
+    return;
+  }
 
   if (isEditable) {
     if (cardEl.contains(active)) {
@@ -238,9 +244,9 @@ export function AskUserStepperHeader({
                   : t('thread.interaction.status.unanswered');
             const rawAns = ownGet(builtAnswers, key);
             const ansPreview = rawAns
-              ? parseRecommendedOption(rawAns).displayLabel.slice(0, 48)
+              ? clipPreviewText(parseRecommendedOption(rawAns).displayLabel, 48)
               : '';
-            const tip = `${idx + 1}/${totalQuestions} · ${qSummary.slice(0, 60)} (${ansPreview || statusLabel})`;
+            const tip = `${idx + 1}/${totalQuestions} · ${clipPreviewText(qSummary, 60)} (${ansPreview || statusLabel})`;
             return (
               <button
                 key={`${key}-${idx}`}
@@ -437,6 +443,10 @@ export function AskUserOptionsList({
           onChange={(e) => onCustomChange(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !isImeComposing(e)) {
+              if (e.repeat) {
+                e.preventDefault();
+                return;
+              }
               if (currentHasAnswer && !submitting) {
                 e.preventDefault();
                 onPrimaryAction();

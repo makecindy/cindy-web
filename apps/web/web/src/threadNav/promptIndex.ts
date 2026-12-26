@@ -1,4 +1,4 @@
-import { isOwnQuestion } from '@cindy/maker-shared/message-search';
+import { clipPreviewText, isOwnQuestion } from '@cindy/maker-shared/message-search';
 import type { RawMessage } from '../types';
 import { isOtherMember } from '../sharedAuthor';
 import type { TranscriptItem } from '../transcriptModel';
@@ -24,7 +24,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 function oneLine(text: string): string {
-  return text.replace(/\s+/g, ' ').trim().slice(0, 240);
+  return clipPreviewText(text.replace(/\s+/g, ' ').trim(), 240);
 }
 
 function isOwnPrompt(item: Record<string, unknown>, viewerAccountId: string | null): boolean {

@@ -1,3 +1,4 @@
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import {
   HISTORY_VIEW_VERSION,
   HISTORY_WORK_PATCH_CHANNEL,
@@ -377,7 +378,7 @@ function summarizeLineDescriptor(
 } {
   switch (descriptor.kind) {
     case 'command': {
-      const target = (descriptor.description?.trim() || descriptor.command?.trim() || '').slice(0, 140);
+      const target = clipPreviewText(descriptor.description?.trim() || descriptor.command?.trim() || '', 140);
       return {
         category: 'command',
         verb: 'Ran',
@@ -387,7 +388,7 @@ function summarizeLineDescriptor(
       };
     }
     case 'file': {
-      const target = (descriptor.fileName || descriptor.filePath || '').slice(0, 140);
+      const target = clipPreviewText(descriptor.fileName || descriptor.filePath || '', 140);
       const filePath = descriptor.filePath?.trim() || undefined;
       if (descriptor.action === 'read') {
         return { category: 'read', verb: 'Read', verbKey: 'read', target, filePath, monoTarget: true };
@@ -401,7 +402,7 @@ function summarizeLineDescriptor(
       const count = descriptor.changes.length;
       const first = descriptor.changes[0];
       const target =
-        count === 1 && first ? (first.fileName || first.path || '').slice(0, 140) : '';
+        count === 1 && first ? clipPreviewText(first.fileName || first.path || '', 140) : '';
       // A moved file now lives at its destination, and a deleted one has nothing left to open.
       const filePath =
         count === 1 && first && first.action !== 'delete'
@@ -427,7 +428,7 @@ function summarizeLineDescriptor(
       };
     }
     case 'search': {
-      const target = (descriptor.pattern || descriptor.path || descriptor.glob || '').slice(0, 140);
+      const target = clipPreviewText(descriptor.pattern || descriptor.path || descriptor.glob || '', 140);
       return {
         category: 'search',
         verb: descriptor.mode === 'glob' ? 'Glob' : 'Grep',
@@ -437,7 +438,7 @@ function summarizeLineDescriptor(
       };
     }
     case 'web': {
-      const target = (descriptor.target || '').slice(0, 140);
+      const target = clipPreviewText(descriptor.target || '', 140);
       if (descriptor.mode === 'fetch') {
         return { category: 'read', verb: 'Fetched', verbKey: 'fetched', target, monoTarget: false };
       }
@@ -445,22 +446,22 @@ function summarizeLineDescriptor(
     }
     case 'mcp': {
       const label = descriptor.toolLabel || descriptor.tool || fallbackToolName;
-      const target = (descriptor.detail || '').slice(0, 140);
+      const target = clipPreviewText(descriptor.detail || '', 140);
       return { category: 'other', verb: label, target, monoTarget: false };
     }
     case 'dynamic': {
       const label = descriptor.toolLabel || descriptor.tool || fallbackToolName;
-      const target = (descriptor.detail || '').slice(0, 140);
+      const target = clipPreviewText(descriptor.detail || '', 140);
       return { category: 'other', verb: label, target, monoTarget: false };
     }
     case 'collab': {
       const label = descriptor.toolLabel || descriptor.tool || fallbackToolName;
-      const target = (descriptor.detail || descriptor.prompt || '').slice(0, 140);
+      const target = clipPreviewText(descriptor.detail || descriptor.prompt || '', 140);
       return { category: 'other', verb: label, target, monoTarget: false };
     }
     case 'task': {
       const label = descriptor.subagentType || fallbackToolName || 'Task';
-      const target = (descriptor.description || '').slice(0, 140);
+      const target = clipPreviewText(descriptor.description || '', 140);
       return { category: 'other', verb: label, target, monoTarget: false };
     }
     case 'todo':
@@ -470,7 +471,7 @@ function summarizeLineDescriptor(
       return {
         category: 'other',
         verb: rec.toolName || fallbackToolName || 'Tool',
-        target: (rec.detail || '').slice(0, 140),
+        target: clipPreviewText(rec.detail || '', 140),
         monoTarget: false,
       };
     }
@@ -503,7 +504,7 @@ export function historyWorkLinesToActivitySteps(
         category: 'thinking',
         verb: 'Thought',
         verbKey: 'thought',
-        target: text.slice(0, 160),
+        target: clipPreviewText(text, 160),
         monoTarget: false,
         running: false,
       });

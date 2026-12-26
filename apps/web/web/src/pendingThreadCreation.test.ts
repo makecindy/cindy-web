@@ -420,3 +420,16 @@ describe('sending the first message again', () => {
     expect(client.setThreadPlanMode).toHaveBeenCalledWith('dev::s1', false);
   });
 });
+
+it('never cuts an emoji in half in the title and preview of a task being created', () => {
+  const thread = buildOptimisticThread({
+    threadId: 't',
+    sessionId: 's',
+    executorId: 'e',
+    executorName: 'Mac',
+    prompt: `${'a'.repeat(63)}😀${'b'.repeat(74)}😀 tail`,
+    fallbackTitle: 'New task',
+  });
+  expect(thread.title).toBe('a'.repeat(63));
+  expect(thread.preview).toBe(`${'a'.repeat(63)}😀${'b'.repeat(74)}`);
+});

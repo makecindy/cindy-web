@@ -1,3 +1,4 @@
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import type { MessageKey } from '../../i18n';
 import { stripRedundantQuestionPrefix } from '../../transcriptModel';
 import type { InteractionRequest } from '../../types';
@@ -203,7 +204,7 @@ export function formatInteractionNotificationSummary(
     const tool = request.displayName || request.toolName || 'tool';
     const head = tr('thread.interaction.permissionTitle', { tool });
     const detail = request.description?.trim();
-    return detail ? `${head} — ${detail.slice(0, 120)}` : head;
+    return detail ? `${head} — ${clipPreviewText(detail, 120)}` : head;
   }
   if (request.kind === 'plan_review') {
     return tr('thread.interaction.planTitle');
@@ -211,7 +212,7 @@ export function formatInteractionNotificationSummary(
   if (request.kind === 'ask_user_question') {
     const rawQ = request.questions?.find((q) => typeof q?.question === 'string' && q.question.trim())?.question;
     const firstQ = rawQ ? stripRedundantQuestionPrefix(rawQ) : '';
-    return firstQ ? firstQ.slice(0, 140) : tr('thread.interaction.questionTitle');
+    return firstQ ? clipPreviewText(firstQ, 140) : tr('thread.interaction.questionTitle');
   }
   if (request.kind === 'ghost_grant_confirm') {
     if (request.remoteConfirmSupported === true && request.ghostName) {
@@ -240,7 +241,7 @@ export function formatInteractionNotificationSummary(
   }
   if (request.kind === 'input_handoff') {
     const purpose = request.purpose?.trim();
-    return purpose ? purpose.slice(0, 140) : tr('thread.interaction.inputHandoffTitle');
+    return purpose ? clipPreviewText(purpose, 140) : tr('thread.interaction.inputHandoffTitle');
   }
   if (request.kind === 'mcp_setup') {
     return tr('thread.interaction.mcpSetupDesktopTitle');
