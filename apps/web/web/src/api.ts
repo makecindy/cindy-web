@@ -1,6 +1,5 @@
 import type { PrDetailKind, PrIdentity, SessionDeleteTarget } from '@cindy/maker-shared';
 import type { NaraSerializedAttachment } from './attachments';
-import { createDemoRuntime, parseDemoScenario } from './dev/demoRuntime';
 import { draftCloudSocket } from './draftCloudSocket';
 import {
   browserRuntime,
@@ -20,17 +19,11 @@ import type { ThreadInputProjection } from './types';
 
 export type { CloudAuthContext, NaraRuntime, NaraRuntimeEvent, ThreadLiveSnapshot };
 
-const runtime: NaraRuntime = (() => {
-  if (import.meta.env.DEV && typeof window !== 'undefined') {
-    const scenario = parseDemoScenario(window.location.search);
-    if (scenario) {
-      const demo = createDemoRuntime(scenario);
-      (window as unknown as { __naraDemo?: unknown }).__naraDemo = demo;
-      return demo;
-    }
-  }
-  return browserRuntime;
-})();
+let activeRuntime: NaraRuntime = browserRuntime;
+
+export function setActiveRuntime(next: NaraRuntime): void {
+  activeRuntime = next;
+}
 
 const wrapOk =
   <TArgs extends readonly unknown[]>(fn: (...args: TArgs) => Promise<void>) =>
@@ -42,15 +35,16 @@ const wrapOk =
 const inFlightLocalThreadDeletes = new Map<string, Promise<void>>();
 
 const apiOverrides = {
-  getState: () => runtime.bootstrap(),
-  selectSsoAccount: (loginId: string, accountId: string) => runtime.selectAccount(loginId, accountId),
-  subscribeEvents: (listener: (event: NaraRuntimeEvent) => void) => runtime.onEvent(listener),
-  requestSsoCode: wrapOk((loginId: string) => runtime.requestSsoCode(loginId)),
-  logout: wrapOk(() => runtime.logout()),
+  getState: () => activeRuntime.bootstrap(),
+  selectSsoAccount: (loginId: string, accountId: string) =>
+    activeRuntime.selectAccount(loginId, accountId),
+  subscribeEvents: (listener: (event: NaraRuntimeEvent) => void) => activeRuntime.onEvent(listener),
+  requestSsoCode: wrapOk((loginId: string) => activeRuntime.requestSsoCode(loginId)),
+  logout: wrapOk(() => activeRuntime.logout()),
   subscribeThread: wrapOk((threadId: string, previousThreadId?: string | null) =>
-    runtime.subscribeThread(threadId, previousThreadId),
+    activeRuntime.subscribeThread(threadId, previousThreadId),
   ),
-  unsubscribeThread: wrapOk((threadId: string) => runtime.unsubscribeThread(threadId)),
+  unsubscribeThread: wrapOk((threadId: string) => activeRuntime.unsubscribeThread(threadId)),
   sendMessage: async (
     threadId: string,
     text: string,
@@ -59,28 +53,28 @@ const apiOverrides = {
     opts?: SendMessageOptions,
   ): Promise<{ ok: boolean; inputProjection: ThreadInputProjection | null }> => ({
     ok: true,
-    inputProjection: await runtime.sendMessage(threadId, text, mode, attachments, opts),
+    inputProjection: await activeRuntime.sendMessage(threadId, text, mode, attachments, opts),
   }),
   sendQuestionSupplement: (threadId: string, supplement: QuestionSupplement) =>
-    runtime.sendQuestionSupplement(threadId, supplement),
+    activeRuntime.sendQuestionSupplement(threadId, supplement),
   abortThread: async (
     threadId: string,
   ): Promise<{ ok: boolean; inputProjection: ThreadInputProjection | null }> => ({
     ok: true,
-    inputProjection: await runtime.abortThread(threadId),
+    inputProjection: await activeRuntime.abortThread(threadId),
   }),
   archiveThread: wrapOk(
     (
       threadId: string,
       status: 'active' | 'archived' = 'archived',
       opts?: { discardWorktreeChanges?: true },
-    ) => runtime.archiveThread(threadId, status, opts),
+    ) => activeRuntime.archiveThread(threadId, status, opts),
   ),
   deleteThread: async (
     threadId: string,
     opts?: { deleteTarget?: SessionDeleteTarget },
   ): Promise<{ ok: boolean }> => {
-    const request = runtime.deleteThread(threadId, opts);
+    const request = activeRuntime.deleteThread(threadId, opts);
     const settled = request.then(
       () => undefined,
       () => undefined,
@@ -97,14 +91,16 @@ const apiOverrides = {
   },
   getInFlightLocalThreadDelete: (threadId: string): Promise<void> | null =>
     inFlightLocalThreadDeletes.get(threadId) ?? null,
-  pauseSchedule: wrapOk((scheduleKey: string) => runtime.pauseSchedule(scheduleKey)),
-  resumeSchedule: wrapOk((scheduleKey: string) => runtime.resumeSchedule(scheduleKey)),
+  pauseSchedule: wrapOk((scheduleKey: string) => activeRuntime.pauseSchedule(scheduleKey)),
+  resumeSchedule: wrapOk((scheduleKey: string) => activeRuntime.resumeSchedule(scheduleKey)),
   deleteSchedule: wrapOk((scheduleKey: string, target?: ScheduleDeleteTarget) =>
-    runtime.deleteSchedule(scheduleKey, target),
+    activeRuntime.deleteSchedule(scheduleKey, target),
   ),
-  markScheduleRunsRead: wrapOk((scheduleKey: string) => runtime.markScheduleRunsRead(scheduleKey)),
+  markScheduleRunsRead: wrapOk((scheduleKey: string) =>
+    activeRuntime.markScheduleRunsRead(scheduleKey),
+  ),
   resolveInteraction: wrapOk((executorId: string, requestId: string, decision: unknown) =>
-    runtime.resolveInteraction(executorId, requestId, decision),
+    activeRuntime.resolveInteraction(executorId, requestId, decision),
   ),
   listThreads: (
     status: 'active' | 'archived' = 'active',
@@ -112,27 +108,30 @@ const apiOverrides = {
     executorId?: string | null,
     force = false,
     onlyRunnerIds?: readonly string[] | null,
-  ) => runtime.listThreads(status, limit, executorId, force, onlyRunnerIds),
-  getCachedThreads: (status: 'active' | 'archived' = 'active') => runtime.getCachedThreads(status),
-  getThreadMessages: (threadId: string, limit = 80) => runtime.getThreadMessages(threadId, limit),
+  ) => activeRuntime.listThreads(status, limit, executorId, force, onlyRunnerIds),
+  getCachedThreads: (status: 'active' | 'archived' = 'active') =>
+    activeRuntime.getCachedThreads(status),
+  getThreadMessages: (threadId: string, limit = 80) =>
+    activeRuntime.getThreadMessages(threadId, limit),
   getMessagesAroundClientId: (threadId: string, messageClientId: string, radius = 20) =>
-    runtime.getMessagesAroundClientId(threadId, messageClientId, radius),
+    activeRuntime.getMessagesAroundClientId(threadId, messageClientId, radius),
   getPrDetails: (
     threadId: string,
     ref: PrIdentity,
     kinds: readonly PrDetailKind[],
     refresh = false,
     headSha: string | null = null,
-  ) => runtime.getPrDetails(threadId, ref, kinds, refresh, headSha),
+  ) => activeRuntime.getPrDetails(threadId, ref, kinds, refresh, headSha),
   listSchedules: (force = false, targetDeviceIds?: readonly string[] | null) =>
-    runtime.listSchedules(force, targetDeviceIds),
-  listScheduleRuns: (scheduleKey: string, limit = 30) => runtime.listScheduleRuns(scheduleKey, limit),
-  saveScopePrefs: (patch: ScopePrefsPatch) => runtime.saveScopePrefs(patch),
+    activeRuntime.listSchedules(force, targetDeviceIds),
+  listScheduleRuns: (scheduleKey: string, limit = 30) =>
+    activeRuntime.listScheduleRuns(scheduleKey, limit),
+  saveScopePrefs: (patch: ScopePrefsPatch) => activeRuntime.saveScopePrefs(patch),
   saveExecutorComposerPrefs: (
     deviceId: string,
     patch: ExecutorComposerPrefsPatch,
     expectedScope?: string | null,
-  ) => runtime.saveExecutorComposerPrefs(deviceId, patch, expectedScope),
+  ) => activeRuntime.saveExecutorComposerPrefs(deviceId, patch, expectedScope),
   isDraftCloudSocketConnected: (accountScope: string): boolean =>
     draftCloudSocket.isConnected(accountScope),
 };
@@ -313,11 +312,13 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   getModelContextLimit: 1,
 } satisfies Record<DirectApiKey, 1>) as DirectApiKey[];
 
-function bindDirectRuntimeMethods(target: NaraRuntime): Pick<NaraRuntime, DirectApiKey> {
+function bindDirectRuntimeMethods(getTarget: () => NaraRuntime): Pick<NaraRuntime, DirectApiKey> {
   const out: Record<string, unknown> = {};
-  const record = target as unknown as Record<string, (...args: unknown[]) => unknown>;
   for (const key of DIRECT_API_KEYS) {
-    out[key] = (...args: unknown[]) => record[key](...args);
+    out[key] = (...args: unknown[]) => {
+      const record = getTarget() as unknown as Record<string, (...args: unknown[]) => unknown>;
+      return record[key](...args);
+    };
   }
   return out as Pick<NaraRuntime, DirectApiKey>;
 }
@@ -325,6 +326,6 @@ function bindDirectRuntimeMethods(target: NaraRuntime): Pick<NaraRuntime, Direct
 export type NaraApi = Pick<NaraRuntime, DirectApiKey> & typeof apiOverrides;
 
 export const api: NaraApi = {
-  ...bindDirectRuntimeMethods(runtime),
+  ...bindDirectRuntimeMethods(() => activeRuntime),
   ...apiOverrides,
 };

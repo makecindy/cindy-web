@@ -12,6 +12,7 @@ import type {
 import type * as AvatarCacheModule from './net/avatarCache';
 import type * as BrowserMediaModule from './net/browserMedia';
 import type * as BrowserRuntimeModule from './net/browserRuntime';
+import type * as DemoRuntimeModule from './dev/demoRuntime';
 import type * as DiagnosticsReporterModule from './diagnosticsReporter';
 import type * as DraftCloudSocketModule from './draftCloudSocket';
 import type * as DraftSyncModule from './draftSync';
@@ -27,9 +28,9 @@ import {
 } from './shellHost';
 import { installVersionHeaderObserver } from './versionUpdate';
 import { installModuleLoadRecovery } from './moduleLoadRecovery';
-import { parseDemoScenario } from './dev/demoRuntime';
+import { parseDemoScenario } from './dev/demoScenario';
 import { preloadCoreWasmModule } from './net/browserController';
-import { api } from './api';
+import { api, setActiveRuntime } from './api';
 import {
   classifySyncErrorCode,
   diagnosticsReporter,
@@ -92,10 +93,11 @@ import {
 } from './richAnswerStore';
 
 // Dev-only `?demo=` scenarios run on a fake runtime and must not touch the real one.
-const demoActive =
-  import.meta.env.DEV &&
-  typeof window !== 'undefined' &&
-  Boolean(parseDemoScenario(window.location.search));
+const demoScenario =
+  import.meta.env.DEV && typeof window !== 'undefined'
+    ? parseDemoScenario(window.location.search)
+    : null;
+const demoActive = demoScenario !== null;
 
 // 1. Start fetching & streaming-compiling Agent-Net core.wasm at the earliest possible tick.
 if (!demoActive) {
@@ -222,10 +224,12 @@ installVersionHeaderObserver();
 const moduleRecovery = installModuleLoadRecovery({ shellHost: shell.host });
 
 // 4. Wire diagnostics & cross-browser draft auth + global listeners once in the persistent Shell.
-diagnosticsReporter.setAuthProvider((opts) => api.getCloudAuthContext(opts));
+// In dev `?demo=` mode, defer wiring auth providers until the demo runtime is loaded and
+// activated so neither reporter nor draft store can touch `browserRuntime` beforehand.
 diagnosticsReporter.installGlobalListeners();
-newThreadDraftStore.setAuthProvider((opts) => api.getCloudAuthContext(opts));
 if (!demoActive) {
+  diagnosticsReporter.setAuthProvider((opts) => api.getCloudAuthContext(opts));
+  newThreadDraftStore.setAuthProvider((opts) => api.getCloudAuthContext(opts));
   draftCloudSocket.setAuthProvider((opts) => api.getCloudAuthContext(opts));
   draftCloudSocket.start();
 }
@@ -241,6 +245,19 @@ if (!demoActive) {
 // 6. Load and mount the initial UI bundle (HMR module in dev; preloaded hashed bundle in prod).
 async function bootInitialUi(): Promise<void> {
   if (import.meta.env.DEV) {
+    if (demoScenario) {
+      // Indirection keeps Rollup from statically bundling dev-only demo modules into the
+      // Thin Shell build, while Vite dev server transforms `/src/dev/demoRuntime.ts` on demand.
+      const demoEntry = '/src/dev/demoRuntime.ts';
+      const { createDemoRuntime } = (await import(
+        /* @vite-ignore */ demoEntry
+      )) as typeof DemoRuntimeModule;
+      const demo = createDemoRuntime(demoScenario);
+      (window as unknown as { __naraDemo?: unknown }).__naraDemo = demo;
+      setActiveRuntime(demo);
+      diagnosticsReporter.setAuthProvider((opts) => api.getCloudAuthContext(opts));
+      newThreadDraftStore.setAuthProvider((opts) => api.getCloudAuthContext(opts));
+    }
     // Indirection keeps Rollup from statically bundling ui-entry.tsx into the Thin Shell build,
     // while Vite dev server transforms & HMR-tracks `/src/ui-entry.tsx` natively.
     const devEntry = '/src/ui-entry.tsx';
