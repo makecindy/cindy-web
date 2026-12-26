@@ -9,7 +9,10 @@ import {
   Reply,
 } from 'lucide-react';
 import {
+  botGroupMessageSummaryText,
+  botGroupQuoteExcerpt,
   isBotGroupMessageQuotable,
+  isBotGroupQuoteSource,
   parseBotGroupSelectionQuotes,
   resolveBotGroupQuote,
   type BotGroupAttachment,
@@ -34,7 +37,7 @@ import { resolveLinkedFilePreviewTarget, type FilePreviewTarget } from '../../fi
 import { useI18n } from '../../i18n';
 import { RichAnswerHostProvider, useRichAnswerHost } from '../../richAnswerHost';
 import { buildRemoteThumbCacheKey, remoteMediaCache } from '../../net/browserMedia';
-import { AssistantBody, assistantPlainText } from '../AssistantBody';
+import { AssistantBody, assistantCollapsedExcerptText, assistantPlainText } from '../AssistantBody';
 import { BotIdentityAvatar } from '../BuddyAvatar';
 import {
   DesktopFileDownloadButton,
@@ -584,6 +587,13 @@ export function BotGroupMessageRow({
 
   const timeLabel = formatBotTimelineClock(message.createdAt, locale);
   const resolvedQuote = message.quote ? resolveBotGroupQuote(message.quote, group.messages) : null;
+  const liveBotQuoteSource =
+    resolvedQuote?.state === 'live' && message.quote?.authorKind === 'bot'
+      ? group.messages.find(
+          (candidate) =>
+            candidate.id === message.quote!.messageId && isBotGroupQuoteSource(candidate),
+        )
+      : undefined;
   const quotable = canQuote && !failed && isBotGroupMessageQuotable(message);
   const isSelf = message.authorKind === 'user' && message.isSelf !== false;
 
@@ -598,7 +608,22 @@ export function BotGroupMessageRow({
         <span className="nara-bg-quote-preview">
           {resolvedQuote.state === 'deleted'
             ? t('botGroup.timeline.deleted')
-            : assistantPlainText(resolvedQuote.excerpt || '') ||
+            : (liveBotQuoteSource
+                ? botGroupQuoteExcerpt(
+                    assistantPlainText(botGroupMessageSummaryText(liveBotQuoteSource)),
+                  )
+                : message.quote.authorKind === 'bot'
+                  ? (() => {
+                      const raw = resolvedQuote.excerpt || '';
+                      const wasClipped = raw.endsWith('…');
+                      const cleaned = botGroupQuoteExcerpt(
+                        assistantCollapsedExcerptText(raw, { clipped: wasClipped }),
+                      );
+                      return wasClipped && cleaned && !cleaned.endsWith('…')
+                        ? `${cleaned}…`
+                        : cleaned;
+                    })()
+                  : resolvedQuote.excerpt || '') ||
               resolvedQuote.attachmentName ||
               '…'}
         </span>

@@ -13,7 +13,7 @@ import { I18nProvider } from '../i18n';
 import { clearRichAnswerViewState, mergeRichAnswerViewState } from '../richAnswerHost';
 import { buildTranscriptItems, type TranscriptItem } from '../transcriptModel';
 import type { RawMessage, StreamingState, UnifiedThread } from '../types';
-import { assistantPlainText, preloadRichAnswer } from './AssistantBody';
+import { assistantCollapsedExcerptText, assistantPlainText, preloadRichAnswer } from './AssistantBody';
 import { NaraLinkNavigationProvider } from './NaraLink';
 import { ThreadView, TranscriptItemRow } from './ThreadView';
 
@@ -200,6 +200,59 @@ describe('Answer components in assistant replies', () => {
     expect(copy!.title).toBe('Couldn’t copy');
     expect(assistantPlainText(`\`\`\`cindy-draft title=Invite\n${draft}\n\`\`\``)).toBe(draft);
     expect(assistantPlainText('```cindy-draft Hello team, see you…')).toBe('Hello team, see you…');
+    expect(assistantCollapsedExcerptText('```cindy-draft title="Invite" width=narrow align=center Hello team. ```')).toBe('Hello team.');
+    expect(assistantPlainText('~~~cindy-draft title="Invite" width=narrow Hello team. ~~~')).toBe('Hello team.');
+    expect(assistantCollapsedExcerptText('```cindy-draft {"title":"Invite","width":"narrow"} Hello team. ```')).toBe('Hello team.');
+    expect(assistantCollapsedExcerptText('~~~cindy-draft {"title":"Example"} ~~~')).toBe('{"title":"Example"}');
+    expect(assistantCollapsedExcerptText('```cindy-draft {"title":"Example"} ```')).toBe('{"title":"Example"}');
+    expect(assistantCollapsedExcerptText('~~~cindy-draft {"title":"Example","width":"100%"} Use it as-is. ~~~')).toBe(
+      '{"title":"Example","width":"100%"} Use it as-is.',
+    );
+    expect(assistantPlainText('~~~cindy-draft {} ~~~')).toBe('{}');
+    expect(assistantPlainText('~~~cindy-draft {} means an empty object. ~~~')).toBe('{} means an empty object.');
+    expect(assistantPlainText('~~~cindy-draft title=Dimensions width=640 height=480 ~~~')).toBe('width=640 height=480');
+    expect(assistantPlainText('~~~cindy-draft align=items are aligned ~~~')).toBe('align=items are aligned');
+    expect(assistantPlainText('~~~cindy-draft title="Keys" title=Hello world! ~~~')).toBe('title=Hello world!');
+    expect(assistantPlainText('~~~cindy-draft title=Post width=100% ~~~')).toBe('width=100%');
+    expect(assistantCollapsedExcerptText('~~~cindy-draft title=Post width=100%…')).toBe('width=100%…');
+    expect(assistantCollapsedExcerptText('~~~cindy-draft title=Post width=nar…')).toBe('');
+    expect(assistantCollapsedExcerptText('~~~cindy-draft title=Post width=nar', { clipped: true })).toBe('');
+    expect(assistantCollapsedExcerptText('~~~cindy-draft title=Note The syntax is ` ~~~ ` for a code fence. ~~~')).toBe(
+      'The syntax is ` ~~~ ` for a code fence.',
+    );
+    expect(assistantCollapsedExcerptText('```cindy-draft title=Note Use ` ``` ` for a fence. ```')).toBe(
+      'Use ` ``` ` for a fence.',
+    );
+    expect(assistantCollapsedExcerptText('```cindy-draft title=Invite Hello ````')).toBe('Hello');
+    expect(
+      assistantCollapsedExcerptText('~~~cindy-draft title=A Hello ~~~ ~~~cindy-draft title=B World ~~~'),
+    ).toBe('Hello\nWorld');
+    expect(assistantPlainText('```cindy-draft title="Say \\"Hi\\"" width=narrow Hello team, see you…')).toBe('Hello team, see you…');
+    expect(assistantPlainText('~~~ cindy-draft Hello team, see you…')).toBe('Hello team, see you…');
+    expect(assistantPlainText('```cindy-draft title="Invite" width=narrow')).toBe('');
+    expect(assistantCollapsedExcerptText('```cindy-draft title="Invite" width=narrow ```')).toBe('');
+    expect(assistantPlainText('```cindy-draft title="Invi')).toBe('');
+    expect(assistantPlainText('```cindy-draft {"title":"Invi')).toBe('');
+    expect(assistantPlainText('~~~cindy-draft {"title":"Example","body":"A long message…')).toBe('{"title":"Example","body":"A long message…');
+    expect(assistantCollapsedExcerptText('```cindy-draft title=Invite Hello ```…')).toBe('Hello…');
+    expect(assistantPlainText('```cindy-draft title=Invite ``` is the syntax.')).toBe('```cindy-draft title=Invite ``` is the syntax.');
+    expect(assistantCollapsedExcerptText('```cindy-draft title=Invite ```, not the UI fence.')).toBe('```cindy-draft title=Invite ```, not the UI fence.');
+    expect(assistantPlainText('Mention cindy-draft and ```cindy-draft``` as plain text')).toBe('Mention cindy-draft and ```cindy-draft``` as plain text');
+    expect(assistantPlainText('Type ` ```cindy-draft ` to start a draft.')).toBe('Type ` ```cindy-draft ` to start a draft.');
+    expect(assistantPlainText('Use ```cindy-draft title=Invite``` for this.')).toBe('Use ```cindy-draft title=Invite``` for this.');
+    expect(assistantPlainText('Use ``` cindy-draft title=Invite ``` to create a draft.')).toBe('Use ``` cindy-draft title=Invite ``` to create a draft.');
+    expect(assistantPlainText('``` cindy-draft title=Invite ```')).toBe('``` cindy-draft title=Invite ```');
+    expect(assistantCollapsedExcerptText('``` cindy-draft title=Invite ```')).toBe('``` cindy-draft title=Invite ```');
+    expect(
+      assistantPlainText(
+        'Use ~~~cindy-draft for drafts.\n\n```cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n```',
+      ),
+    ).toBe('Use ~~~cindy-draft for drafts.\n\nHi');
+    expect(
+      assistantPlainText(
+        '```cindy-ui {"version":1,"seq":1,"op":"create","id":"s","kind":"text","props":{"text":"Type ```cindy-draft title=one to create a draft."}} ```',
+      ),
+    ).toBe('Type ```cindy-draft title=one to create a draft.');
     expect(assistantPlainText('```cindy-ui\n{"version":1,"seq":1,"op":"cre')).toBe('');
 
     renderRow(row(`\`\`\`cindy-draft\nStill writing\n\`\`\`\n\n${fence([{ id: 'n', kind: 'stat', props: { label: 'Words', value: 2 } }])}`));

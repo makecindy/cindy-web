@@ -944,7 +944,12 @@ export const BotGroupComposer = forwardRef<
                 {t('botGroup.quote.replyingTo', { name: quoteTarget.authorName })}
               </span>
               <span className="nara-bg-composer-quote-text">
-                {assistantPlainText(botGroupOwnWords(quoteTarget.content)).replace(/\s+/g, ' ').trim()}
+                {(quoteTarget.authorKind === 'bot'
+                  ? assistantPlainText(botGroupOwnWords(quoteTarget.content))
+                  : botGroupOwnWords(quoteTarget.content)
+                )
+                  .replace(/\s+/g, ' ')
+                  .trim()}
               </span>
               <button
                 type="button"
