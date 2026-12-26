@@ -292,6 +292,16 @@ describe('Thread list keyboard navigation', () => {
     expect(threadRows()[0]!.classList.contains('needs-you')).toBe(true);
   });
 
+  it('counts a Lead whose Worker waits for an approval as needing you, and marks its row only while folded', () => {
+    const waiting = makeThread({ id: 'w-1', title: 'Worker · qa', orcaRole: 'worker', needsYou: true, pendingInteractionCount: 1 });
+    const lead = makeThread({ id: 'lead', title: 'Ship it', orcaRole: 'lead', orcaWorkers: [waiting] });
+    renderThreadSidebar({ threads: [lead, makeThread({ id: 'idle' })], onSelectWorker: vi.fn(), filter: 'needs_you' });
+    expect(container.querySelector('.nara-status-btn .nara-status-count')?.textContent).toBe('1');
+    expect(threadRows().map((row) => row.classList.contains('needs-you'))).toEqual([false, true]);
+    act(() => container.querySelector<HTMLButtonElement>('.nara-thread-tree-toggle')!.click());
+    expect(threadRows().map((row) => row.classList.contains('needs-you'))).toEqual([true]);
+  });
+
   it('keeps a Lead in view when the search names one of its Workers as shown', () => {
     const buddyWorker = makeThread({
       id: 'w-buddy',

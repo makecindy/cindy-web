@@ -1,10 +1,12 @@
 import { getThreadRecencyTimestamp } from './threadFilters';
+import { findWaitingWorker, teamNeedsYou } from './orca';
 import type { UnifiedThread } from './types';
 
 export type AttentionKind = 'awaiting' | 'error' | 'unreadDone';
 
 export function attentionKind(thread: UnifiedThread): AttentionKind {
   if (thread.pendingInteractionCount > 0 || thread.waitingOn === 'user') return 'awaiting';
+  if (findWaitingWorker(thread)) return 'awaiting';
   if (thread.hasError) return 'error';
   return 'unreadDone';
 }
@@ -23,14 +25,14 @@ export function buildHomeDesk(threads: readonly UnifiedThread[]): HomeDesk {
   const byRecency = (a: UnifiedThread, b: UnifiedThread) =>
     getThreadRecencyTimestamp(b) - getThreadRecencyTimestamp(a);
   const attention = live
-    .filter((thread) => thread.needsYou)
+    .filter(teamNeedsYou)
     .sort(
       (a, b) =>
         ATTENTION_RANK[attentionKind(a)] - ATTENTION_RANK[attentionKind(b)] || byRecency(a, b),
     );
-  const running = live.filter((thread) => thread.running && !thread.needsYou).sort(byRecency);
+  const running = live.filter((thread) => thread.running && !teamNeedsYou(thread)).sort(byRecency);
   const recent = live
-    .filter((thread) => !thread.needsYou && !thread.running)
+    .filter((thread) => !teamNeedsYou(thread) && !thread.running)
     .sort(byRecency)
     .slice(0, RECENT_LIMIT);
   return { attention, running, recent };

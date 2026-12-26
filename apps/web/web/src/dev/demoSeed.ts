@@ -472,7 +472,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       executorName: 'MacBook Pro · Studio',
       executorOnline: !allOffline,
       title: 'Worker · 美术 · art',
-      preview: '三张实机夜战截图已验收，画质与泛光层次一致。',
+      preview: '截图对比通过，等你允许导出验收图。',
       workingDir: '/workspace/caocao-3d',
       projectDir: '/workspace/caocao-3d',
       projectName: 'caocao-3d',
@@ -487,14 +487,25 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       status: 'active',
       pinned: false,
       running: false,
-      needsYou: false,
-      waitingOn: 'none',
-      pendingInteractionCount: 0,
+      needsYou: true,
+      waitingOn: 'user',
+      pendingInteractionCount: 1,
       createdAt: now - 39 * 60 * 1000,
       updatedAt: now - 3 * 60 * 1000,
     },
     inTurn: false,
-    pendingInteractions: [],
+    pendingInteractions: [
+      {
+        request: {
+          requestId: 'req-perm-orca-art',
+          kind: 'permission',
+          displayName: 'Run Shell Command',
+          toolName: 'bash',
+          description: '导出夜战验收截图到 docs/shots。',
+          input: { command: 'pnpm shots:export --scene night', cwd: '/workspace/caocao-3d' },
+        },
+      },
+    ],
     messages: [
       {
         id: 'm-orca-w-art-1',

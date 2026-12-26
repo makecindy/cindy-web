@@ -73,7 +73,7 @@ import {
   removeBuddyMemberFromList,
 } from './net/buddies';
 import { isBuddyPersonalThread } from './net/buddyTasks';
-import { projectSidebarThreadsWithOrca } from './orca';
+import { projectSidebarThreadsWithOrca, teamNeedsYou } from './orca';
 import { groupConversationId, useOutboxCounts } from './outbox';
 import { isCreationRunning, mergeThreadsWithPendingCreations } from './pendingThreadCreation';
 import { projectDeviceId } from './projects';
@@ -1750,7 +1750,7 @@ export function App() {
     );
   }
 
-  const threadsNeedsYouCount = orca.sidebarThreads.filter((th) => th.needsYou).length;
+  const threadsNeedsYouCount = orca.sidebarThreads.filter(teamNeedsYou).length;
   const buddiesNeedsYouCount = buddies.filter((b) => b.needsYou).length;
   const botGroupsNeedsYouCount = botGroupsState.groups.filter((g) => {
     if (g.id === activeBotGroupId) return false;
@@ -2716,6 +2716,7 @@ export function App() {
                         canCreateThread={canCreateThread}
                         onNewThread={() => openNewThread(null, null)}
                         onOpenThread={(thread) => void session.openThread(thread, 'threads')}
+                        onOpenWorker={(lead, worker) => actions.openOrcaWorker(lead, worker.sessionId)}
                         onOpenSchedule={(schedule) =>
                           routing.navigate({ kind: 'automations', scheduleId: schedule.id })
                         }

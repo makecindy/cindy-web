@@ -15,8 +15,10 @@ import { formatCompactAge } from '../compactTime';
 import { useExecutorPresence } from '../executorPresence';
 import { attentionKind, buildHomeDesk, type AttentionKind } from '../homeDesk';
 import { formatThreadDisplayTitle, useI18n } from '../i18n';
+import { findWaitingWorker } from '../orca';
 import { createBuddyOwnerResolver } from '../net/buddyTasks';
 import { getThreadRecencyTimestamp } from '../threadFilters';
+import { hasBlockingPendingInteraction } from '../threadMarkRead';
 import { threadRowHref, threadRowLinkProps } from '../threadRowLink';
 import type { BuddyProfile, RunnerDevice, UnifiedSchedule, UnifiedThread } from '../types';
 import { useHorizontalScrollStrip } from '../useHorizontalScrollStrip';
@@ -77,12 +79,14 @@ function ThreadCardRow({
   now,
   resolveBuddy,
   onOpenThread,
+  onOpenWorker,
 }: {
   threads: readonly UnifiedThread[];
   variant: 'attention' | 'running' | 'recent';
   now: number;
   resolveBuddy: (thread: UnifiedThread) => BuddyProfile | null;
   onOpenThread: (thread: UnifiedThread) => void;
+  onOpenWorker: (lead: UnifiedThread, worker: UnifiedThread) => void;
 }) {
   const { t } = useI18n();
   const presence = useExecutorPresence();
@@ -106,6 +110,7 @@ function ThreadCardRow({
       >
         {threads.map((thread) => {
           const title = formatThreadDisplayTitle(thread.title, t);
+          const waitingWorker = hasBlockingPendingInteraction(thread) ? null : findWaitingWorker(thread);
           const waiting = variant === 'attention' ? attentionKind(thread) : null;
           const WaitingIcon = waiting ? ATTENTION_ICON[waiting] : null;
           const buddy = resolveBuddy(thread);
@@ -115,8 +120,9 @@ function ThreadCardRow({
           return (
             <div key={thread.id} role="listitem" className="nara-desk-card-slot" data-motion-key={thread.id}>
               <a
-                {...threadRowLinkProps(threadRowHref(thread, { statusMode: 'active' }), () =>
-                  onOpenThread(thread),
+                {...threadRowLinkProps(
+                  threadRowHref(thread, { statusMode: 'active', workerId: waitingWorker?.sessionId }),
+                  () => (waitingWorker ? onOpenWorker(thread, waitingWorker) : onOpenThread(thread)),
                 )}
                 className={`nara-desk-card is-${waiting ?? variant} ${offline ? 'is-offline' : ''}`}
               >
@@ -133,7 +139,7 @@ function ThreadCardRow({
                   </span>
                   {age && <time className="nara-desk-card-age">{age}</time>}
                 </span>
-                <span className="nara-desk-card-preview">{thread.preview}</span>
+                <span className="nara-desk-card-preview">{(waitingWorker ?? thread).preview}</span>
                 <span className="nara-desk-card-foot">
                   {WaitingIcon && <WaitingIcon className="nara-desk-card-kind" size={13} aria-hidden="true" />}
                   {waiting && waiting !== 'awaiting' && (
@@ -185,6 +191,7 @@ export function HomeView({
   buddies,
   onNewThread,
   onOpenThread,
+  onOpenWorker,
   onOpenSchedule,
   onOpenAutomations,
   onOpenRunners,
@@ -199,6 +206,7 @@ export function HomeView({
   buddies: BuddyProfile[];
   onNewThread: () => void;
   onOpenThread: (thread: UnifiedThread) => void;
+  onOpenWorker: (lead: UnifiedThread, worker: UnifiedThread) => void;
   onOpenSchedule: (schedule: UnifiedSchedule) => void;
   onOpenAutomations: () => void;
   onOpenRunners: () => void;
@@ -222,7 +230,7 @@ export function HomeView({
   const quiet = desk.attention.length === 0 && desk.running.length === 0;
   const buddyOwners = useMemo(() => createBuddyOwnerResolver(buddies), [buddies]);
   const resolveBuddy = buddyOwners.resolveCreatorBuddy;
-  const cardProps = { now, resolveBuddy, onOpenThread };
+  const cardProps = { now, resolveBuddy, onOpenThread, onOpenWorker };
   return (
     <div className="nara-home-shell">
       {leadingControl && <div className="nara-home-topbar">{leadingControl}</div>}

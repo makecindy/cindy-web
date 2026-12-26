@@ -58,6 +58,7 @@ describe('HomeView', () => {
     const handlers = {
       onNewThread: vi.fn(),
       onOpenThread: vi.fn(),
+      onOpenWorker: vi.fn(),
       onOpenSchedule: vi.fn(),
       onOpenAutomations: vi.fn(),
       onOpenRunners: vi.fn(),
@@ -105,6 +106,21 @@ describe('HomeView', () => {
 
     act(() => container.querySelector<HTMLElement>('.nara-desk-card')!.click());
     expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ sessionId: 'waiting' }));
+  });
+
+  it('lists a task whose Worker waits for an approval and opens that Worker', () => {
+    const worker = thread('worker', { orcaRole: 'worker', needsYou: true, pendingInteractionCount: 1 });
+    const lead = thread('lead', { orcaRole: 'lead', needsYou: true, unreadAttention: true, pendingInteractionCount: 1, orcaWorkers: [worker] });
+    const finishedOnly = thread('calm', { orcaWorkers: [thread('done', { needsYou: true, unreadAttention: true })] });
+    const { onOpenThread, onOpenWorker } = render({ threads: [lead, finishedOnly] });
+    expect(cards('Need you')).toEqual(['lead']);
+    expect(cards('Running')).toEqual([]);
+    const card = container.querySelector<HTMLAnchorElement>('.nara-desk-card')!;
+    expect(card.textContent).toContain('worker preview');
+    expect(card.getAttribute('href')).toContain('worker=worker');
+    act(() => card.click());
+    expect(onOpenWorker).toHaveBeenCalledExactlyOnceWith(lead, worker);
+    expect(onOpenThread).not.toHaveBeenCalled();
   });
 
   it('falls back to recent tasks when nothing needs attention', () => {

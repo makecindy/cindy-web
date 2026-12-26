@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { OrcaTeamWorker } from '@cindy/maker-shared/orca-team';
 import {
   attachOrcaWorkers,
+  findWaitingWorker,
+  teamNeedsYou,
   buildRosterWorkerThreads,
   buildSyntheticWorkerThread,
   listSyncedWorkerThreads,
@@ -147,6 +149,16 @@ describe('Orca collaboration projection and routing helpers', () => {
     expect(projectedLead.orcaLeadOwn).toEqual({
       running: false,
     });
+    expect(teamNeedsYou(projectedLead)).toBe(true);
+    expect(findWaitingWorker(projectedLead)?.id).toBe('dev-b::worker-remote');
+    for (const worker of [
+      { needsYou: true, unreadAttention: true, pendingInteractionCount: 1 },
+      { needsYou: true, unreadAttention: true },
+      { needsYou: true, hasError: true, pendingInteractionCount: 1 },
+      { running: true },
+    ]) {
+      expect(teamNeedsYou(attachOrcaWorkers(lead, [makeThread({ id: 'dev-a::w', orcaRole: 'worker', ...worker })]))).toBe(false);
+    }
 
     const unreadLead = makeThread({
       id: 'dev-a::lead-unread',
