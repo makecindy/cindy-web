@@ -214,7 +214,11 @@ export function createTurnCredentialLimiter(options: TurnCredentialLimiterOption
       const nowMs = now();
       const cutoff = nowMs - mintWindowMs;
       const existing = mintBuckets.get(accountKey);
-      const recent = existing ? existing.filter((entry) => entry.ts > cutoff) : [];
+      const recent = existing
+        ? existing.filter(
+            (entry) => entry.ts > cutoff && (entry.pendingUntilMs === 0 || entry.pendingUntilMs > nowMs),
+          )
+        : [];
       if (recent.length >= maxMintsPerWindow) {
         setBoundedMap(mintBuckets, accountKey, recent, maxEntries);
         const fullRetryAfterSec = Math.max(1, Math.ceil((recent[0]!.ts + mintWindowMs - nowMs) / 1000));

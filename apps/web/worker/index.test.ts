@@ -638,19 +638,28 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
     resolveEdgeDeny({ success: false });
     expect((await racingReq).status).toBe(200);
 
-    // Concurrent mints refund only their own reservation ID on failure, and cap
-    // Retry-After to a short interval while another mint is still in-flight.
+    // Concurrent mints refund only their own reservation ID on failure, cap Retry-After
+    // while another mint is still in-flight, and expire abandoned reservations after
+    // their pending deadline while keeping completed mints for the full hourly window.
     let nowMs = 1_000_000;
     const budgetLimiter = createTurnCredentialLimiter({ now: () => nowMs, maxMintsPerWindow: 1, mintWindowMs: 3_600_000 });
     const firstRes = budgetLimiter.tryConsumeMint('acct', 5_000);
     expect(firstRes.allowed).toBe(true);
     const burstDenied = budgetLimiter.tryConsumeMint('acct', 5_000);
     expect(burstDenied).toEqual({ allowed: false, retryAfterSec: 5 });
+    // After the abandoned reservation's pending deadline expires without completeMint,
+    // the slot is reclaimed instead of locking the account for an hour.
     nowMs += 6_000;
-    const expiredPendingDenied = budgetLimiter.tryConsumeMint('acct', 5_000);
-    expect(expiredPendingDenied.allowed).toBe(false);
-    if (!expiredPendingDenied.allowed) {
-      expect(expiredPendingDenied.retryAfterSec).toBeGreaterThan(3500);
+    const reclaimedRes = budgetLimiter.tryConsumeMint('acct', 5_000);
+    expect(reclaimedRes.allowed).toBe(true);
+    if (reclaimedRes.allowed) {
+      budgetLimiter.completeMint('acct', reclaimedRes.reservationId);
+    }
+    nowMs += 6_000;
+    const completedDenied = budgetLimiter.tryConsumeMint('acct', 5_000);
+    expect(completedDenied.allowed).toBe(false);
+    if (!completedDenied.allowed) {
+      expect(completedDenied.retryAfterSec).toBeGreaterThan(3500);
     }
 
     const twoSlotLimiter = createTurnCredentialLimiter({ now: () => nowMs, maxMintsPerWindow: 2, mintWindowMs: 3_600_000 });
