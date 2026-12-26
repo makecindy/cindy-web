@@ -79,6 +79,8 @@ describe('local file links with unencoded spaces', () => {
     ['~/Library/Application Support/a.md', '/Users/alice/Library/Application Support/a.md', undefined],
     ['file:///C:/Program Files (x86)/Cindy/a.md:3', 'C:/Program Files (x86)/Cindy/a.md', 3],
     ['C:\\Program Files\\Cindy\\_a.md', 'C:\\Program Files\\Cindy\\_a.md', undefined],
+    ['C:\\My Files\\(draft)\\a.md', 'C:\\My Files\\(draft)\\a.md', undefined],
+    ['~/My Report.md', '/Users/alice/My Report.md', undefined],
   ];
 
   it.each(cases)('opens %s', (destination, path, line) => {
@@ -123,6 +125,7 @@ describe('local file links with unencoded spaces', () => {
   it('leaves destinations the standard syntax reads to it', () => {
     expect(matchSpacedFileDestination('/a/b/c.md "A title")')).toBeNull();
     expect(matchSpacedFileDestination('/a/b/c.md (A title))')).toBeNull();
+    expect(matchSpacedFileDestination('/a/b/c.md (See "intro"))')).toBeNull();
     expect(matchSpacedFileDestination('file:///a/b.md)')).toBeNull();
     draw('[x](file:///tmp/a.md "use ) here") and [y](file:///tmp/b c.md "use ) here") end');
     expect(container.textContent).toBe('x and y end');
@@ -158,8 +161,8 @@ describe('local file links with unencoded spaces', () => {
   it('shows only the name when the file cannot be opened', () => {
     const text = `See [a.md](file://${DIR}/a.md).`;
     const outside = { ...media, remoteHostId: 'ssh-1', workingDir: '/srv/repo', projectDir: '/srv/repo' };
-    draw(`[a.md](${DIR}/a.md) ![](${DIR}/cover art.png)`, { context: null });
-    expect(container.textContent).toBe('a.md cover art.png');
+    draw(`[a.md](${DIR}/a.md) ![](${DIR}/cover art.png) ![](file://${DIR}/b.png)`, { context: null });
+    expect(container.textContent).toBe('a.md cover art.png b.png');
     expect(container.querySelector('a, img')).toBeNull();
     for (const context of [null, outside]) {
       draw(text, { context });
@@ -174,12 +177,12 @@ describe('local file links with unencoded spaces', () => {
     expect(fileLinks()).toEqual([]);
   });
 
-  it.each([`file://${DIR}/a (1).md`, `file://${DIR.replace(' ', '%20')}/a.md`])(
+  it.each([`file://${DIR}/a (1).md`, `file://${DIR}/a.md "use ) here"`, `file://${DIR.replace(' ', '%20')}/a.md`])(
     'never shows the destination of %s while it is being written',
     (destination) => {
       const text = `First.\n\nSee [a.md](${destination}) now.\n\nLast.`;
       const from = text.indexOf('](') + 3;
-      const close = text.indexOf(') now');
+      const close = text.indexOf(') now.');
       for (let end = from; end <= text.length; end += 1) {
         draw(text.slice(0, end), { streaming: true });
         expect(container.textContent).not.toMatch(/\]\(|Application|file:/);

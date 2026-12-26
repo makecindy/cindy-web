@@ -5,12 +5,13 @@ import type { Plugin } from 'unified';
 import {
   LOCAL_DESTINATION_START_RE,
   MAX_SPACED_DESTINATION_CHARS,
-  closingParen,
+  findDestinationEnd,
   matchSpacedFileDestination,
   unescapeFileDestination,
 } from './spacedFileDestination';
 
 const LEFT_PAREN = 40;
+const RIGHT_PAREN = 41;
 const RIGHT_BRACKET = 93;
 
 const TOKEN_DESTINATION = 'spacedFileDestination' as Token['type'];
@@ -41,8 +42,6 @@ function spacedFileLabelEnd(writing: boolean): Construct {
   function tokenize(this: TokenizeContext, effects: Effects, ok: State, nok: State): State {
     const { events } = this;
     let text = '';
-    let depth = 0;
-    let quote = '';
     let start = 0;
     let end = 0;
     let close = 0;
@@ -59,7 +58,7 @@ function spacedFileLabelEnd(writing: boolean): Construct {
       return false;
     }
 
-    function tokenizeLook(look: Effects, found: State, missing: State): State {
+    function tokenizeLook(look: Effects, matched: State, missing: State): State {
       return (code) => {
         look.enter(TOKEN_PADDING);
         look.consume(code);
@@ -76,25 +75,23 @@ function spacedFileLabelEnd(writing: boolean): Construct {
         if (code === null || code < 0 || text.length >= MAX_SPACED_DESTINATION_CHARS || !couldBeLocal(text)) {
           return decide(code);
         }
-        const char = String.fromCharCode(code);
-        const before = text[text.length - 1];
-        text += char;
+        text += String.fromCharCode(code);
         look.consume(code);
-        if (before === '\\') return inside;
-        if (quote) {
-          if (char === quote) quote = '';
-        } else if ((char === '"' || char === "'") && before === ' ') quote = char;
-        if (char === '(') depth += 1;
         // The text after the closing ")" is not looked at, unless that ")" may belong to a title.
-        if (char === ')' && (depth > 0 || !quote) && depth-- === 0) return decide;
+        if (code === RIGHT_PAREN) {
+          const { close: closed, titleOpen } = findDestinationEnd(text);
+          if (closed >= 0 && !titleOpen) return decide;
+        }
         return inside;
       }
 
       function decide(code: Code): State | undefined {
-        const match = matchSpacedFileDestination(text);
+        const found = findDestinationEnd(text);
+        const unfinished = writing && code === null && (found.close < 0 || found.titleOpen);
+        const match = unfinished ? null : matchSpacedFileDestination(text);
         if (match) {
           ({ start, end, close } = match);
-        } else if (writing && code === null && closingParen(text) < 0 && isPending(text)) {
+        } else if (unfinished && isPending(text)) {
           start = 0;
           end = text.length;
           close = -1;
@@ -103,7 +100,7 @@ function spacedFileLabelEnd(writing: boolean): Construct {
           return missing(code);
         }
         look.exit(TOKEN_PADDING);
-        return found(code);
+        return matched(code);
       }
     }
 
@@ -174,27 +171,21 @@ function spacedFileLabelEnd(writing: boolean): Construct {
   };
 }
 
-/** Marks a link or image read here, so that it is never mistaken for a path on this website. */
+/** Holds the destination read here, so that it is never mistaken for a path on this website. */
 export const NARA_LOCAL_FILE_PROP = 'data-nara-local-file';
-const LOCAL_FILE_DATA = { hProperties: { [NARA_LOCAL_FILE_PROP]: 'true' } };
 
-interface LocalFileNode {
-  url?: string;
-  data?: typeof LOCAL_FILE_DATA;
+function setLocalFile(node: unknown, url: string): void {
+  Object.assign(node as object, { url, data: { hProperties: { [NARA_LOCAL_FILE_PROP]: url } } });
 }
 
 const fromMarkdown: FromMarkdownExtension = {
   exit: {
     [TOKEN_DESTINATION](token) {
-      const node = this.stack[this.stack.length - 1] as LocalFileNode;
-      node.data = LOCAL_FILE_DATA;
-      node.url = unescapeFileDestination(this.sliceSerialize(token));
+      setLocalFile(this.stack[this.stack.length - 1], unescapeFileDestination(this.sliceSerialize(token)));
     },
     // Names no file, so nothing can open half a path: only the label is shown until ")" arrives.
     [TOKEN_PENDING]() {
-      const node = this.stack[this.stack.length - 1] as LocalFileNode;
-      node.data = LOCAL_FILE_DATA;
-      node.url = 'file:///';
+      setLocalFile(this.stack[this.stack.length - 1], 'file:///');
     },
   },
 };

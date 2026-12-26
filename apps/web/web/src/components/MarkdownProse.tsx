@@ -655,8 +655,9 @@ const BASE_MARKDOWN_COMPONENTS: Components = {
     );
   },
   img({ src, alt, ...rest }) {
-    if (!src || NARA_LOCAL_FILE_PROP in rest) {
-      const label = alt?.trim() || localDestinationLabel(src);
+    const localFile = (rest as Record<string, unknown>)[NARA_LOCAL_FILE_PROP];
+    if (!src || typeof localFile === 'string') {
+      const label = alt?.trim() || (typeof localFile === 'string' ? localDestinationLabel(localFile) : '');
       return label ? (
         <span className="nara-msg-attach-chip is-fallback">
           <ImageIcon size={13} aria-hidden="true" />

@@ -20,6 +20,7 @@ const FILE_URL_RE = /^file:\/\//i;
 const WINDOWS_RE = /^(?:file:\/{2,3})?[a-z]:[\\/]/i;
 const TITLE_RE = /\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')$/;
 const TITLE_THEN_CLOSE_RE = /(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*') *\)/y;
+const TITLE_UNFINISHED_RE = /(?:"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?) *$/y;
 const STANDARD_PAREN_TITLE_RE = /^\S+\s+\((?:\\.|[^()\\])*\)$/;
 const NAMED_FILE_RE = /\.[a-z0-9]{1,10}(?:[:#?][^/]*)?$/i;
 
@@ -36,26 +37,33 @@ export function unescapeFileDestination(raw: string): string {
 function looksLikePosixPath(path: string): boolean {
   if (/\s\/|\/\s|\/\//.test(path)) return false;
   const separators = path.split('/').length - 1;
+  if (path.startsWith('~/')) return separators >= 2 || NAMED_FILE_RE.test(path);
   return separators >= 3 || (separators === 2 && NAMED_FILE_RE.test(path));
 }
 
-/** Offset of the ")" that closes the destination, past any title or balanced pair, or -1. */
-export function closingParen(text: string): number {
+/**
+ * Finds the ")" that closes the destination, past any title or balanced pair. `titleOpen` tells that
+ * a title may have started before it, so that text still to come could move it.
+ */
+export function findDestinationEnd(text: string): { close: number; titleOpen: boolean } {
   const windows = WINDOWS_RE.test(text.trimStart());
   let depth = 0;
+  let titleOpen = false;
   const limit = Math.min(text.length, MAX_SPACED_DESTINATION_CHARS);
   for (let index = 0; index < limit; index += 1) {
     const char = text[index]!;
-    if (char < ' ') return -1;
-    if ((char === '"' || char === "'") && text[index - 1] === ' ') {
+    if (char < ' ') break;
+    if (depth === 0 && (char === '"' || char === "'") && text[index - 1] === ' ') {
       TITLE_THEN_CLOSE_RE.lastIndex = index;
-      if (TITLE_THEN_CLOSE_RE.test(text)) return TITLE_THEN_CLOSE_RE.lastIndex - 1;
+      if (TITLE_THEN_CLOSE_RE.test(text)) return { close: TITLE_THEN_CLOSE_RE.lastIndex - 1, titleOpen: false };
+      TITLE_UNFINISHED_RE.lastIndex = index;
+      titleOpen ||= TITLE_UNFINISHED_RE.test(text);
     }
     if (char === '\\' && !windows) index += 1;
     else if (char === '(') depth += 1;
-    else if (char === ')' && depth-- === 0) return index;
+    else if (char === ')' && depth-- === 0) return { close: index, titleOpen };
   }
-  return -1;
+  return { close: -1, titleOpen };
 }
 
 /** Reads the text right after "](". Null when the standard link syntax already covers it. */
@@ -63,7 +71,7 @@ export function matchSpacedFileDestination(text: string): SpacedFileDestination 
   if (!LOCAL_DESTINATION_START_RE.test(text)) return null;
   const start = text.length - text.trimStart().length;
   const windows = WINDOWS_RE.test(text.slice(start));
-  const close = closingParen(text);
+  const { close } = findDestinationEnd(text);
   if (close < 0) return null;
   const inner = text.slice(start, close).trimEnd();
   if (STANDARD_PAREN_TITLE_RE.test(inner)) return null;
