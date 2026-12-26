@@ -178,7 +178,7 @@ export function followMailPreviewTheme(
     typeof MutationObserver !== 'undefined' ? new MutationObserver(paint) : null;
   observer?.observe(host.documentElement, {
     attributes: true,
-    attributeFilter: ['class', 'style', 'data-theme'],
+    attributeFilter: ['class', 'style', 'data-theme', 'data-palette'],
   });
   const media =
     host.defaultView && typeof host.defaultView.matchMedia === 'function'

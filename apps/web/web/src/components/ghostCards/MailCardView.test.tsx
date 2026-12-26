@@ -14,6 +14,7 @@ import { I18nProvider } from '../../i18n';
 import { GhostCardForm } from './GhostCardForm';
 import { GhostToolCard } from './GhostToolCard';
 import { MailHtmlPreview } from './MailHtmlPreview';
+import { followMailPreviewTheme } from './mailPreviewAppearance';
 import { PluginCardActions } from './PluginCardActions';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -323,6 +324,40 @@ describe('MailHtmlPreview', () => {
     const [cidHtml] = cidOnChange.mock.calls[0]!;
     expect(cidHtml).toContain('src="cid:chart-1"');
     expect(cidHtml).not.toContain('data:image/png;base64,iVBORw0KGgo=');
+  });
+
+  it('repaints mounted dark mail previews when host data-palette changes', async () => {
+    const prevTheme = document.documentElement.getAttribute('data-theme');
+    const prevPalette = document.documentElement.getAttribute('data-palette');
+    const styleEl = document.createElement('style');
+    styleEl.textContent = `
+      :root[data-theme="dark"][data-palette="paper"] { --nara-elevated: #1f1f1f; --nara-fg: #dcdcdc; --nara-border: rgba(255, 255, 255, 0.11); }
+      :root[data-theme="dark"][data-palette="rim-light"] { --nara-elevated: #17203a; --nara-fg: #dde5f5; --nara-border: rgba(190, 212, 255, 0.11); }
+    `;
+    document.head.appendChild(styleEl);
+    document.documentElement.setAttribute('data-theme', 'dark');
+    document.documentElement.setAttribute('data-palette', 'paper');
+
+    const previewDoc = document.implementation.createHTMLDocument('mail');
+    previewDoc.body.innerHTML = '<div style="background-color: rgb(255, 255, 255); color: rgb(20, 20, 20);">Hello</div>';
+    Object.defineProperty(previewDoc, 'defaultView', { value: window, configurable: true });
+
+    const stop = followMailPreviewTheme(previewDoc, document, false);
+    try {
+      expect(previewDoc.documentElement.style.backgroundColor).toBe('rgb(31, 31, 31)');
+      document.documentElement.setAttribute('data-palette', 'rim-light');
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(previewDoc.documentElement.style.backgroundColor).toBe('rgb(23, 32, 58)');
+    } finally {
+      stop();
+      styleEl.remove();
+      if (prevTheme === null) document.documentElement.removeAttribute('data-theme');
+      else document.documentElement.setAttribute('data-theme', prevTheme);
+      if (prevPalette === null) document.documentElement.removeAttribute('data-palette');
+      else document.documentElement.setAttribute('data-palette', prevPalette);
+    }
   });
 });
 
