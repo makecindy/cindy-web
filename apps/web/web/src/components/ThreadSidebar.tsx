@@ -87,7 +87,7 @@ import {
 } from '../threadFilters';
 import { focusFirstThreadListRow, handleThreadListKeyDown } from '../threadListNavigation';
 import { useHorizontalScrollStrip } from '../useHorizontalScrollStrip';
-import { loadCollapsedOrcaLeads, saveCollapsedOrcaLeads } from '../orca';
+import { loadCollapsedOrcaLeads, saveCollapsedOrcaLeads, teamNeedsYou } from '../orca';
 import { isPluginPageThread } from '../pluginPageActivity';
 import { formatOrcaWorkerName } from '../orcaWorkerName';
 import { useSidebarScrollAnchor } from '../sidebarScrollAnchor';
@@ -608,7 +608,7 @@ export function ThreadSidebar({
   );
 
   const needsYouCount = useMemo(
-    () => baseFilteredThreads.filter((th) => th.needsYou).length,
+    () => baseFilteredThreads.filter(teamNeedsYou).length,
     [baseFilteredThreads],
   );
   const runningCount = useMemo(
@@ -617,7 +617,7 @@ export function ThreadSidebar({
   );
 
   const visibleThreads = useMemo(() => {
-    if (filter === 'needs_you') return baseFilteredThreads.filter((th) => th.needsYou);
+    if (filter === 'needs_you') return baseFilteredThreads.filter(teamNeedsYou);
     if (filter === 'running') return baseFilteredThreads.filter((th) => th.running);
     return baseFilteredThreads;
   }, [baseFilteredThreads, filter]);
@@ -935,7 +935,7 @@ export function ThreadSidebar({
     const rowRunning = hasTree && !treeCollapsed && thread.orcaLeadOwn ? thread.orcaLeadOwn.running : thread.running;
     const rowOffline = resolvePresence(thread.executorId, thread.executorOnline) === 'offline';
     const task = taskById.get(thread.id);
-    const rowNeedsYou = thread.needsYou;
+    const rowNeedsYou = treeCollapsed ? teamNeedsYou(thread) : thread.needsYou;
     const taskStatus = task?.status === 'pending' && task.isRunning ? t('buddy.tasks.status.running') : task?.status === 'pending' ? task.unreadDone ? t('buddy.tasks.status.unreadDone') : null : task ? t(`buddy.tasks.status.${task.status}` as MessageKey) : null;
     const workersLabel = t('orca.sidebar.collabBadge', { count: workers.length });
     const withWorkers = (row: ReactNode) =>
@@ -1725,7 +1725,7 @@ export function ThreadSidebar({
             {pinnedThreads.length > 0 && (() => {
               const pinnedKey = 'section:pinned';
               const collapsed = collapsedGroups.has(pinnedKey);
-              const pinnedNeedsYou = pinnedThreads.filter((th) => th.needsYou).length;
+              const pinnedNeedsYou = pinnedThreads.filter(teamNeedsYou).length;
               const pinnedRunning = pinnedThreads.filter((th) => th.running).length;
               return (
                 <div className={`nara-project-group ${collapsed ? 'collapsed' : 'expanded'}`}>
@@ -1776,7 +1776,7 @@ export function ThreadSidebar({
               groupedThreads.map((group) => {
                 const storageKey = `project:${group.key}`;
                 const collapsed = collapsedGroups.has(storageKey);
-                const groupNeedsYou = group.threads.filter((th) => th.needsYou).length;
+                const groupNeedsYou = group.threads.filter(teamNeedsYou).length;
                 const groupRunning = group.threads.filter((th) => th.running).length;
                 const groupLabel = group.hasProject ? group.label : t('threads.filter.noProject');
                 const iconThread = group.threads.find(
@@ -1960,7 +1960,7 @@ export function ThreadSidebar({
               (() => {
                 const flatKey = statusMode === 'archived' ? 'section:archived' : 'section:threads';
                 const collapsed = collapsedGroups.has(flatKey);
-                const flatNeedsYou = unpinnedThreads.filter((th) => th.needsYou).length;
+                const flatNeedsYou = unpinnedThreads.filter(teamNeedsYou).length;
                 const flatRunning = unpinnedThreads.filter((th) => th.running).length;
                 return (
                   <div className={`nara-project-group ${collapsed ? 'collapsed' : 'expanded'}`}>

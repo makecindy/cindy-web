@@ -2,7 +2,7 @@ import { isAutoRunInBackground, taskSnoozeUntil } from '@cindy/maker-shared/live
 import { foldProjectOrderKey, hostLocalProjectKeysOnly } from '@cindy/maker-shared/project-order-sync';
 import { matchesSearchText, normalizeSearchText } from '@cindy/maker-shared/search-text';
 import { collapseWorktreeDir } from './net/projectNaming';
-import { isArchivedOrcaWorkerThread, isOrcaWorkerThread } from './orca';
+import { isArchivedOrcaWorkerThread, isOrcaWorkerThread, teamNeedsYou } from './orca';
 import {
   createScopedStore,
   extractCacheScope,
@@ -374,7 +374,7 @@ export function resolveEffectiveWaitingOn(
   thread: UnifiedThread,
   now = Date.now(),
 ): ThreadWaitingOn {
-  if (thread.needsYou) return 'user';
+  if (teamNeedsYou(thread)) return 'user';
   if (thread.hasActiveBoundSchedule) return 'schedule';
   const snoozedUntilMs = taskSnoozeUntil({
     snoozedUntil: thread.snoozedUntil,
@@ -548,7 +548,7 @@ export function filterThreads(
   return threads
     .filter((t) => {
       if (isOrcaWorkerThread(t) && (!q || !isArchivedOrcaWorkerThread(t))) return false;
-      if (opts.statusFilter === 'needs_you' && !t.needsYou) return false;
+      if (opts.statusFilter === 'needs_you' && !teamNeedsYou(t)) return false;
       if (opts.statusFilter === 'running' && !t.running) return false;
 
       if (cutoff != null) {

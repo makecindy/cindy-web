@@ -11,6 +11,7 @@ import {
 } from '@cindy/maker-shared/orca-team';
 import { collapseWorktreeDir, extractProjectBasename } from './net/projectNaming';
 import { makeThreadKey, parseOrcaRemoteLead, parseThreadKey } from './threadKey';
+import { hasBlockingPendingInteraction } from './threadMarkRead';
 import type { OrcaWorkerIdentity, RunnerDevice, UnifiedThread } from './types';
 import type { MessageSender } from '@cindy/maker-shared/message-sender';
 
@@ -191,6 +192,18 @@ export function projectSidebarThreadsWithOrca(
   }
 
   return result;
+}
+
+export function findWaitingWorker(thread: Pick<UnifiedThread, 'orcaWorkers'>): UnifiedThread | null {
+  return (
+    thread.orcaWorkers?.find(
+      (worker) => worker.hasError !== true && hasBlockingPendingInteraction(worker),
+    ) ?? null
+  );
+}
+
+export function teamNeedsYou(thread: Pick<UnifiedThread, 'needsYou' | 'orcaWorkers'>): boolean {
+  return thread.needsYou || findWaitingWorker(thread) !== null;
 }
 
 export function attachOrcaWorkers(
