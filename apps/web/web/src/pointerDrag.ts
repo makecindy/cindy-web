@@ -2,8 +2,11 @@ export function trackPointerDrag(
   pointerId: number,
   onMove: (event: PointerEvent) => void,
   onEnd: (committed: boolean) => void,
-): void {
+): () => void {
+  let active = true;
   const end = (committed: boolean) => {
+    if (!active) return;
+    active = false;
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', finish);
     window.removeEventListener('pointercancel', finish);
@@ -28,4 +31,5 @@ export function trackPointerDrag(
   window.addEventListener('pointercancel', finish);
   window.addEventListener('blur', cancel);
   document.addEventListener('visibilitychange', cancelWhenHidden);
+  return cancel;
 }
