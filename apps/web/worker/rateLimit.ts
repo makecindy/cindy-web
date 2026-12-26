@@ -25,13 +25,18 @@ export interface TurnCredentialLimiterOptions {
   maxEntries?: number;
 }
 
+export type MintBudgetResult =
+  | { allowed: true; reservationId: symbol }
+  | { allowed: false; retryAfterSec?: number };
+
 export interface TurnCredentialLimiter extends AccountAuthGate {
   checkRequest(tokenKey: string): WindowBudgetResult;
   getCached(accountKey: string): { iceServers: unknown[]; ttlSeconds: number } | null;
-  tryConsumeMint(accountKey: string): WindowBudgetResult;
-  refundMint(accountKey: string): void;
+  tryConsumeMint(accountKey: string, pendingTtlMs?: number): MintBudgetResult;
+  hasPendingMint(accountKey: string): boolean;
+  completeMint(accountKey: string, reservationId: symbol): void;
+  refundMint(accountKey: string, reservationId?: symbol): void;
   storeCached(accountKey: string, iceServers: unknown[], ttlSeconds: number): void;
-  coalesceMint<T>(accountKey: string, work: () => Promise<T>): Promise<T>;
 }
 
 export interface DiagnosticsIngestLimiterOptions {
@@ -57,6 +62,7 @@ const DEFAULT_LIMITER_MAX_ENTRIES = 2_000;
 const TURN_CACHE_MIN_REMAINING_SECONDS = 300;
 const TURN_MAX_MINTS_PER_HOUR = 6;
 const TURN_MINT_WINDOW_MS = 60 * 60 * 1000;
+const TURN_MINT_PENDING_RETRY_AFTER_SECONDS = 5;
 const TURN_MAX_REQUESTS_PER_WINDOW = 20;
 const TURN_REQUEST_WINDOW_MS = 10 * 60 * 1000;
 
@@ -183,9 +189,8 @@ export function createTurnCredentialLimiter(options: TurnCredentialLimiterOption
     maxEntries,
   });
   const requestBuckets = new Map<string, number[]>();
-  const mintBuckets = new Map<string, number[]>();
+  const mintBuckets = new Map<string, Array<{ id: symbol; ts: number; pendingUntilMs: number }>>();
   const cachedCredentials = new Map<string, { iceServers: unknown[]; expiresAtMs: number }>();
-  const inFlightMints = new Map<string, Promise<unknown>>();
 
   return {
     checkUnverifiedAdmission: authGate.checkUnverifiedAdmission,
@@ -205,35 +210,60 @@ export function createTurnCredentialLimiter(options: TurnCredentialLimiterOption
       setBoundedMap(cachedCredentials, accountKey, entry, maxEntries);
       return { iceServers: entry.iceServers, ttlSeconds: remainingSec };
     },
-    tryConsumeMint(accountKey) {
-      return consumeSlidingWindow(mintBuckets, accountKey, maxMintsPerWindow, mintWindowMs, now(), maxEntries);
+    tryConsumeMint(accountKey, pendingTtlMs = 0) {
+      const nowMs = now();
+      const cutoff = nowMs - mintWindowMs;
+      const existing = mintBuckets.get(accountKey);
+      const recent = existing ? existing.filter((entry) => entry.ts > cutoff) : [];
+      if (recent.length >= maxMintsPerWindow) {
+        setBoundedMap(mintBuckets, accountKey, recent, maxEntries);
+        const fullRetryAfterSec = Math.max(1, Math.ceil((recent[0]!.ts + mintWindowMs - nowMs) / 1000));
+        const hasPendingMint = recent.some((entry) => entry.pendingUntilMs > nowMs);
+        const retryAfterSec = hasPendingMint
+          ? Math.min(fullRetryAfterSec, TURN_MINT_PENDING_RETRY_AFTER_SECONDS)
+          : fullRetryAfterSec;
+        return { allowed: false, retryAfterSec };
+      }
+      const reservationId = Symbol('turn-mint');
+      const pendingUntilMs = pendingTtlMs > 0 ? nowMs + pendingTtlMs : 0;
+      recent.push({ id: reservationId, ts: nowMs, pendingUntilMs });
+      setBoundedMap(mintBuckets, accountKey, recent, maxEntries);
+      return { allowed: true, reservationId };
     },
-    refundMint(accountKey) {
-      const timestamps = mintBuckets.get(accountKey);
-      if (!timestamps || timestamps.length === 0) return;
-      timestamps.pop();
-      if (timestamps.length === 0) {
+    hasPendingMint(accountKey) {
+      const entries = mintBuckets.get(accountKey);
+      if (!entries || entries.length === 0) return false;
+      const nowMs = now();
+      return entries.some((entry) => entry.pendingUntilMs > nowMs);
+    },
+    completeMint(accountKey, reservationId) {
+      const entries = mintBuckets.get(accountKey);
+      if (!entries) return;
+      const entry = entries.find((item) => item.id === reservationId);
+      if (entry) entry.pendingUntilMs = 0;
+    },
+    refundMint(accountKey, reservationId) {
+      const entries = mintBuckets.get(accountKey);
+      if (!entries || entries.length === 0) return;
+      if (reservationId) {
+        const idx = entries.findIndex((item) => item.id === reservationId);
+        if (idx === -1) return;
+        entries.splice(idx, 1);
+      } else {
+        entries.pop();
+      }
+      if (entries.length === 0) {
         mintBuckets.delete(accountKey);
       }
     },
     storeCached(accountKey, iceServers, ttlSeconds) {
       setBoundedMap(cachedCredentials, accountKey, { iceServers, expiresAtMs: now() + ttlSeconds * 1000 }, maxEntries);
     },
-    coalesceMint<T>(accountKey: string, work: () => Promise<T>): Promise<T> {
-      const existing = inFlightMints.get(accountKey) as Promise<T> | undefined;
-      if (existing) return existing;
-      const promise = work().finally(() => {
-        if (inFlightMints.get(accountKey) === promise) inFlightMints.delete(accountKey);
-      });
-      inFlightMints.set(accountKey, promise);
-      return promise;
-    },
     clear() {
       authGate.clear();
       requestBuckets.clear();
       mintBuckets.clear();
       cachedCredentials.clear();
-      inFlightMints.clear();
     },
   };
 }
