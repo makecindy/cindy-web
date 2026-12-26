@@ -193,6 +193,23 @@ describe('providerUsageCache', () => {
     expect(createProviderUsageCachePort(storage).load(scope)!.overview!.providerBalances).toEqual([balance]);
   });
 
+  it('keeps each computer\'s balances apart from the summary and forgets only the removed computer', () => {
+    const cache = createProviderUsageCachePort(createMemoryStorage());
+    const scope = 'global:u1:orgA';
+    const row = { providerId: 'ds', name: 'DeepSeek', currency: 'CNY', totalBalance: '8.20', fetchedAtMs: 1_900_000_000_000 };
+    const at = 1_900_000_200_000;
+    cache.saveOverview(scope, makeOverview(), 'mac', at);
+    cache.saveBalances!(scope, 'pc', { readAtMs: at, rows: [row, { ...row, currency: 'USD', totalBalance: 'lots' }] });
+    cache.saveBalances!(scope, 'pc', { readAtMs: at - 1, rows: [] }, undefined, at);
+    cache.saveBalances!(scope, 'mini', { readAtMs: at, rows: [] });
+    cache.removeDevice!(scope, 'mac');
+    const { overview, balances } = cache.load(scope)!;
+    expect(overview).toBeNull();
+    expect({ ...balances }).toEqual({ pc: { readAtMs: at, rows: [row] }, mini: { readAtMs: at, rows: [] } });
+    cache.removeDevice!(scope, 'pc');
+    expect(Object.keys(cache.load(scope)!.balances!)).toEqual(['mini']);
+  });
+
   it('merges devices and overview monotonically without letting older reads overwrite newer ones', () => {
     const storage = createMemoryStorage();
     const cache = createProviderUsageCachePort(storage);

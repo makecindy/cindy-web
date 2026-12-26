@@ -5,6 +5,7 @@ import { sanitizeSubscriptionCapacityEstimates } from '@cindy/maker-shared/subsc
 import type { ProviderUsageDeviceRead } from './net/providerUsageRead';
 import { parseProviderBalances } from './providerUsage';
 import type {
+  DeviceProviderBalances,
   UsageAccount,
   UsageAccountStatus,
   UsageBalance,
@@ -470,7 +471,27 @@ function sanitizeOverview(raw: unknown): UsageOverview | null {
 }
 
 function hasCacheData(state: ProviderUsageCacheState): boolean {
-  return ownKeys(state.devices).length > 0 || (state.overview !== null && state.overviewSourceId !== null && state.overviewReadAtMs > 0);
+  return ownKeys(state.devices).length > 0 || ownKeys(state.balances ?? {}).length > 0 || (state.overview !== null && state.overviewSourceId !== null && state.overviewReadAtMs > 0);
+}
+
+function sanitizeBalances(
+  raw: unknown,
+  keep: (entry: DeviceProviderBalances) => boolean = () => true,
+): Record<string, DeviceProviderBalances> {
+  const out = createNullMap<DeviceProviderBalances>();
+  const rec = asRecord(raw);
+  if (!rec) return out;
+  const entries = ownKeys(rec).flatMap((key) => {
+    const entry = asRecord(ownGet(rec, key));
+    const readAtMs = finite(ownGet(entry ?? {}, 'readAtMs'));
+    if (!key || UNSAFE_KEYS.has(key) || !entry || readAtMs === null || readAtMs <= 0) return [];
+    return [{ key, entry: { readAtMs, rows: parseProviderBalances(ownGet(entry, 'rows')) } }];
+  });
+  entries.sort((a, b) => b.entry.readAtMs - a.entry.readAtMs);
+  for (const { key, entry } of entries.filter((item) => keep(item.entry)).slice(0, MAX_CACHED_USAGE_DEVICES)) {
+    out[key] = entry;
+  }
+  return out;
 }
 
 function sanitizeCacheState(raw: unknown): ProviderUsageCacheState | null {
@@ -496,6 +517,7 @@ function sanitizeCacheState(raw: unknown): ProviderUsageCacheState | null {
   const validOverview = overview !== null && overviewSourceId !== null && overviewReadAtMs !== null && overviewReadAtMs > 0;
   const state: ProviderUsageCacheState = {
     devices,
+    balances: sanitizeBalances(ownGet(rec, 'balances')),
     overview: validOverview ? overview : null,
     overviewSourceId: validOverview ? overviewSourceId : null,
     overviewReadAtMs: validOverview ? overviewReadAtMs : 0,
@@ -537,9 +559,15 @@ function pruneExpiredCacheState(
     existing.overviewReadAtMs > 0;
   const overviewFresh = hasOverview && nowMs - existing.overviewReadAtMs <= USAGE_CACHE_MAX_AGE_MS;
   if (hasOverview && !overviewFresh) pruned = true;
+  const balances = sanitizeBalances(
+    existing?.balances,
+    (entry) => nowMs - entry.readAtMs <= USAGE_CACHE_MAX_AGE_MS,
+  );
+  if (ownKeys(balances).length !== ownKeys(existing?.balances ?? {}).length) pruned = true;
   return {
     state: {
       devices,
+      balances,
       overview: overviewFresh ? existing.overview : null,
       overviewSourceId: overviewFresh ? existing.overviewSourceId : null,
       overviewReadAtMs: overviewFresh ? existing.overviewReadAtMs : 0,
@@ -572,6 +600,7 @@ function fitWithinBudget(
   const devices = cloneDevices(state.devices);
   const next: ProviderUsageCacheState = {
     devices,
+    balances: state.balances,
     overview: state.overview,
     overviewSourceId: state.overviewSourceId,
     overviewReadAtMs: state.overviewReadAtMs,
@@ -696,10 +725,41 @@ export function createProviderUsageCachePort(explicitStorage?: CacheStorage | nu
       const candidate = fitWithinBudget(
         {
           devices: pruned.devices,
+          balances: pruned.balances,
           overview: cleanOverview,
           overviewSourceId: cleanSourceId,
           overviewReadAtMs: readAtMs,
         },
+        { keepOverview: true },
+      );
+      if (!candidate) return;
+      providerUsageScopedStore.set(scope, candidate, {
+        storage,
+        ...(isCacheWriteToken(writeToken) ? { expectedGenerations: writeToken } : {}),
+      });
+    },
+    saveBalances(
+      scope: string,
+      deviceId: string,
+      entry: DeviceProviderBalances,
+      writeToken?: unknown,
+      nowMs?: number,
+    ): void {
+      const cacheScope = extractCacheScope(scope);
+      if (!cacheScope || isAccountScopeSigningOut(cacheScope)) return;
+      const clean = ownGet(sanitizeBalances({ [deviceId]: entry }), deviceId);
+      if (!clean) return;
+      const referenceNow = nowMs !== undefined && Number.isFinite(nowMs) ? nowMs : clean.readAtMs;
+      const storage = resolveStorage();
+      const existing = providerUsageScopedStore.get(scope, {
+        storage: asStorageReader(storage),
+        fresh: true,
+      });
+      const previousReadAtMs = ownGet(existing?.balances ?? {}, deviceId)?.readAtMs ?? 0;
+      if (previousReadAtMs > clean.readAtMs && previousReadAtMs <= referenceNow) return;
+      const { state: pruned } = pruneExpiredCacheState(existing, referenceNow);
+      const candidate = fitWithinBudget(
+        { ...pruned, balances: sanitizeBalances({ ...pruned.balances, [deviceId]: clean }) },
         { keepOverview: true },
       );
       if (!candidate) return;
@@ -720,11 +780,15 @@ export function createProviderUsageCachePort(explicitStorage?: CacheStorage | nu
       if (!existing) return;
       const hasDevice = ownGet(existing.devices, cleanDeviceId) !== undefined;
       const matchesOverview = existing.overviewSourceId === cleanDeviceId;
-      if (!hasDevice && !matchesOverview) return;
+      const hasBalances = ownGet(existing.balances ?? {}, cleanDeviceId) !== undefined;
+      if (!hasDevice && !matchesOverview && !hasBalances) return;
       const devices = cloneDevices(existing.devices);
       delete devices[cleanDeviceId];
+      const balances = sanitizeBalances(existing.balances);
+      delete balances[cleanDeviceId];
       const next: ProviderUsageCacheState = {
         devices,
+        balances,
         overview: matchesOverview ? null : existing.overview,
         overviewSourceId: matchesOverview ? null : existing.overviewSourceId,
         overviewReadAtMs: matchesOverview ? 0 : existing.overviewReadAtMs,

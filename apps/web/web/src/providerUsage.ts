@@ -1131,6 +1131,40 @@ export interface UsageOverview {
   models: UsageModelTotal[];
 }
 
+export interface DeviceProviderBalances {
+  readAtMs: number;
+  rows: MobileUsageWidgetProviderBalance[];
+}
+
+export interface NamedProviderBalance extends MobileUsageWidgetProviderBalance {
+  deviceNames: string[];
+}
+
+function plainAmount(amount: string): string {
+  const plain = amount.replace(/^(-?)0+(?=\d)/, '$1').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  return plain === '-0' ? '0' : plain;
+}
+
+/** One row per balance. Computers reporting the same amount for a provider share a row. */
+export function mergeProviderBalances(
+  devices: readonly { name: string; rows: readonly MobileUsageWidgetProviderBalance[] }[],
+): NamedProviderBalance[] {
+  const merged = new Map<string, NamedProviderBalance>();
+  for (const device of devices) {
+    for (const balance of device.rows) {
+      const key = JSON.stringify([balance.providerId, balance.currency, plainAmount(balance.totalBalance)]);
+      const row = merged.get(key);
+      if (!row) {
+        merged.set(key, { ...balance, deviceNames: [device.name] });
+        continue;
+      }
+      row.deviceNames.push(device.name);
+      row.fetchedAtMs = Math.max(row.fetchedAtMs, balance.fetchedAtMs);
+    }
+  }
+  return [...merged.values()];
+}
+
 const MAX_PROVIDER_BALANCES = 16;
 const MAX_PROVIDER_LABEL_CHARS = 200;
 const MAX_DATE_MS = 8.64e15;

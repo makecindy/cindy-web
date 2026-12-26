@@ -12,7 +12,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PLUGIN_ENGINE_LIST_FAILED, type ProviderUsageDeviceRead } from './net/providerUsageRead';
-import type { UsageAccount, UsageOverview } from './providerUsage';
+import { mergeProviderBalances, type UsageAccount, type UsageOverview } from './providerUsage';
 import {
   ProviderUsageStore,
   USAGE_CACHE_MAX_AGE_MS,
@@ -406,7 +406,7 @@ describe('ProviderUsageStore', () => {
     expect(store.getSnapshot().accounts).toEqual([]);
   });
 
-  it('asks one runner for the 30-day summary and the next only when it has none', async () => {
+  it('asks every online runner and takes the 30-day summary from the first that has one', async () => {
     const { store, overviewAsked, overviews } = harness();
     const overview = { generatedAtMs: 1, moneySymbol: '$', scope: 'all', balance: null, days: [], models: [] } as UsageOverview;
     overviews.set('pc', overview);
@@ -417,7 +417,7 @@ describe('ProviderUsageStore', () => {
 
     store.setRunners([runner('mac'), runner('pc'), runner('mini')]);
     await vi.advanceTimersByTimeAsync(0);
-    expect(overviewAsked).toEqual(['mac', 'pc']);
+    expect(overviewAsked).toEqual(['mac', 'pc', 'mini']);
     expect(store.getSnapshot().overview).toBe(overview);
   });
 
@@ -468,14 +468,227 @@ describe('ProviderUsageStore', () => {
     store.subscribe(() => undefined);
     await settle();
     // A runner that counts only itself is named, so its totals are not read as the account's.
-    expect(store.getSnapshot()).toMatchObject({ overview: { generatedAtMs: 1 }, overviewDeviceName: 'mac', overviewSourceName: 'mac' });
+    expect(store.getSnapshot()).toMatchObject({ overview: { generatedAtMs: 1 }, overviewDeviceName: 'mac' });
 
     store.setRunners([runner('pc')]);
     expect(store.getSnapshot().overview).toBeNull();
-    expect(store.getSnapshot().overviewSourceName).toBeNull();
     await vi.advanceTimersByTimeAsync(0);
-    expect(overviewAsked).toEqual(['mac', 'pc']);
-    expect(store.getSnapshot()).toMatchObject({ overview: { generatedAtMs: 2 }, overviewDeviceName: null, overviewSourceName: 'pc' });
+    expect(overviewAsked).toEqual(['mac', 'pc', 'pc']);
+    expect(store.getSnapshot()).toMatchObject({ overview: { generatedAtMs: 2 }, overviewDeviceName: null });
+  });
+
+  describe('provider balances from several computers', () => {
+    const withBalances = (generatedAtMs: number, ...rows: Array<[currency: string, amount: string]>): UsageOverview => ({
+      generatedAtMs,
+      moneySymbol: '$',
+      scope: 'all',
+      balance: null,
+      days: [],
+      models: [],
+      ...(rows.length > 0
+        ? {
+            providerBalances: rows.map(([currency, totalBalance]) => ({
+              providerId: 'deepseek',
+              name: 'DeepSeek',
+              currency,
+              totalBalance,
+              fetchedAtMs: Date.now(),
+            })),
+          }
+        : {}),
+    });
+    const shown = (store: ProviderUsageStore) =>
+      store.getSnapshot().providerBalances.map((row) => [row.currency, row.totalBalance, row.deviceNames]);
+
+    it('lists each computer\'s balances and joins equal ones', async () => {
+      const { store, overviews, settle } = harness();
+      overviews.set('mac', withBalances(1));
+      overviews.set('pc', withBalances(2, ['CNY', '10.00'], ['USD', '8.20']));
+      overviews.set('mini', withBalances(3, ['CNY', '10.0'], ['USD', '3.00']));
+      store.setRunners([runner('mac'), runner('pc'), runner('mini')]);
+      store.subscribe(() => undefined);
+      await settle();
+      expect(store.getSnapshot().overview?.generatedAtMs).toBe(1);
+      expect(shown(store)).toEqual([
+        ['CNY', '10.00', ['pc', 'mini']],
+        ['USD', '8.20', ['pc']],
+        ['USD', '3.00', ['mini']],
+      ]);
+    });
+
+    it('keeps a balance while its computer is away or cannot answer, and drops it once the computer reports none', async () => {
+      const { store, overviews, settle } = harness();
+      overviews.set('mac', withBalances(1));
+      overviews.set('pc', withBalances(2, ['USD', '8.20']));
+      store.setRunners([runner('mac'), runner('pc')]);
+      store.subscribe(() => undefined);
+      await settle();
+      const kept = [['USD', '8.20', ['pc']]];
+
+      overviews.set('pc', null);
+      await vi.advanceTimersByTimeAsync(USAGE_OVERVIEW_POLL_MS);
+      expect(shown(store)).toEqual(kept);
+      store.setRunners([runner('mac'), runner('pc', false)]);
+      expect(shown(store)).toEqual(kept);
+
+      overviews.set('pc', withBalances(3));
+      store.setRunners([runner('mac'), runner('pc')]);
+      await vi.advanceTimersByTimeAsync(USAGE_OVERVIEW_POLL_MS);
+      expect(shown(store)).toEqual([]);
+
+      store.setRunners([runner('mac')]);
+      expect(shown(store)).toEqual([]);
+    });
+
+    it('asks only the computer that comes online between polls, once per poll', async () => {
+      const { store, overviews, overviewAsked, settle } = harness();
+      overviews.set('mac', withBalances(1));
+      overviews.set('pc', withBalances(2, ['USD', '8.20']));
+      store.setRunners([runner('mac'), runner('pc', false)]);
+      store.subscribe(() => undefined);
+      await settle();
+      expect(overviewAsked).toEqual(['mac']);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      for (const online of [true, false, true]) {
+        store.setRunners([runner('mac'), runner('pc', online)]);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(overviewAsked).toEqual(['mac', 'pc']);
+      expect(store.getSnapshot().overview?.generatedAtMs).toBe(1);
+      expect(shown(store)).toEqual([['USD', '8.20', ['pc']]]);
+    });
+
+    it('shows a balance without waiting for a computer that hangs', async () => {
+      const store = new ProviderUsageStore({
+        readDevice: () => new Promise(() => undefined),
+        readOverview: (deviceId: string) =>
+          deviceId === 'mac' ? new Promise(() => undefined) : Promise.resolve(withBalances(1, ['USD', '8.20'])),
+        now: () => Date.now(),
+      });
+      store.setRunners([runner('mac'), runner('pc')]);
+      store.subscribe(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown(store)).toEqual([['USD', '8.20', ['pc']]]);
+      store.dispose();
+    });
+
+    it('keeps a balance cached with the summary after another computer takes over the summary', async () => {
+      const overview = withBalances(1, ['USD', '8.20']);
+      const store = new ProviderUsageStore({
+        readDevice: () => new Promise(() => undefined),
+        readOverview: async () => withBalances(2),
+        cache: {
+          load: () => ({ devices: {}, overview, overviewSourceId: 'mac', overviewReadAtMs: Date.now() - 1_000 }),
+          saveDevice: () => undefined,
+          saveOverview: () => undefined,
+        },
+        now: () => Date.now(),
+      });
+      store.setAccountScope('global:alice:');
+      store.setRunners([runner('pc'), runner('mac')]);
+      store.subscribe(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(store.getSnapshot().overview?.generatedAtMs).toBe(2);
+      expect(shown(store)).toEqual([['USD', '8.20', ['mac']]]);
+      store.dispose();
+    });
+
+    it('falls back to another computer\'s summary when the usual one stops answering', async () => {
+      const { store, overviews, settle } = harness();
+      overviews.set('mac', withBalances(1));
+      overviews.set('pc', withBalances(2));
+      store.setRunners([runner('mac'), runner('pc')]);
+      store.subscribe(() => undefined);
+      await settle();
+      expect(store.getSnapshot().overview?.generatedAtMs).toBe(1);
+      overviews.set('mac', null);
+      await vi.advanceTimersByTimeAsync(USAGE_OVERVIEW_POLL_MS);
+      expect(store.getSnapshot().overview?.generatedAtMs).toBe(2);
+    });
+
+    it('waits for a free slot without polling when more computers than slots are due', async () => {
+      const readOverview = vi.fn(() => new Promise<UsageOverview | null>(() => undefined));
+      const store = new ProviderUsageStore({ readDevice: () => new Promise(() => undefined), readOverview, now: () => Date.now() });
+      store.setRunners(['a', 'b', 'c', 'd'].map((id) => runner(id)));
+      store.subscribe(() => undefined);
+      const listener = vi.fn();
+      store.subscribe(listener);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(readOverview).toHaveBeenCalledTimes(3);
+      expect(listener.mock.calls.length).toBeLessThan(5);
+      store.dispose();
+    });
+
+    it('asks again for the computers that had not answered when the tab was hidden', async () => {
+      const asked: string[] = [];
+      const store = new ProviderUsageStore({
+        readDevice: () => new Promise(() => undefined),
+        readOverview: (deviceId: string, signal: AbortSignal) => {
+          asked.push(deviceId);
+          if (deviceId === 'mac' || asked.length > 2) return Promise.resolve(withBalances(1, ['USD', '8.20']));
+          return new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('aborted'))));
+        },
+        now: () => Date.now(),
+      });
+      store.setRunners([runner('mac'), runner('pc')]);
+      store.subscribe(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      store.setVisible(false);
+      await vi.advanceTimersByTimeAsync(0);
+      store.setVisible(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked).toEqual(['mac', 'pc', 'pc']);
+      expect(shown(store)).toEqual([['USD', '8.20', ['mac', 'pc']]]);
+      store.dispose();
+    });
+
+    it('takes balances another tab read, and keeps them when the summary\'s computer is removed', async () => {
+      let stored: ProviderUsageCacheState | null = null;
+      let changed = () => undefined as void;
+      const cache: ProviderUsageCachePort = {
+        load: () => stored,
+        saveDevice: () => undefined,
+        saveOverview: () => undefined,
+        subscribe: (_scope, onChange) => {
+          changed = onChange;
+          return () => undefined;
+        },
+      };
+      const store = new ProviderUsageStore({
+        readDevice: () => new Promise(() => undefined),
+        readOverview: async () => withBalances(1),
+        cache,
+        now: () => Date.now(),
+      });
+      store.setAccountScope('global:alice:');
+      store.setRunners([runner('mac'), runner('pc', false)]);
+      store.subscribe(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown(store)).toEqual([]);
+
+      const rows = withBalances(1, ['USD', '8.20']).providerBalances!;
+      stored = { devices: {}, balances: { pc: { readAtMs: Date.now(), rows } }, overview: null, overviewSourceId: null, overviewReadAtMs: 0 };
+      changed();
+      const kept = [['USD', '8.20', ['pc']]];
+      expect(shown(store)).toEqual(kept);
+      stored = { ...stored, balances: { pc: { readAtMs: Date.now() + 60_000, rows: [] } } };
+      changed();
+      expect(shown(store)).toEqual(kept);
+      store.forgetDevice('mac');
+      expect(shown(store)).toEqual(kept);
+      store.setRunners([runner('pc', false)]);
+      await vi.advanceTimersByTimeAsync(USAGE_CACHE_MAX_AGE_MS + 1);
+      expect(shown(store)).toEqual([]);
+      store.dispose();
+    });
+
+    it('joins equal amounts however they are written, without rounding long ones', () => {
+      const row = { providerId: 'ds', name: 'DeepSeek', currency: 'USD', fetchedAtMs: 1 };
+      const amounts = ['10.00', '10', '0.0', '-0', '8.123456789012345678', '8.123456789012345679', '100'];
+      const merged = mergeProviderBalances(amounts.map((totalBalance, i) => ({ name: `${i}`, rows: [{ ...row, totalBalance }] })));
+      expect(merged.map((item) => item.deviceNames.join())).toEqual(['0,1', '2,3', '4', '5', '6']);
+    });
   });
 
   it('does not ask further runners for the summary once the page has closed', async () => {
@@ -489,14 +702,14 @@ describe('ProviderUsageStore', () => {
       },
       now: () => Date.now(),
     });
-    store.setRunners([runner('mac'), runner('pc')]);
+    store.setRunners(['a', 'b', 'c', 'd'].map((id) => runner(id)));
     const unsubscribe = store.subscribe(() => undefined);
-    expect(asked).toEqual(['mac']);
+    expect(asked).toEqual(['a', 'b', 'c']);
 
     unsubscribe();
     pendingOverview[0]!(null);
     await vi.advanceTimersByTimeAsync(0);
-    expect(asked).toEqual(['mac']);
+    expect(asked).toEqual(['a', 'b', 'c']);
   });
 
   it('asks for the summary again at once when the page is back before an interrupted ask has ended', async () => {

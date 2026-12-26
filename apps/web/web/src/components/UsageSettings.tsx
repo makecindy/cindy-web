@@ -1,6 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ChevronRight, CircleAlert, Clock, CloudOff, Coins, LogOut, Monitor, Sparkles, Wallet } from 'lucide-react';
-import type { MobileUsageWidgetProviderBalance } from '@cindy/maker-shared/device-link-contract';
 import { formatCompactTokens } from '@cindy/maker-shared/usage-format';
 import { formatLocalizedList, formatLocalizedNumber, useI18n, type SupportedLocale } from '../i18n';
 import { modernLocaleOf } from '../i18n/locales';
@@ -10,6 +9,7 @@ import {
   evenPaceRemaining,
   remainingPercent,
   usageLevel,
+  type NamedProviderBalance,
   type UsageAccount,
   type UsageBalance,
   type UsageFamily,
@@ -505,15 +505,13 @@ function BalanceRow({ balance, nowMs }: { balance: UsageBalance; nowMs: number }
 
 function ProviderBalanceRow({
   balance,
-  deviceName,
   nowMs,
 }: {
-  balance: MobileUsageWidgetProviderBalance;
-  deviceName: string | null;
+  balance: NamedProviderBalance;
   nowMs: number;
 }) {
   const { t, locale } = useI18n();
-  const sub = [t('usage.balance'), deviceName].filter(Boolean).join(' · ');
+  const sub = [t('usage.balance'), formatLocalizedList(balance.deviceNames, locale)].filter(Boolean).join(' · ');
   const AgeIcon = nowMs - balance.fetchedAtMs > OVERVIEW_STALE_MS ? CloudOff : Clock;
   return (
     <div className="nara-usage-line nara-usage-balance nara-usage-provider-balance">
@@ -814,7 +812,7 @@ export function UsageSettings({
       return next;
     });
   }, []);
-  const providerBalances = usage.overview?.providerBalances ?? [];
+  const providerBalances = usage.providerBalances;
   const hasRows = rows.length > 0 || providerBalances.length > 0;
   const verdict: UsageVerdict | null =
     quotaVerdict?.kind === 'none' &&
@@ -853,9 +851,8 @@ export function UsageSettings({
             )}
             {providerBalances.map((item) => (
               <ProviderBalanceRow
-                key={JSON.stringify([item.providerId, item.currency])}
+                key={JSON.stringify([item.providerId, item.currency, item.totalBalance])}
                 balance={item}
-                deviceName={usage.overviewSourceName}
                 nowMs={nowMs}
               />
             ))}
