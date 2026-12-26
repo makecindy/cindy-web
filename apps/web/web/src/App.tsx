@@ -1251,11 +1251,13 @@ export function App() {
       width: prefs.rightSidebarWidth,
       resizing: prefs.resizingRightSidebar,
       startResize: prefs.startRightSidebarResize,
+      cancelResize: prefs.cancelRightSidebarResize,
       resetWidth: prefs.resetRightSidebarWidth,
       handleResizerKeyDown: prefs.handleRightSidebarResizerKeyDown,
       shortcutLabel: prefs.displayShortcuts.toggleRightSidebar,
     }),
     [
+      prefs.cancelRightSidebarResize,
       prefs.displayShortcuts.toggleRightSidebar,
       prefs.handleRightSidebarResizerKeyDown,
       prefs.resetRightSidebarWidth,

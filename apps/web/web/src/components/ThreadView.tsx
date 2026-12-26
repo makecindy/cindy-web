@@ -1815,6 +1815,20 @@ export function ThreadView({
     return Math.max(0, workspaceWidth - RIGHT_SIDEBAR_MIN_CHAT_WIDTH);
   }, []);
 
+  const localRightDragRef = useRef<{ cancel: () => void; rollbackWidth: number } | null>(null);
+  const cancelRightResizeRef = useRef(rightSidebar?.cancelResize);
+  cancelRightResizeRef.current = rightSidebar?.cancelResize;
+  useEffect(
+    () => () => {
+      localRightDragRef.current?.cancel();
+      cancelRightResizeRef.current?.();
+    },
+    [],
+  );
+  useEffect(() => {
+    if (isMobile || rightSidebar) localRightDragRef.current?.cancel();
+  }, [isMobile, rightSidebar]);
+
   const handleStartRightSidebarResize = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
       const maxWidth = computeWorkspaceMaxRightWidth();
@@ -1822,15 +1836,24 @@ export function ThreadView({
         rightSidebar.startResize(e, maxWidth);
         return;
       }
-      if (isMobile) return;
+      if (isMobile || e.button !== 0) return;
       e.preventDefault();
+      const prevDrag = localRightDragRef.current;
+      const rollbackWidth = prevDrag?.rollbackWidth ?? localRightWidth;
+      prevDrag?.cancel();
       const startX = e.clientX;
-      const startWidth = clampRightSidebarWidth(localRightWidth, maxWidth);
+      const startWidth = clampRightSidebarWidth(rollbackWidth, maxWidth);
       const onMove = (ev: PointerEvent) => {
         setLocalRightWidth(clampRightSidebarWidth(startWidth - (ev.clientX - startX), maxWidth));
       };
-      trackPointerDrag(e.pointerId, onMove, (committed) => {
-        if (!committed) setLocalRightWidth(localRightWidth);
+      const drag = {
+        rollbackWidth,
+        cancel: () => {},
+      };
+      localRightDragRef.current = drag;
+      drag.cancel = trackPointerDrag(e.pointerId, onMove, (committed) => {
+        if (localRightDragRef.current === drag) localRightDragRef.current = null;
+        if (!committed) setLocalRightWidth(rollbackWidth);
       });
     },
     [computeWorkspaceMaxRightWidth, isMobile, localRightWidth, rightSidebar],

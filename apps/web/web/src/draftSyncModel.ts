@@ -20,7 +20,6 @@ export interface SyncedStashedDraft {
   text: string;
   attachments: NaraSerializedAttachment[];
   createdAt: number;
-  reuploadOnRestore?: boolean;
   sendClientId?: string;
 }
 
@@ -129,7 +128,6 @@ export function serializeStashedDrafts(
     text: item.text,
     attachments: item.attachments.map((att) => ({ ...att.uploaded })),
     createdAt: item.createdAt,
-    ...(item.reuploadOnRestore ? { reuploadOnRestore: true } : {}),
     ...(item.sendClientId ? { sendClientId: item.sendClientId } : {}),
   }));
 }
@@ -142,7 +140,6 @@ export function deserializeStashedDrafts(
     text: item.text,
     attachments: item.attachments.map((uploaded) => ({ file: null, uploaded: { ...uploaded } })),
     createdAt: item.createdAt,
-    ...(item.reuploadOnRestore ? { reuploadOnRestore: true } : {}),
     ...(item.sendClientId ? { sendClientId: item.sendClientId } : {}),
   }));
 }
@@ -202,7 +199,6 @@ function sanitizeStashedEntry(entry: unknown): SyncedStashedDraft | null {
     text: typeof item.text === 'string' ? item.text : '',
     attachments,
     createdAt: typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : 0,
-    ...(item.reuploadOnRestore ? { reuploadOnRestore: true } : {}),
     ...(typeof item.sendClientId === 'string' && item.sendClientId ? { sendClientId: item.sendClientId } : {}),
   };
 }

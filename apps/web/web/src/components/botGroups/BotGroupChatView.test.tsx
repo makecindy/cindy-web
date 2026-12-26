@@ -38,6 +38,7 @@ import {
 import type { BuddyProfile, RunnerDevice } from '../../types';
 import { BuddyStrip } from '../BuddyStrip';
 import { BotGroupChatView } from './BotGroupChatView';
+import { BotGroupMessageRow } from './BotGroupMessageRow';
 
 function makeRunner(): RunnerDevice {
   return {
@@ -2046,4 +2047,154 @@ it('matches a retry once despite clock skew, missing quote metadata and identica
   const delivered = reconcileGroupSends(waiting, [old, echo]);
   expect(delivered.pendingSends).toEqual([second]);
   expect(reconcileGroupSends({ ...delivered, pendingSends: [send] }, [echo]).pendingSends).toEqual([]);
+});
+
+it('preserves attribute-like draft content in live bot quotes, unwraps snapshot bot drafts, and keeps human quotes literal', () => {
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  onTestFinished(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const botDraftMsg = {
+    id: '11111111-1111-4111-8111-000000000101',
+    sequence: 1,
+    kind: 'message' as const,
+    authorKind: 'bot' as const,
+    authorName: 'Cindy',
+    authorBotId: 'bot-cindy',
+    content: '```cindy-draft\n{"title":"Example"}\n```',
+    createdAt: 1_000,
+    mentions: { all: false, botIds: [] },
+    attachments: [],
+    files: [],
+    planId: null,
+    noticeCode: null,
+  };
+  const makeQuoted = (
+    id: string,
+    quote: NonNullable<typeof botDraftMsg['content']> extends string
+      ? { messageId: string; authorName: string; authorKind: 'user' | 'bot'; excerpt: string }
+      : never,
+  ) => ({
+    ...botDraftMsg,
+    id,
+    sequence: 2,
+    authorKind: 'user' as const,
+    isSelf: true,
+    authorBotId: 'human-self',
+    authorName: 'Alex',
+    content: 'Noted',
+    quote: { ...quote, attachmentCount: 0, attachmentName: null, sequence: 1 },
+  });
+
+  const liveQuoted = makeQuoted('11111111-1111-4111-8111-000000000102', {
+    messageId: botDraftMsg.id,
+    authorName: 'Cindy',
+    authorKind: 'bot',
+    excerpt: '```cindy-draft {"title":"Example"} ```',
+  });
+  const snapshotQuoted = makeQuoted('11111111-1111-4111-8111-000000000103', {
+    messageId: '11111111-1111-4111-8111-000000000199',
+    authorName: 'Cindy',
+    authorKind: 'bot',
+    excerpt: '```cindy-draft title="Invite" width=narrow Hello team. ```',
+  });
+  const humanQuoted = makeQuoted('11111111-1111-4111-8111-000000000104', {
+    messageId: '11111111-1111-4111-8111-000000000198',
+    authorName: 'Maya',
+    authorKind: 'user',
+    excerpt: '```cindy-draft title="Invite" Hello team. ```',
+  });
+
+  const proseDraftMsg = {
+    ...botDraftMsg,
+    id: '11111111-1111-4111-8111-000000000105',
+    sequence: 3,
+    content: 'Here it is:\n\n```cindy-draft title="Invite" width=narrow align=center\nHello **team**,\n\nSee you Friday.\n```\n\nShorter?',
+  };
+  const liveProseDraftQuoted = makeQuoted('11111111-1111-4111-8111-000000000106', {
+    messageId: proseDraftMsg.id,
+    authorName: 'Cindy',
+    authorKind: 'bot',
+    excerpt:
+      'Here it is: ```cindy-draft title="Invite" width=narrow align=center Hello **team**, See you Friday. ``` Shorter?',
+  });
+  const snapshotProseDraftQuoted = makeQuoted('11111111-1111-4111-8111-000000000107', {
+    messageId: '11111111-1111-4111-8111-000000000197',
+    authorName: 'Cindy',
+    authorKind: 'bot',
+    excerpt:
+      'Here it is: ```cindy-draft title="Invite" width=narrow align=center Hello **team**, See you Friday. ``` Shorter?',
+  });
+  const snapshotDraftThenUiQuoted = makeQuoted('11111111-1111-4111-8111-000000000108', {
+    messageId: '11111111-1111-4111-8111-000000000196',
+    authorName: 'Cindy',
+    authorKind: 'bot',
+    excerpt:
+      '~~~cindy-draft title=Note Hello ~~~ ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~',
+  });
+
+  const group = {
+    id: 'g-quote-test',
+    name: 'Test',
+    members: [],
+    messages: [
+      botDraftMsg,
+      liveQuoted,
+      snapshotQuoted,
+      humanQuoted,
+      proseDraftMsg,
+      liveProseDraftQuoted,
+      snapshotProseDraftQuoted,
+      snapshotDraftThenUiQuoted,
+    ],
+    plans: [],
+  } as unknown as BotGroupRemoteChatData;
+
+  const renderQuote = (msg: typeof liveQuoted) => {
+    act(() => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <BotGroupMessageRow
+            group={group}
+            message={msg}
+            continued={false}
+            highlighted={false}
+            canQuote={false}
+            canExecute={false}
+            executorId={null}
+            hostOnline
+            selfName="Alex"
+            mentionLabels={new Map()}
+            busyAction={null}
+            onQuote={() => {}}
+            onJumpToMessage={() => {}}
+            onFocusAuthor={() => {}}
+            onRetryPending={() => {}}
+            onDismissPending={() => {}}
+            onStartPlan={() => {}}
+            onDismissPlan={() => {}}
+            onSetPlanAutoContinue={() => {}}
+            onSkipStep={() => {}}
+            onOpenLightbox={() => {}}
+          />
+        </I18nProvider>,
+      );
+    });
+    return container.querySelector('.nara-bg-quote-preview')?.textContent;
+  };
+
+  expect(renderQuote(liveQuoted)).toBe('{"title":"Example"}');
+  expect(renderQuote(snapshotQuoted)).toBe('Hello team.');
+  expect(renderQuote(humanQuoted)).toBe('```cindy-draft title="Invite" Hello team. ```');
+  expect(renderQuote(liveProseDraftQuoted)).toBe(
+    'Here it is: Hello **team**, See you Friday. Shorter?',
+  );
+  expect(renderQuote(snapshotProseDraftQuoted)).toBe(
+    'Here it is: Hello **team**, See you Friday. Shorter?',
+  );
+  expect(renderQuote(snapshotDraftThenUiQuoted)).toBe('Hello Done');
 });

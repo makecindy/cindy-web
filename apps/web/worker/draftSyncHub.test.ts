@@ -222,7 +222,7 @@ describe('DraftSyncHub Durable Object & Worker live draft sync routes', () => {
           threadId: 'thread-42',
           text: 'Hello from A',
           attachments: [],
-          stashedDrafts: [{ id: 'st-1', text: 'failed send', attachments: [], createdAt: now, sendClientId: 'send-1' }],
+          stashedDrafts: [{ id: 'st-1', text: 'failed send', attachments: [], createdAt: now, reuploadOnRestore: true, sendClientId: 'send-1' }],
           rev: 1,
           baseServerSeq: 0,
           updatedAt: now,
@@ -241,6 +241,7 @@ describe('DraftSyncHub Durable Object & Worker live draft sync routes', () => {
       threadId: 'thread-42',
       draft: { text: 'Hello from A', stashedDrafts: [{ id: 'st-1', sendClientId: 'send-1' }] },
     });
+    expect(threadPushB.draft.stashedDrafts[0]).not.toHaveProperty('reuploadOnRestore');
 
     // 5. Browser B concurrently adds an attachment on thread-42 while keeping text older -> per-field merge preserves A's text + B's attachment!
     now += 200;

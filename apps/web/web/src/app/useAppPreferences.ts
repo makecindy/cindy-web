@@ -131,6 +131,16 @@ export function useAppPreferences({
   const [resizingRightSidebar, setResizingRightSidebar] = useState(false);
   const prevIsMobileRef = useRef<boolean>(isMobile);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const sidebarDragRef = useRef<{ cancel: () => void; rollbackWidth: number } | null>(null);
+  const rightSidebarDragRef = useRef<{ cancel: () => void; rollbackWidth: number } | null>(null);
+
+  useEffect(
+    () => () => {
+      sidebarDragRef.current?.cancel();
+      rightSidebarDragRef.current?.cancel();
+    },
+    [],
+  );
 
   const setMobileDrawerOpen = useCallback((next: boolean | ((prev: boolean) => boolean)) => {
     setMobileDrawerOpenRaw((prev) => {
@@ -182,6 +192,8 @@ export function useAppPreferences({
     const prev = prevIsMobileRef.current;
     prevIsMobileRef.current = isMobile;
     if (!prev && isMobile) {
+      sidebarDragRef.current?.cancel();
+      rightSidebarDragRef.current?.cancel();
       setMobileDrawerOpenRaw(false);
       setMobileRightDrawerOpenRaw(false);
       setAccountOpen(false);
@@ -355,10 +367,12 @@ export function useAppPreferences({
 
   const startSidebarResize = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>) => {
-      if (isMobile) return;
+      if (isMobile || e.button !== 0) return;
       e.preventDefault();
+      const prevDrag = sidebarDragRef.current;
+      const startWidth = prevDrag?.rollbackWidth ?? sidebarWidth;
+      prevDrag?.cancel();
       const startX = e.clientX;
-      const startWidth = sidebarWidth;
       let latestWidth = startWidth;
       setResizingSidebar(true);
 
@@ -366,7 +380,13 @@ export function useAppPreferences({
         latestWidth = clampSidebarWidth(startWidth + (ev.clientX - startX));
         setSidebarWidth(latestWidth);
       };
-      trackPointerDrag(e.pointerId, onMove, (committed) => {
+      const drag = {
+        rollbackWidth: startWidth,
+        cancel: () => {},
+      };
+      sidebarDragRef.current = drag;
+      drag.cancel = trackPointerDrag(e.pointerId, onMove, (committed) => {
+        if (sidebarDragRef.current === drag) sidebarDragRef.current = null;
         setResizingSidebar(false);
         if (committed) saveSidebarWidth(latestWidth);
         else setSidebarWidth(startWidth);
@@ -394,8 +414,11 @@ export function useAppPreferences({
 
   const startRightSidebarResize = useCallback(
     (e: ReactPointerEvent<HTMLDivElement>, maxWidth?: number) => {
-      if (isMobile) return;
+      if (isMobile || e.button !== 0) return;
       e.preventDefault();
+      const prevDrag = rightSidebarDragRef.current;
+      const rollbackWidth = prevDrag?.rollbackWidth ?? rightSidebarWidth;
+      prevDrag?.cancel();
       const target = e.currentTarget;
       const pointerId = e.pointerId;
       if (typeof target.setPointerCapture === 'function') {
@@ -406,7 +429,7 @@ export function useAppPreferences({
         }
       }
       const startX = e.clientX;
-      const startWidth = clampRightSidebarWidth(rightSidebarWidth, maxWidth);
+      const startWidth = clampRightSidebarWidth(rollbackWidth, maxWidth);
       let latestWidth = startWidth;
       setResizingRightSidebar(true);
 
@@ -414,10 +437,16 @@ export function useAppPreferences({
         latestWidth = clampRightSidebarWidth(startWidth - (ev.clientX - startX), maxWidth);
         setRightSidebarWidth(latestWidth);
       };
-      trackPointerDrag(e.pointerId, onMove, (committed) => {
+      const drag = {
+        rollbackWidth,
+        cancel: () => {},
+      };
+      rightSidebarDragRef.current = drag;
+      drag.cancel = trackPointerDrag(e.pointerId, onMove, (committed) => {
+        if (rightSidebarDragRef.current === drag) rightSidebarDragRef.current = null;
         setResizingRightSidebar(false);
         if (committed) saveRightSidebarWidth(latestWidth);
-        else setRightSidebarWidth(rightSidebarWidth);
+        else setRightSidebarWidth(rollbackWidth);
         if (typeof target.releasePointerCapture === 'function') {
           try {
             target.releasePointerCapture(pointerId);
@@ -429,6 +458,10 @@ export function useAppPreferences({
     },
     [isMobile, rightSidebarWidth],
   );
+
+  const cancelRightSidebarResize = useCallback(() => {
+    rightSidebarDragRef.current?.cancel();
+  }, []);
 
   const resetRightSidebarWidth = useCallback(() => {
     setRightSidebarWidth(RIGHT_SIDEBAR_DEFAULT_WIDTH);
@@ -640,6 +673,7 @@ export function useAppPreferences({
     rightSidebarWidth,
     resizingRightSidebar,
     startRightSidebarResize,
+    cancelRightSidebarResize,
     resetRightSidebarWidth,
     handleRightSidebarResizerKeyDown,
     handleShellTouchStart,

@@ -441,10 +441,51 @@ describe('pluginSandboxHtml & URL guard', () => {
       expect(theme.colors.bg).toBe('#f9f9f6');
       expect(theme.colors['panel-bg']).toBe('#f9f9f6');
       expect(theme.colors.accent).toBe('#417cdd');
+      expect(theme.colors['accent-soft']).toBe('rgba(65, 124, 221, 0.1)');
+      expect(theme.colors['focus-ring-soft']).toBe('rgba(65, 124, 221, 0.1)');
       expect(theme.colors['accent-cta-bg']).toBe('#1c1917');
       expect(theme.colors['accent-pure-cta-fg']).toBe('#fafaf9');
     } finally {
       hostEl.remove();
+    }
+  });
+
+  it('derives accent-soft, focus-ring-soft, and error tints from active palette and color-blind tokens', () => {
+    const prevTheme = document.documentElement.dataset.theme;
+    const hostEl = document.createElement('div');
+    document.body.appendChild(hostEl);
+    try {
+      document.documentElement.dataset.theme = 'light';
+      hostEl.style.setProperty('--nara-accent', '#df0c27');
+      hostEl.style.setProperty('--nara-red', '#94420f');
+      const light = readPluginSandboxTheme(hostEl);
+      expect(light.colors['accent-soft']).toBe('rgba(223, 12, 39, 0.1)');
+      expect(light.colors['focus-ring-soft']).toBe('rgba(223, 12, 39, 0.1)');
+      expect(light.colors['error-fg']).toBe('#94420f');
+      expect(light.colors['error-bg']).toBe('rgba(148, 66, 15, 0.08)');
+      expect(light.colors['error-border']).toBe('rgba(148, 66, 15, 0.28)');
+
+      document.documentElement.dataset.theme = 'dark';
+      hostEl.style.setProperty('--nara-accent', 'rgb(134 200 148)');
+      hostEl.style.setProperty('--nara-red', '#e08e5c');
+      const dark = readPluginSandboxTheme(hostEl);
+      expect(dark.colors['accent-soft']).toBe('rgba(134, 200, 148, 0.16)');
+      expect(dark.colors['focus-ring-soft']).toBe('rgba(134, 200, 148, 0.16)');
+      expect(dark.colors['error-fg']).toBe('#e08e5c');
+      expect(dark.colors['error-bg']).toBe('rgba(224, 142, 92, 0.14)');
+      expect(dark.colors['error-border']).toBe('rgba(224, 142, 92, 0.35)');
+
+      hostEl.style.setProperty('--nara-accent', 'oklch(0.62 0.15 240)');
+      hostEl.style.setProperty('--nara-red', 'red; background:url(javascript:alert(1))');
+      const mixed = readPluginSandboxTheme(hostEl);
+      expect(mixed.colors['accent-soft']).toBe('color-mix(in srgb, oklch(0.62 0.15 240) 16%, transparent)');
+      expect(mixed.colors['error-fg']).toBe('#f77f8b');
+      expect(mixed.colors['error-bg']).toBe('rgba(247, 127, 139, 0.14)');
+      expect(mixed.colors['error-border']).toBe('rgba(247, 127, 139, 0.35)');
+    } finally {
+      hostEl.remove();
+      if (prevTheme === undefined) delete document.documentElement.dataset.theme;
+      else document.documentElement.dataset.theme = prevTheme;
     }
   });
 
