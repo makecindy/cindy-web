@@ -147,11 +147,42 @@ function skipSingleLineDraftAttrs(source: string, start: number, clipped = false
   return consumed;
 }
 
+const CINDY_UI_FENCE_RE = /(?:`{3,}|~{3,})\s*cindy-ui/i;
+const CINDY_UI_INLINE_RE = /(?:^|[ \t])(?:`{3,}|~{3,})[ \t]*cindy-ui[ \t]*\{/i;
+
+function cleanCollapsedExcerptTail(trailing: string, clipped: boolean): string {
+  if (!mayHoldComponents(trailing)) return trailing;
+  if (CINDY_UI_FENCE_RE.test(trailing)) {
+    const lines = trailing
+      .replace(/\s*(`{3,}|~{3,})\s*(cindy-ui)\s*(?=\{)/gi, '\n$1$2\n')
+      .replace(/\}(?:\s+(?=\{")|\s*(?=`{3,}|~{3,}))/g, '}\n')
+      .replace(
+        /^(`{3,}|~{3,})(?: +(?!cindy-ui\b)(?=\S)|(?!cindy-(?:ui|draft)\b)(?=[^\s`~]))/gim,
+        '$1\n',
+      )
+      .split('\n')
+      .map((line) => {
+        const unwrapped = stripSingleLineDraftFallback(line, clipped);
+        if (unwrapped === null) return line;
+        if (!unwrapped) return '';
+        const fence = /^ {0,3}`/.test(line) ? '```' : '~~~';
+        return `${fence}cindy-draft\n${unwrapped}\n${fence}`;
+      })
+      .join('\n');
+    return richAnswerText(lines).trim();
+  }
+  return stripCollapsedDraftsInLine(trailing, clipped) ?? trailing;
+}
+
 /**
- * Strips the opening fence, draft attributes, and trailing closing fence from a single-line
- * collapsed `cindy-draft` excerpt, while leaving CommonMark inline code spans untouched.
+ * Strips the opening fence, draft attributes, and closing fence from a single-line collapsed
+ * `cindy-draft` excerpt, while leaving CommonMark inline code spans untouched.
  */
-function stripSingleLineDraftFallback(text: string, clipped = false): string | null {
+function stripSingleLineDraftFallback(
+  text: string,
+  clipped = false,
+  midLine = false,
+): string | null {
   const open = LEADING_DRAFT_OPEN_RE.exec(text);
   if (!open) return null;
 
@@ -159,14 +190,20 @@ function stripSingleLineDraftFallback(text: string, clipped = false): string | n
   const fenceChar = fence[0]!;
   const fenceLen = fence.length;
   const spaceAfterFence = open[2]!;
+  if (midLine && spaceAfterFence.length > 0) return null;
   let afterOpen = open[0].length;
   if (afterOpen === text.length - 1 && text[afterOpen] === '…') afterOpen = text.length;
+
+  // For tilde fences, skip validated opening attributes before scanning for the closing fence so
+  // quoted titles containing ` ~~~ ` (e.g. `title="Say ~~~ hello"`) are never mistaken for a close.
+  const preAttrsEnd =
+    fenceChar === '~' ? skipSingleLineDraftAttrs(text, afterOpen, clipped) : afterOpen;
 
   // Find the matching closing fence outside shorter inline code spans.
   let closeStart = -1;
   let closeEnd = -1;
   let closeEllipsis = '';
-  for (let i = afterOpen; i < text.length; ) {
+  for (let i = preAttrsEnd; i < text.length; ) {
     const ch = text[i]!;
     if (ch === '`') {
       const runStart = i;
@@ -187,8 +224,8 @@ function stripSingleLineDraftFallback(text: string, clipped = false): string | n
         return null;
       }
       if (precededBySpace && atBoundary) {
-        if (!endsExcerpt) {
-          // Only split mid-line backtick draft if it has a real body after attrs (protects
+        if (!endsExcerpt || midLine) {
+          // Only split mid-line backtick drafts when a real body follows attrs (protects
           // `` ```cindy-draft title=Invite ``` is the syntax. `` inline code spans).
           const probeInner = text.slice(afterOpen, runStart);
           const probeAfterAttrs = skipSingleLineDraftAttrs(probeInner, 0, false);
@@ -204,11 +241,14 @@ function stripSingleLineDraftFallback(text: string, clipped = false): string | n
     if (
       fenceChar === '~' &&
       ch === '~' &&
-      (i === afterOpen || text[i - 1] === ' ' || text[i - 1] === '\t')
+      (i === preAttrsEnd || text[i - 1] === ' ' || text[i - 1] === '\t')
     ) {
       const runStart = i;
       while (i < text.length && text[i] === '~') i += 1;
       if (i - runStart >= fenceLen) {
+        if (/^[ \t]*cindy-ui[ \t]*\{/i.test(text.slice(i))) {
+          return null;
+        }
         const hasEllipsis = text[i] === '…' && i + 1 === text.length;
         const after = hasEllipsis ? i + 1 : i;
         if (after === text.length || text[after] === ' ' || text[after] === '\t') {
@@ -224,7 +264,10 @@ function stripSingleLineDraftFallback(text: string, clipped = false): string | n
   }
 
   const inner = text.slice(afterOpen, closeStart === -1 ? text.length : closeStart);
-  const afterAttrs = skipSingleLineDraftAttrs(inner, 0, closeStart === -1 && clipped);
+  const afterAttrs =
+    fenceChar === '~'
+      ? preAttrsEnd - afterOpen
+      : skipSingleLineDraftAttrs(inner, 0, closeStart === -1 && clipped);
   let body = inner.slice(afterAttrs).trim();
   if (closeStart !== -1) {
     // A completed draft whose sole content is a JSON object matching attr keys (e.g.
@@ -234,12 +277,48 @@ function stripSingleLineDraftFallback(text: string, clipped = false): string | n
     }
     const trailing = text.slice(closeEnd).trim();
     if (trailing) {
-      const rest = stripSingleLineDraftFallback(trailing, clipped) ?? trailing;
+      const rest = cleanCollapsedExcerptTail(trailing, clipped);
       return body ? `${body}\n${rest}` : rest;
     }
     return closeEllipsis ? (body ? `${body}${closeEllipsis}` : closeEllipsis) : body;
   }
+  if (midLine) {
+    if (!(clipped || text.endsWith('…')) || afterAttrs === 0 || CINDY_UI_INLINE_RE.test(body)) {
+      return null;
+    }
+  }
   return body;
+}
+
+/**
+ * Unwraps collapsed `cindy-draft` blocks anywhere on a single line, including after introductory
+ * prose, while skipping CommonMark inline code spans.
+ */
+function stripCollapsedDraftsInLine(text: string, clipped: boolean): string | null {
+  if (/^ {4}/.test(text)) return null;
+  const leading = stripSingleLineDraftFallback(text, clipped);
+  if (leading !== null) return leading;
+
+  for (let i = 0; i < text.length; ) {
+    const ch = text[i]!;
+    const atBoundary = i > 0 && (text[i - 1] === ' ' || text[i - 1] === '\t');
+    if (atBoundary && (ch === '`' || ch === '~')) {
+      const stripped = stripSingleLineDraftFallback(text.slice(i), clipped, true);
+      if (stripped !== null) {
+        const prefix = text.slice(0, i).trimEnd();
+        return stripped ? `${prefix}\n${stripped}` : prefix;
+      }
+    }
+    if (ch === '`') {
+      const runStart = i;
+      while (i < text.length && text[i] === '`') i += 1;
+      const close = findBacktickRun(text, i, i - runStart);
+      if (close !== -1) i = close + (i - runStart);
+      continue;
+    }
+    i += 1;
+  }
+  return null;
 }
 
 /**
@@ -252,7 +331,7 @@ export function assistantCollapsedExcerptText(
 ): string {
   if (!mayHoldComponents(text)) return text;
   if (!/[\r\n]/.test(text)) {
-    const stripped = stripSingleLineDraftFallback(text, Boolean(opts?.clipped));
+    const stripped = stripCollapsedDraftsInLine(text, Boolean(opts?.clipped));
     if (stripped !== null) return stripped;
   }
   return richAnswerText(text);

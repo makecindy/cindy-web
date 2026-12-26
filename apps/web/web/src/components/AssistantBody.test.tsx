@@ -227,6 +227,27 @@ describe('Answer components in assistant replies', () => {
     expect(
       assistantCollapsedExcerptText('~~~cindy-draft title=A Hello ~~~ ~~~cindy-draft title=B World ~~~'),
     ).toBe('Hello\nWorld');
+    expect(
+      assistantCollapsedExcerptText('~~~cindy-draft title="Say ~~~ hello" Welcome team. ~~~'),
+    ).toBe('Welcome team.');
+    expect(
+      assistantCollapsedExcerptText('~~~cindy-draft {"title":"Say ~~~ hello"} Welcome team. ~~~'),
+    ).toBe('Welcome team.');
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~cindy-draft title=Note Hello ~~~ ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~',
+      ),
+    ).toBe('Hello\nDone');
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~cindy-draft title=Note Hello ~~~ ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~ ~~~cindy-draft title=B World ~~~',
+      ),
+    ).toBe('Hello\nDone\n\nWorld');
+    expect(
+      assistantCollapsedExcerptText(
+        'Here it is: ```cindy-draft title="Invite" width=narrow align=center Hello **team**, See you Friday. ``` Shorter?',
+      ),
+    ).toBe('Here it is:\nHello **team**, See you Friday.\nShorter?');
     expect(assistantPlainText('```cindy-draft title="Say \\"Hi\\"" width=narrow Hello team, see you…')).toBe('Hello team, see you…');
     expect(assistantPlainText('~~~ cindy-draft Hello team, see you…')).toBe('Hello team, see you…');
     expect(assistantPlainText('```cindy-draft title="Invite" width=narrow')).toBe('');

@@ -29,6 +29,7 @@ export function groupAuthor(
 const HOST_PREVIEW_CHARS = 280;
 const CINDY_UI_FENCE_RE = /(?:`{3,}|~{3,})\s*cindy-ui/i;
 const CINDY_DRAFT_FENCE_RE = /^ {0,3}(?:`{3,}|~{3,})[ \t]*cindy-draft(?=$|\s|…$)/im;
+const CINDY_DRAFT_ANY_RE = /(?:^|[ \t])(?:`{3,}|~{3,})[ \t]*cindy-draft(?=$|\s|…$)/im;
 
 const INLINE_CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gs;
 const INLINE_MARKDOWN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|\*\*(.+?)\*\*/gs;
@@ -67,7 +68,7 @@ function plainReplyText(reply: BotGroupThreadPreviewReply): string {
         })
         .join('\n');
       plain = assistantPlainText(lines);
-    } else if (CINDY_DRAFT_FENCE_RE.test(plain)) {
+    } else if (CINDY_DRAFT_ANY_RE.test(plain)) {
       plain = assistantCollapsedExcerptText(plain, { clipped });
     }
     plain = plain
