@@ -150,7 +150,8 @@ import { removeDemoQueuedInput, setDemoQueueEditLock } from './demoQueueEdit';
 import { buildDemoSchedules } from './demoSchedules';
 import { DEMO_SCHEDULE_CHANNELS, createDemoScheduleEditing } from './demoScheduleEditing';
 import { DEMO_SESSION_CONTROL_CHANNELS, createDemoSessionControl } from './demoSessionControl';
-import { DAY, HOUR, buildDemoSeed, type DemoScenario, type DemoThreadRecord } from './demoSeed';
+import { DAY, HOUR, buildDemoSeed, type DemoThreadRecord } from './demoSeed';
+import { parseDemoScenario, type DemoScenario } from './demoScenario';
 import { DEMO_TASK_OPS_CHANNELS, createDemoTaskOps } from './demoTaskOps';
 import {
   DEMO_SYSTEM_CARDS_SESSION_ID,
@@ -177,7 +178,7 @@ import {
   demoThreadPrEntries,
 } from './demoWorkFold';
 
-export type { DemoScenario };
+export { parseDemoScenario, type DemoScenario };
 
 export type DemoNaraRuntime = NaraRuntime & {
   dispose(): void;
@@ -245,13 +246,6 @@ function demoAbsolutePath(rawPath: string): string {
 
 function basenameOf(dir: string): string {
   return dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
-}
-
-export function parseDemoScenario(search: string): DemoScenario | null {
-  const raw = new URLSearchParams(search).get('demo')?.trim().toLowerCase();
-  if (!raw || raw === '0' || raw === 'false' || raw === 'off') return null;
-  if (raw === 'empty' || raw === 'offline' || raw === 'login' || raw === 'legacy') return raw;
-  return 'default';
 }
 
 function formatDemoMessages(rec: DemoThreadRecord): RawMessage[] {
