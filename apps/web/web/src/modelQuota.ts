@@ -18,6 +18,7 @@ import {
   type WeightedQuotaMemberResult,
 } from '@cindy/maker-shared/quota-pool-math';
 import {
+  pooledPercent,
   isAntigravityAccount,
   quotaWindowLabel,
   toPluginQuotaWindow,
@@ -182,7 +183,7 @@ function memberResetMs(member: WeightedQuotaMemberResult): number | null {
 }
 
 function coolingResetMs(member: WeightedQuotaMemberResult, cooling: number): number | null {
-  if (member.usableNowPercent > 0) return cooling;
+  if (memberRemaining(member) > 0) return cooling;
   const spentReset = memberResetMs(member);
   return spentReset === null ? null : Math.max(cooling, spentReset);
 }
@@ -300,6 +301,12 @@ function isEligible(account: UsageAccount): boolean {
   return account.status === 'unavailable' && !account.pooled && account.usage !== undefined;
 }
 
+function memberRemaining(member: WeightedQuotaMemberResult): number {
+  const raw = member.mainWindow?.remainingPercent ?? 0;
+  const shortSpent = (member.shortWindow?.remainingPercent ?? 1) <= 0;
+  return raw > 0 && raw < 1 && member.usableNowPercent <= 1 && !shortSpent ? raw : Math.round(member.usableNowPercent);
+}
+
 export function modelQuota(
   accounts: readonly UsageAccount[] | undefined,
   target: ModelQuotaTarget,
@@ -340,7 +347,7 @@ export function modelQuota(
     const account = members.find((candidate) => candidate.id === member.id);
     if (!account) continue;
     const cooling = coolingUntil(account, target, nowMs);
-    const remaining = cooling === null ? Math.round(member.usableNowPercent) : 0;
+    const remaining = cooling === null ? memberRemaining(member) : 0;
     const backup = backupOf(account);
     rows.push({
       id: account.id,
@@ -354,7 +361,12 @@ export function modelQuota(
     });
   }
   if (rows.length === 0) return null;
-  const remaining = rows.every((row) => row.remaining <= 0) ? 0 : Math.round(pool.usableNowPercent);
+  const remaining =
+    rows.length === 1
+      ? rows[0]!.remaining
+      : rows.every((row) => row.remaining <= 0)
+        ? 0
+        : pooledPercent(Math.round(pool.usableNowPercent), rows.map((row) => row.remaining));
   return {
     remaining,
     level: quotaLevel(remaining, pool.hasBackup),

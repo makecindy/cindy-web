@@ -352,7 +352,7 @@ function demoInvoke(now: number): UsageInvoke {
           level: 'pro',
           fetchedAt: now - 2 * MIN,
           fiveHour: { usedPercent: 5, resetsAt: now + 4 * HOUR + 20 * MIN },
-          weekly: { usedPercent: 97, resetsAt: now + 6 * DAY },
+          weekly: { usedPercent: 99.6, resetsAt: now + 6 * DAY },
         },
       };
     }

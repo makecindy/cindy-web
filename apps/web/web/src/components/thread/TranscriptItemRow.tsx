@@ -422,7 +422,7 @@ function areTranscriptItemRowPropsEqual(
     for (let i = 0; i < mediaA.length; i += 1) {
       const ma = mediaA[i]!;
       const mb = mediaB[i]!;
-      if (ma.kind !== mb.kind || ma.url !== mb.url || ma.name !== mb.name || ma.ghostCardId !== mb.ghostCardId || ma.toolUseId !== mb.toolUseId) {
+      if (ma.kind !== mb.kind || ma.url !== mb.url || ma.name !== mb.name || ma.ghostCardId !== mb.ghostCardId || ma.toolUseId !== mb.toolUseId || ma.fromSummary !== mb.fromSummary) {
         return false;
       }
     }

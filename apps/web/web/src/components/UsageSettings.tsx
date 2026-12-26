@@ -34,7 +34,10 @@ import {
   formatCurrencyAmount,
   formatMoney,
   formatUsageDateTime as formatDateTime,
+  formatRemainingPercent,
   formatUsagePercent as formatPercent,
+  isUnderOnePercent,
+  meterPercent,
   formatUsageWindowName,
 } from './usageWindowFormat';
 
@@ -128,7 +131,7 @@ function Meter({
         role: 'meter',
         'aria-valuemin': 0,
         'aria-valuemax': 100,
-        'aria-valuenow': Math.round(remaining * 100),
+        'aria-valuenow': meterPercent(remaining * 100),
         'aria-label': label,
       } as const)
     : ({ 'aria-hidden': true } as const);
@@ -146,19 +149,22 @@ function Meter({
 /** "12" large and "%" small, in the locale's own order and spacing. */
 function PercentValue({ value }: { value: number }) {
   const { locale } = useI18n();
+  const underOne = isUnderOnePercent(value);
+  const shown = underOne ? 1 : Math.round(value);
   let parts: Intl.NumberFormatPart[];
   try {
     parts = new Intl.NumberFormat(modernLocaleOf(locale), { style: 'percent', maximumFractionDigits: 0 }).formatToParts(
-      Math.round(value) / 100,
+      shown / 100,
     );
   } catch {
     parts = [
-      { type: 'integer', value: String(Math.round(value)) },
+      { type: 'integer', value: String(shown) },
       { type: 'percentSign', value: '%' },
     ];
   }
   return (
     <span className="nara-usage-value">
+      {underOne && '<'}
       {parts.map((part, index) =>
         part.type === 'percentSign' || part.type === 'literal' ? (
           <span key={index} className="nara-usage-value-unit">
@@ -193,7 +199,7 @@ function WindowRow({ window, nowMs }: { window: UsageWindow; nowMs: number }) {
   const level = usageLevel(remaining);
   const pace = evenPaceRemaining(window, nowMs);
   const name = formatUsageWindowName(window, t, locale);
-  const percent = formatPercent(remaining, locale);
+  const percent = formatRemainingPercent(remaining, locale);
   const spokenName = window.group ? `${window.group} · ${name}` : name;
   return (
     <div className={`nara-usage-line nara-usage-window ${level}`}>
@@ -328,7 +334,7 @@ function AccountRow({
           remaining === null
             ? [`${spokenName}: ${reason}`, ...(account.running > 0 ? [t('usage.running', { count: account.running })] : [])].join(', ')
             : [
-                t('usage.windowLeft', { window: spokenName, percent: formatPercent(remaining, locale) }),
+                t('usage.windowLeft', { window: spokenName, percent: formatRemainingPercent(remaining, locale) }),
                 ...(ago
                   ? [t('usage.lastSeen', { time: ago })]
                   : resetsAtMs !== null && resetsAtMs > nowMs
@@ -426,7 +432,7 @@ function PoolRows({
         aria-expanded={open}
         aria-label={`${pool.brand}: ${t('usage.verdict.count', { n: count })}, ${t('usage.windowLeft', {
           window: averageLabel,
-          percent: formatPercent(pool.average, locale),
+          percent: formatRemainingPercent(pool.average, locale),
         })}`}
         onClick={() => toggle(pool.id)}
       >

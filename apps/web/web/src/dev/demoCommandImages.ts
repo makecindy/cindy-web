@@ -2,7 +2,7 @@ import { withToolProcessMedia } from '@cindy/maker-shared/tool-process-media';
 import type { RawMessage } from '../types';
 import type { DemoThreadRecord } from './demoSeed';
 
-const SESSION_ID = 'sess-command-images';
+export const DEMO_COMMAND_IMAGES_SESSION_ID = 'sess-command-images';
 const MINUTE = 60_000;
 const CHART_URL = `cindy-media://blobs/${'5c'.repeat(32)}.png`;
 const TREND_URL = `cindy-media://blobs/${'5f'.repeat(32)}.png`;
@@ -62,8 +62,8 @@ export function buildDemoCommandImagesRecord(now: number, online: boolean): Demo
   const answer = (content: string) => row({ role: 'assistant', content, agentMeta: { turnCompleted: true } });
   return {
     thread: {
-      id: `runner-studio::${SESSION_ID}`,
-      sessionId: SESSION_ID,
+      id: `runner-studio::${DEMO_COMMAND_IMAGES_SESSION_ID}`,
+      sessionId: DEMO_COMMAND_IMAGES_SESSION_ID,
       executorId: 'runner-studio',
       executorName: 'MacBook Pro · Studio',
       executorOnline: online,
@@ -98,19 +98,19 @@ export function buildDemoCommandImagesRecord(now: number, online: boolean): Demo
       ...step(
         'Bash',
         { command: 'python scripts/plot_latency.py --days 7 --out out/latency.png' },
-        withToolProcessMedia('Saved out/latency.png', [{ kind: 'image', url: CHART_URL }]),
+        withToolProcessMedia('Saved out/latency.png', [{ kind: 'image', url: CHART_URL, source: 'command' }]),
       ),
       ...step(
         'Bash',
         { command: 'python scripts/plot_trend.py --out out/trend.png' },
-        withToolProcessMedia('Saved out/trend.png', [{ kind: 'image', url: TREND_URL }]),
+        withToolProcessMedia('Saved out/trend.png', [{ kind: 'image', url: TREND_URL, source: 'command' }]),
       ),
       answer('p95 dropped from 168 ms to 97 ms on Tuesday, when the new relay region went live, and has stayed there.'),
       row({ role: 'user', content: 'Now the same chart for error rate.' }),
       ...step(
         'Bash',
         { command: 'python scripts/plot_errors.py --days 7 --out out/errors.png' },
-        withToolProcessMedia('Saved out/errors.png', [{ kind: 'image', url: REMOVED_URL }]),
+        withToolProcessMedia('Saved out/errors.png', [{ kind: 'image', url: REMOVED_URL, source: 'command' }]),
       ),
       answer('Error rate stayed under 0.1% all week.'),
     ],

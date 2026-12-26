@@ -4,6 +4,7 @@
  * step on every read.
  */
 import type { PrStatusResult, SessionPrRef } from '@cindy/maker-shared';
+import { commandStepImages, latestWorkFoldImages } from '@cindy/maker-shared/tool-process-media';
 import { projectHistoryWorkLines } from '@cindy/maker-shared/message-window';
 import type { ThreadPrEntry } from '../prStatus';
 import { HISTORY_VIEW_VERSION, type HistoryViewPage, type HistoryWorkSummary } from '../historyView';
@@ -272,6 +273,11 @@ export function buildDemoHistoryView(
     if (!first?.id || !last?.id) return;
     const content = JSON.stringify(work);
     const base = `${first.id}:${last.id}:${work.length}:${content.length}`;
+    const images = latestWorkFoldImages(
+      work.flatMap((message) =>
+        message.role === 'tool_result' && typeof message.content === 'string' ? commandStepImages(message.content) : [],
+      ),
+    );
     const summary: HistoryWorkSummary = {
       key: `work:${first.id}`,
       firstMessageId: first.id,
@@ -281,6 +287,7 @@ export function buildDemoHistoryView(
       isStreaming,
       messageCount: work.length,
       toolCount: work.filter((message) => message.role === 'tool_use').length,
+      ...(images.length > 0 ? { images } : {}),
       revision: `${base}:s${messages.length}`,
       ...(isStreaming
         ? {

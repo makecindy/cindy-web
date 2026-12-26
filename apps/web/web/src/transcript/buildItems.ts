@@ -36,6 +36,7 @@ import {
 } from './liveTimeline';
 import {
   commandStepImages,
+  summaryImages,
   extractAssistantRenderedMediaUrls,
   extractToolResultMedia,
   isCodingOrShellTool,
@@ -443,8 +444,9 @@ function appendGroupMedia(group: PendingActivityGroup, media?: readonly Transcri
     const order = commandMediaOrder(group, item);
     if (group.mediaKeys.has(dedupeKey)) {
       const heldIndex = group.media.findIndex((entry) => entry.kind === item.kind && entry.url === item.url);
-      const heldOrder = heldIndex >= 0 ? commandMediaOrder(group, group.media[heldIndex]!) : -1;
-      if (order < 0 || heldOrder <= order) continue;
+      const held = group.media[heldIndex];
+      const heldOrder = held ? commandMediaOrder(group, held) : -1;
+      if (order < 0 || (heldOrder <= order && !held?.fromSummary)) continue;
       group.media.splice(heldIndex, 1);
     }
     group.mediaKeys.add(dedupeKey);
@@ -477,6 +479,7 @@ function handleHistoryWorkEvent(
     summary: ev.summary,
     ...(workPluginNames.size > 0 ? { pluginNames: workPluginNames } : {}),
   };
+  appendGroupMedia(group, summaryImages(ev.summary.images));
   if (Number.isFinite(ev.summary.startedAtMs)) {
     recordGroupTimestamp(group, ev.summary.startedAtMs, 'host');
   }
@@ -1191,6 +1194,11 @@ function recordReplyMediaForDetails(items: readonly TranscriptItem[]): boolean {
       if (urls.size === 0) continue;
       for (const activity of deferred) {
         activity.replyMediaUrls = [...new Set([...(activity.replyMediaUrls ?? []), ...urls])];
+        const media = activity.media?.filter((entry) => !entry.fromSummary || !urls.has(entry.url));
+        if (media?.length === activity.media?.length) continue;
+        item.carriesToolMedia = true;
+        if (media?.length) activity.media = media;
+        else delete activity.media;
       }
     }
   }
