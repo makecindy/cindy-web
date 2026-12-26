@@ -1621,6 +1621,16 @@ export class ThreadLiveStateStore {
         ) {
           entry.modelRetry = null;
         }
+        if (
+          ev.type === 'text' &&
+          !isBackgroundMakerEvent(ev) &&
+          isModelRetryRecoveryOutput(ev) &&
+          entry.sessionUsage?.compacting &&
+          streamingChanged(streamingBefore, entry.streaming)
+        ) {
+          entry.sessionUsage = { ...entry.sessionUsage, compacting: false };
+          this.markUsageField(threadId, 'compacting');
+        }
         entry.updatedAt = Date.now();
         this.bumpEventSeq(threadId);
         const out = cloneSnapshot(entry);

@@ -30,14 +30,18 @@ import { useMinuteClock } from '../useMinuteClock';
 import { Spinner } from './Spinner';
 import { useAnchoredMenu } from './useAnchoredMenu';
 
+const CENTS = new Intl.NumberFormat('en-US', {
+  useGrouping: false,
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 export function formatTurnCostMoney(money: UsageCostMoney): string {
   const symbol = money.currency === 'CNY' ? '¥' : '$';
   const amount = money.amount;
   if (!Number.isFinite(amount) || amount <= 0) return `${symbol}0.00`;
   if (amount < 0.01) return `<${symbol}0.01`;
-  if (amount < 1) return `${symbol}${amount.toFixed(2)}`;
-  if (amount < 10) return `${symbol}${amount.toFixed(2)}`;
-  return `${symbol}${amount.toFixed(2)}`;
+  return `${symbol}${CENTS.format(amount)}`;
 }
 
 export function formatRelativeMessageTime(

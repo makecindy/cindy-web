@@ -27,12 +27,13 @@ describe('LiveTokenRate', () => {
     vi.useRealTimers();
   });
 
-  const render = (generation: LiveGeneration | null, paused = false, active = true) => {
+  const render = (generation: LiveGeneration | null, paused = false, active = true, agentKind?: string) => {
     act(() => {
       root.render(
         <I18nProvider>
           <LiveTokenRate
             threadId="device-1::session-1"
+            agentKind={agentKind}
             generation={generation}
             paused={paused}
             active={active}
@@ -70,6 +71,13 @@ describe('LiveTokenRate', () => {
   it('shows nothing without usage data', () => {
     expect(render(null)).toBeNull();
     expect(render(applyLiveGenerationStatus(null, { status: 'Thinking' }))).toBeNull();
+  });
+
+  it('explains what the token count covers for Claude tasks only', () => {
+    for (const kind of ['claude-code', 'cc']) {
+      expect(render(measured(50), false, true, kind)?.title).toContain('Uncached input plus all output');
+    }
+    expect(render(measured(50), false, true, 'codex')?.title).not.toContain('Uncached');
   });
 
   it('shows only the token count until a rate is measured', () => {

@@ -1815,6 +1815,19 @@ describe('ThreadLiveStateStore host turn identity', () => {
     expect(afterStatus?.sessionUsage?.contextTokens).toBe(140_000);
     expect(afterStatus?.sessionUsage?.compacting).toBe(true);
 
+    const replying = new ThreadLiveStateStore();
+    replying.markThreadCompacting(threadId, true);
+    const afterChildText = replying.applyRemotePush('device-1', 'maker:event', {
+      sessionId: 'session-1',
+      event: { type: 'text', data: { text: 'Child.' }, agentMeta: { parentUuid: 'tool-1' } },
+    });
+    expect(afterChildText?.sessionUsage?.compacting).toBe(true);
+    const afterText = replying.applyRemotePush('device-1', 'maker:event', {
+      sessionId: 'session-1',
+      event: { type: 'text', data: { text: 'Done.', isFullText: true, isFinal: true } },
+    });
+    expect(afterText?.sessionUsage?.compacting).toBe(false);
+
     const afterCompact = store.applyRemotePush('device-1', 'maker:event', {
       sessionId: 'session-1',
       event: { type: 'compact_boundary', data: { postTokens: 32_000 } },

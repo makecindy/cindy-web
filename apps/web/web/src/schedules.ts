@@ -1191,6 +1191,28 @@ export function formatScheduleCadence(
   return names ? t('automations.cadence.inZone', { cadence: text, zone: names.zone }) : text;
 }
 
+function formatInterval(intervalMs: number, t: TranslateFn): string {
+  if (intervalMs % 86_400_000 === 0) {
+    const days = intervalMs / 86_400_000;
+    return days === 1
+      ? t('automations.cadence.everyDay')
+      : t('automations.cadence.everyDays', { n: days });
+  }
+  if (intervalMs % 3_600_000 === 0) {
+    const hours = intervalMs / 3_600_000;
+    return hours === 1
+      ? t('automations.cadence.hourly')
+      : t('automations.cadence.everyHours', { n: hours });
+  }
+  if (intervalMs % 60_000 === 0) {
+    const minutes = intervalMs / 60_000;
+    return minutes === 1
+      ? t('automations.cadence.everyMinute')
+      : t('automations.cadence.everyMinutes', { n: minutes });
+  }
+  return t('automations.cadence.everySeconds', { n: intervalMs / 1000 });
+}
+
 function formatCadence(
   schedule: CadenceSource,
   t: TranslateFn,
@@ -1208,37 +1230,7 @@ function formatCadence(
     return { text: t('automations.cadence.once'), dependsOnZone: false };
   }
   if (schedule.intervalMs != null && schedule.intervalMs > 0) {
-    const minutes = Math.round(schedule.intervalMs / 60_000);
-    if (minutes < 60) {
-      return {
-        text:
-          minutes <= 1
-            ? t('automations.cadence.everyMinute')
-            : t('automations.cadence.everyMinutes', { n: minutes }),
-        dependsOnZone: false,
-      };
-    }
-    if (minutes % 1440 === 0) {
-      const days = minutes / 1440;
-      return {
-        text:
-          days === 1
-            ? t('automations.cadence.everyDay')
-            : t('automations.cadence.everyDays', { n: days }),
-        dependsOnZone: false,
-      };
-    }
-    if (minutes % 60 === 0) {
-      const hours = minutes / 60;
-      return {
-        text:
-          hours === 1
-            ? t('automations.cadence.hourly')
-            : t('automations.cadence.everyHours', { n: hours }),
-        dependsOnZone: false,
-      };
-    }
-    return { text: t('automations.cadence.everyMinutes', { n: minutes }), dependsOnZone: false };
+    return { text: formatInterval(schedule.intervalMs, t), dependsOnZone: false };
   }
 
   const expr = schedule.cronExpr.trim();

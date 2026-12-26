@@ -1079,6 +1079,7 @@ export function ThreadComposerDock({
             <LiveTokenRate
               key={`live-rate:${activeThread.id}`}
               threadId={activeThread.id}
+              agentKind={activeThread.agentKind ?? undefined}
               generation={liveGeneration}
               telemetrySource={telemetrySource}
               paused={Boolean(recoveryProgress)}

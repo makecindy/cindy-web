@@ -174,6 +174,19 @@ describe('Rich FilePreviewPane and ToolMediaStrip previews', () => {
     });
   });
 
+  it('says to check Agent-Net when the file needs an encrypted connection', async () => {
+    vi.spyOn(api, 'fetchRemoteMedia').mockRejectedValue(new Error('AGENT_NET_ENCRYPTED_MEDIA_REQUIRED'));
+    await openFile('docs/notes.txt');
+    await waitFor(() => {
+      expect(container.querySelector('.nara-fp-empty-reason')?.textContent).toContain('Agent-Net');
+    });
+    vi.spyOn(api, 'fetchRemoteMedia').mockRejectedValue(new Error('boom'));
+    await openFile('docs/other.txt');
+    await waitFor(() => {
+      expect(container.querySelector('.nara-fp-empty-reason')?.textContent).toBe("Couldn't open this file");
+    });
+  });
+
   it('shows legacy .xls hint without fetching', async () => {
     const fetchMedia = vi.spyOn(api, 'fetchRemoteMedia');
     await openFile('data/legacy.xls');

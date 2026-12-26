@@ -145,7 +145,7 @@ type LoadState =
   | { phase: 'text'; text: string; bytes: Uint8Array; mimeType: string }
   | { phase: 'pdf'; blob: Blob; size: number; mimeType: string; fingerprint: string }
   | { phase: 'bytes'; bytes: Uint8Array; mimeType: string; fingerprint: string }
-  | { phase: 'unavailable'; reason: 'offline' | 'oversize' | 'binary' | 'legacy-xls' | 'failed' };
+  | { phase: 'unavailable'; reason: 'offline' | 'oversize' | 'binary' | 'legacy-xls' | 'agent-net' | 'failed' };
 
 export { FileGlyph };
 
@@ -536,6 +536,10 @@ function DocumentOutline({
 
 // ─── Download ────────────────────────────────────────────────────────────────
 
+function needsAgentNet(error: unknown): boolean {
+  return /\bAGENT_NET_(?:MEDIA_PEER_UNAVAILABLE|ENCRYPTED_MEDIA_(?:TARGET_)?REQUIRED)\b/.test(String(error));
+}
+
 type DownloadStatus = 'idle' | 'downloading' | 'done' | 'error';
 
 type LoadedDownloadSource =
@@ -813,7 +817,7 @@ export function FilePreviewPane({
           if (controller.signal.aborted) return;
           const oversize = error instanceof FilePreviewOversizeError;
           const keepsLoaded = quiet && !oversize && !(error instanceof FilePreviewGoneError);
-          if (!keepsLoaded) setLoad({ phase: 'unavailable', reason: oversize ? 'oversize' : 'failed' });
+          if (!keepsLoaded) setLoad({ phase: 'unavailable', reason: oversize ? 'oversize' : needsAgentNet(error) ? 'agent-net' : 'failed' });
           landed(keepsLoaded);
           if (forChange && keepsLoaded && !readingRef.current) staleRef.current = true;
           if (keepsLoaded) settleLineRequest();
@@ -1180,7 +1184,9 @@ export function FilePreviewPane({
             ? t('filePreview.legacyXlsHint')
             : shown.reason === 'binary'
               ? t('filePreview.notText')
-              : t('filePreview.loadFailed');
+              : shown.reason === 'agent-net'
+                ? t('filePreview.agentNetRequired')
+                : t('filePreview.loadFailed');
   const copyLabel = copied ? t('codeBlock.copied') : t('codeBlock.copy');
   const downloadLabel =
     download.status === 'downloading'
