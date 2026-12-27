@@ -70,6 +70,7 @@ function createNewThreadRefs(initial: NewThreadSnapshot) {
     workingDir: initial.workingDir,
     modelSelection: initial.modelSelection,
     prompt: initial.prompt,
+    lastSubmitAccepted: false,
     appliedSavedWorkdirKey: '',
     appliedPreferredWorkdir: false,
     activePreferredTarget: null as { executorId: string; workingDir: string } | null,

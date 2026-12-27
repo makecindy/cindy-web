@@ -669,7 +669,11 @@ export function NewThreadModal({
             />
           ) : undefined
         }
-        onSubmit={() => void handleSubmit()}
+        contextKey={`${attachmentScopeKey}\0${open ? 'open' : 'closed'}\0${promptVersion}\0${executorId}\0${workingDir}\0${effectivePermissionMode}\0${JSON.stringify(modelSelection)}\0${attachments.items.map((item) => item.localId).join('|')}`}
+        blurContextKey={`${attachmentScopeKey}\0${open ? 'open' : 'closed'}`}
+        isComposing={() => Boolean(refs.composerRef.current?.isComposing())}
+        shouldBlurEditableAfterPress={() => refs.lastSubmitAccepted && !refs.prompt.trim()}
+        onSubmit={handleSubmit}
       />
     </div>
   );

@@ -123,6 +123,7 @@ export interface MarkdownComposerHandle {
   replaceRun: (run: { from: number; query: string }, text: string) => boolean;
   replaceText: (markdown: string) => string | null;
   isCaretAtEdge: (direction: 'up' | 'down') => boolean;
+  isComposing: () => boolean;
 }
 
 export interface MarkdownComposerChangeMeta {
@@ -1117,6 +1118,14 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
             selection.empty &&
             selection.$from.sameParent(edge.$from) &&
             editor.view.endOfTextblock(direction)
+          );
+        },
+        isComposing() {
+          return (
+            imeComposingRef.current ||
+            compositionActiveRef.current ||
+            compositionSettlingRef.current ||
+            isViewStillComposing(editor)
           );
         },
       }),

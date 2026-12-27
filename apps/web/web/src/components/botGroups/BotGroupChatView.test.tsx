@@ -899,6 +899,175 @@ describe('BuddyStrip and BotGroupChatView', () => {
     expect(buttons()).toEqual(['nara-stop-circle']);
   });
 
+  it('sends a group message on the first touch tap without trailing synthetic click and blurs the textarea', async () => {
+    const scope = 'test-scope-touch-send';
+    const demo = createDemoBotGroups('default', () => undefined);
+    onTestFinished(() => demo.dispose());
+    vi.spyOn(api, 'retainBotGroupView').mockReturnValue(() => undefined);
+    vi.spyOn(api, 'subscribeEvents').mockReturnValue(() => undefined);
+    vi.spyOn(api, 'fetchRemoteMedia').mockRejectedValue(new Error('offline-test'));
+    vi.spyOn(api, 'remoteResourceGet').mockImplementation(async (deviceId, req) =>
+      demo.handleGet(deviceId, req),
+    );
+    const sentPayloads: Array<Record<string, unknown>> = [];
+    vi.spyOn(api, 'remoteResourceInvoke').mockImplementation(async (deviceId, req) => {
+      if (req.actionId === 'send') {
+        sentPayloads.push(req.input as Record<string, unknown>);
+      }
+      return demo.handleInvoke(deviceId, req);
+    });
+
+    try {
+      act(() => {
+        root.render(
+          <I18nProvider>
+            <BotGroupChatView
+              authenticated
+              accountScope={scope}
+              groupId={DEMO_HOUSEHOLD_GROUP_ID}
+              unifiedGroup={null}
+              buddies={[]}
+              runners={[makeRunner()]}
+              sendMode="enter"
+              isMobile
+            />
+          </I18nProvider>,
+        );
+      });
+      await flushUi(6);
+
+      const textarea = container.querySelector<HTMLTextAreaElement>('.nara-bg-textarea')!;
+      textarea.focus();
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          '群里第一次点发送',
+        );
+        textarea.setSelectionRange('群里第一次点发送'.length, '群里第一次点发送'.length);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await flushUi(2);
+
+      const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+      vi.spyOn(sendBtn, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        top: 0,
+        right: 34,
+        bottom: 34,
+        width: 34,
+        height: 34,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      const makeTouch = (type: 'touchstart' | 'touchend') => {
+        const point = { identifier: 1, clientX: 16, clientY: 16 };
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        const list = Object.assign([point], { item: (i: number) => (i === 0 ? point : null) });
+        const empty = Object.assign([], { item: () => null });
+        Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? list : empty });
+        Object.defineProperty(ev, 'changedTouches', { value: list });
+        return ev;
+      };
+
+      const endEv = makeTouch('touchend');
+      act(() => {
+        sendBtn.dispatchEvent(makeTouch('touchstart'));
+        sendBtn.dispatchEvent(endEv);
+      });
+      await flushUi(4);
+
+      expect(endEv.defaultPrevented).toBe(true);
+      expect(sentPayloads).toHaveLength(1);
+      expect(sentPayloads[0]?.text).toBe('群里第一次点发送');
+      expect(textarea.value).toBe('');
+      expect(document.activeElement).not.toBe(textarea);
+
+      // Trailing synthetic click must not send again.
+      act(() => {
+        sendBtn.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }),
+        );
+      });
+      await flushUi(2);
+      expect(sentPayloads).toHaveLength(1);
+
+      // Active IME composition with delayed commit after blur: must wait for compositionend
+      // and send the committed Chinese text rather than intermediate pinyin.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'nihao',
+        );
+        textarea.setSelectionRange(5, 5);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      textarea.addEventListener(
+        'blur',
+        () => {
+          setTimeout(() => {
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+              textarea,
+              '你好',
+            );
+            textarea.setSelectionRange(2, 2);
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+            textarea.dispatchEvent(
+              new CompositionEvent('compositionend', { bubbles: true, data: '你好' }),
+            );
+          }, 12);
+        },
+        { once: true },
+      );
+
+      act(() => {
+        sendBtn.dispatchEvent(makeTouch('touchstart'));
+        sendBtn.dispatchEvent(makeTouch('touchend'));
+      });
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      expect(sentPayloads).toHaveLength(1);
+
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(2);
+      expect(sentPayloads[1]?.text).toBe('你好');
+
+      // Omitted compositionend recovers cleanly on subsequent confirmed non-composing input.
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          '恢复发送',
+        );
+        textarea.setSelectionRange(4, 4);
+        const nonCompInput = new Event('input', { bubbles: true });
+        Object.defineProperty(nonCompInput, 'isComposing', { value: false });
+        Object.defineProperty(nonCompInput, 'inputType', { value: 'insertText' });
+        textarea.dispatchEvent(nonCompInput);
+      });
+      await flushUi(2);
+      act(() => {
+        sendBtn.dispatchEvent(makeTouch('touchstart'));
+        sendBtn.dispatchEvent(makeTouch('touchend'));
+      });
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(3);
+      expect(sentPayloads[2]?.text).toBe('恢复发送');
+    } finally {
+      vi.useRealTimers();
+      act(() => invalidateAccountStores(scope));
+    }
+  });
+
   it('omits manual refresh button on initial load error and renders interactive file links', async () => {
     vi.spyOn(api, 'retainBotGroupView').mockReturnValue(() => undefined);
     vi.spyOn(api, 'subscribeEvents').mockReturnValue(() => undefined);

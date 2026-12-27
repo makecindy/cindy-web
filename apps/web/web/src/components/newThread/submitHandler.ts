@@ -107,6 +107,7 @@ export function createNewThreadSubmitHandler({
       refs.lastPersistedAttachmentsSig = '';
     }
     setHasExplicitDraftPermission(false);
+    refs.lastSubmitAccepted = true;
     refs.prompt = '';
     setPrompt('');
     refs.composerRef.current?.clear();
@@ -131,6 +132,7 @@ export function createNewThreadSubmitHandler({
   };
 
   return async () => {
+    refs.lastSubmitAccepted = false;
     if (!executorId || submitting || loadingRoster) return;
     if (attachments.revalidateExpiredAttachments(isRetainedAttachmentExpired)) {
       return;

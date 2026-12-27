@@ -55,6 +55,7 @@ import type {
   UnifiedThread,
 } from '../../types';
 import { useActionSlotGuard } from '../../useActionSlotGuard';
+import { useTouchSafePress } from '../../useTouchSafePress';
 import type { UseAtMentionsResult } from '../../useAtMentions';
 import type { useSlashCommands } from '../../useSlashCommands';
 import { AutoContinueWaitText, type useAutoContinueWait } from '../AutoContinueWaitLabel';
@@ -445,6 +446,29 @@ export function ThreadComposerDock({
   } = modelQueue;
   const { locale, t, tp } = useI18n();
   const acceptsPress = useActionSlotGuard();
+  const sendContextKey = `${activeThread.id}\0${draftVersion}\0${session.plan.enabled ? 'plan' : 'normal'}\0${attachments.items.map((item) => item.localId).join('|')}`;
+  const sendPress = useTouchSafePress(
+    () => {
+      if (acceptsPress('send')) return onSubmit();
+    },
+    {
+      disabled: actionButton.kind !== 'send' || actionButton.disabled,
+      contextKey: sendContextKey,
+      blurContextKey: activeThread.id,
+      isComposing: () => Boolean(composerRef.current?.isComposing()),
+      shouldBlurEditableAfterPress: () => !draftRef.current.trim(),
+    },
+  );
+  const stopPress = useTouchSafePress(
+    () => {
+      if (acceptsPress('stop')) return onAbort();
+    },
+    {
+      disabled: actionButton.kind !== 'stop' || actionButton.disabled,
+      contextKey: activeThread.id,
+      shouldBlurEditableAfterPress: () => true,
+    },
+  );
   const useModEnterShortcut = !plainEnterSends || isTouchOnly;
   const activeSendShortcut = useModEnterShortcut ? sendShortcut : 'Enter';
   const activeSendAriaShortcut = useModEnterShortcut
@@ -1116,9 +1140,7 @@ export function ThreadComposerDock({
                 <button
                   type="button"
                   className="nara-stop-circle"
-                  onClick={() => {
-                    if (acceptsPress('stop')) void onAbort();
-                  }}
+                  {...stopPress}
                   disabled={actionButton.disabled}
                   title={actionButton.loading ? t('thread.stoppingTitle') : t('thread.stopTitle')}
                   aria-label={t('thread.stop')}
@@ -1134,9 +1156,7 @@ export function ThreadComposerDock({
                   <button
                     type="button"
                     className="nara-send-circle"
-                    onClick={() => {
-                      if (acceptsPress('send')) void onSubmit();
-                    }}
+                    {...sendPress}
                     disabled={actionButton.disabled}
                     aria-label={
                       actionButton.mode === 'enqueue' ? t('thread.queueSend') : t('thread.send')
