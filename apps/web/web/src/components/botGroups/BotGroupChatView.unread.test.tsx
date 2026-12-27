@@ -1069,4 +1069,169 @@ describe('opening a group with unread messages', () => {
     expect(scroller().scrollTop).toBe(maxTop());
     expect(jumpPill()).toBeNull();
   });
+
+  it('does not swallow subsequent <0.5px scroll events after no-op scrollToBottom or rAF-expired programmatic scroll', async () => {
+    served.g1 = unreadGroup({
+      messages: range(1, 20),
+      readSequence: '10',
+      serverUnread: { count: 10, mentioned: false },
+    });
+    extraTail = 300;
+    render();
+    await settle();
+    resize();
+
+    // Detach near end, shrink tail so browser clamps scrollTop to new maxTop (and fires its clamp
+    // scroll event, keeping pill visible), then click jump-to-latest so scrollToBottom runs with
+    // `!moved` at the already-clamped bottom.
+    scrollBy(maxTop() - 80);
+    await settle(50);
+    extraTail = 0;
+    act(() => {
+      scroller().dispatchEvent(new Event('scroll'));
+    });
+    resize();
+    await settle(50);
+    expect(jumpPill()).not.toBeNull();
+
+    const clampedBottom = maxTop();
+    await act(async () => {
+      jumpPill()!.click();
+    });
+    expect(jumpPill()).toBeNull();
+
+    // Immediately (same frame, before any rAF!) simulate 5px of new tail space and three 0.4px
+    // upward trackpad ticks (total 1.2px > 1px, distanceFromBottom > 4px).
+    // If no-op scrollToBottom had spuriously armed programmaticTargetTopRef, the first -0.4px tick
+    // would be swallowed, leaving upwardTravelPx at 0.8px and failing to detach.
+    extraTail = 5;
+    const scrollEl = scroller();
+    const topGetter = vi.spyOn(scrollEl, 'scrollTop', 'get');
+    try {
+      for (const nextTop of [clampedBottom - 0.4, clampedBottom - 0.8, clampedBottom - 1.2]) {
+        topGetter.mockReturnValue(nextTop);
+        act(() => {
+          scrollEl.dispatchEvent(new Event('scroll'));
+        });
+      }
+      expect(jumpPill()).not.toBeNull();
+    } finally {
+      topGetter.mockRestore();
+    }
+
+    // Also verify rAF expiration when a real programmatic scroll (placeAtUnread) emits no scroll event:
+    // suppress scroll dispatch while opening g2, then advance one frame so the rAF guard expires.
+    extraTail = 0;
+    served.g2 = unreadGroup({
+      id: 'g2',
+      messages: range(1, 20),
+      readSequence: '18',
+      serverUnread: { count: 2, mentioned: false },
+    });
+    const origDispatch = EventTarget.prototype.dispatchEvent;
+    let suppressScrollEvents = true;
+    const dispatchSpy = vi
+      .spyOn(EventTarget.prototype, 'dispatchEvent')
+      .mockImplementation(function (this: EventTarget, event: Event) {
+        if (suppressScrollEvents && event.type === 'scroll') return true;
+        return origDispatch.call(this, event);
+      });
+    try {
+      render('g2');
+      await settle();
+      suppressScrollEvents = false;
+      // placeAtUnread moved scrollTop while scroll events were suppressed, and settle() ran rAF so
+      // the programmatic guard expired. Three 0.4px upward ticks must detach without losing tick 1.
+      const landedTop = scroller().scrollTop;
+      extraTail = Math.max(5, landedTop + VIEW + 5 - contentHeight());
+      const g2Scroll = scroller();
+      const g2TopGetter = vi.spyOn(g2Scroll, 'scrollTop', 'get');
+      try {
+        for (const nextTop of [landedTop - 0.4, landedTop - 0.8, landedTop - 1.2]) {
+          g2TopGetter.mockReturnValue(nextTop);
+          act(() => {
+            g2Scroll.dispatchEvent(new Event('scroll'));
+          });
+        }
+        expect(jumpPill()).not.toBeNull();
+      } finally {
+        g2TopGetter.mockRestore();
+      }
+    } finally {
+      dispatchSpy.mockRestore();
+    }
+  });
+
+  it('keeps marking visible incoming messages read after opening and closing a small disclosure in a non-overflowing group', async () => {
+    served.g1 = unreadGroup({
+      messages: range(1, 2),
+      readSequence: '2',
+      serverUnread: { count: 0, mentioned: false },
+    });
+    render();
+    await settle();
+    resize();
+    expect(maxTop()).toBe(0);
+
+    // Open and close a small disclosure inside message 2 while content stays non-overflowing.
+    const row2 = container.querySelector<HTMLElement>('[data-bot-group-msg-id="m2"]')!;
+    const toggleBtn = document.createElement('button');
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    toggleBtn.onclick = () => {
+      toggleBtn.setAttribute(
+        'aria-expanded',
+        toggleBtn.getAttribute('aria-expanded') === 'true' ? 'false' : 'true',
+      );
+    };
+    row2.appendChild(toggleBtn);
+    try {
+      act(() => {
+        toggleBtn.click();
+      });
+      extraTail = 40;
+      resize();
+      expect(maxTop()).toBe(0);
+
+      act(() => {
+        toggleBtn.click();
+      });
+      extraTail = 0;
+      resize();
+      expect(maxTop()).toBe(0);
+
+      // A third fully visible message arrives -> must be marked read immediately.
+      reads = [];
+      served.g1 = unreadGroup({
+        messages: range(1, 3),
+        readSequence: '2',
+        serverUnread: { count: 1, mentioned: false },
+      });
+      await refresh();
+      resize();
+      await settle();
+      expect(reads).toEqual([{ messageId: 'm3' }]);
+
+      // Even if a small non-overflowing disclosure is left open, a fourth fully visible message
+      // must still be marked read.
+      act(() => {
+        toggleBtn.click();
+      });
+      extraTail = 40;
+      resize();
+      expect(maxTop()).toBe(0);
+
+      reads = [];
+      served.g1 = unreadGroup({
+        messages: range(1, 4),
+        readSequence: '3',
+        serverUnread: { count: 1, mentioned: false },
+      });
+      await refresh();
+      resize();
+      await settle();
+      expect(reads).toEqual([{ messageId: 'm4' }]);
+    } finally {
+      toggleBtn.remove();
+    }
+  });
 });

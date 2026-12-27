@@ -1,5 +1,7 @@
 import {
   useMemo,
+  useState,
+  useSyncExternalStore,
   type Dispatch,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
@@ -40,7 +42,11 @@ import type { PendingSend } from '../../pendingSends';
 import type { PendingThreadCreation } from '../../pendingThreadCreation';
 import type { resolveQueuePauseState } from '../../queuePauseState';
 import { formatNaraUrl } from '../../router';
-import type { ComposerSendMode } from '../../shortcuts';
+import {
+  detectIsMac,
+  formatShortcutForAria,
+  type ComposerSendMode,
+} from '../../shortcuts';
 import type { resolveTaskMoveFence } from '../../taskMove';
 import type {
   PendingInteractionEntry,
@@ -65,6 +71,7 @@ import { CollapsedInteractionBar, InteractionCard } from '../InteractionCard';
 import { LiveTokenRate } from '../LiveTokenRate';
 import {
   MarkdownComposer,
+  useVirtualKeyboardActive,
   type MarkdownComposerChangeMeta,
   type MarkdownComposerCompositionEnd,
   type MarkdownComposerHandle,
@@ -101,7 +108,6 @@ export interface ThreadComposerDockProps {
   inTurn: boolean;
   isStreaming: boolean;
   awaitingTurnStart: boolean;
-  composerHasInput: boolean;
   isDragOver: boolean;
   chatSurfaceVisible: boolean;
   fileTabContext: MarkdownMediaContext;
@@ -114,7 +120,6 @@ export interface ThreadComposerDockProps {
   activeInteractionCollapsed: boolean;
   hideComposerForInteraction: boolean;
   hasComposerAuxStrip: boolean;
-  composerHasHiddenDraft: boolean;
   setActiveInteractionId: Dispatch<SetStateAction<string | null>>;
   setInteractionsCollapsed: Dispatch<SetStateAction<boolean>>;
   onResolveInteraction: (requestId: string, decision: unknown) => Promise<void>;
@@ -171,14 +176,13 @@ export interface ThreadComposerDockProps {
   onDraftCompositionStart?: () => void;
   onDraftCompositionEnd?: (result: MarkdownComposerCompositionEnd) => boolean | void;
   sendMode: ComposerSendMode;
-  onPlainEnterSendChange: (plainEnter: boolean) => void;
+  sendShortcut: string;
   modelSwitchIntent: ThreadModelSwitchIntent | null;
   liveGeneration?: LiveGeneration | null;
   telemetrySource?: ThreadLiveTelemetrySource | null;
   recoveryProgress: ModelRetryProgress | null;
-  actionButton: ComposerActionButtonState;
+  resolveActionButton: (hasText: boolean) => ComposerActionButtonState;
   sendTooltipId: string;
-  sendTooltip: { label: string; shortcut: string | null; ariaShortcut: string | null };
   onSubmit: () => Promise<void>;
   onComposerKeyDown: (event: KeyboardEvent) => boolean;
   session: SessionControls;
@@ -308,7 +312,6 @@ export function ThreadComposerDock({
   inTurn,
   isStreaming,
   awaitingTurnStart,
-  composerHasInput,
   isDragOver,
   chatSurfaceVisible,
   fileTabContext,
@@ -321,7 +324,6 @@ export function ThreadComposerDock({
   activeInteractionCollapsed,
   hideComposerForInteraction,
   hasComposerAuxStrip,
-  composerHasHiddenDraft,
   setActiveInteractionId,
   setInteractionsCollapsed,
   onResolveInteraction,
@@ -367,14 +369,13 @@ export function ThreadComposerDock({
   onDraftCompositionStart,
   onDraftCompositionEnd,
   sendMode,
-  onPlainEnterSendChange,
+  sendShortcut,
   modelSwitchIntent,
   liveGeneration = null,
   telemetrySource = null,
   recoveryProgress,
-  actionButton,
+  resolveActionButton,
   sendTooltipId,
-  sendTooltip,
   onSubmit,
   onComposerKeyDown,
   session,
@@ -387,13 +388,27 @@ export function ThreadComposerDock({
   modelQueue,
 }: ThreadComposerDockProps) {
   const {
-    draft,
-    draftVersion,
+    draftRef,
+    subscribeDraft,
+    getDraftSnapshot,
     stashedDrafts,
     hasAnyStashedDrafts,
     handleRestoreStashedDraft: onRestoreStashedDraft,
     handleDiscardStashedDraft: onDiscardStashedDraft,
   } = draftBridge;
+  const draftState = useSyncExternalStore(subscribeDraft, getDraftSnapshot);
+  const [plainEnterSends, setPlainEnterSends] = useState(() => sendMode !== 'mod-enter');
+  const isTouchOnly = useVirtualKeyboardActive();
+  const hasDraftText = draftState.hasText;
+  const draftVersion = draftState.version;
+  const composerHasInput = hasDraftText || attachments.items.length > 0;
+  const actionButton = resolveActionButton(hasDraftText);
+  const composerHasHiddenDraft =
+    hideComposerForInteraction &&
+    (withdrawingEditClientId !== null ||
+      attachments.items.length > 0 ||
+      hasDraftText ||
+      hasAnyStashedDrafts);
   const {
     removingClientId,
     steeringClientId,
@@ -430,6 +445,25 @@ export function ThreadComposerDock({
   } = modelQueue;
   const { locale, t, tp } = useI18n();
   const acceptsPress = useActionSlotGuard();
+  const useModEnterShortcut = !plainEnterSends || isTouchOnly;
+  const activeSendShortcut = useModEnterShortcut ? sendShortcut : 'Enter';
+  const activeSendAriaShortcut = useModEnterShortcut
+    ? formatShortcutForAria('Mod+Enter', detectIsMac())
+    : 'Enter';
+  const sendTooltip: { label: string; shortcut: string | null; ariaShortcut: string | null } =
+    !attachments.sendable
+      ? { label: t('composer.attachFailedSend'), shortcut: null, ariaShortcut: null }
+      : actionButton.mode === 'enqueue'
+        ? {
+            label: t('thread.queueSend'),
+            shortcut: activeSendShortcut,
+            ariaShortcut: activeSendAriaShortcut,
+          }
+        : {
+            label: t('thread.send'),
+            shortcut: activeSendShortcut,
+            ariaShortcut: activeSendAriaShortcut,
+          };
 
   const hasSelectableModel = modelCatalog.allItems.some((item) => !item.offline);
   const canOpenModelPicker =
@@ -905,7 +939,7 @@ export function ThreadComposerDock({
           data-composer-busy={
             withdrawingEditClientId !== null ||
             attachments.items.length > 0 ||
-            draft.trim().length > 0 ||
+            hasDraftText ||
             hasAnyStashedDrafts
               ? 'true'
               : undefined
@@ -964,7 +998,7 @@ export function ThreadComposerDock({
               className="nara-composer-textarea"
               placeholder={composerPlaceholder}
               ariaLabel={composerPlaceholder}
-              value={draft}
+              value={draftRef.current}
               valueVersion={draftVersion}
               disabled={!canCompose}
               sendMode={sendMode}
@@ -981,7 +1015,7 @@ export function ThreadComposerDock({
               onChange={onDraftChange}
               onCompositionStart={onDraftCompositionStart}
               onCompositionEnd={onDraftCompositionEnd}
-              onPlainEnterSendChange={onPlainEnterSendChange}
+              onPlainEnterSendChange={setPlainEnterSends}
               onPasteFiles={(files) => {
                 invalidatePendingSend();
                 attachments.addFiles(files);

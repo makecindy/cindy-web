@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { threadDraftSync } from '../../draftSync';
 import {
   awaitsComputerCopy,
@@ -119,17 +119,7 @@ export function useThreadOutbox({
   return { failedRows, pendingSends };
 }
 
-export function useThreadOutboxActions({
-  outboxScope,
-  accountScope,
-  activeThread,
-  activeThreadIdRef,
-  draftBridge,
-  queueEditor,
-  attachments,
-  editsWholeTask,
-  onEditTask,
-}: {
+export function useThreadOutboxActions(params: {
   outboxScope: string;
   accountScope: string;
   activeThread: UnifiedThread;
@@ -140,50 +130,79 @@ export function useThreadOutboxActions({
   editsWholeTask: boolean;
   onEditTask?: () => void;
 }): OutboxActions {
-  const threadId = activeThread.id;
-  return {
-    resend: (entry) => {
-      requeueOutboxEntry(
-        outboxScope,
-        threadId,
-        entry.clientId,
-        entry.hostKept ? { freshId: randomUuid() } : {},
-      );
-      kickOutbox(outboxScope, threadId);
-    },
-    edit: async (entry) => {
-      if (editsWholeTask && onEditTask) {
-        onEditTask();
-        return;
-      }
-      if (!queueEditor.composerReadyForEdit()) return;
-      const files = outboxFiles(entry);
-      const local = entry.attachments.some(isLocalAttachment)
-        ? await readFilesToRestore(outboxScope, threadId, entry)
-        : [];
-      if (!local || activeThreadIdRef.current !== threadId || !queueEditor.composerReadyForEdit()) return;
-      if (!attachments.hasRoomFor(files.length + local.length)) return;
-      const taken = withdrawOutboxEntry(outboxScope, threadId, entry.clientId);
-      if (!taken) return;
-      const reused = taken.uncertain || taken.hostKept;
-      const uploaded = files.map((file) => file.uploaded);
-      if (reused) attachments.beginSubmission(uploaded);
-      draftBridge.applyWithdrawnPromptToDraft({
-        threadId,
-        executorId: activeThread.executorId,
-        scope: accountScope,
-        text: taken.text,
-        attachments: files,
-      });
-      if (reused) attachments.reuploadProtectedItems();
-      if (local.length > 0) attachments.addFiles(local.flatMap(({ file }) => file ?? []));
-      dropOutboxFiles(outboxScope, local);
-    },
-    discard: (entry) => {
-      const inFlightElsewhere = entry.attachments.some((attachment) =>
-        threadDraftSync.isAttachmentInFlight(attachment.path),
-      );
-      withdrawOutboxEntry(outboxScope, threadId, entry.clientId, { discard: !inFlightElsewhere });
-    },
-  };
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+
+  return useMemo<OutboxActions>(
+    () => ({
+      resend: (entry) => {
+        const { outboxScope, activeThread } = paramsRef.current;
+        requeueOutboxEntry(
+          outboxScope,
+          activeThread.id,
+          entry.clientId,
+          entry.hostKept ? { freshId: randomUuid() } : {},
+        );
+        kickOutbox(outboxScope, activeThread.id);
+      },
+      edit: async (entry) => {
+        const {
+          outboxScope,
+          accountScope,
+          activeThread,
+          activeThreadIdRef,
+          draftBridge,
+          queueEditor,
+          attachments,
+          editsWholeTask,
+          onEditTask,
+        } = paramsRef.current;
+        const threadId = activeThread.id;
+        if (editsWholeTask && onEditTask) {
+          onEditTask();
+          return;
+        }
+        if (!queueEditor.composerReadyForEdit()) return;
+        const files = outboxFiles(entry);
+        const local = entry.attachments.some(isLocalAttachment)
+          ? await readFilesToRestore(outboxScope, threadId, entry)
+          : [];
+        if (
+          !local ||
+          activeThreadIdRef.current !== threadId ||
+          !paramsRef.current.queueEditor.composerReadyForEdit()
+        ) {
+          return;
+        }
+        if (!paramsRef.current.attachments.hasRoomFor(files.length + local.length)) return;
+        const taken = withdrawOutboxEntry(outboxScope, threadId, entry.clientId);
+        if (!taken) return;
+        const reused = taken.uncertain || taken.hostKept;
+        const uploaded = files.map((file) => file.uploaded);
+        if (reused) paramsRef.current.attachments.beginSubmission(uploaded);
+        draftBridge.applyWithdrawnPromptToDraft({
+          threadId,
+          executorId: activeThread.executorId,
+          scope: accountScope,
+          text: taken.text,
+          attachments: files,
+        });
+        if (reused) paramsRef.current.attachments.reuploadProtectedItems();
+        if (local.length > 0) {
+          paramsRef.current.attachments.addFiles(local.flatMap(({ file }) => file ?? []));
+        }
+        dropOutboxFiles(outboxScope, local);
+      },
+      discard: (entry) => {
+        const { outboxScope, activeThread } = paramsRef.current;
+        const inFlightElsewhere = entry.attachments.some((attachment) =>
+          threadDraftSync.isAttachmentInFlight(attachment.path),
+        );
+        withdrawOutboxEntry(outboxScope, activeThread.id, entry.clientId, {
+          discard: !inFlightElsewhere,
+        });
+      },
+    }),
+    [],
+  );
 }

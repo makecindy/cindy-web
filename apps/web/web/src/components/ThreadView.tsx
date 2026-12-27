@@ -45,7 +45,6 @@ import {
   DEFAULT_COMPOSER_SEND_MODE,
   detectIsMac,
   formatShortcutForDisplay,
-  formatShortcutForAria,
 } from '../shortcuts';
 import type { StartedTask } from '../startedTaskReceipt';
 import { placeStartedTasks } from '../startedTasks';
@@ -95,7 +94,7 @@ import {
   type LightboxImageTarget,
 } from './ComposerAttachments';
 import { keepPlanChoice, useOutbox, type OutboxEntry } from '../outbox';
-import { useVirtualKeyboardActive, type MarkdownComposerHandle } from './MarkdownComposer';
+import type { MarkdownComposerHandle } from './MarkdownComposer';
 import type { MarkdownMediaContext } from './MarkdownProse';
 import { McpAppCard } from './McpAppCard';
 import { NaraHashLinkProvider, NaraLinkNavigationProvider } from './NaraLink';
@@ -470,8 +469,6 @@ export function ThreadView({
   const setRightSidebarOpen = rightSidebar ? rightSidebar.setOpen : setLocalRightOpen;
   const rightSidebarWidth = rightSidebar ? rightSidebar.width : localRightWidth;
   const rightSidebarResizing = rightSidebar ? rightSidebar.resizing : false;
-  const [plainEnterSends, setPlainEnterSends] = useState(() => sendMode !== 'mod-enter');
-  const isTouchOnly = useVirtualKeyboardActive();
 
   const workScope = makeThreadKey(activeThread.executorId, activeThread.sessionId ?? '');
   const forgottenWorkRevRef = useRef(workDetailsInvalidationRev);
@@ -855,7 +852,6 @@ export function ThreadView({
     inputProjection,
   });
   const useQueueDropdownMenu = isMobile || isCoarsePointer;
-  const composerHasInput = Boolean(draftBridge.draft.trim()) || attachments.items.length > 0;
 
   const handleComposerPointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     const box = composerBoxRef.current;
@@ -865,18 +861,35 @@ export function ThreadView({
     box.style.setProperty('--nara-dock-y', `${Math.round(e.clientY - rect.top)}px`);
   }, []);
 
-  const actionButton = resolveComposerActionButton({
-    canCompose,
-    canAbort: activeThread.executorOnline && !taskMoveFence && !isPluginPage,
-    aborting,
-    awaitingTurnStart,
-    isStreaming,
-    hasText: Boolean(draftBridge.draft.trim()),
-    attachmentCount: attachments.items.length,
-    attachmentsSendable: attachments.sendable,
-  });
+  const resolveActionButtonForText = useCallback(
+    (hasText: boolean) =>
+      resolveComposerActionButton({
+        canCompose,
+        canAbort: activeThread.executorOnline && !taskMoveFence && !isPluginPage,
+        aborting,
+        awaitingTurnStart,
+        isStreaming,
+        hasText,
+        attachmentCount: attachments.items.length,
+        attachmentsSendable: attachments.sendable,
+      }),
+    [
+      canCompose,
+      activeThread.executorOnline,
+      taskMoveFence,
+      isPluginPage,
+      aborting,
+      awaitingTurnStart,
+      isStreaming,
+      attachments.items.length,
+      attachments.sendable,
+    ],
+  );
+  const getCurrentActionButton = useCallback(
+    () => resolveActionButtonForText(Boolean(draftBridge.draftRef.current.trim())),
+    [draftBridge.draftRef, resolveActionButtonForText],
+  );
 
-  const useModEnterShortcut = !plainEnterSends || isTouchOnly;
   const findCombo = shortcutBindings?.findInThread;
   const headerShortcuts = useMemo(
     () => ({
@@ -885,24 +898,6 @@ export function ThreadView({
     }),
     [shortcuts, findCombo],
   );
-  const activeSendShortcut = useModEnterShortcut ? shortcuts.sendMessage : 'Enter';
-  const activeSendAriaShortcut = useModEnterShortcut
-    ? formatShortcutForAria('Mod+Enter', detectIsMac())
-    : 'Enter';
-  const sendTooltip: { label: string; shortcut: string | null; ariaShortcut: string | null } =
-    !attachments.sendable
-      ? { label: t('composer.attachFailedSend'), shortcut: null, ariaShortcut: null }
-      : actionButton.mode === 'enqueue'
-            ? {
-                label: t('thread.queueSend'),
-                shortcut: activeSendShortcut,
-                ariaShortcut: activeSendAriaShortcut,
-              }
-            : {
-                label: t('thread.send'),
-                shortcut: activeSendShortcut,
-                ariaShortcut: activeSendAriaShortcut,
-              };
 
   const outbox = useThreadOutboxActions({
     outboxScope,
@@ -927,7 +922,7 @@ export function ThreadView({
     scroll,
     modelQueue,
     draftBridge,
-    actionButton,
+    getActionButton: getCurrentActionButton,
     attachments,
     pendingSend,
     plan: session.plan,
@@ -948,20 +943,24 @@ export function ThreadView({
   });
   const { handleSubmit, handleAbort } = submit;
 
-  const canSendNow = actionButton.kind === 'send' && !actionButton.disabled;
   const submitDraft = async () => {
-    const written = draftBridge.draft;
+    const written = draftBridge.draftRef.current;
+    const currentActionButton = resolveActionButtonForText(Boolean(written.trim()));
+    const canSendNow = currentActionButton.kind === 'send' && !currentActionButton.disabled;
     const action = canSendNow ? parseSessionAction(written) : null;
     if (action && !acceptsInput) {
       setSendError(t('thread.error.notConnected'));
       return;
     }
-    if (action && (await slash.ownsCommand(action.name))) {
+    if (action) {
+      const owned = await slash.ownsCommand(action.name);
       if (draftBridge.draftRef.current !== written || activeThreadIdRef.current !== activeThread.id) {
         return;
       }
-      if (session.actions.run(action)) composerRef.current?.replaceText('');
-      return;
+      if (owned) {
+        if (session.actions.run(action)) composerRef.current?.replaceText('');
+        return;
+      }
     }
     handleSubmit();
   };
@@ -1739,12 +1738,6 @@ export function ThreadView({
       sendError ||
       attachments.notice,
   );
-  const composerHasHiddenDraft =
-    hideComposerForInteraction &&
-    (withdrawingEditClientId !== null ||
-      attachments.items.length > 0 ||
-      draftBridge.draft.trim().length > 0 ||
-      draftBridge.hasAnyStashedDrafts);
 
   const filePreviewMediaContext = useMemo(
     () => ({
@@ -1970,6 +1963,84 @@ export function ThreadView({
       }
     },
     [handleOpenFile, isMobile, setRightSidebarOpen],
+  );
+
+  const transcriptModelQueue = useMemo(
+    () => ({
+      switchingModel: modelQueue.switchingModel,
+      switchingPermission: modelQueue.switchingPermission,
+      threadRunnerMeta: modelQueue.threadRunnerMeta,
+    }),
+    [modelQueue.switchingModel, modelQueue.switchingPermission, modelQueue.threadRunnerMeta],
+  );
+  const transcriptQueueEditor = useMemo(
+    () => ({
+      unsentActions: queueEditor.unsentActions,
+      handleMutateUnsent: queueEditor.handleMutateUnsent,
+      handleEditUnsent: queueEditor.handleEditUnsent,
+    }),
+    [queueEditor.unsentActions, queueEditor.handleMutateUnsent, queueEditor.handleEditUnsent],
+  );
+  const transcriptHelpers = useMemo(
+    () => ({
+      transcriptActionMeta: helpers.transcriptActionMeta,
+      handleForkAtMessage: helpers.handleForkAtMessage,
+      handleDeleteAtMessage: helpers.handleDeleteAtMessage,
+      handleMessageLinkCopied: helpers.handleMessageLinkCopied,
+      handleOpenFile: helpers.handleOpenFile,
+      handleOpenSettingsLink: helpers.handleOpenSettingsLink,
+      handleOpenSender: helpers.handleOpenSender,
+      answerHost: helpers.answerHost,
+      routeDeviceName: helpers.routeDeviceName,
+    }),
+    [
+      helpers.transcriptActionMeta,
+      helpers.handleForkAtMessage,
+      helpers.handleDeleteAtMessage,
+      helpers.handleMessageLinkCopied,
+      helpers.handleOpenFile,
+      helpers.handleOpenSettingsLink,
+      helpers.handleOpenSender,
+      helpers.answerHost,
+      helpers.routeDeviceName,
+    ],
+  );
+  const handleNavLoadOlder = useCallback(() => {
+    void onLoadOlder?.({
+      beforeApply: () => scroll.captureScrollAnchor(activeThread.id, 'prepend'),
+    });
+  }, [activeThread.id, onLoadOlder, scroll.captureScrollAnchor]);
+  const transcriptOverlay = useMemo(
+    () => (
+      <ThreadNavLayer
+        threadId={activeThread.id}
+        items={transcriptItems}
+        messages={messages}
+        scrollRef={scroll.scrollRef}
+        nearBottomRef={scroll.nearBottomRef}
+        active={chatSurfaceVisible}
+        online={activeThread.executorOnline}
+        hasMoreOlder={hasMoreOlder}
+        loadingOlder={loadingOlder}
+        shortcutBindings={shortcutBindings}
+        onLoadOlder={handleNavLoadOlder}
+        onNavigateHash={deepLink.handleThreadHashNavigate}
+      />
+    ),
+    [
+      activeThread.id,
+      activeThread.executorOnline,
+      transcriptItems,
+      messages,
+      scroll.scrollRef,
+      scroll.nearBottomRef,
+      chatSurfaceVisible,
+      hasMoreOlder,
+      loadingOlder,
+      shortcutBindings,
+      handleNavLoadOlder,
+      deepLink.handleThreadHashNavigate,
+    ],
   );
 
   const rightSidebarButton = useMemo(
@@ -2221,33 +2292,14 @@ export function ThreadView({
           providerGuidance={providerGuidance}
           waitingLabel={waitingLabel}
           onChooseAnotherModelForTailError={onChooseAnotherModelForTailError}
-          modelQueue={modelQueue}
-          queueEditor={queueEditor}
+          modelQueue={transcriptModelQueue}
+          queueEditor={transcriptQueueEditor}
           outbox={outbox}
           offlineReason={offlineReason}
           withdrawingEdit={withdrawingEditClientId !== null}
-          helpers={helpers}
+          helpers={transcriptHelpers}
           scroll={scroll}
-          overlay={
-            <ThreadNavLayer
-              threadId={activeThread.id}
-              items={transcriptItems}
-              messages={messages}
-              scrollRef={scroll.scrollRef}
-              nearBottomRef={scroll.nearBottomRef}
-              active={chatSurfaceVisible}
-              online={activeThread.executorOnline}
-              hasMoreOlder={hasMoreOlder}
-              loadingOlder={loadingOlder}
-              shortcutBindings={shortcutBindings}
-              onLoadOlder={() =>
-                void onLoadOlder?.({
-                  beforeApply: () => scroll.captureScrollAnchor(activeThread.id, 'prepend'),
-                })
-              }
-              onNavigateHash={deepLink.handleThreadHashNavigate}
-            />
-          }
+          overlay={transcriptOverlay}
         />)}
 
         <SessionResourceCards state={sessionResources} />
@@ -2260,7 +2312,6 @@ export function ThreadView({
           isStreaming={isStreaming}
           awaitingTurnStart={awaitingTurnStart}
           canCompose={canCompose}
-          composerHasInput={composerHasInput}
           isDragOver={dropZone.isDragOver}
           chatSurfaceVisible={chatSurfaceVisible}
           fileTabContext={fileTabContext}
@@ -2273,7 +2324,6 @@ export function ThreadView({
           activeInteractionCollapsed={activeInteractionCollapsed}
           hideComposerForInteraction={hideComposerForInteraction}
           hasComposerAuxStrip={hasComposerAuxStrip}
-          composerHasHiddenDraft={composerHasHiddenDraft}
           setActiveInteractionId={setActiveInteractionId}
           setInteractionsCollapsed={setInteractionsCollapsed}
           onResolveInteraction={onResolveInteraction}
@@ -2398,14 +2448,13 @@ export function ThreadView({
             }
           }}
           sendMode={sendMode}
-          onPlainEnterSendChange={setPlainEnterSends}
+          sendShortcut={shortcuts.sendMessage}
           modelSwitchIntent={modelSwitchIntent}
           liveGeneration={liveGeneration}
           telemetrySource={telemetrySource}
           recoveryProgress={recoveryProgress}
-          actionButton={actionButton}
+          resolveActionButton={resolveActionButtonForText}
           sendTooltipId={sendTooltipId}
-          sendTooltip={sendTooltip}
           onSubmit={submitDraft}
           onComposerKeyDown={handleComposerKeyDown}
           session={session}

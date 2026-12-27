@@ -240,6 +240,7 @@ export const OLDER_LOAD_THRESHOLD_PX = 480;
 export const TRANSCRIPT_TRIM_MIN_MESSAGES = 200;
 export const TRANSCRIPT_TRIM_KEEP_MESSAGES = 120;
 export const TRANSCRIPT_TRIM_LOAD_HYSTERESIS_PX = 240;
+export const NON_OVERFLOW_TOLERANCE_PX = 2;
 
 export function computeOlderLoadThreshold(clientHeight: number): number {
   const safeHeight = Number.isFinite(clientHeight) && clientHeight > 0 ? clientHeight : 0;
@@ -272,7 +273,7 @@ export function resolveNextNearBottom(input: {
   threshold?: number;
 }): { nearBottom: boolean; scrolledUp: boolean; atBottom: boolean; upwardTravelPx: number } {
   const maxScrollTop = Math.max(0, input.scrollHeight - input.clientHeight);
-  if (maxScrollTop <= 0) {
+  if (maxScrollTop <= NON_OVERFLOW_TOLERANCE_PX) {
     return { nearBottom: true, scrolledUp: false, atBottom: true, upwardTravelPx: 0 };
   }
   const distanceFromBottom = Math.max(0, maxScrollTop - input.scrollTop);
