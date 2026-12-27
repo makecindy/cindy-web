@@ -201,7 +201,6 @@
   transition: opacity 0.14s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.nara-send-tooltip-wrap:hover .nara-send-tooltip,
 .nara-send-tooltip-wrap:has(:focus-visible) .nara-send-tooltip {
   opacity: 1;
   transform: translateY(0);
@@ -216,30 +215,18 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  touch-action: manipulation;
   transition: background 0.14s ease, opacity 0.14s ease, transform 0.12s ease;
-}
-
-.nara-send-circle:hover:not(:disabled) {
-  background: var(--nara-cta-hover);
 }
 
 .nara-send-circle.is-empty:not(:disabled) {
   opacity: 0.52;
 }
 
-.nara-send-circle.is-empty:hover:not(:disabled) {
-  opacity: 0.72;
-}
-
 @supports (background: color-mix(in srgb, white 50%, black)) {
   .nara-send-circle.is-empty:not(:disabled) {
     opacity: 1;
     background: color-mix(in srgb, var(--nara-cta-bg) 48%, var(--nara-subtle));
-  }
-
-  .nara-send-circle.is-empty:hover:not(:disabled) {
-    opacity: 1;
-    background: color-mix(in srgb, var(--nara-cta-bg) 68%, var(--nara-subtle));
   }
 }
 
@@ -257,14 +244,37 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  touch-action: manipulation;
   transition: filter 0.14s ease, opacity 0.14s ease, transform 0.12s ease;
-}
-
-.nara-stop-circle:hover:not(:disabled) {
-  filter: brightness(1.06);
 }
 
 .nara-stop-circle:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+@media (hover: hover) {
+  .nara-send-tooltip-wrap:hover .nara-send-tooltip {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  .nara-send-circle:hover:not(:disabled) {
+    background: var(--nara-cta-hover);
+  }
+
+  .nara-send-circle.is-empty:hover:not(:disabled) {
+    opacity: 0.72;
+  }
+
+  @supports (background: color-mix(in srgb, white 50%, black)) {
+    .nara-send-circle.is-empty:hover:not(:disabled) {
+      opacity: 1;
+      background: color-mix(in srgb, var(--nara-cta-bg) 68%, var(--nara-subtle));
+    }
+  }
+
+  .nara-stop-circle:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
 }

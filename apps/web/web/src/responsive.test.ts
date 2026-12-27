@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { resolveNextOverlayTabIndex } from './components/OverlayPanelModal';
 import {
   COARSE_TOUCH_MEDIA_QUERY,
   MOBILE_BREAKPOINT_PX,
+  MOBILE_FOCUSOUT_SYNC_DELAY_MS,
   OLDER_LOAD_THRESHOLD_PX,
   RIGHT_SIDEBAR_DEFAULT_WIDTH,
   RIGHT_SIDEBAR_MIN_WIDTH,
@@ -550,6 +551,152 @@ describe('responsive helpers', () => {
     for (const set of mobile.winListeners.values()) expect(set.size).toBe(0);
     for (const set of mobile.docListeners.values()) expect(set.size).toBe(0);
     for (const set of mobile.vvListeners.values()) expect(set.size).toBe(0);
+  });
+
+  // Regression: on mobile WebKit, tapping a composer button fires `focusout` (and `touchend`)
+  // while the virtual keyboard is still on screen (`visualViewport.height` still shrunk).
+  // Flipping `data-nara-mobile-keyboard` to "closed" immediately would re-enable safe-area
+  // bottom padding and jolt the composer upward mid-tap before synthetic `click` completes.
+  it('holds keyboard-open state briefly across focusout while visualViewport stays shrunk, then closes on resize or timeout', () => {
+    vi.useFakeTimers();
+    try {
+      const winListeners = new Map<string, Set<() => void>>();
+      const docListeners = new Map<string, Set<() => void>>();
+      const vvListeners = new Map<string, Set<() => void>>();
+      const styleMap = new Map<string, string>();
+      const attrMap = new Map<string, string>();
+      let nextRaf = 1;
+      const rafCallbacks = new Map<number, () => void>();
+      const flushRafs = () => {
+        const pending = [...rafCallbacks.entries()];
+        rafCallbacks.clear();
+        for (const [, cb] of pending) cb();
+      };
+      const emit = (map: Map<string, Set<() => void>>, type: string) => {
+        for (const fn of [...(map.get(type) ?? [])]) fn();
+      };
+
+      const visualViewport = {
+        offsetTop: 0,
+        height: 844,
+        scale: 1,
+        addEventListener: (type: string, fn: () => void) => {
+          const set = vvListeners.get(type) ?? new Set();
+          set.add(fn);
+          vvListeners.set(type, set);
+        },
+        removeEventListener: (type: string, fn: () => void) => {
+          vvListeners.get(type)?.delete(fn);
+        },
+      };
+      const win: MobileViewportLockWindow = {
+        innerHeight: 844,
+        scrollX: 0,
+        scrollY: 0,
+        scrollTo: (x: number, y: number) => {
+          win.scrollX = x;
+          win.scrollY = y;
+        },
+        matchMedia: (query: string) => ({ matches: query === COARSE_TOUCH_MEDIA_QUERY }),
+        visualViewport,
+        requestAnimationFrame: (cb: () => void) => {
+          const id = nextRaf++;
+          rafCallbacks.set(id, cb);
+          return id;
+        },
+        cancelAnimationFrame: (id: number) => {
+          rafCallbacks.delete(id);
+        },
+        addEventListener: (type: string, fn: () => void) => {
+          const set = winListeners.get(type) ?? new Set();
+          set.add(fn);
+          winListeners.set(type, set);
+        },
+        removeEventListener: (type: string, fn: () => void) => {
+          winListeners.get(type)?.delete(fn);
+        },
+      };
+      const editableEl = {
+        tagName: 'DIV',
+        getAttribute: (name: string) => (name === 'contenteditable' ? 'true' : null),
+      } as unknown as Element;
+      const doc: MobileViewportLockDocument = {
+        activeElement: editableEl,
+        visibilityState: 'visible',
+        documentElement: {
+          style: {
+            getPropertyValue: (prop: string) => styleMap.get(prop) ?? '',
+            setProperty: (prop: string, value: string) => {
+              styleMap.set(prop, value);
+            },
+            removeProperty: (prop: string) => {
+              styleMap.delete(prop);
+            },
+          },
+          setAttribute: (name: string, value: string) => {
+            attrMap.set(name, value);
+          },
+          removeAttribute: (name: string) => {
+            attrMap.delete(name);
+          },
+          getAttribute: (name: string) => attrMap.get(name) ?? null,
+        },
+        addEventListener: (type: string, fn: () => void) => {
+          const set = docListeners.get(type) ?? new Set();
+          set.add(fn);
+          docListeners.set(type, set);
+        },
+        removeEventListener: (type: string, fn: () => void) => {
+          docListeners.get(type)?.delete(fn);
+        },
+      };
+
+      const cleanup = installMobileViewportLock(win, doc);
+      visualViewport.height = 480;
+      emit(vvListeners, 'resize');
+      flushRafs();
+      expect(attrMap.get('data-nara-mobile-keyboard')).toBe('open');
+
+      // Blur while keyboard is still visibly shrunk (including direct focus transfer to a button):
+      // stays "open" across focusin on a non-editable button and concurrent touchend rAF.
+      const buttonEl = {
+        tagName: 'BUTTON',
+        getAttribute: () => null,
+      } as unknown as Element;
+      doc.activeElement = buttonEl;
+      emit(docListeners, 'focusout');
+      emit(docListeners, 'focusin');
+      emit(winListeners, 'touchend');
+      flushRafs();
+      expect(attrMap.get('data-nara-mobile-keyboard')).toBe('open');
+
+      // Once the keyboard actually closes (visualViewport grows back), closes immediately.
+      visualViewport.height = 844;
+      emit(vvListeners, 'resize');
+      flushRafs();
+      expect(attrMap.get('data-nara-mobile-keyboard')).toBe('closed');
+
+      // Re-open keyboard, then blur without a visualViewport resize: falls back after delay.
+      doc.activeElement = editableEl;
+      visualViewport.height = 480;
+      emit(docListeners, 'focusin');
+      flushRafs();
+      expect(attrMap.get('data-nara-mobile-keyboard')).toBe('open');
+
+      doc.activeElement = null;
+      emit(docListeners, 'focusout');
+      vi.advanceTimersByTime(MOBILE_FOCUSOUT_SYNC_DELAY_MS - 1);
+      flushRafs();
+      expect(attrMap.get('data-nara-mobile-keyboard')).toBe('open');
+
+      vi.advanceTimersByTime(1);
+      flushRafs();
+      expect(attrMap.get('data-nara-mobile-keyboard')).toBe('closed');
+
+      cleanup();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('computes horizontal scroll edge flags for scrollable mobile dock tabs', () => {

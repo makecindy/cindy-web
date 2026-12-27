@@ -10,6 +10,7 @@ export const MOBILE_BREAKPOINT_PX = 767;
 export const MOBILE_MEDIA_QUERY = `(max-width: ${MOBILE_BREAKPOINT_PX}px)`;
 export const COARSE_TOUCH_MEDIA_QUERY = '(hover: none) and (pointer: coarse)';
 export const MOBILE_KEYBOARD_THRESHOLD_PX = 24;
+export const MOBILE_FOCUSOUT_SYNC_DELAY_MS = 150;
 
 export const SIDEBAR_DEFAULT_WIDTH = 268;
 export const SIDEBAR_MIN_WIDTH = 220;
@@ -525,9 +526,29 @@ export function installMobileViewportLock(
     }
   };
 
+  let rafPending = false;
+  let rafId = 0;
+  let focusOutTimerId: ReturnType<typeof setTimeout> | null = null;
+
+  const clearFocusOutTimer = () => {
+    if (focusOutTimerId !== null) {
+      clearTimeout(focusOutTimerId);
+      focusOutTimerId = null;
+    }
+  };
+
+  const getVisualViewportHeightLoss = () => {
+    const vv = win.visualViewport;
+    if (!vv || !Number.isFinite(win.innerHeight) || win.innerHeight <= 0 || vv.height <= 0) {
+      return 0;
+    }
+    return Math.max(0, Math.round(win.innerHeight) - Math.round(vv.height));
+  };
+
   const syncViewport = () => {
     const vv = win.visualViewport;
     if (!vv) {
+      clearFocusOutTimer();
       setOrRemoveVar(SHELL_TOP_VAR, null);
       setOrRemoveVar(SHELL_HEIGHT_VAR, null);
       if (root.getAttribute(MOBILE_KEYBOARD_ATTR) !== 'closed') {
@@ -535,23 +556,31 @@ export function installMobileViewportLock(
       }
       return;
     }
+    const hasEditableFocus = isEditableElement(doc.activeElement);
     const metrics = computeMobileViewportMetrics({
       innerHeight: win.innerHeight,
       viewportTop: vv.offsetTop,
       viewportHeight: vv.height,
       viewportScale: vv.scale,
-      hasEditableFocus: isEditableElement(doc.activeElement),
+      hasEditableFocus,
     });
+    const heightLoss = getVisualViewportHeightLoss();
+    if (hasEditableFocus || heightLoss <= MOBILE_KEYBOARD_THRESHOLD_PX) {
+      clearFocusOutTimer();
+    }
     setOrRemoveVar(SHELL_TOP_VAR, metrics.shellTop);
     setOrRemoveVar(SHELL_HEIGHT_VAR, metrics.shellHeight);
-    const nextKb = metrics.keyboardOpen ? 'open' : 'closed';
+    const holdKeyboardOpen =
+      focusOutTimerId !== null &&
+      !hasEditableFocus &&
+      !isPinchZoomed() &&
+      heightLoss > MOBILE_KEYBOARD_THRESHOLD_PX;
+    const nextKb = metrics.keyboardOpen || holdKeyboardOpen ? 'open' : 'closed';
     if (root.getAttribute(MOBILE_KEYBOARD_ATTR) !== nextKb) {
       root.setAttribute(MOBILE_KEYBOARD_ATTR, nextKb);
     }
   };
 
-  let rafPending = false;
-  let rafId = 0;
   const scheduleSync = () => {
     if (rafPending) return;
     if (typeof win.requestAnimationFrame === 'function') {
@@ -573,8 +602,29 @@ export function installMobileViewportLock(
     scheduleSync();
   };
 
+  const onFocusOut = () => {
+    // On mobile WebKit, tapping a button outside the focused composer fires `focusout` while the
+    // software keyboard is still on screen and before synthetic `click` completes. Hold the open
+    // safe-area state briefly until `visualViewport` actually grows back or the timer expires so
+    // `--nara-safe-bottom` does not shift the composer upward mid-tap.
+    if (
+      root.getAttribute(MOBILE_KEYBOARD_ATTR) === 'open' &&
+      !isPinchZoomed() &&
+      getVisualViewportHeightLoss() > MOBILE_KEYBOARD_THRESHOLD_PX
+    ) {
+      clearFocusOutTimer();
+      focusOutTimerId = setTimeout(() => {
+        focusOutTimerId = null;
+        scheduleSync();
+      }, MOBILE_FOCUSOUT_SYNC_DELAY_MS);
+      return;
+    }
+    scheduleSync();
+  };
+
   const onVisibility = () => {
     if (doc.visibilityState === 'visible') {
+      clearFocusOutTimer();
       onImmediate();
     }
   };
@@ -590,7 +640,7 @@ export function installMobileViewportLock(
   win.addEventListener('pageshow', onVisibility);
   doc.addEventListener('visibilitychange', onVisibility);
   doc.addEventListener('focusin', onImmediate);
-  doc.addEventListener('focusout', scheduleSync);
+  doc.addEventListener('focusout', onFocusOut);
   vv?.addEventListener('resize', onImmediate);
   vv?.addEventListener('scroll', onImmediate);
 
@@ -602,9 +652,10 @@ export function installMobileViewportLock(
     win.removeEventListener('pageshow', onVisibility);
     doc.removeEventListener('visibilitychange', onVisibility);
     doc.removeEventListener('focusin', onImmediate);
-    doc.removeEventListener('focusout', scheduleSync);
+    doc.removeEventListener('focusout', onFocusOut);
     vv?.removeEventListener('resize', onImmediate);
     vv?.removeEventListener('scroll', onImmediate);
+    clearFocusOutTimer();
     if (rafPending && typeof win.cancelAnimationFrame === 'function') {
       win.cancelAnimationFrame(rafId);
     }

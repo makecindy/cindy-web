@@ -67,6 +67,7 @@ import { isImeComposing } from '../../ime';
 import type { ComposerSendMode } from '../../shortcuts';
 import type { StashedDraftAttachment } from '../../composerState';
 import { useActionSlotGuard } from '../../useActionSlotGuard';
+import { useTouchSafePress } from '../../useTouchSafePress';
 import type { OutboxEntry } from '../../outbox';
 import type { GroupSelectionQuotes, UpdateGroupSelectionQuotes } from '../../groupSelectionQuotes';
 import type {
@@ -173,6 +174,7 @@ export const BotGroupComposer = forwardRef<
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const composingRef = useRef(false);
   const mentionListRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const attachmentsRef = useRef<DraftAttachmentItem[]>(attachments);
@@ -213,6 +215,7 @@ export const BotGroupComposer = forwardRef<
   useEffect(() => {
     textRef.current = '';
     caretRef.current = 0;
+    composingRef.current = false;
     trackedMentionsRef.current = [];
     selectionRef.current = { start: 0, end: 0 };
     pendingSelectionRef.current = null;
@@ -732,6 +735,7 @@ export const BotGroupComposer = forwardRef<
     }
     textRef.current = '';
     caretRef.current = 0;
+    composingRef.current = false;
     trackedMentionsRef.current = [];
     selectionRef.current = { start: 0, end: 0 };
     pendingSelectionRef.current = null;
@@ -765,6 +769,31 @@ export const BotGroupComposer = forwardRef<
     onSend,
     disposeAttachmentItems,
   ]);
+
+  const composerContextKey = `${scopeKey}\0${groupId}`;
+  const sendContextKey = `${composerContextKey}\0${executorId ?? ''}\0${attachments.map((item) => item.localId).join('|')}`;
+  const sendPress = useTouchSafePress(
+    () => {
+      if (acceptsPress('send')) handleSubmit();
+    },
+    {
+      disabled: submitDisabled,
+      contextKey: sendContextKey,
+      blurContextKey: composerContextKey,
+      isComposing: () => composingRef.current,
+      shouldBlurEditableAfterPress: () => !textRef.current.trim(),
+    },
+  );
+  const stopPress = useTouchSafePress(
+    () => {
+      if (acceptsPress('stop')) onStop();
+    },
+    {
+      disabled: busyAction !== null,
+      contextKey: composerContextKey,
+      shouldBlurEditableAfterPress: () => true,
+    },
+  );
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (isImeComposing(e)) return;
@@ -1023,6 +1052,20 @@ export const BotGroupComposer = forwardRef<
                   : t('outbox.waitingTurn')
               }
               onChange={(e) => {
+                const nativeInput = e.nativeEvent as Partial<InputEvent> | undefined;
+                if (
+                  composingRef.current &&
+                  nativeInput &&
+                  !nativeInput.isComposing &&
+                  typeof nativeInput.inputType === 'string' &&
+                  nativeInput.inputType.length > 0 &&
+                  nativeInput.inputType !== 'insertCompositionText' &&
+                  nativeInput.inputType !== 'deleteCompositionText' &&
+                  nativeInput.inputType !== 'insertFromComposition' &&
+                  nativeInput.inputType !== 'deleteByComposition'
+                ) {
+                  composingRef.current = false;
+                }
                 const prevText = textRef.current;
                 const nextText = e.target.value;
                 const nextCaret = e.target.selectionStart ?? nextText.length;
@@ -1056,6 +1099,12 @@ export const BotGroupComposer = forwardRef<
                 setCaret(start);
               }}
               onFocus={preloadBotGroupMentionSearch}
+              onCompositionStart={() => {
+                composingRef.current = true;
+              }}
+              onCompositionEnd={() => {
+                composingRef.current = false;
+              }}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
             />
@@ -1114,9 +1163,7 @@ export const BotGroupComposer = forwardRef<
                   type="button"
                   className="nara-stop-circle"
                   disabled={busyAction !== null}
-                  onClick={() => {
-                    if (acceptsPress('stop')) onStop();
-                  }}
+                  {...stopPress}
                   title={t('botGroup.composer.stop')}
                   aria-label={t('botGroup.composer.stop')}
                 >
@@ -1127,9 +1174,7 @@ export const BotGroupComposer = forwardRef<
                   type="button"
                   className="nara-send-circle"
                   disabled={submitDisabled}
-                  onClick={() => {
-                    if (acceptsPress('send')) handleSubmit();
-                  }}
+                  {...sendPress}
                   title={t('thread.send')}
                   aria-label={t('thread.send')}
                 >

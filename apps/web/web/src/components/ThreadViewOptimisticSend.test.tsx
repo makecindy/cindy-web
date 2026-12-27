@@ -864,4 +864,116 @@ describe('ThreadView optimistic send', () => {
       unsub();
     }
   });
+
+  // Regression: on iOS Safari with the soft keyboard open, tapping Send (.nara-send-circle)
+  // can blur the contenteditable editor and resize visualViewport before synthetic `click` fires,
+  // dropping the first tap so it only dismisses the keyboard.
+  it('sends on the first touch tap even when synthetic click is dropped, blurs the editor, and commits active IME first', async () => {
+    const makeTouch = (
+      type: 'touchstart' | 'touchend',
+      point: { identifier: number; clientX: number; clientY: number },
+    ) => {
+      const ev = new Event(type, { bubbles: true, cancelable: true });
+      const list = Object.assign([point], { item: (i: number) => (i === 0 ? point : null) });
+      const empty = Object.assign([], { item: () => null });
+      Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? list : empty });
+      Object.defineProperty(ev, 'changedTouches', { value: list });
+      return ev;
+    };
+
+    seedDraft('手机上第一次点发送');
+    const onSend = vi.fn(async () => undefined);
+    renderView({ onSend });
+    await flushMicrotasks();
+
+    const editorEl = editor()!;
+    const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+    vi.spyOn(sendBtn, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 34,
+      bottom: 34,
+      width: 34,
+      height: 34,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    editorEl.focus();
+    expect(document.activeElement).toBe(editorEl);
+
+    const endEv = makeTouch('touchend', { identifier: 1, clientX: 20, clientY: 20 });
+    await act(async () => {
+      sendBtn.dispatchEvent(makeTouch('touchstart', { identifier: 1, clientX: 20, clientY: 20 }));
+      sendBtn.dispatchEvent(endEv);
+    });
+    await flushMicrotasks();
+
+    expect(endEv.defaultPrevented).toBe(true);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0]![0]).toBe('手机上第一次点发送');
+    expect(editorEl.textContent).toBe('');
+    expect(document.activeElement).not.toBe(editorEl);
+
+    // A trailing synthetic click must not send a second time.
+    await act(async () => {
+      sendBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await flushMicrotasks();
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    // Active IME composition with delayed replacement on blur: waits for compositionend and
+    // submits the exact committed Chinese word rather than the intermediate pinyin.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pmEditor = editorEl.editor as unknown as {
+      commands: { insertContent: (v: string) => void; setContent: (v: string) => void };
+      view: { composing: boolean };
+    };
+    const origComposing = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(pmEditor.view),
+      'composing',
+    );
+    let viewComposing = true;
+    Object.defineProperty(pmEditor.view, 'composing', {
+      configurable: true,
+      get: () => viewComposing,
+    });
+    try {
+      editorEl.focus();
+      await act(async () => {
+        editorEl.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
+        pmEditor.commands.insertContent('nihao');
+      });
+      const onBlurCommit = () => {
+        setTimeout(() => {
+          pmEditor.commands.setContent('<p>你好</p>');
+          viewComposing = false;
+          editorEl.dispatchEvent(new CompositionEvent('compositionend', { data: '你好' }));
+        }, 12);
+      };
+      editorEl.addEventListener('blur', onBlurCommit, { once: true });
+
+      await act(async () => {
+        sendBtn.dispatchEvent(makeTouch('touchstart', { identifier: 2, clientX: 20, clientY: 20 }));
+        sendBtn.dispatchEvent(makeTouch('touchend', { identifier: 2, clientX: 20, clientY: 20 }));
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(10);
+      });
+      expect(onSend).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        vi.advanceTimersByTime(10);
+      });
+      await flushMicrotasks();
+      expect(onSend).toHaveBeenCalledTimes(2);
+      expect(onSend.mock.calls[1]![0]).toBe('你好');
+    } finally {
+      if (origComposing) {
+        Object.defineProperty(pmEditor.view, 'composing', origComposing);
+      } else {
+        delete (pmEditor.view as { composing?: boolean }).composing;
+      }
+    }
+  });
 });

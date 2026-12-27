@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import type { ModelPickerCatalog, ModelSelectionState } from '../../modelPicker';
 import type { SharedPermissionMode } from '../../permissionMode';
 import type { RunnerDevice } from '../../types';
+import { useTouchSafePress } from '../../useTouchSafePress';
 import { DevicePicker, WorkdirPicker } from '../ComposerPickers';
 import { PlanModeToggle } from '../composer/PlanModeToggle';
 import { ModelPicker, type ModelChangeCue } from '../ModelPicker';
@@ -41,6 +42,9 @@ export function NewThreadModalFooter({
   submitTooltipId,
   submitTooltip,
   leadingAction,
+  contextKey,
+  blurContextKey,
+  isComposing,
   onSubmit,
 }: {
   t: TranslateFn;
@@ -71,8 +75,18 @@ export function NewThreadModalFooter({
   submitTooltipId: string;
   submitTooltip: NewThreadSubmitTooltip;
   leadingAction?: ReactNode;
+  contextKey?: string;
+  blurContextKey?: string;
+  isComposing?: () => boolean;
   onSubmit: () => void;
 }) {
+  const submitPress = useTouchSafePress(onSubmit, {
+    disabled: !canSubmit,
+    contextKey,
+    blurContextKey,
+    isComposing,
+    shouldBlurEditableAfterPress: () => true,
+  });
   const planToggle = launch.planSupported ? (
     <PlanModeToggle
       enabled={launch.planMode}
@@ -146,7 +160,7 @@ export function NewThreadModalFooter({
             type="button"
             className={`nara-send-circle${!hasSendableInput && !submitting ? ' is-empty' : ''}`}
             disabled={!canSubmit}
-            onClick={onSubmit}
+            {...submitPress}
             aria-label={t('newThread.submitHint')}
             aria-describedby={submitTooltipId}
             aria-keyshortcuts={submitTooltip.ariaShortcut ?? undefined}
