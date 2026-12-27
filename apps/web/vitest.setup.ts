@@ -1,3 +1,4 @@
+import { clearRateHistoryCache } from '@cindy/maker-shared/usage-format';
 import { afterEach, beforeEach } from 'vitest';
 import { invalidateAllAccountStores } from './web/src/scopedStorage';
 
@@ -48,6 +49,10 @@ function installStorage(storage: Storage): void {
     Object.defineProperty(window, 'localStorage', descriptor);
   }
 }
+
+afterEach(() => {
+  clearRateHistoryCache();
+});
 
 if (typeof window !== 'undefined') {
   const { storage, reset } = createMemoryStorage();
