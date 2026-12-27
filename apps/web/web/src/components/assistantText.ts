@@ -2,7 +2,11 @@ import {
   parseDraftFrameAttrs,
   RichAnswerStream,
   richAnswerText,
+  splitRichAnswer,
 } from '@cindy/maker-shared/rich-answer';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+import { MARKDOWN_SYNTAX_PLUGINS } from '../markdownStreamBlocks';
 
 // A reply without a fence name cannot hold a component block or a draft, so it skips the line scan.
 export const mayHoldComponents = (text: string): boolean => /cindy-(?:ui|draft)/i.test(text);
@@ -584,12 +588,139 @@ function flushTrimmedLines(lines: string[], target: string[]): void {
   lines.length = 0;
 }
 
+type TextRange = readonly [start: number, end: number, kind: 'code' | 'other'];
+
+interface MdastNode {
+  type: string;
+  lang?: string | null;
+  position?: { start?: { offset?: number }; end?: { offset?: number } };
+  children?: readonly MdastNode[];
+}
+
+let markdownExcerptParser: ReturnType<typeof buildMarkdownExcerptParser> | null = null;
+
+function buildMarkdownExcerptParser() {
+  return unified().use(remarkParse).use(MARKDOWN_SYNTAX_PLUGINS).freeze();
+}
+
+function getMarkdownExcerptParser() {
+  if (!markdownExcerptParser) markdownExcerptParser = buildMarkdownExcerptParser();
+  return markdownExcerptParser;
+}
+
+const PROTECTED_NON_CODE_TYPES = new Set([
+  'inlineCode',
+  'html',
+  'image',
+  'imageReference',
+  'definition',
+  'math',
+]);
+
+/**
+ * Splits `source` into independent Markdown segments by excluding shared `cindy-ui`/`cindy-draft`
+ * blocks (via `splitRichAnswer`) and full-line blocks already consumed by the scanner, then
+ * collects protected Markdown ranges from each segment independently.
+ */
+function collectProtectedMarkdownRanges(
+  source: string,
+  consumedBlocks: readonly (readonly [start: number, end: number])[],
+): TextRange[] {
+  const rawSegments: Array<readonly [number, number]> = [];
+  const parts = splitRichAnswer(source);
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]!;
+    if (part.kind !== 'markdown') continue;
+    const start = part.key;
+    const end = i + 1 < parts.length ? parts[i + 1]!.key : source.length;
+    if (start < end) rawSegments.push([start, end]);
+  }
+
+  let segments = rawSegments;
+  if (consumedBlocks.length > 0) {
+    const next: Array<readonly [number, number]> = [];
+    for (const [segStart, segEnd] of segments) {
+      let cur = segStart;
+      for (const [cutStart, cutEnd] of consumedBlocks) {
+        if (cutEnd <= cur) continue;
+        if (cutStart >= segEnd) break;
+        if (cutStart > cur) next.push([cur, cutStart]);
+        cur = Math.max(cur, cutEnd);
+      }
+      if (cur < segEnd) next.push([cur, segEnd]);
+    }
+    segments = next;
+  }
+
+  const ranges: TextRange[] = [];
+  const parser = getMarkdownExcerptParser();
+  for (const [segStart, segEnd] of segments) {
+    const visit = (node: MdastNode): void => {
+      const start = node.position?.start?.offset;
+      const end = node.position?.end?.offset;
+      if (
+        PROTECTED_NON_CODE_TYPES.has(node.type) &&
+        typeof start === 'number' &&
+        typeof end === 'number'
+      ) {
+        ranges.push([segStart + start, segStart + end, 'other']);
+        return;
+      }
+      if (node.type === 'code' && typeof start === 'number' && typeof end === 'number') {
+        ranges.push([segStart + start, segStart + end, 'code']);
+        return;
+      }
+      if (
+        (node.type === 'link' || node.type === 'linkReference') &&
+        typeof start === 'number' &&
+        typeof end === 'number'
+      ) {
+        if (node.children) {
+          for (const child of node.children) visit(child);
+        }
+        const lastChildEnd = node.children?.at(-1)?.position?.end?.offset ?? start;
+        if (end > lastChildEnd) {
+          ranges.push([segStart + lastChildEnd, segStart + end, 'other']);
+        }
+        return;
+      }
+      if (node.children) {
+        for (const child of node.children) visit(child);
+      }
+    };
+    visit(parser.parse(source.slice(segStart, segEnd)) as unknown as MdastNode);
+  }
+  return ranges;
+}
+
+function protectedRangeAt(
+  ranges: readonly TextRange[],
+  offset: number,
+): TextRange | null {
+  for (const range of ranges) {
+    if (offset < range[0]) return null;
+    if (offset < range[1]) return range;
+  }
+  return null;
+}
+
+function isInsideProtectedCodeBlock(ranges: readonly TextRange[], offset: number): boolean {
+  const range = protectedRangeAt(ranges, offset);
+  return range !== null && range[2] === 'code' && range[0] < offset;
+}
+
 function findMidlineCindyUiInLine(
   source: string,
   lineStart: number,
   lineEnd: number,
+  protectedRanges: readonly TextRange[],
 ): { offset: number; block: ScannedBlock } | null {
   for (let i = lineStart; i < lineEnd; ) {
+    const range = protectedRangeAt(protectedRanges, i);
+    if (range) {
+      i = Math.min(lineEnd, range[1]);
+      continue;
+    }
     const ch = source[i]!;
     // In multiline excerpts, mid-line backtick runs are CommonMark code spans (including spans
     // crossing newlines), not fenced blocks; only mid-line tilde fences are normalized here.
@@ -601,13 +732,6 @@ function findMidlineCindyUiInLine(
       });
       if (block) return { offset: i, block };
     }
-    if (ch === '`') {
-      const runStart = i;
-      while (i < lineEnd && source[i] === '`') i += 1;
-      const close = findBacktickRun(source, i, i - runStart, lineEnd);
-      if (close !== -1) i = close + (i - runStart);
-      continue;
-    }
     i += 1;
   }
   return null;
@@ -617,7 +741,45 @@ function scanMultilineExcerpt(source: string): string | null {
   const parts: string[] = [];
   const proseLines: string[] = [];
   let matched = false;
-  let fence: { char: string; count: number; kind: 'code' | 'draft'; lines: string[] } | null = null;
+  let fence:
+    | { char: string; count: number; kind: 'code' | 'draft'; start: number; lines: string[] }
+    | null = null;
+  let maskedSource = source;
+  const consumedBlocks: Array<readonly [number, number]> = [];
+  let protectedRanges: TextRange[] | null = null;
+  const getProtectedRanges = (): readonly TextRange[] => {
+    protectedRanges ??= collectProtectedMarkdownRanges(maskedSource, consumedBlocks);
+    return protectedRanges;
+  };
+  const maskConsumed = (start: number, end: number): void => {
+    const lineStart = maskedSource.lastIndexOf('\n', start - 1) + 1;
+    const lineEndNl = maskedSource.indexOf('\n', end);
+    const lineEnd = lineEndNl === -1 ? maskedSource.length : lineEndNl;
+    const firstPartial = maskedSource.slice(lineStart, start).trim().length > 0;
+    const lastPartial = maskedSource.slice(end, lineEnd).trim().length > 0;
+    const blockEnd = lineEndNl === -1 ? maskedSource.length : lineEndNl + 1;
+
+    if (!firstPartial && !lastPartial) {
+      consumedBlocks.push([lineStart, blockEnd]);
+      maskedSource =
+        maskedSource.slice(0, start) +
+        maskedSource.slice(start, end).replace(/[^\n]/g, ' ') +
+        maskedSource.slice(end);
+    } else {
+      const firstNl = maskedSource.indexOf('\n', start);
+      const lastNl = maskedSource.lastIndexOf('\n', end - 1);
+      if (firstNl !== -1 && firstNl < end) {
+        const fullStart = firstPartial ? firstNl + 1 : lineStart;
+        const fullEnd = lastPartial ? lastNl + 1 : blockEnd;
+        if (fullStart < fullEnd) consumedBlocks.push([fullStart, fullEnd]);
+      }
+      maskedSource =
+        maskedSource.slice(0, start) +
+        maskedSource.slice(start, end).replace(/[^\n]/g, 'x') +
+        maskedSource.slice(end);
+    }
+    protectedRanges = null;
+  };
 
   let pos = 0;
   while (pos < source.length) {
@@ -635,6 +797,7 @@ function scanMultilineExcerpt(source: string): string | null {
         if (isClosingFenceLine(line, fence.char, fence.count)) {
           const rendered = richAnswerText(fence.lines.join('\n'));
           if (rendered.trim()) parts.push(rendered);
+          maskConsumed(fence.start, lineEnd);
           fence = null;
         }
       }
@@ -650,6 +813,12 @@ function scanMultilineExcerpt(source: string): string | null {
 
     const open = LINE_FENCE_OPEN_RE.exec(line);
     if (open) {
+      const fenceStart = pos + (line.length - line.trimStart().length);
+      if (isInsideProtectedCodeBlock(getProtectedRanges(), fenceStart)) {
+        proseLines.push(line);
+        pos = nextPos;
+        continue;
+      }
       const fenceStr = open[1]!;
       const infoRaw = open[2]!;
       const info = infoRaw.trim();
@@ -668,6 +837,7 @@ function scanMultilineExcerpt(source: string): string | null {
           matched = true;
           flushTrimmedLines(proseLines, parts);
           if (ui.text.trim()) parts.push(ui.text);
+          maskConsumed(pos, ui.end);
           pos = ui.end;
           while (pos < source.length && (source[pos] === ' ' || source[pos] === '\t')) pos += 1;
           if (pos < source.length && source[pos] === '\n') pos += 1;
@@ -678,27 +848,40 @@ function scanMultilineExcerpt(source: string): string | null {
       if (!hasBacktickInInfo && /^cindy-draft(?=$|[ \t])/i.test(info)) {
         matched = true;
         flushTrimmedLines(proseLines, parts);
-        fence = { char: fenceStr[0]!, count: fenceStr.length, kind: 'draft', lines: [line] };
+        fence = {
+          char: fenceStr[0]!,
+          count: fenceStr.length,
+          kind: 'draft',
+          start: pos,
+          lines: [line],
+        };
         pos = nextPos;
         continue;
       }
 
       if (!hasBacktickInInfo) {
         proseLines.push(line);
-        fence = { char: fenceStr[0]!, count: fenceStr.length, kind: 'code', lines: [] };
+        fence = {
+          char: fenceStr[0]!,
+          count: fenceStr.length,
+          kind: 'code',
+          start: pos,
+          lines: [],
+        };
         pos = nextPos;
         continue;
       }
     }
 
     if (CINDY_UI_FENCE_RE.test(line)) {
-      const found = findMidlineCindyUiInLine(source, pos, lineEnd);
+      const found = findMidlineCindyUiInLine(source, pos, lineEnd, getProtectedRanges());
       if (found) {
         matched = true;
         const prefix = source.slice(pos, found.offset).trimEnd();
         if (prefix) proseLines.push(prefix);
         flushTrimmedLines(proseLines, parts);
         if (found.block.text.trim()) parts.push(found.block.text);
+        maskConsumed(found.offset, found.block.end);
         pos = found.block.end;
         while (pos < source.length && (source[pos] === ' ' || source[pos] === '\t')) pos += 1;
         if (pos < source.length && source[pos] === '\n') pos += 1;

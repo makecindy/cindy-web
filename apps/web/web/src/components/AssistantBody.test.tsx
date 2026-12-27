@@ -334,6 +334,179 @@ describe('Answer components in assistant replies', () => {
     );
     expect(
       assistantCollapsedExcerptText(
+        'Use `example\nwith ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~\nhere` for cards.',
+      ),
+    ).toBe(
+      'Use `example\nwith ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~\nhere` for cards.',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '> Example:\n> ```markdown\n> ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~\n> ```',
+      ),
+    ).toBe(
+      '> Example:\n> ```markdown\n> ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~\n> ```',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        'To type a backtick, write \\`.\nBuy ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ and `done`',
+      ),
+    ).toBe('To type a backtick, write \\`.\nBuy\n\nHi\n\nand `done`');
+    expect(
+      assistantCollapsedExcerptText(
+        'Here is `note\n---\nBuy ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ and `done`',
+      ),
+    ).toBe('Here is `note\n---\nBuy\n\nHi\n\nand `done`');
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n~~~ after\n\nUse `example\nwith ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t2","kind":"text","props":{"text":"No"}} ~~~\nhere` for cards.',
+      ),
+    ).toBe(
+      'Hi\n\nafter\n\nUse `example\nwith ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t2","kind":"text","props":{"text":"No"}} ~~~\nhere` for cards.',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '| Kind | Example |\n| --- | --- |\n| tick | ` |\n| ui | `~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~` |',
+      ),
+    ).toBe(
+      '| Kind | Example |\n| --- | --- |\n| tick | ` |\n| ui | `~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~` |',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\nStart: ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t1","kind":"text","props":{"text":"A"}} ~~~ - ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t2","kind":"text","props":{"text":"B"}} ~~~',
+      ),
+    ).toBe('Intro\nStart:\n\nA\n\n-\n\nB');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example:\n![Use `~~~cindy-ui {} ~~~`](image.png)',
+      ),
+    ).toBe('Example:\n![Use `~~~cindy-ui {} ~~~`](image.png)');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example:\n<pre>Use `~~~cindy-ui {} ~~~` here</pre>',
+      ),
+    ).toBe('Example:\n<pre>Use `~~~cindy-ui {} ~~~` here</pre>');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example:\n[guide](url "Use `~~~cindy-ui {} ~~~` here")',
+      ),
+    ).toBe('Example:\n[guide](url "Use `~~~cindy-ui {} ~~~` here")');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\nHere ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t1","kind":"text","props":{"text":"The ` key"}} ~~~\nBuy ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t2","kind":"text","props":{"text":"Hi"}} ~~~ and `done`',
+      ),
+    ).toBe('Intro\nHere\n\nThe ` key\n\nBuy\n\nHi\n\nand `done`');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\nBalance: ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t1","kind":"text","props":{"text":"$1"}} ~~~ - ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t2","kind":"text","props":{"text":"5$"}} ~~~',
+      ),
+    ).toBe('Intro\nBalance:\n\n$1\n\n-\n\n5$');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\nPrice $10: ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"5$"}} ~~~',
+      ),
+    ).toBe('Intro\nPrice $10:\n\n5$');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\n[sample][`~~~cindy-ui {} ~~~`]\n\n[`~~~cindy-ui {} ~~~`]: https://example.com',
+      ),
+    ).toBe('Intro\n[sample][`~~~cindy-ui {} ~~~`]\n\n[`~~~cindy-ui {} ~~~`]: https://example.com');
+    expect(
+      assistantCollapsedExcerptText(
+        '- ~~~cindy-ui\n  {}\n  ~~~\n\n~~~cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n~~~',
+      ),
+    ).toBe('- ~~~cindy-ui\n  {}\n  ~~~\n\nHi');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example:\n```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"test ```ts"}}\n```',
+      ),
+    ).toBe('Example:\n\ntest ```ts');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\n```example``` then ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+      ),
+    ).toBe('Intro\n```example``` then\n\nHi');
+    expect(
+      assistantCollapsedExcerptText(
+        '| Kind | Example |\n| --- | --- |\n| live | ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ |\n| tick | ` |\n| ui | `~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t2","kind":"text","props":{"text":"No"}} ~~~` |',
+      ),
+    ).toBe(
+      '| Kind | Example |\n| --- | --- |\n| live |\n\nHi\n\n|\n| tick | ` |\n| ui | `~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t2","kind":"text","props":{"text":"No"}} ~~~` |',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\n$$\n\\text{`~~~cindy-ui {} ~~~`}\n$$',
+      ),
+    ).toBe('Intro\n$$\n\\text{`~~~cindy-ui {} ~~~`}\n$$');
+    expect(
+      assistantCollapsedExcerptText(
+        'Here is a `note\n~~~cindy-draft title=Note\nHello\n~~~\nUse `~~~cindy-ui {} ~~~`',
+      ),
+    ).toBe('Here is a `note\n\nHello\n\nUse `~~~cindy-ui {} ~~~`');
+    expect(
+      assistantCollapsedExcerptText(
+        '- Item\n\n  ```cindy-ui\n  {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n  ```',
+      ),
+    ).toBe('- Item\n\nHi');
+    expect(
+      assistantCollapsedExcerptText(
+        '<div>Summary</div>\n~~~cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n~~~',
+      ),
+    ).toBe('<div>Summary</div>\n\nHi');
+    expect(
+      assistantCollapsedExcerptText(
+        '- Item\n\n  ```markdown\n~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~\n  ```',
+      ),
+    ).toBe(
+      '- Item\n\n  ```markdown\n~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~\n  ```',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\nUse `~~~cindy-ui {}` here.\n\n~~~js\nfoo\n~~~',
+      ),
+    ).toBe('Intro\nUse `~~~cindy-ui {}` here.\n\n~~~js\nfoo\n~~~');
+    expect(
+      assistantCollapsedExcerptText(
+        '```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` cindy-draft is next.\nNext line',
+      ),
+    ).toBe('Hi\n\ncindy-draft is next.\nNext line');
+    expect(
+      assistantCollapsedExcerptText(
+        'Here is a `note\nBuy ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t1","kind":"text","props":{"text":"Hi"}} ~~~\n```cindy-ui {"version":1,"seq":1,"op":"create","id":"t2","kind":"text","props":{"text":"The ` key"}}\n```',
+      ),
+    ).toBe('Here is a `note\nBuy\n\nHi\n\nThe ` key');
+    expect(
+      assistantCollapsedExcerptText('Example:\nUse `~~~cindy-ui {"op":"` as a prefix.'),
+    ).toBe('Example:\nUse `~~~cindy-ui {"op":"` as a prefix.');
+    expect(
+      assistantCollapsedExcerptText('Intro\nUse `~~~cindy-ui {"op":"` as a prefix.…', {
+        clipped: true,
+      }),
+    ).toBe('Intro\nUse `~~~cindy-ui {"op":"` as a prefix.…');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\nUse `~~~cindy-ui {"op":"` as prefix and "} ~~~ as suffix.',
+      ),
+    ).toBe('Intro\nUse `~~~cindy-ui {"op":"` as prefix and "} ~~~ as suffix.');
+    expect(
+      assistantCollapsedExcerptText(
+        'Here is a `note\n~~~cindy-ui {} ~~~ \nUse `~~~cindy-ui {} ~~~`',
+      ),
+    ).toBe('Here is a `note\n\nUse `~~~cindy-ui {} ~~~`');
+    expect(
+      assistantCollapsedExcerptText(
+        '<div>Summary</div>\n~~~cindy-draft title=Note\nHello\n~~~\nBuy ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+      ),
+    ).toBe('<div>Summary</div>\n\nHello\n\nBuy\n\nHi');
+    expect(
+      assistantCollapsedExcerptText('    foo\n~~~cindy-draft title=Note\nHello\n~~~'),
+    ).toBe('    foo\n\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro\n\n    example\n\n~~~cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n~~~',
+      ),
+    ).toBe('Intro\n\n    example\n\nHi');
+    expect(
+      assistantCollapsedExcerptText(
         '~~~markdown ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ```…',
         { clipped: true },
       ),
