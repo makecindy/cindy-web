@@ -365,6 +365,17 @@ describe('color palettes and appearance preferences', () => {
     }
   });
 
+  it('sizes content one step above the UI at every text size', () => {
+    const contentScale = tokensOf(':root')['content-scale'] ?? '';
+    const step = Number(/^calc\(var\(--nara-text-scale\) \+ ([\d.]+)\)$/.exec(contentScale)?.[1]);
+    for (const [i, { id, scale }] of TEXT_SIZES.slice(0, -1).entries()) {
+      expect(scale + step, id).toBe(TEXT_SIZES[i + 1]!.scale);
+    }
+    for (const { id } of TEXT_SIZES.filter((size) => size.id !== 'default')) {
+      expect(tokensOf(`:root[data-text-size="${id}"]`), id).not.toHaveProperty('content-scale');
+    }
+  });
+
   describe.each(COLOR_PALETTE_IDS)('%s contrast', (id) => {
     it.each(['light', 'dark'] as const)('clears WCAG AA in %s mode', (mode) => {
       const t = paletteTokens(id, mode);

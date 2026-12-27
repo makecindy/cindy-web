@@ -22,9 +22,15 @@
  * `@media (prefers-color-scheme: dark)` for `:root:not([data-theme="light"])`.
  * ─────────────────────────────────────────────────────────────────────────── */
 
-/* Text sizes land the root font on whole pixels: 14, 16, 18, 20 and 22. */
+/* One text size setting drives two type scales, and content is always one step above the UI:
+ *   UI       --nara-text-scale sizes the root font, so UI text uses `rem`.
+ *            Whole pixels per size: 14, 16, 18, 20 and 22.
+ *   Content  what a conversation says and what people type into it. Its text uses
+ *            `calc(<n> * var(--nara-content-rem))`: 16, 18, 20, 22 and 24. */
 :root {
   --nara-text-scale: 1;
+  --nara-content-scale: calc(var(--nara-text-scale) + 0.125);
+  --nara-content-rem: calc(16px * var(--nara-content-scale));
 }
 
 :root[data-text-size="small"] {

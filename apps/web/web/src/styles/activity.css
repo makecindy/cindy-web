@@ -1153,7 +1153,7 @@ button.nara-activity-file:disabled .nara-activity-file-name {
    and quieter. A phase folding away on its own keeps its look until it is gone. */
 .nara-fold[data-fold-expanded] .nara-fold-section:not([data-tail]) .nara-msg-assistant {
   color: var(--nara-fg-secondary);
-  font-size: 0.84375rem;
+  font-size: calc(0.84375 * var(--nara-content-rem));
   line-height: 1.6;
 }
 

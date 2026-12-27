@@ -905,7 +905,7 @@
 
 .nara-msg-automation-body {
   color: var(--nara-fg-secondary);
-  font-size: 0.8125rem;
+  font-size: calc(0.8125 * var(--nara-content-rem));
   line-height: 1.55;
 }
 
@@ -1229,7 +1229,7 @@
   gap: 8px;
   min-width: 0;
   color: var(--nara-fg-secondary);
-  font-size: 0.875rem;
+  font-size: calc(0.875 * var(--nara-content-rem));
   line-height: 1.55;
 }
 

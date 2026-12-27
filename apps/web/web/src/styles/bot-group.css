@@ -648,7 +648,7 @@
   background: var(--nara-card);
   border: 1px solid var(--nara-border);
   color: var(--nara-fg);
-  font-size: 0.875rem;
+  font-size: calc(0.875 * var(--nara-content-rem));
   line-height: 1.55;
 }
 
@@ -661,19 +661,20 @@
 
 .nara-bg-topic-title {
   margin: 0 0 4px;
-  font-size: 0.9375rem;
+  font-size: calc(0.9375 * var(--nara-content-rem));
   font-weight: 600;
   color: var(--nara-fg);
 }
 
 .nara-bg-bot-text {
   min-width: 0;
+  font-size: calc(0.875 * var(--nara-content-rem));
 }
 
 .nara-bg-plain-text {
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 0.875rem;
+  font-size: calc(0.875 * var(--nara-content-rem));
   line-height: 1.55;
 }
 
@@ -842,6 +843,7 @@ button.nara-bg-thread-toggle:focus-visible {
 .nara-bg-thread-body {
   flex: 1;
   min-width: 0;
+  font-size: calc(0.75 * var(--nara-content-rem));
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1488,7 +1490,7 @@ button.nara-bg-thread-toggle:focus-visible {
   background: transparent;
   color: var(--nara-fg);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: calc(0.875 * var(--nara-content-rem));
   line-height: 1.5;
   padding: 0;
 }
@@ -1604,7 +1606,7 @@ button.nara-bg-thread-toggle:focus-visible {
   }
 
   .nara-bg-textarea {
-    font-size: max(16px, 0.9375rem);
+    font-size: max(16px, calc(0.9375 * var(--nara-content-rem)));
   }
 }
 
