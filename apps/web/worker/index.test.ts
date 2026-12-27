@@ -1854,6 +1854,16 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
     expect(headRoute.status).toBe(200);
     expect(headRoute.headers.get('cache-control')).toBe('no-cache');
 
+    const authCallbackRoute = await handleProxyRequest(
+      new Request(`${DEPLOYMENT_VARS.PUBLIC_ORIGIN}/auth/callback?code=test-code&state=test-state`),
+      { ...DEPLOYMENT_VARS, ASSETS: assets },
+    );
+    expect(authCallbackRoute.status).toBe(200);
+    expect(authCallbackRoute.headers.get('content-type')).toContain('text/html');
+    expect(authCallbackRoute.headers.get('cache-control')).toBe('no-store');
+    expect(authCallbackRoute.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
+    expect(await authCallbackRoute.text()).toContain('<div id="root"></div>');
+
     const postMissing = await handleProxyRequest(
       new Request('https://runcindy.com/threads/exec-1', { method: 'POST' }),
       { ...DEPLOYMENT_VARS, ASSETS: assets },

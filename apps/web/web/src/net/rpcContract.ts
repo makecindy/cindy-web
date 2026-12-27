@@ -34,6 +34,7 @@ export type { RpcEndpoint, RpcHandlerContext, RpcHandlerMap, RpcSchema };
 
 const DIRECT_CUSTOM_RPC_METHODS = [
   'setRegion',
+  'completeAuthCallback',
   'logout',
   'createThread',
   'getThreadMessages',
@@ -192,6 +193,7 @@ export type NaraRpcMethod = keyof NaraRpcSchema;
 const UNSCOPED_AUTH_RPC_METHODS: ReadonlySet<string> = new Set<NaraRpcMethod>([
   'getFullSyncState',
   'setRegion',
+  'completeAuthCallback',
   'getDiagnosticsAuthContext',
   ...UNSCOPED_HOST_ENDPOINT_NAMES,
 ]);

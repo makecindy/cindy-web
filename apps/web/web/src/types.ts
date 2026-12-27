@@ -94,7 +94,7 @@ export interface PendingSsoLogin {
   connectionId: string;
   connectionName: string;
   authorizeUrl: string;
-  status: 'polling' | 'select_account' | 'sso_verification_required' | 'binding_required' | 'ok' | 'error';
+  status: 'redirecting' | 'select_account' | 'sso_verification_required' | 'binding_required' | 'ok' | 'error';
   error?: string;
   accounts?: Array<{ id: string; displayName: string; orgName?: string | null; kind?: string }>;
   verificationTarget?: string;

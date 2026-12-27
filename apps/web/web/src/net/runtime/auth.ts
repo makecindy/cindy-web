@@ -1,6 +1,7 @@
+import { translateRuntime } from '../../i18n/runtimeBridge';
 import type { BrowserRuntimeContext } from './context';
 import { createRuntimeError } from './helpers';
-import type { AuthRegion } from '@cindy/auth-client';
+import type { AuthRegion, SocialProvider } from '@cindy/auth-client';
 import {
   beginAccountStoreSignOut,
   endAccountStoreSignOut,
@@ -15,7 +16,8 @@ import { clearThreadPrStatusCache } from '../../threadPrStatusCache';
 import { draftCloudSocket, makeDraftScopeFromAuth } from '../../draftCloudSocket';
 import { resetSlashCommandCache } from '../../slashCommands';
 import { resetThreadUsageCache } from '../../threadUsageCache';
-import type { AppStateResponse } from '../../types';
+import type { AppStateResponse, PendingSsoLogin, SsoDiscovery } from '../../types';
+import type { CompleteWebAuthCallbackInput } from '../webAuthCallback';
 
 export function clearBackgroundAuthRetry(runtime: BrowserRuntimeContext, resetAttempt = false): void {
   if (runtime.backgroundAuthRetryTimer !== null) {
@@ -391,29 +393,134 @@ export function getStateSnapshot(runtime: BrowserRuntimeContext): AppStateRespon
   };
 }
 
+function syncLocalAuthRegionFromMirror(runtime: BrowserRuntimeContext): void {
+  const mirroredAuth = runtime.isFollowerProxy() ? runtime.mirroredAppState?.auth : null;
+  if (!mirroredAuth) return;
+  runtime.auth.syncRegionFromStorage(
+    mirroredAuth.region,
+    mirroredAuth.skipSessionRestore ? { skipSessionRestore: true } : undefined,
+  );
+}
+
+/**
+ * Initiates social OAuth login in the current tab so the one-time PKCE verifier and
+ * `state` are stored in this tab's `sessionStorage` before the top-level redirect.
+ */
+export async function startSocial(
+  runtime: BrowserRuntimeContext,
+  provider: SocialProvider,
+): Promise<PendingSsoLogin> {
+  syncLocalAuthRegionFromMirror(runtime);
+  return runtime.auth.startSocialLogin(provider);
+}
+
+/**
+ * Initiates Enterprise SSO login in the current tab so the one-time PKCE verifier and
+ * `state` are stored in this tab's `sessionStorage` before the top-level redirect.
+ */
+export async function startSso(
+  runtime: BrowserRuntimeContext,
+  org: string,
+  connectionId?: string,
+  discovery?: SsoDiscovery,
+): Promise<PendingSsoLogin> {
+  syncLocalAuthRegionFromMirror(runtime);
+  return runtime.auth.startSsoLogin({ org, connectionId, discovery });
+}
+
+async function detachActiveScopeForRegionSwitch(runtime: BrowserRuntimeContext): Promise<void> {
+  runtime.clearBackgroundAuthRetry(true);
+  const hadActiveScope = Boolean(runtime.activeScope ?? runtime.getCurrentScope());
+  if (runtime.activeScope) {
+    await runtime.localCache.flushPendingWrites(runtime.activeScope);
+  }
+  runtime.scopeGeneration += 1;
+  resetSlashCommandCache();
+  resetThreadUsageCache();
+  runtime.activeScope = null;
+  runtime.hydrationPromise = null;
+  runtime.tabHub.clearAccountScopedSubscriptions({ markBoundary: hadActiveScope });
+  runtime.releaseAllLeaderConfigRetainers();
+  runtime.aggregator.clear();
+  runtime.controller.clearLogs();
+  runtime.clearMemoryCaches();
+  clearThreadPrStatusCache();
+  await runtime.controller.stop();
+}
+
+/**
+ * Exchanges a one-time OAuth/SSO authorization code on the active tab leader.
+ * If an older pre-deployment leader rejects the new RPC with `UNKNOWN_RPC` (definite
+ * pre-dispatch failure, code untouched), requests an upgrade handoff and retries once.
+ */
+export async function completeAuthCallback(
+  runtime: BrowserRuntimeContext,
+  input: CompleteWebAuthCallbackInput,
+): Promise<PendingSsoLogin> {
+  const localComplete = async () => {
+    if (input.expectedDeviceId && input.expectedDeviceId !== runtime.auth.getState().deviceId) {
+      throw Object.assign(new Error(translateRuntime('login.errCallbackStateMismatch')), {
+        code: 'CALLBACK_STATE_MISMATCH',
+      });
+    }
+    if (runtime.auth.getRegion() !== input.region) {
+      await detachActiveScopeForRegionSwitch(runtime);
+    }
+    return runtime.auth.completeAuthCallback(input);
+  };
+  const initialLeaderTabId = runtime.tabLeader.getLeaderTabId();
+  let attemptedLeaderTabId: string | null = null;
+  try {
+    return await runtime.runOrProxy('completeAuthCallback', [input], localComplete, {
+      onLeaderId: (leaderTabId) => {
+        attemptedLeaderTabId = leaderTabId;
+      },
+    });
+  } catch (err) {
+    const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+    if (code !== 'UNKNOWN_RPC') {
+      throw err;
+    }
+    const excludeLeaderTabId = attemptedLeaderTabId ?? initialLeaderTabId;
+    const currentLeaderId = runtime.tabLeader.getLeaderTabId();
+    let nextRole: 'leader' | 'follower' | null = null;
+    if (!runtime.isFollowerProxy()) {
+      nextRole = 'leader';
+    } else if (excludeLeaderTabId && currentLeaderId && currentLeaderId !== excludeLeaderTabId) {
+      nextRole = 'follower';
+    } else if (runtime.tabLeader.requestUpgradeHandoff()) {
+      nextRole = await runtime.tabHub
+        .waitForLeader(22_000, excludeLeaderTabId ? { excludeLeaderTabId } : undefined)
+        .catch(() => null);
+    } else {
+      const afterLeaderId = runtime.tabLeader.getLeaderTabId();
+      if (!runtime.isFollowerProxy()) {
+        nextRole = 'leader';
+      } else if (excludeLeaderTabId && afterLeaderId && afterLeaderId !== excludeLeaderTabId) {
+        nextRole = 'follower';
+      }
+    }
+    if (nextRole === 'leader') {
+      if (runtime.promotionPromise) await runtime.promotionPromise;
+      if (runtime.isFollowerProxy()) {
+        return runtime.runOrProxy('completeAuthCallback', [input], localComplete);
+      }
+      return runtime.runTrackedLeaderOp(localComplete);
+    }
+    if (nextRole === 'follower') {
+      return runtime.runOrProxy('completeAuthCallback', [input], localComplete);
+    }
+    throw err;
+  }
+}
+
 export async function setRegion(
   runtime: BrowserRuntimeContext,
   region: AuthRegion,
   opts?: { skipSessionRestore?: boolean },
 ): Promise<AppStateResponse> {
   return runtime.runOrProxy('setRegion', [region, opts], async () => {
-    runtime.clearBackgroundAuthRetry(true);
-    const hadActiveScope = Boolean(runtime.activeScope ?? runtime.getCurrentScope());
-    if (runtime.activeScope) {
-      await runtime.localCache.flushPendingWrites(runtime.activeScope);
-    }
-    runtime.scopeGeneration += 1;
-    resetSlashCommandCache();
-    resetThreadUsageCache();
-    runtime.activeScope = null;
-    runtime.hydrationPromise = null;
-    runtime.tabHub.clearAccountScopedSubscriptions({ markBoundary: hadActiveScope });
-    runtime.releaseAllLeaderConfigRetainers();
-    runtime.aggregator.clear();
-    runtime.controller.clearLogs();
-    runtime.clearMemoryCaches();
-    clearThreadPrStatusCache();
-    await runtime.controller.stop();
+    await detachActiveScopeForRegionSwitch(runtime);
     await runtime.auth.setRegion(region, opts);
     if (runtime.auth.getState().authenticated) {
       if (runtime.tabLeader.getState() === 'leader') {

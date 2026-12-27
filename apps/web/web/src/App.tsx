@@ -14,6 +14,11 @@ import { AlertCircle, AlertTriangle, Loader2, Settings2, Users } from 'lucide-re
 import { canConfirmLegacyDeviceLink } from './agentNetPrompt';
 import { api } from './api';
 import {
+  captureAuthCallbackFromLocation,
+  clearCapturedAuthCallback,
+  type CapturedWebAuthCallback,
+} from './net/webAuthCallback';
+import {
   resolveServerConnectionState,
   type RecentPresenceSnapshot,
 } from './components/AccountAvatarButton';
@@ -200,6 +205,9 @@ export function App() {
   const [sessionStore] = useState(() => new ThreadSessionStore(false));
   const [liveInteractionIds] = useState(() => new LiveInteractionIds());
   const [unsentRetryTracker] = useState(createUnsentRetryTracker);
+  const [pendingAuthCallback, setPendingAuthCallback] = useState<CapturedWebAuthCallback | null>(
+    () => captureAuthCallbackFromLocation(),
+  );
 
   const [bootstrapped, setBootstrapped] = useState(false);
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -626,6 +634,13 @@ export function App() {
     session.clearThreadSessionState,
   ]);
 
+  useEffect(() => {
+    if (auth?.authenticated && pendingAuthCallback && pendingAuthCallback.kind !== 'exchange') {
+      clearCapturedAuthCallback(pendingAuthCallback.id);
+      setPendingAuthCallback(null);
+    }
+  }, [auth?.authenticated, pendingAuthCallback]);
+
   const bootstrap = useCallback(async () => {
     try {
       const state = await api.getState();
@@ -1043,7 +1058,7 @@ export function App() {
     routing,
     prefs,
     session,
-    authenticated: Boolean(auth?.authenticated),
+    authenticated: Boolean(auth?.authenticated) && pendingAuthCallback?.kind !== 'exchange',
     effectiveBackgroundRoute,
     buddies,
     threads,
@@ -1723,10 +1738,12 @@ export function App() {
     return <AppLoadingShell />;
   }
 
-  if (!auth?.authenticated) {
+  if (!auth?.authenticated || pendingAuthCallback?.kind === 'exchange') {
     return (
       <LoginView
         region={auth?.region ?? 'global'}
+        initialAuthCallback={pendingAuthCallback}
+        onClearAuthCallback={() => setPendingAuthCallback(null)}
         onRegionChange={async (next, opts) => {
           sync.liveSyncedStatusesRef.current.clear();
           sync.cleanSyncedStatusesRef.current.clear();

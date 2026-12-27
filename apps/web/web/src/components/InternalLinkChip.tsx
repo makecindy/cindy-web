@@ -805,7 +805,8 @@ function describeInternalLink(
         fallback: false,
       };
     }
-    case 'root': {
+    case 'root':
+    case 'auth-callback': {
       const label = rootHostLabel(href);
       return {
         icon: renderGlyph(<Home size={13} strokeWidth={1.85} />),

@@ -3,12 +3,17 @@
 // Coverage gap: Existing Nara tests only exercised reconcileLoginTab as a pure helper and never mounted LoginView to verify cross-region SSO auto-switch, notice rendering, and authorize jump.
 // Minimal failing input: Mounting LoginView on region='global', entering an org discovered in region='cn', and submitting Enterprise SSO must call onRegionChange('cn', { skipSessionRestore: true }), display the notice, and open the CN authorize URL.
 // Tier: unit
-import React, { useState } from 'react';
+import React, { StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
+import {
+  clearCapturedAuthCallback,
+  webAuthNavigator,
+  type CapturedWebAuthCallback,
+} from '../net/webAuthCallback';
 import { LoginView } from './LoginView';
 
 async function flushUi(): Promise<void> {
@@ -35,12 +40,13 @@ describe('LoginView enterprise SSO region auto-switch', () => {
   afterEach(() => {
     root.unmount();
     container.remove();
+    clearCapturedAuthCallback();
     vi.restoreAllMocks();
   });
 
-  it('auto-switches region with notice and opens authorize page when single-connection org matches the peer region', async () => {
+  it('auto-switches region with notice and redirects top-level window when single-connection org matches the peer region', async () => {
     const regionChanges: Array<{ next: 'cn' | 'global'; opts?: { skipSessionRestore?: boolean } }> = [];
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+    const assignSpy = vi.spyOn(webAuthNavigator, 'assign').mockImplementation(() => undefined);
     vi.spyOn(api, 'getProviders').mockResolvedValue({
       region: 'global',
       attribution: 'email',
@@ -61,7 +67,7 @@ describe('LoginView enterprise SSO region auto-switch', () => {
       connectionId: 'conn-xd',
       connectionName: 'Feishu',
       authorizeUrl: 'https://auth.cindy.com.cn/api/auth/sso/conn-xd/authorize',
-      status: 'polling',
+      status: 'redirecting',
     });
 
     function Harness() {
@@ -103,10 +109,8 @@ describe('LoginView enterprise SSO region auto-switch', () => {
     expect(discoverSpy).toHaveBeenCalledWith('xd');
     expect(regionChanges).toEqual([{ next: 'cn', opts: { skipSessionRestore: true } }]);
     expect(startSpy).toHaveBeenCalledWith('xd', 'conn-xd', cnDiscovery);
-    expect(openSpy).toHaveBeenCalledWith(
+    expect(assignSpy).toHaveBeenCalledWith(
       'https://auth.cindy.com.cn/api/auth/sso/conn-xd/authorize',
-      '_blank',
-      'noopener,noreferrer',
     );
 
     const cnTab = container.querySelector('#nara-login-tab-cn');
@@ -119,7 +123,7 @@ describe('LoginView enterprise SSO region auto-switch', () => {
 
   it('auto-switches region with notice and shows connection choices when multi-connection org matches peer region, and does not show notice when current region matches', async () => {
     const regionChanges: Array<{ next: 'cn' | 'global'; opts?: { skipSessionRestore?: boolean } }> = [];
-    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+    const assignSpy = vi.spyOn(webAuthNavigator, 'assign').mockImplementation(() => undefined);
     vi.spyOn(api, 'getProviders').mockResolvedValue({
       region: 'cn',
       attribution: 'phone',
@@ -143,7 +147,7 @@ describe('LoginView enterprise SSO region auto-switch', () => {
       connectionId: 'conn-okta',
       connectionName: 'Okta',
       authorizeUrl: 'https://auth.cindy.app/api/auth/sso/conn-okta/authorize',
-      status: 'polling',
+      status: 'redirecting',
     });
 
     function Harness() {
@@ -180,7 +184,7 @@ describe('LoginView enterprise SSO region auto-switch', () => {
     await flushUi();
 
     expect(regionChanges).toEqual([{ next: 'global', opts: { skipSessionRestore: true } }]);
-    expect(openSpy).not.toHaveBeenCalled();
+    expect(assignSpy).not.toHaveBeenCalled();
     expect(container.querySelector('.nara-login-notice')?.textContent).toContain('Acme Corp');
 
     const oktaBtn = [...container.querySelectorAll('button')].find((b) =>
@@ -191,11 +195,15 @@ describe('LoginView enterprise SSO region auto-switch', () => {
     await flushUi();
 
     expect(startSpy).toHaveBeenCalledWith('acme', 'conn-okta', globalMultiDiscovery);
-    expect(openSpy).toHaveBeenCalledWith(
+    expect(assignSpy).toHaveBeenCalledWith(
       'https://auth.cindy.app/api/auth/sso/conn-okta/authorize',
-      '_blank',
-      'noopener,noreferrer',
     );
+
+    // Simulate returning via browser Back from bfcache so controls re-enable.
+    const backEvent = new Event('pageshow');
+    Object.defineProperty(backEvent, 'persisted', { value: true });
+    window.dispatchEvent(backEvent);
+    await flushUi();
 
     // Subsequent lookup matching the now-current global region clears notice and does not call onRegionChange again
     discoverSpy.mockResolvedValueOnce({
@@ -210,5 +218,217 @@ describe('LoginView enterprise SSO region auto-switch', () => {
 
     expect(regionChanges).toHaveLength(1);
     expect(container.querySelector('.nara-login-notice')).toBeNull();
+  });
+
+  it('completes a captured PKCE callback once under StrictMode and handles select_account and callback errors', async () => {
+    vi.spyOn(api, 'getProviders').mockResolvedValue({
+      region: 'global',
+      attribution: 'email',
+      email: true,
+      phone: false,
+      social: ['google', 'apple'],
+    });
+    const onAuthenticated = vi.fn();
+    const completeSpy = vi.spyOn(api, 'completeAuthCallback').mockResolvedValue({
+      loginId: 'login-cb-1',
+      org: 'google',
+      orgName: 'Google',
+      connectionId: 'google',
+      connectionName: 'Google',
+      authorizeUrl: '',
+      status: 'select_account',
+      accounts: [
+        { id: 'acc-personal', displayName: 'Alex Personal', kind: 'personal', orgName: null },
+        { id: 'acc-org', displayName: 'Alex Corp', kind: 'org', orgName: 'Acme Corp' },
+      ],
+    });
+    const selectSpy = vi.spyOn(api, 'selectSsoAccount').mockResolvedValue({
+      loginId: 'login-cb-1',
+      org: 'google',
+      orgName: 'Google',
+      connectionId: 'google',
+      connectionName: 'Google',
+      authorizeUrl: '',
+      status: 'ok',
+    });
+
+    const exchangeCallback: CapturedWebAuthCallback = {
+      kind: 'exchange',
+      id: 'cb-strict-1',
+      code: 'pkce-code-1',
+      codeVerifier: 'pkce-verifier-1',
+      region: 'global',
+      expectedDeviceId: 'dev-1',
+      org: 'google',
+      orgName: 'Google',
+      connectionId: 'google',
+      connectionName: 'Google',
+      returnTo: '/threads',
+    };
+
+    function CallbackHarness({ initial }: { initial: CapturedWebAuthCallback | null }) {
+      const [cb, setCb] = useState<CapturedWebAuthCallback | null>(initial);
+      return (
+        <StrictMode>
+          <I18nProvider>
+            <LoginView
+              region="global"
+              initialAuthCallback={cb}
+              onClearAuthCallback={() => setCb(null)}
+              onRegionChange={async () => undefined}
+              onAuthenticated={onAuthenticated}
+            />
+          </I18nProvider>
+        </StrictMode>
+      );
+    }
+
+    root.render(<CallbackHarness initial={exchangeCallback} />);
+    await flushUi();
+
+    expect(completeSpy).toHaveBeenCalledTimes(1);
+    expect(completeSpy).toHaveBeenCalledWith({
+      code: 'pkce-code-1',
+      codeVerifier: 'pkce-verifier-1',
+      region: 'global',
+      expectedDeviceId: 'dev-1',
+      org: 'google',
+      orgName: 'Google',
+      connectionId: 'google',
+      connectionName: 'Google',
+    });
+
+    const orgAccountBtn = [...container.querySelectorAll('button')].find((b) =>
+      (b.textContent ?? '').includes('Alex Corp'),
+    );
+    expect(orgAccountBtn).toBeTruthy();
+    orgAccountBtn!.click();
+    await flushUi();
+
+    expect(selectSpy).toHaveBeenCalledWith('login-cb-1', 'acc-org');
+    expect(onAuthenticated).toHaveBeenCalledTimes(1);
+
+    // Also verify callback error rendering
+    root.render(
+      <CallbackHarness
+        key="cb-err"
+        initial={{
+          kind: 'error',
+          id: 'cb-err-1',
+          errorKey: 'login.errCallbackStateMismatch',
+          returnTo: '/',
+        }}
+      />,
+    );
+    await flushUi();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Sign-in could not be verified',
+    );
+  });
+
+  it('restores controls when authorize navigation fails and localizes callback exchange errors', async () => {
+    vi.spyOn(api, 'getProviders').mockResolvedValue({
+      region: 'global',
+      attribution: 'email',
+      email: true,
+      phone: false,
+      social: ['google', 'apple'],
+    });
+    vi.spyOn(api, 'startSocial').mockResolvedValue({
+      loginId: 'login-nav-fail',
+      org: 'google',
+      orgName: 'Google',
+      connectionId: 'google',
+      connectionName: 'Google',
+      authorizeUrl: 'https://auth.cindy.app/api/auth/social/google/authorize',
+      status: 'redirecting',
+    });
+    vi.spyOn(webAuthNavigator, 'assign').mockImplementation(() => {
+      throw new Error('Navigation blocked');
+    });
+
+    root.render(
+      <I18nProvider>
+        <LoginView
+          region="global"
+          onRegionChange={async () => undefined}
+          onAuthenticated={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    await flushUi();
+
+    const googleBtn = [...container.querySelectorAll('button')].find((b) =>
+      (b.textContent ?? '').includes('Google'),
+    ) as HTMLButtonElement | undefined;
+    expect(googleBtn).toBeTruthy();
+    googleBtn!.click();
+    await flushUi();
+
+    // Navigation threw -> controls must be re-enabled immediately and error displayed.
+    expect(googleBtn!.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Navigation blocked');
+
+    // Single-connection SSO navigation failure also restores controls immediately.
+    vi.spyOn(api, 'discoverSso').mockResolvedValue({
+      region: 'global',
+      orgName: 'Single Corp',
+      connections: [{ connectionId: 'conn-1', connectionName: 'Okta', protocol: 'oidc' }],
+    });
+    vi.spyOn(api, 'startSso').mockResolvedValue({
+      loginId: 'login-sso-nav-fail',
+      org: 'single',
+      orgName: 'Single Corp',
+      connectionId: 'conn-1',
+      connectionName: 'Okta',
+      authorizeUrl: 'https://auth.cindy.app/api/auth/sso/conn-1/authorize',
+      status: 'redirecting',
+    });
+    const ssoTab = [...container.querySelectorAll('button')].find((b) =>
+      b.classList.contains('nara-login-method-tab') && /SSO/i.test(b.textContent ?? ''),
+    ) as HTMLButtonElement;
+    ssoTab.click();
+    await flushUi();
+    const orgInput = container.querySelector('#nara-org') as HTMLInputElement;
+    setNativeInputValue(orgInput, 'single');
+    await flushUi();
+    const continueBtn = orgInput.parentElement?.querySelector('button') as HTMLButtonElement;
+    continueBtn.click();
+    await flushUi();
+    expect(continueBtn.disabled).toBe(false);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Navigation blocked');
+
+    // Callback exchange rejection with REQUEST_TIMEOUT maps to localized timeout copy, not raw English prose.
+    vi.spyOn(api, 'completeAuthCallback').mockRejectedValue(
+      Object.assign(new Error('Raw English transport error'), { code: 'REQUEST_TIMEOUT' }),
+    );
+    root.render(
+      <I18nProvider>
+        <LoginView
+          key="timeout-cb"
+          region="global"
+          initialAuthCallback={{
+            kind: 'exchange',
+            id: 'cb-timeout',
+            code: 'c-1',
+            codeVerifier: 'v-1',
+            region: 'global',
+            expectedDeviceId: 'dev-1',
+            org: 'google',
+            orgName: 'Google',
+            connectionId: 'google',
+            connectionName: 'Google',
+            returnTo: '/',
+          }}
+          onRegionChange={async () => undefined}
+          onAuthenticated={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    await flushUi();
+
+    const alertText = container.querySelector('[role="alert"]')?.textContent ?? '';
+    expect(alertText).toContain('Authorization timed out');
+    expect(alertText).not.toContain('Raw English transport error');
   });
 });

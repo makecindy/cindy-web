@@ -135,7 +135,14 @@ function routeRequest(request) {
   }
   if (url.origin !== self.location.origin) return null;
   const path = url.pathname;
-  if (path === '/sw.js' || path === '/version.json' || path === '/proxy' || path.startsWith('/proxy/')) {
+  if (
+    path === '/sw.js' ||
+    path === '/version.json' ||
+    path === '/proxy' ||
+    path.startsWith('/proxy/') ||
+    path === '/auth/callback' ||
+    path.startsWith('/auth/callback/')
+  ) {
     return null;
   }
   // A query string is not part of a hashed asset's identity; do not let it mint cache entries.

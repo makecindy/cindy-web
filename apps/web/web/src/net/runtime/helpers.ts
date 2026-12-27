@@ -122,9 +122,9 @@ export interface LocalTranscriptRead {
 export type BrowserAuthPort = Pick<
   BrowserAuth,
   | 'clearLocalSession'
+  | 'completeAuthCallback'
   | 'discoverSso'
   | 'getAccessToken'
-  | 'getPendingLogin'
   | 'getProviders'
   | 'getPublicEndpoints'
   | 'getRefreshRetryAfterMs'

@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { APPLE_GLYPH_PATH } from './deviceVisuals';
-import { Building2, ExternalLink, Globe, Info, Mail, ShieldCheck, Smartphone } from 'lucide-react';
+import { Building2, Globe, Info, Mail, ShieldCheck, Smartphone } from 'lucide-react';
 import { Spinner } from './Spinner';
 import type { ProviderConfig, SocialProvider } from '@cindy/auth-client';
 import { api } from '../api';
 import { useI18n, type MessageKey } from '../i18n';
+import {
+  clearCapturedAuthCallback,
+  runAuthCallbackExchangeOnce,
+  webAuthNavigator,
+  type CapturedWebAuthCallback,
+} from '../net/webAuthCallback';
 import { REGION_PUBLIC_ENDPOINTS } from '../regionEndpoints';
 import type { PendingSsoLogin, SsoDiscovery } from '../types';
 import { TurnstileChallengeModal } from './TurnstileChallengeModal';
@@ -79,12 +85,43 @@ function SocialProviderIcon({ provider }: { provider: SocialProvider }) {
   );
 }
 
+const REDIRECT_BUSY_RECOVERY_MS = 4_000;
+const SAFE_ERROR_CODE_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+function localizeCallbackExchangeError(
+  err: unknown,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string {
+  const rawCode =
+    err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code.trim()
+      : '';
+  if (rawCode === 'CALLBACK_STATE_MISMATCH') return t('login.errCallbackStateMismatch');
+  if (rawCode === 'STORAGE_UNAVAILABLE') return t('login.errStorageUnavailable');
+  if (rawCode === 'REQUEST_TIMEOUT') return t('login.errSsoTimeout');
+  if (
+    rawCode === 'INVALID_AUTH_CODE' ||
+    rawCode === 'AUTH_CODE_EXPIRED' ||
+    rawCode === 'SSO_TRANSACTION_INVALID'
+  ) {
+    return t('login.errAuthExpired');
+  }
+  if (rawCode && SAFE_ERROR_CODE_RE.test(rawCode)) {
+    return t('login.errSsoFailed', { error: rawCode });
+  }
+  return t('login.errCallbackStateMismatch');
+}
+
 export function LoginView({
   region,
+  initialAuthCallback = null,
+  onClearAuthCallback,
   onRegionChange,
   onAuthenticated,
 }: {
   region: 'cn' | 'global';
+  initialAuthCallback?: CapturedWebAuthCallback | null;
+  onClearAuthCallback?: () => void;
   onRegionChange: (next: 'cn' | 'global', opts?: { skipSessionRestore?: boolean }) => Promise<void>;
   onAuthenticated: () => void;
 }) {
@@ -103,9 +140,53 @@ export function LoginView({
   const [verifyCode, setVerifyCode] = useState('');
   const [captchaAction, setCaptchaAction] = useState<'email_request_code' | 'phone_request_code' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [completingCallback, setCompletingCallback] = useState(
+    () => initialAuthCallback?.kind === 'exchange',
+  );
   const [error, setError] = useState<string | null>(null);
   const cnTabRef = useRef<HTMLButtonElement | null>(null);
   const globalTabRef = useRef<HTMLButtonElement | null>(null);
+  const redirectRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledCallbackIdRef = useRef<string | null>(null);
+  const callbackActionsRef = useRef({ onAuthenticated, onClearAuthCallback, t });
+  callbackActionsRef.current = { onAuthenticated, onClearAuthCallback, t };
+  const controlsBusy = busy || completingCallback;
+
+  const clearRedirectRecoveryTimer = () => {
+    if (redirectRecoveryTimerRef.current !== null) {
+      clearTimeout(redirectRecoveryTimerRef.current);
+      redirectRecoveryTimerRef.current = null;
+    }
+  };
+
+  const beginAuthorizeRedirect = (authorizeUrl: string): boolean => {
+    webAuthNavigator.assign(authorizeUrl);
+    clearRedirectRecoveryTimer();
+    redirectRecoveryTimerRef.current = setTimeout(() => {
+      redirectRecoveryTimerRef.current = null;
+      setBusy(false);
+    }, REDIRECT_BUSY_RECOVERY_MS);
+    return true;
+  };
+
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        clearRedirectRecoveryTimer();
+        setBusy(false);
+      }
+    };
+    const onPageHide = () => {
+      clearRedirectRecoveryTimer();
+    };
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      clearRedirectRecoveryTimer();
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -130,32 +211,80 @@ export function LoginView({
   }, [region]);
 
   useEffect(() => {
-    if (!pending || pending.status !== 'polling') return;
+    if (!initialAuthCallback || handledCallbackIdRef.current === initialAuthCallback.id) return;
+    if (initialAuthCallback.kind === 'error') {
+      const { onClearAuthCallback: clearCb, t: translate } = callbackActionsRef.current;
+      handledCallbackIdRef.current = initialAuthCallback.id;
+      setCompletingCallback(false);
+      setError(
+        initialAuthCallback.errorKey === 'login.errSsoFailed' && initialAuthCallback.errorCode
+          ? translate('login.errSsoFailed', { error: initialAuthCallback.errorCode })
+          : translate(initialAuthCallback.errorKey),
+      );
+      clearCapturedAuthCallback(initialAuthCallback.id);
+      clearCb?.();
+      return;
+    }
+
     let active = true;
-    const timer = setInterval(async () => {
-      try {
-        const next = await api.getSsoStatus(pending.loginId);
+    setCompletingCallback(true);
+    setError(null);
+    setPending(null);
+    void runAuthCallbackExchangeOnce(initialAuthCallback.id, () =>
+      api.completeAuthCallback({
+        code: initialAuthCallback.code,
+        codeVerifier: initialAuthCallback.codeVerifier,
+        region: initialAuthCallback.region,
+        expectedDeviceId: initialAuthCallback.expectedDeviceId,
+        org: initialAuthCallback.org,
+        orgName: initialAuthCallback.orgName,
+        connectionId: initialAuthCallback.connectionId,
+        connectionName: initialAuthCallback.connectionName,
+      }),
+    )
+      .then((next) => {
         if (!active) return;
+        const {
+          onAuthenticated: notifyAuthed,
+          onClearAuthCallback: clearCb,
+          t: translate,
+        } = callbackActionsRef.current;
+        handledCallbackIdRef.current = initialAuthCallback.id;
+        clearCapturedAuthCallback(initialAuthCallback.id);
+        setCompletingCallback(false);
         setPending(next);
         if (next.status === 'ok') {
-          onAuthenticated();
+          clearCb?.();
+          notifyAuthed();
+        } else if (next.status === 'select_account' || next.status === 'sso_verification_required') {
+          // Keep LoginView mounted across multi-step callback completion even if another session
+          // was restored concurrently in the background.
         } else if (next.status === 'binding_required') {
-          setError(next.error || t('login.errBindingRequired'));
-        } else if (next.status === 'error' && next.error) {
-          setError(next.error);
+          clearCb?.();
+          setError(next.error || translate('login.errBindingRequired'));
+        } else {
+          clearCb?.();
+          if (next.status === 'error' && next.error) {
+            setError(next.error);
+          }
         }
-      } catch (err) {
+      })
+      .catch((err) => {
         if (!active) return;
-        setError(err instanceof Error ? err.message : String(err));
-      }
-    }, 1500);
+        const { onClearAuthCallback: clearCb, t: translate } = callbackActionsRef.current;
+        handledCallbackIdRef.current = initialAuthCallback.id;
+        clearCapturedAuthCallback(initialAuthCallback.id);
+        clearCb?.();
+        setCompletingCallback(false);
+        setError(localizeCallbackExchangeError(err, translate));
+      });
     return () => {
       active = false;
-      clearInterval(timer);
     };
-  }, [pending, onAuthenticated, t]);
+  }, [initialAuthCallback]);
 
   const resetTransient = () => {
+    onClearAuthCallback?.();
     setPending(null);
     setDiscovery(null);
     setRegionNotice(null);
@@ -167,7 +296,7 @@ export function LoginView({
   };
 
   const handleSwitchRegion = async (next: 'cn' | 'global') => {
-    if (next === region || busy) return;
+    if (next === region || controlsBusy) return;
     setBusy(true);
     resetTransient();
     try {
@@ -180,7 +309,7 @@ export function LoginView({
   };
 
   const handleRegionTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (busy) return;
+    if (controlsBusy) return;
     let next: 'cn' | 'global' | null = null;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       next = region === 'global' ? 'cn' : 'global';
@@ -196,7 +325,9 @@ export function LoginView({
   };
 
   const handleStartSocial = async (provider: SocialProvider) => {
-    if (busy) return;
+    if (controlsBusy) return;
+    let redirecting = false;
+    onClearAuthCallback?.();
     setBusy(true);
     setError(null);
     setRegionNotice(null);
@@ -204,14 +335,18 @@ export function LoginView({
     setDiscovery(null);
     try {
       const started = await api.startSocial(provider);
+      if (started.status === 'ok') {
+        onAuthenticated();
+        return;
+      }
       setPending(started);
       if (started.authorizeUrl) {
-        window.open(started.authorizeUrl, '_blank', 'noopener,noreferrer');
+        redirecting = beginAuthorizeRedirect(started.authorizeUrl);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      if (!redirecting) setBusy(false);
     }
   };
 
@@ -219,6 +354,7 @@ export function LoginView({
     kind: 'email' | 'phone',
     captchaToken?: string,
   ) => {
+    onClearAuthCallback?.();
     setBusy(true);
     setError(null);
     setPending(null);
@@ -261,8 +397,12 @@ export function LoginView({
     try {
       const next = await api.verifyCode(kind, identifier.trim(), loginCode.trim());
       setPending(next);
-      if (next.status === 'ok') onAuthenticated();
-      else if (next.error) setError(next.error);
+      if (next.status === 'ok') {
+        onClearAuthCallback?.();
+        onAuthenticated();
+      } else if (next.error) {
+        setError(next.error);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -277,6 +417,8 @@ export function LoginView({
       return;
     }
     localStorage.setItem('nara_last_org', trimmed);
+    let redirecting = false;
+    onClearAuthCallback?.();
     setBusy(true);
     setError(null);
     setRegionNotice(null);
@@ -291,19 +433,25 @@ export function LoginView({
       setDiscovery(res);
       if (res.connections.length === 1) {
         const started = await api.startSso(trimmed, res.connections[0]!.connectionId, res);
+        if (started.status === 'ok') {
+          onAuthenticated();
+          return;
+        }
         setPending(started);
         if (started.authorizeUrl) {
-          window.open(started.authorizeUrl, '_blank', 'noopener,noreferrer');
+          redirecting = beginAuthorizeRedirect(started.authorizeUrl);
         }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      if (!redirecting) setBusy(false);
     }
   };
 
   const handleStartConnection = async (connectionId: string) => {
+    let redirecting = false;
+    onClearAuthCallback?.();
     setBusy(true);
     setError(null);
     setPending(null);
@@ -313,14 +461,18 @@ export function LoginView({
         connectionId,
         discovery && discovery.region === region ? discovery : undefined,
       );
+      if (started.status === 'ok') {
+        onAuthenticated();
+        return;
+      }
       setPending(started);
       if (started.authorizeUrl) {
-        window.open(started.authorizeUrl, '_blank', 'noopener,noreferrer');
+        redirecting = beginAuthorizeRedirect(started.authorizeUrl);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      if (!redirecting) setBusy(false);
     }
   };
 
@@ -331,10 +483,14 @@ export function LoginView({
     try {
       const next = await api.selectSsoAccount(pending.loginId, accountId);
       setPending(next);
-      if (next.status === 'ok') onAuthenticated();
-      else if (next.status === 'binding_required') {
+      if (next.status === 'ok') {
+        onClearAuthCallback?.();
+        onAuthenticated();
+      } else if (next.status === 'binding_required') {
+        onClearAuthCallback?.();
         setError(next.error || t('login.errBindingRequired'));
       } else if (next.error) {
+        onClearAuthCallback?.();
         setError(next.error);
       }
     } catch (err) {
@@ -351,10 +507,14 @@ export function LoginView({
     try {
       const next = await api.verifySsoCode(pending.loginId, verifyCode.trim());
       setPending(next);
-      if (next.status === 'ok') onAuthenticated();
-      else if (next.status === 'binding_required') {
+      if (next.status === 'ok') {
+        onClearAuthCallback?.();
+        onAuthenticated();
+      } else if (next.status === 'binding_required') {
+        onClearAuthCallback?.();
         setError(next.error || t('login.errBindingRequired'));
       } else if (next.error) {
+        onClearAuthCallback?.();
         setError(next.error);
       }
     } catch (err) {
@@ -394,7 +554,7 @@ export function LoginView({
               tabIndex={region === 'global' ? 0 : -1}
               aria-selected={region === 'global'}
               aria-controls="nara-login-tabpanel"
-              aria-disabled={busy || undefined}
+              aria-disabled={controlsBusy || undefined}
               className={`nara-login-region-tab ${region === 'global' ? 'active' : ''}`}
               onClick={() => void handleSwitchRegion('global')}
               onKeyDown={handleRegionTabKeyDown}
@@ -410,7 +570,7 @@ export function LoginView({
               tabIndex={region === 'cn' ? 0 : -1}
               aria-selected={region === 'cn'}
               aria-controls="nara-login-tabpanel"
-              aria-disabled={busy || undefined}
+              aria-disabled={controlsBusy || undefined}
               className={`nara-login-region-tab ${region === 'cn' ? 'active' : ''}`}
               onClick={() => void handleSwitchRegion('cn')}
               onKeyDown={handleRegionTabKeyDown}
@@ -433,7 +593,7 @@ export function LoginView({
                     type="button"
                     className="nara-btn-secondary nara-login-social-btn"
                     onClick={() => void handleStartSocial(provider)}
-                    disabled={busy}
+                    disabled={controlsBusy}
                   >
                     <SocialProviderIcon provider={provider} />
                     <span>{t(SOCIAL_LABEL_KEYS[provider])}</span>
@@ -461,7 +621,7 @@ export function LoginView({
                     setTab(id);
                     resetTransient();
                   }}
-                  disabled={busy}
+                  disabled={controlsBusy}
                 >
                   <Icon size={13} aria-hidden="true" />
                   <span>{label}</span>
@@ -485,14 +645,14 @@ export function LoginView({
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' && !codeSent) void handleRequestCode();
                     }}
-                    disabled={busy}
+                    disabled={controlsBusy}
                   />
                   <button
                     type="button"
                     className="nara-btn-secondary"
                     style={{ height: 36, flexShrink: 0 }}
                     onClick={() => void handleRequestCode()}
-                    disabled={busy}
+                    disabled={controlsBusy}
                   >
                     {busy && !codeSent ? (
                       <Spinner size={14} />
@@ -514,14 +674,14 @@ export function LoginView({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') void handleVerifyLoginCode();
                       }}
-                      disabled={busy}
+                      disabled={controlsBusy}
                     />
                     <button
                       type="button"
                       className="nara-btn-primary"
                       style={{ height: 36, flexShrink: 0 }}
                       onClick={() => void handleVerifyLoginCode()}
-                      disabled={busy || !loginCode.trim()}
+                      disabled={controlsBusy || !loginCode.trim()}
                     >
                       {busy ? (
                         <Spinner size={14} />
@@ -553,14 +713,14 @@ export function LoginView({
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') void handleDiscover();
                       }}
-                      disabled={busy}
+                      disabled={controlsBusy}
                     />
                     <button
                       type="button"
                       className="nara-btn-primary"
                       style={{ height: 36, flexShrink: 0 }}
                       onClick={() => void handleDiscover()}
-                      disabled={busy}
+                      disabled={controlsBusy}
                     >
                       {busy ? (
                         <Spinner size={14} />
@@ -595,7 +755,7 @@ export function LoginView({
                         className="nara-btn-secondary"
                         style={{ justifyContent: 'space-between', height: 36 }}
                         onClick={() => void handleStartConnection(conn.connectionId)}
-                        disabled={busy}
+                        disabled={controlsBusy}
                       >
                         <span>{conn.connectionName}</span>
                         <span style={{ fontSize: '0.71875rem', color: 'var(--nara-fg-muted)' }}>{conn.protocol || 'SSO'}</span>
@@ -608,41 +768,14 @@ export function LoginView({
           </div>
         </div>
 
-        {pending?.status === 'polling' && pending.authorizeUrl && (
-          <div
-            style={{
-              padding: '12px 14px',
-              borderRadius: 10,
-              border: '1px solid var(--nara-border)',
-              background: 'var(--nara-subtle)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-              fontSize: '0.8125rem',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 500 }}>
-              <Spinner size={14} />
-              <span>
-                {pending.orgName
-                  ? t('login.ssoWaiting', { org: pending.orgName })
-                  : t('login.ssoWaitingGeneric')}
-              </span>
-            </div>
-            <a
-              href={pending.authorizeUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="nara-btn-primary"
-              style={{ textDecoration: 'none', justifyContent: 'center' }}
-            >
-              <ExternalLink size={13} />
-              <span>
-                {pending.orgName
-                  ? t('login.ssoOpenPage', { org: pending.orgName })
-                  : t('login.ssoOpenPageGeneric')}
-              </span>
-            </a>
+        {completingCallback && (
+          <div className="nara-login-notice" role="status" aria-live="polite">
+            <Spinner size={14} />
+            <span>
+              {initialAuthCallback?.kind === 'exchange' && initialAuthCallback.orgName
+                ? t('login.completingOrg', { org: initialAuthCallback.orgName })
+                : t('login.completing')}
+            </span>
           </div>
         )}
 
@@ -656,7 +789,7 @@ export function LoginView({
                 className="nara-btn-secondary"
                 style={{ justifyContent: 'space-between', height: 36 }}
                 onClick={() => void handleSelectAccount(acc.id)}
-                disabled={busy}
+                disabled={controlsBusy}
               >
                 <span>{acc.displayName}</span>
                 <span style={{ fontSize: '0.71875rem', color: 'var(--nara-fg-muted)' }}>
@@ -700,7 +833,7 @@ export function LoginView({
                 className="nara-btn-primary"
                 style={{ height: 36, flexShrink: 0 }}
                 onClick={() => void handleVerifySsoCode()}
-                disabled={busy}
+                disabled={controlsBusy}
               >
                 {t('login.confirm')}
               </button>
