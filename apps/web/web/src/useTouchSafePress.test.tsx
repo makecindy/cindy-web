@@ -732,4 +732,135 @@ describe('useTouchSafePress', () => {
     // Once async send finishes and clears draft (bumping draftVersion), editor blurs cleanly.
     expect(document.activeElement).not.toBe(input);
   });
+
+  it('does not drop assistive-tech or non-touch clicks during the post-touch window while still deduplicating touch-synthesized clicks', () => {
+    const onPress = vi.fn();
+
+    function Harness() {
+      const handlers = useTouchSafePress(onPress, { contextKey: 'a11y' });
+      return (
+        <button type="button" data-testid="btn" {...handlers}>
+          Send
+        </button>
+      );
+    }
+
+    act(() => {
+      root.render(<Harness />);
+    });
+    const btn = container.querySelector<HTMLButtonElement>('[data-testid="btn"]')!;
+    vi.spyOn(btn, 'getBoundingClientRect').mockReturnValue(BUTTON_RECT);
+
+    // 1. Touch tap whose preventDefault suppresses the browser's own synthetic click.
+    act(() => {
+      btn.dispatchEvent(
+        makeTouchEvent('touchstart', {
+          touches: [{ identifier: 1, clientX: 117, clientY: 317 }],
+          changedTouches: [{ identifier: 1, clientX: 117, clientY: 317 }],
+        }),
+      );
+      btn.dispatchEvent(
+        makeTouchEvent('touchend', {
+          touches: [],
+          changedTouches: [{ identifier: 1, clientX: 117, clientY: 317 }],
+        }),
+      );
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    // 2. Assistive-tech / VoiceOver activation (MouseEvent click with detail === 0, no pointerdown/keydown)
+    //    within the 500ms guard window must still activate the button.
+    act(() => {
+      btn.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          cancelable: true,
+          detail: 0,
+          clientX: 117,
+          clientY: 317,
+        }),
+      );
+    });
+    expect(onPress).toHaveBeenCalledTimes(2);
+
+    // 3. Modern PointerEvent-shaped assistive click (`pointerType: ''`) also passes through.
+    act(() => {
+      const assistivePointerClick = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 0,
+      });
+      Object.defineProperty(assistivePointerClick, 'pointerType', { value: '' });
+      btn.dispatchEvent(assistivePointerClick);
+    });
+    expect(onPress).toHaveBeenCalledTimes(3);
+
+    // 4. A trailing PointerEvent-shaped touch click (`pointerType: 'touch'`) is still suppressed.
+    act(() => {
+      const touchClick = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+        clientX: 117,
+        clientY: 317,
+      });
+      Object.defineProperty(touchClick, 'pointerType', { value: 'touch' });
+      btn.dispatchEvent(touchClick);
+    });
+    expect(onPress).toHaveBeenCalledTimes(3);
+
+    // 4b. A trailing compatibility click with unknown/empty pointerType (''), detail: 1,
+    //     and matching tap coordinates is also suppressed so it cannot double-submit.
+    act(() => {
+      btn.dispatchEvent(
+        makeTouchEvent('touchstart', {
+          touches: [{ identifier: 10, clientX: 117, clientY: 317 }],
+          changedTouches: [{ identifier: 10, clientX: 117, clientY: 317 }],
+        }),
+      );
+      btn.dispatchEvent(
+        makeTouchEvent('touchend', {
+          touches: [],
+          changedTouches: [{ identifier: 10, clientX: 117, clientY: 317 }],
+        }),
+      );
+    });
+    expect(onPress).toHaveBeenCalledTimes(4);
+    act(() => {
+      const unknownPointerCompatClick = new MouseEvent('click', {
+        bubbles: true,
+        cancelable: true,
+        detail: 1,
+        clientX: 117,
+        clientY: 317,
+      });
+      Object.defineProperty(unknownPointerCompatClick, 'pointerType', { value: '' });
+      btn.dispatchEvent(unknownPointerCompatClick);
+    });
+    expect(onPress).toHaveBeenCalledTimes(4);
+
+    // 5. Non-touch pen pointerdown clears the guard immediately.
+    act(() => {
+      btn.dispatchEvent(
+        makeTouchEvent('touchstart', {
+          touches: [{ identifier: 2, clientX: 117, clientY: 317 }],
+          changedTouches: [{ identifier: 2, clientX: 117, clientY: 317 }],
+        }),
+      );
+      btn.dispatchEvent(
+        makeTouchEvent('touchend', {
+          touches: [],
+          changedTouches: [{ identifier: 2, clientX: 117, clientY: 317 }],
+        }),
+      );
+    });
+    expect(onPress).toHaveBeenCalledTimes(5);
+    act(() => {
+      const penDown = new Event('pointerdown', { bubbles: true });
+      Object.defineProperty(penDown, 'pointerType', { value: 'pen' });
+      btn.dispatchEvent(penDown);
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    expect(onPress).toHaveBeenCalledTimes(6);
+  });
 });

@@ -214,6 +214,7 @@ export const BotGroupComposer = forwardRef<
 
   useEffect(() => {
     textRef.current = '';
+    attachmentsRef.current = [];
     caretRef.current = 0;
     composingRef.current = false;
     trackedMentionsRef.current = [];
@@ -734,6 +735,7 @@ export const BotGroupComposer = forwardRef<
       uploadAbortsRef.current.delete(localId);
     }
     textRef.current = '';
+    attachmentsRef.current = [];
     caretRef.current = 0;
     composingRef.current = false;
     trackedMentionsRef.current = [];
@@ -781,7 +783,8 @@ export const BotGroupComposer = forwardRef<
       contextKey: sendContextKey,
       blurContextKey: composerContextKey,
       isComposing: () => composingRef.current,
-      shouldBlurEditableAfterPress: () => !textRef.current.trim(),
+      shouldBlurEditableAfterPress: () =>
+        !textRef.current.trim() && attachmentsRef.current.length === 0,
     },
   );
   const stopPress = useTouchSafePress(

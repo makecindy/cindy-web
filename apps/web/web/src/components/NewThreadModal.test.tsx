@@ -2286,4 +2286,98 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
       }
     }
   });
+
+  it('keeps editor focus in NewThreadModal while async submission is in flight or fails, and blurs only after accepted submit', async () => {
+    let rejectCreate!: (err: Error) => void;
+    let resolveCreate!: (res: { threadId: string; executorId: string; sessionId: string }) => void;
+    const createThreadSpy = vi
+      .spyOn(api, 'createThread')
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            rejectCreate = reject;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveCreate = resolve;
+          }),
+      );
+    const onCreated = vi.fn();
+    const inlineHost = document.createElement('div');
+    document.body.appendChild(inlineHost);
+
+    try {
+      renderModal({ open: false, inlineHost, onSubmitDraft: undefined, onCreated });
+      await flushMicrotasks();
+
+      const editorEl = inlineHost.querySelector('.ProseMirror') as HTMLElement & {
+        editor?: { commands: { insertContent: (v: string) => void } };
+      };
+      const sendBtn = inlineHost.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+      vi.spyOn(sendBtn, 'getBoundingClientRect').mockReturnValue({
+        left: 0,
+        top: 0,
+        right: 34,
+        bottom: 34,
+        width: 34,
+        height: 34,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+      const makeTouch = (type: 'touchstart' | 'touchend', id: number) => {
+        const point = { identifier: id, clientX: 16, clientY: 16 };
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        const list = Object.assign([point], { item: (i: number) => (i === 0 ? point : null) });
+        const empty = Object.assign([], { item: () => null });
+        Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? list : empty });
+        Object.defineProperty(ev, 'changedTouches', { value: list });
+        return ev;
+      };
+
+      editorEl.focus();
+      await act(async () => {
+        editorEl.editor!.commands.insertContent('可能失败的草稿');
+      });
+      await flushMicrotasks();
+      expect(document.activeElement).toBe(editorEl);
+
+      // 1. Touch tap starts async createThread; editor must keep focus while in flight and after failure.
+      await act(async () => {
+        sendBtn.dispatchEvent(makeTouch('touchstart', 1));
+        sendBtn.dispatchEvent(makeTouch('touchend', 1));
+      });
+      await flushMicrotasks();
+      expect(createThreadSpy).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(editorEl);
+
+      await act(async () => {
+        rejectCreate(new Error('network down'));
+      });
+      await flushMicrotasks();
+      expect(document.activeElement).toBe(editorEl);
+      expect(editorEl.textContent).toContain('可能失败的草稿');
+
+      // 2. Retry succeeds -> draft clears and editor blurs cleanly.
+      await act(async () => {
+        sendBtn.dispatchEvent(makeTouch('touchstart', 2));
+        sendBtn.dispatchEvent(makeTouch('touchend', 2));
+      });
+      await flushMicrotasks();
+      expect(createThreadSpy).toHaveBeenCalledTimes(2);
+      expect(document.activeElement).toBe(editorEl);
+
+      await act(async () => {
+        resolveCreate({ threadId: 'dev-mac::s-new', executorId: 'dev-mac', sessionId: 's-new' });
+      });
+      await flushMicrotasks();
+      expect(onCreated).toHaveBeenCalledTimes(1);
+      expect(editorEl.textContent).toBe('');
+      expect(document.activeElement).not.toBe(editorEl);
+    } finally {
+      inlineHost.remove();
+    }
+  });
 });

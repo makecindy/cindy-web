@@ -23,6 +23,12 @@ interface TrackedTouch {
   contextKey: string | undefined;
 }
 
+interface SuppressedTouchClick {
+  until: number;
+  clientX: number;
+  clientY: number;
+}
+
 export interface UseTouchSafePressOptions {
   disabled?: boolean;
   /**
@@ -99,6 +105,34 @@ function isTargetRenderedAndHit(
   );
 }
 
+function isLikelyTouchSynthesizedClick(
+  event: ReactMouseEvent<HTMLElement>,
+  guard: SuppressedTouchClick,
+): boolean {
+  const nativeEvent = event.nativeEvent as MouseEvent & { pointerType?: string };
+  const pointerType =
+    typeof nativeEvent.pointerType === 'string' && nativeEvent.pointerType.length > 0
+      ? nativeEvent.pointerType
+      : null;
+  if (pointerType !== null) {
+    return pointerType === 'touch';
+  }
+  // Fallback when click has no known PointerEvent.pointerType (plain MouseEvent or empty ''):
+  // keyboard, screen-reader / assistive-tech, and programmatic clicks dispatch detail === 0,
+  // whereas touch-synthesized compatibility clicks dispatch detail >= 1.
+  if (event.detail === 0) return false;
+  if (event.clientX !== 0 || event.clientY !== 0) {
+    const dist = Math.hypot(event.clientX - guard.clientX, event.clientY - guard.clientY);
+    if (
+      dist > TOUCH_TAP_SLOP_PX + TOUCH_HIT_SLOP_PX &&
+      !isTargetRenderedAndHit(event.currentTarget, event.clientX, event.clientY)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Reliable press handlers for composer action buttons (Send / Stop) across desktop and mobile WebKit.
  *
@@ -128,7 +162,7 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
   shouldBlurRef.current = options.shouldBlurEditableAfterPress;
 
   const touchRef = useRef<TrackedTouch | null>(null);
-  const suppressClickUntilRef = useRef(0);
+  const suppressedTouchClickRef = useRef<SuppressedTouchClick | null>(null);
   const cleanupMultiTouchRef = useRef<(() => void) | null>(null);
   const cancelPendingImeSubmitRef = useRef<(() => void) | null>(null);
   const cancelPendingAsyncBlurRef = useRef<(() => void) | null>(null);
@@ -163,7 +197,7 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
 
   useEffect(() => {
     // Cancel deferred IME submission from the previous submission context, while keeping any active
-    // `touchRef` (with its originating `contextKey`) and `suppressClickUntilRef` so a release or
+    // `touchRef` (with its originating `contextKey`) and `suppressedTouchClickRef` so a release or
     // trailing synthetic `click` from the old context cannot activate the newly rendered composer.
     cancelPendingImeWork();
   }, [options.contextKey]);
@@ -184,15 +218,15 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
   useEffect(() => {
     return () => {
       clearTrackedTouch();
-      suppressClickUntilRef.current = 0;
+      suppressedTouchClickRef.current = null;
       cancelPendingImeWork();
       cancelPendingAsyncBlur();
     };
   }, []);
 
   const onPointerDown = (event: ReactPointerEvent<T>) => {
-    if (event.pointerType === 'mouse') {
-      suppressClickUntilRef.current = 0;
+    if (event.pointerType && event.pointerType !== 'touch') {
+      suppressedTouchClickRef.current = null;
     }
   };
 
@@ -281,7 +315,11 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
       if (event.cancelable) {
         event.preventDefault();
       }
-      suppressClickUntilRef.current = Date.now() + SYNTHETIC_CLICK_GUARD_MS;
+      suppressedTouchClickRef.current = {
+        until: Date.now() + SYNTHETIC_CLICK_GUARD_MS,
+        clientX: touch.clientX,
+        clientY: touch.clientY,
+      };
       return;
     }
 
@@ -295,7 +333,11 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
     if (event.cancelable) {
       event.preventDefault();
     }
-    suppressClickUntilRef.current = Date.now() + SYNTHETIC_CLICK_GUARD_MS;
+    suppressedTouchClickRef.current = {
+      until: Date.now() + SYNTHETIC_CLICK_GUARD_MS,
+      clientX: touch.clientX,
+      clientY: touch.clientY,
+    };
 
     if (cancelPendingImeSubmitRef.current !== null || armedSubmitContextRef.current.active) return;
 
@@ -425,14 +467,19 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
 
   const onKeyDown = (event: ReactKeyboardEvent<T>) => {
     if (event.key === 'Enter' || event.key === ' ') {
-      suppressClickUntilRef.current = 0;
+      suppressedTouchClickRef.current = null;
     }
   };
 
-  const onClick = (_event: ReactMouseEvent<T>) => {
-    if (Date.now() < suppressClickUntilRef.current) {
-      suppressClickUntilRef.current = 0;
-      return;
+  const onClick = (event: ReactMouseEvent<T>) => {
+    const guard = suppressedTouchClickRef.current;
+    if (guard) {
+      if (Date.now() >= guard.until) {
+        suppressedTouchClickRef.current = null;
+      } else if (isLikelyTouchSynthesizedClick(event, guard)) {
+        suppressedTouchClickRef.current = null;
+        return;
+      }
     }
     if (
       disabledRef.current ||

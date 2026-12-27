@@ -45,6 +45,7 @@ export function NewThreadModalFooter({
   contextKey,
   blurContextKey,
   isComposing,
+  shouldBlurEditableAfterPress,
   onSubmit,
 }: {
   t: TranslateFn;
@@ -78,14 +79,15 @@ export function NewThreadModalFooter({
   contextKey?: string;
   blurContextKey?: string;
   isComposing?: () => boolean;
-  onSubmit: () => void;
+  shouldBlurEditableAfterPress?: () => boolean;
+  onSubmit: () => void | Promise<void>;
 }) {
   const submitPress = useTouchSafePress(onSubmit, {
     disabled: !canSubmit,
     contextKey,
     blurContextKey,
     isComposing,
-    shouldBlurEditableAfterPress: () => true,
+    shouldBlurEditableAfterPress: shouldBlurEditableAfterPress ?? (() => true),
   });
   const planToggle = launch.planSupported ? (
     <PlanModeToggle
