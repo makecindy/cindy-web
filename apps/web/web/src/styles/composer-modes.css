@@ -143,7 +143,7 @@
   background: var(--nara-background);
   color: var(--nara-fg);
   font: inherit;
-  font-size: calc(0.875 * var(--nara-content-rem));
+  font-size: var(--nara-content-input);
   line-height: 1.5;
   resize: none;
   field-sizing: content;

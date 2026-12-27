@@ -666,7 +666,7 @@
   margin: 0;
   color: var(--nara-fg);
   font-family: var(--font-sans);
-  font-size: calc(0.8125 * var(--nara-content-rem));
+  font-size: var(--nara-content-input);
   line-height: 1.45;
   outline: none;
 }
@@ -780,7 +780,7 @@
   background: var(--nara-surface);
   color: var(--nara-fg);
   font-family: var(--font-sans);
-  font-size: calc(0.8125 * var(--nara-content-rem));
+  font-size: var(--nara-content-input);
   line-height: 1.45;
   padding: 8px 11px;
   transition: border-color 140ms ease, background-color 140ms ease;
@@ -860,7 +860,7 @@
   background: var(--nara-surface);
   color: var(--nara-fg);
   font-family: var(--font-sans);
-  font-size: calc(0.8125 * var(--nara-content-rem));
+  font-size: var(--nara-content-input);
   line-height: 1.4;
   padding: 0 11px;
   transition: border-color 140ms ease;

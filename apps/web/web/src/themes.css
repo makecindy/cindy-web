@@ -26,11 +26,22 @@
  *   UI       --nara-text-scale sizes the root font, so UI text uses `rem`.
  *            Whole pixels per size: 14, 16, 18, 20 and 22.
  *   Content  what a conversation says and what people type into it. Its text uses
- *            `calc(<n> * var(--nara-content-rem))`: 16, 18, 20, 22 and 24. */
+ *            `calc(<n> * var(--nara-content-rem))`: 16, 18, 20, 22 and 24.
+ * Messages use --nara-content-body and the fields they are typed into --nara-content-input,
+ * so text keeps its size when it is sent. */
 :root {
   --nara-text-scale: 1;
   --nara-content-scale: calc(var(--nara-text-scale) + 0.125);
   --nara-content-rem: calc(16px * var(--nara-content-scale));
+  --nara-content-body: calc(0.90625 * var(--nara-content-rem));
+  --nara-content-input: var(--nara-content-body);
+}
+
+/* iOS Safari zooms the page when a focused field is under 16px. */
+@media (max-width: 767px), (pointer: coarse) {
+  :root {
+    --nara-content-input: max(16px, var(--nara-content-body));
+  }
 }
 
 :root[data-text-size="small"] {

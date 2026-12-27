@@ -648,7 +648,7 @@
   background: var(--nara-card);
   border: 1px solid var(--nara-border);
   color: var(--nara-fg);
-  font-size: calc(0.875 * var(--nara-content-rem));
+  font-size: var(--nara-content-body);
   line-height: 1.55;
 }
 
@@ -668,13 +668,13 @@
 
 .nara-bg-bot-text {
   min-width: 0;
-  font-size: calc(0.875 * var(--nara-content-rem));
+  font-size: var(--nara-content-body);
 }
 
 .nara-bg-plain-text {
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: calc(0.875 * var(--nara-content-rem));
+  font-size: var(--nara-content-body);
   line-height: 1.55;
 }
 
@@ -1490,7 +1490,7 @@ button.nara-bg-thread-toggle:focus-visible {
   background: transparent;
   color: var(--nara-fg);
   font: inherit;
-  font-size: calc(0.875 * var(--nara-content-rem));
+  font-size: var(--nara-content-input);
   line-height: 1.5;
   padding: 0;
 }
@@ -1603,10 +1603,6 @@ button.nara-bg-thread-toggle:focus-visible {
 
   .nara-bg-avatar-gutter {
     width: 24px;
-  }
-
-  .nara-bg-textarea {
-    font-size: max(16px, calc(0.9375 * var(--nara-content-rem)));
   }
 }
 

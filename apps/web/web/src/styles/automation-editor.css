@@ -97,7 +97,7 @@
   background: transparent;
   color: var(--nara-fg);
   font: inherit;
-  font-size: 0.9375rem;
+  font-size: var(--nara-content-input);
   line-height: 1.6;
 }
 
@@ -836,7 +836,6 @@
     font-size: 1.125rem;
   }
 
-  .nara-auto-editor-prompt,
   .nara-auto-editor-param > input,
   .nara-when-select > select,
   .nara-when-time,
