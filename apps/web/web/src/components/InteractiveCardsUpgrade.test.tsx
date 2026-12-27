@@ -437,6 +437,16 @@ describe('Upgraded interactive remote cards', () => {
     const elsewhere = { source: { app: 'Chrome', origin: 'https://example.com' } };
     expect(values(await show(elsewhere, false))).toEqual(['', '', '']);
     expect(values(await show(elsewhere))).toEqual(['', '', '']);
+
+    const native = (window: string) => ({ source: { app: 'Notes', window } });
+    const first = await show(native('Billing'));
+    await act(async () => setInputValue(first[0]!, 'Acme'));
+    expect(values(await show(native('Billing')))).toEqual(['Acme', '', '']);
+    await show({ ...native('Billing'), phase: 'cancelled' });
+    expect(values(await show(native('Billing')))).toEqual(['', '', '']);
+    const again = await show(native('Billing'));
+    await act(async () => setInputValue(again[0]!, 'Acme'));
+    expect(values(await show(native('Shipping')))).toEqual(['', '', '']);
   });
 
   it('describes file changes on a permission card in the interface language', async () => {

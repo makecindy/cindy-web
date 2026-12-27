@@ -448,7 +448,7 @@ function creditVisibleReply(
     if (item.kind === 'assistant') {
       items[i] = {
         ...item,
-        ...(ev.usage && !item.usage ? { usage: ev.usage } : {}),
+        ...(ev.usage ? { usage: { ...item.usage, ...ev.usage } } : {}),
         ...(ev.turnCompleted ? { turnCompleted: true } : {}),
       };
       return;
@@ -1017,7 +1017,7 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
       if (ev.turnCompleted === true) {
         settleUnsettledProseGroups(state, false);
       }
-      const text = withoutGoalVerdict(ev.text);
+      const text = withoutGoalVerdict(ev.text, ev.isLive);
       if (!text.trim()) {
         creditVisibleReply(state.items, ev);
         break;
@@ -1535,7 +1535,7 @@ function resolveSingleTailLiveAssistant(
       }
       if (entry.kind === 'tool_use') return { ok: false };
       if (entry.reconciled) return { ok: false };
-      const text = withoutGoalVerdict(entry.text);
+      const text = withoutGoalVerdict(entry.text, true);
       if (!text.trim()) {
         if (entry.text.trim()) return { ok: false };
         continue;
@@ -1555,7 +1555,7 @@ function resolveSingleTailLiveAssistant(
     return { ok: true, persistId, item };
   }
   if (streaming.thinking.trim() || streaming.tools.length > 0) return { ok: false };
-  const text = withoutGoalVerdict(streaming.text);
+  const text = withoutGoalVerdict(streaming.text, true);
   if (!text.trim()) return streaming.text.trim() ? { ok: false } : { ok: true, item: null };
   const atMs =
     typeof streaming.textStartedAtMs === 'number' && Number.isFinite(streaming.textStartedAtMs)

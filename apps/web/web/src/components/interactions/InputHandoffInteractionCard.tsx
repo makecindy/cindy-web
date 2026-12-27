@@ -274,7 +274,11 @@ export function InputHandoffInteractionCard({
   } | null>(null);
 
   const stepKey = snapshot ? inputHandoffStepKey(snapshot) : '';
-  const draftPlace = snapshot ? JSON.stringify([snapshot.source.app, snapshot.source.origin, snapshot.command]) : '';
+  const draftPlace = snapshot ? JSON.stringify([
+        snapshot.source.app,
+        snapshot.source.origin ?? snapshot.source.window,
+        snapshot.command,
+      ]) : '';
   const pictureEngageKey = snapshot ? `${executorId ?? ''}:${snapshot.requestId}` : '';
   const pictureRevisionKey =
     snapshot?.picture === true ? `${executorId ?? ''}:${snapshot.requestId}:${snapshot.revision}` : '';
@@ -314,6 +318,12 @@ export function InputHandoffInteractionCard({
       setSending(false);
     }
   }, [abortInFlight, snapshotTerminal]);
+
+  const requestEnded =
+    snapshot !== null && ['succeeded', 'cancelled', 'failed', 'expired'].includes(snapshot.phase);
+  useEffect(() => {
+    if (requestEnded) inputHandoffDraftStore.delete(threadId, req.requestId);
+  }, [requestEnded, threadId, req.requestId]);
 
   const clearDraft = () => {
     inputHandoffDraftStore.delete(threadId, req.requestId);
@@ -629,6 +639,9 @@ export function InputHandoffInteractionCard({
       action,
       expectedRevision: snapshot.revision,
     });
+    if (ok && (action === 'cancel' || action === 'done')) {
+      inputHandoffDraftStore.delete(threadId, req.requestId);
+    }
     if (
       !ok &&
       aliveRef.current &&
@@ -704,7 +717,7 @@ export function InputHandoffInteractionCard({
       claimQuietly();
     }
     setDraft((prev) => ({ ...prev, [id]: value }));
-    if (snapshot.command || textFields.find((field) => field.id === id)?.contentType !== 'text') return;
+    if (snapshotTerminal || snapshot.command || textFields.find((field) => field.id === id)?.contentType !== 'text') return;
     const saved = inputHandoffDraftStore.get(threadId, req.requestId);
     inputHandoffDraftStore.set(threadId, req.requestId, {
       stepKey,
