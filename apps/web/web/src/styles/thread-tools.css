@@ -153,7 +153,7 @@
   background: transparent;
   color: var(--nara-fg);
   font: inherit;
-  font-size: calc(0.9375 * var(--nara-content-rem));
+  font-size: var(--nara-content-input);
   line-height: 1.6;
 }
 
@@ -493,10 +493,6 @@
 @media (max-width: 767px) {
   .nara-find-input {
     font-size: 1rem;
-  }
-
-  .nara-msg-editor-input {
-    font-size: var(--nara-content-rem);
   }
 
   .nara-find-btn {

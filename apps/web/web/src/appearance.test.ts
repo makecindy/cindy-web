@@ -376,6 +376,56 @@ describe('color palettes and appearance preferences', () => {
     }
   });
 
+  // Basis: text must not change size between the field it is typed into and the message it becomes.
+  it('sizes conversation fields like the messages they become', () => {
+    const sized = {
+      'content-body': [
+        'msg-assistant',
+        'msg-user-bubble',
+        'msg-automation-body',
+        'msg-agent-content',
+        'bg-other-bubble',
+        'bg-bot-text',
+        'bg-plain-text',
+      ],
+      'content-input': [
+        'composer-textarea',
+        'command-textarea',
+        'msg-editor-input',
+        'bg-textarea',
+        'goal-input',
+        'icard-textarea',
+        'icard-custom-input',
+        'icard-input',
+        'orca-task-textarea',
+        'auto-editor-prompt',
+      ],
+    };
+    const dir = path.join(srcDir, 'styles');
+    const css = fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith('.css'))
+      .map((name) => fs.readFileSync(path.join(dir, name), 'utf8'))
+      .join('\n')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    for (const [token, names] of Object.entries(sized)) {
+      for (const name of names) {
+        const sizes = rules
+          .filter(([, prelude]) => prelude!.split(',').some((part) => part.trim().endsWith(`.nara-${name}`)))
+          .flatMap(([, , body]) => [...body!.matchAll(/(?:^|[;\s])font-size:\s*([^;]+);/g)].map((m) => m[1]))
+          // Finished phases read as a log, smaller than the reply they led to.
+          .filter((size) => name !== 'msg-assistant' || size !== 'calc(0.84375 * var(--nara-content-rem))');
+        expect(sizes, name).toEqual([`var(--nara-${token})`]);
+      }
+    }
+    const inputs = [...themesCss.matchAll(/(@media[^{]*\{\s*)?:root\s*\{[^}]*--nara-content-input:\s*([^;]+);/g)];
+    expect(inputs.map(([, media, value]) => [media?.replace(/\s*\{\s*$/, ''), value])).toEqual([
+      [undefined, 'var(--nara-content-body)'],
+      ['@media (max-width: 767px), (pointer: coarse)', 'max(16px, var(--nara-content-body))'],
+    ]);
+  });
+
   describe.each(COLOR_PALETTE_IDS)('%s contrast', (id) => {
     it.each(['light', 'dark'] as const)('clears WCAG AA in %s mode', (mode) => {
       const t = paletteTokens(id, mode);

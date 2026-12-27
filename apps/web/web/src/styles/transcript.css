@@ -456,7 +456,7 @@
   border-radius: 12px;
   background: var(--nara-user-bubble-bg);
   color: var(--nara-user-bubble-fg);
-  font-size: calc(0.875 * var(--nara-content-rem));
+  font-size: var(--nara-content-body);
   line-height: 1.55;
   word-break: break-word;
   overflow-wrap: anywhere;

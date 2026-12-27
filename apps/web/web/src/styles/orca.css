@@ -444,7 +444,7 @@
   background: transparent;
   color: var(--nara-fg);
   font-family: inherit;
-  font-size: 0.875rem;
+  font-size: var(--nara-content-input);
   line-height: 1.5;
   outline: none;
 }

@@ -16,7 +16,7 @@
   min-width: 0;
   max-width: 100%;
   color: var(--nara-fg);
-  font-size: calc(0.90625 * var(--nara-content-rem));
+  font-size: var(--nara-content-body);
   line-height: 1.65;
   overflow-wrap: break-word;
 }

@@ -59,7 +59,6 @@
 
 .nara-desk-composer .nara-command-textarea {
   min-height: 60px;
-  font-size: var(--nara-content-rem);
 }
 
 .nara-desk-composer .nara-command-footer {

@@ -674,10 +674,6 @@
   .nara-icard-step-track {
     display: none;
   }
-  .nara-icard-textarea,
-  .nara-icard-custom-input {
-    font-size: max(16px, calc(0.875 * var(--nara-content-rem)));
-  }
   .nara-icard-footer {
     flex-wrap: wrap;
   }
@@ -711,12 +707,6 @@
     max-width: 190px;
     padding: 0 8px;
     font-size: 0.8125rem;
-  }
-  .nara-composer-textarea {
-    font-size: max(16px, var(--nara-content-rem));
-  }
-  .nara-command-textarea {
-    font-size: max(16px, calc(1.0625 * var(--nara-content-rem)));
   }
   .nara-interactions-wrap {
     flex-shrink: 1;
@@ -852,19 +842,6 @@
     opacity: 1;
     width: 20px;
     height: 20px;
-  }
-}
-
-@media (pointer: coarse) {
-  .nara-composer-textarea {
-    font-size: max(16px, var(--nara-content-rem));
-  }
-  .nara-command-textarea {
-    font-size: max(16px, calc(1.0625 * var(--nara-content-rem)));
-  }
-  .nara-icard-textarea,
-  .nara-icard-custom-input {
-    font-size: max(16px, calc(0.875 * var(--nara-content-rem)));
   }
 }
 
