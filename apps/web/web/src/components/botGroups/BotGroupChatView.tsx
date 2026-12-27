@@ -63,15 +63,18 @@ import {
   type UnifiedBotGroup,
 } from '../../net/botGroups';
 import { RichAnswerHostProvider, type RichAnswerHost } from '../../richAnswerHost';
-import { resolveNextNearBottom } from '../../responsive';
+import { NON_OVERFLOW_TOLERANCE_PX, resolveNextNearBottom } from '../../responsive';
 import type { ComposerSendMode } from '../../shortcuts';
 import {
   TranscriptScrollAnchor,
-  advanceTranscriptScrollSnapshot,
   capturePinnedElementScrollSnapshot,
   captureTranscriptScrollSnapshot,
-  measureTranscriptAnchorShift,
-  resolveTranscriptAnchorTargetTop,
+  createProgrammaticScrollGuard,
+  detectPendingUpwardScrollDelta,
+  isScrolledInnerBox,
+  restoreTranscriptScrollAnchor,
+  shouldReattachNonOverflowing,
+  shouldReconcileClampedAnchor,
   type TranscriptScrollSnapshot,
 } from '../../transcriptScrollAnchor';
 import type { BuddyProfile, RunnerDevice } from '../../types';
@@ -106,15 +109,6 @@ const LOCATE_FLASH_MS = 1_400;
 const UNREAD_CONTEXT_PX = 48;
 const BOT_GROUP_ITEM_SELECTOR = '[data-bot-group-msg-id]';
 const BOT_GROUP_KEY_ATTR = 'data-bot-group-msg-id';
-
-function scrolledInnerBox(target: EventTarget | null, scroller: HTMLElement): boolean {
-  let node = target instanceof Element ? target : null;
-  while (node && node !== scroller) {
-    if (node.scrollTop > 0) return true;
-    node = node.parentElement;
-  }
-  return false;
-}
 
 interface UnreadEntry {
   groupId: string;
@@ -293,7 +287,7 @@ export function BotGroupChatView({
   const lastScrollTopRef = useRef(0);
   const upwardScrollTravelRef = useRef(0);
   const readAnchorRef = useRef<TranscriptScrollSnapshot | null>(null);
-  const programmaticTargetTopRef = useRef<number | null>(null);
+  const [programmaticScroll] = useState(createProgrammaticScrollGuard);
   const isTouchingRef = useRef(false);
   const touchStartYRef = useRef<number | null>(null);
   const visitRef = useRef<GroupVisit>(newVisit());
@@ -323,7 +317,7 @@ export function BotGroupChatView({
     lastScrollTopRef.current = 0;
     upwardScrollTravelRef.current = 0;
     readAnchorRef.current = null;
-    programmaticTargetTopRef.current = null;
+    programmaticScroll.clear();
     isTouchingRef.current = false;
     touchStartYRef.current = null;
     visitRef.current = newVisit();
@@ -331,10 +325,11 @@ export function BotGroupChatView({
     tailScrollRef.current = false;
     return () => {
       clearAutoScrollTimer();
+      programmaticScroll.clear();
       if (markReadTimerRef.current !== null) clearTimeout(markReadTimerRef.current);
       markReadTimerRef.current = null;
     };
-  }, [accountScope, groupId, clearAutoScrollTimer]);
+  }, [accountScope, groupId, clearAutoScrollTimer, programmaticScroll]);
 
   const listReadAt = unifiedGroup?.item.display.lastReadAt;
   const listReadAtRef = useRef(listReadAt);
@@ -397,16 +392,14 @@ export function BotGroupChatView({
     [],
   );
 
-  const applyProgrammaticTop = useCallback((el: HTMLElement, nextTop: number) => {
-    const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
-    const clamped = Math.max(0, Math.min(nextTop, maxTop));
-    if (Math.abs(clamped - el.scrollTop) >= 0.5) {
-      el.scrollTop = clamped;
-      programmaticTargetTopRef.current = el.scrollTop;
-    }
-    lastScrollTopRef.current = el.scrollTop;
-    visitRef.current.placedTop = el.scrollTop;
-  }, []);
+  const applyProgrammaticTop = useCallback(
+    (el: HTMLElement, nextTop: number) => {
+      const applied = programmaticScroll.apply(el, nextTop, lastScrollTopRef.current);
+      lastScrollTopRef.current = applied;
+      visitRef.current.placedTop = applied;
+    },
+    [programmaticScroll],
+  );
 
   const detachFromBottom = useCallback(
     (el: HTMLElement, upwardDelta = 0) => {
@@ -420,52 +413,20 @@ export function BotGroupChatView({
         upwardScrollTravelRef.current = Math.max(upwardScrollTravelRef.current, upwardDelta);
       }
       readAnchorRef.current = captureLiveAnchor(el);
-      setShowJumpLatest(el.scrollHeight - el.clientHeight > 2);
+      setShowJumpLatest(el.scrollHeight - el.clientHeight > NON_OVERFLOW_TOLERANCE_PX);
     },
     [captureLiveAnchor, clearAutoScrollTimer],
   );
 
   const restoreAnchor = useCallback(
     (el: HTMLElement, snapshot: TranscriptScrollSnapshot) => {
-      const measured = measureTranscriptAnchorShift(el, snapshot, BOT_GROUP_KEY_ATTR, 'none');
-      if (measured === null) {
-        readAnchorRef.current = captureLiveAnchor(el);
-      } else if (Math.abs(measured.shift) >= 0.5) {
-        const { baseScrollTop, targetTop } = resolveTranscriptAnchorTargetTop(
-          el,
-          snapshot,
-          measured.shift,
-        );
-        applyProgrammaticTop(el, Math.round(targetTop));
-        const actualDelta = el.scrollTop - baseScrollTop;
-        if (Math.abs(actualDelta - measured.shift) > 1.5) {
-          readAnchorRef.current = captureLiveAnchor(el);
-        } else {
-          advanceTranscriptScrollSnapshot(
-            el,
-            snapshot,
-            BOT_GROUP_KEY_ATTR,
-            actualDelta,
-            el.scrollTop,
-            measured.matched,
-          );
-          readAnchorRef.current = snapshot;
-        }
-      } else {
-        advanceTranscriptScrollSnapshot(
-          el,
-          snapshot,
-          BOT_GROUP_KEY_ATTR,
-          0,
-          el.scrollTop,
-          measured.matched,
-        );
-        if (readAnchorRef.current === null) {
-          readAnchorRef.current = snapshot;
-        }
-      }
+      readAnchorRef.current = restoreTranscriptScrollAnchor(el, snapshot, {
+        itemSelector: BOT_GROUP_ITEM_SELECTOR,
+        keyAttr: BOT_GROUP_KEY_ATTR,
+        applyScrollTop: (nextTop) => applyProgrammaticTop(el, nextTop),
+      });
     },
-    [applyProgrammaticTop, captureLiveAnchor],
+    [applyProgrammaticTop],
   );
 
   const reportReadRef = useRef<() => void>(() => undefined);
@@ -478,6 +439,7 @@ export function BotGroupChatView({
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       const smooth = !instant && !reduced;
+      const prevLastScrollTop = lastScrollTopRef.current;
       const fromTop = el.scrollTop;
       el.scrollTo({
         top: el.scrollHeight,
@@ -490,14 +452,14 @@ export function BotGroupChatView({
       if (smooth && Math.abs(el.scrollTop - targetTop) > 1) {
         visit.autoScroll = { target: targetTop, last: fromTop };
         visit.placedTop = fromTop;
-        programmaticTargetTopRef.current = null;
+        programmaticScroll.clear();
         lastScrollTopRef.current = fromTop;
         scheduleAutoScrollSettle();
       } else {
         clearAutoScrollTimer();
         visit.autoScroll = null;
         visit.placedTop = el.scrollTop;
-        programmaticTargetTopRef.current = el.scrollTop;
+        programmaticScroll.noteScroll(el.scrollTop, fromTop, prevLastScrollTop);
         lastScrollTopRef.current = el.scrollTop;
       }
       isNearBottomRef.current = true;
@@ -509,7 +471,7 @@ export function BotGroupChatView({
         reportReadRef.current();
       }
     },
-    [clearAutoScrollTimer, scheduleAutoScrollSettle],
+    [clearAutoScrollTimer, programmaticScroll, scheduleAutoScrollSettle],
   );
 
   const readNearBottom = useCallback(
@@ -533,14 +495,16 @@ export function BotGroupChatView({
     const target =
       divider?.dataset.unreadBefore === visit.holdId ? divider : findMessageRow(el, visit.holdId);
     if (target) {
-      el.scrollTop +=
-        target.getBoundingClientRect().top - el.getBoundingClientRect().top - UNREAD_CONTEXT_PX;
-      visit.placedTop = el.scrollTop;
-      programmaticTargetTopRef.current = el.scrollTop;
-      lastScrollTopRef.current = el.scrollTop;
+      applyProgrammaticTop(
+        el,
+        el.scrollTop +
+          target.getBoundingClientRect().top -
+          el.getBoundingClientRect().top -
+          UNREAD_CONTEXT_PX,
+      );
     }
     readNearBottom(el);
-  }, [clearAutoScrollTimer, readNearBottom]);
+  }, [applyProgrammaticTop, clearAutoScrollTimer, readNearBottom]);
 
   const visibleMessages = useMemo(
     () => (group ? group.messages.filter((m) => !m.threadRootId) : []),
@@ -678,18 +642,24 @@ export function BotGroupChatView({
     (e: ReactWheelEvent<HTMLDivElement>) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
       const el = scrollRef.current;
-      if (!el || !(e.target instanceof Node) || !el.contains(e.target) || scrolledInnerBox(e.target, el)) {
+      if (
+        !el ||
+        !(e.target instanceof Node) ||
+        !el.contains(e.target) ||
+        isScrolledInnerBox(e.target, el)
+      ) {
         return;
       }
-      if (e.deltaY < 0 && el.scrollHeight - el.clientHeight > 2 && el.scrollTop > 1) {
+      if (e.deltaY < 0 && el.scrollHeight - el.clientHeight > NON_OVERFLOW_TOLERANCE_PX && el.scrollTop > 1) {
         detachFromBottom(el, Math.abs(e.deltaY));
         return;
       }
       if (
         e.deltaY > 0 &&
         !isNearBottomRef.current &&
-        el.scrollHeight - el.scrollTop - el.clientHeight <= 2
+        el.scrollHeight - el.scrollTop - el.clientHeight <= NON_OVERFLOW_TOLERANCE_PX
       ) {
+        lastScrollTopRef.current = el.scrollTop;
         isNearBottomRef.current = true;
         upwardScrollTravelRef.current = 0;
         readAnchorRef.current = null;
@@ -754,7 +724,7 @@ export function BotGroupChatView({
       return;
     }
     isTouchingRef.current = true;
-    touchStartYRef.current = scrolledInnerBox(e.target, el)
+    touchStartYRef.current = isScrolledInnerBox(e.target, el)
       ? null
       : (e.touches[0]?.clientY ?? null);
   }, []);
@@ -773,15 +743,16 @@ export function BotGroupChatView({
         return;
       }
       const currentY = e.touches[0]?.clientY;
-      if (currentY === undefined || scrolledInnerBox(e.target, el)) return;
+      if (currentY === undefined || isScrolledInnerBox(e.target, el)) return;
       const dy = currentY - startY;
-      if (dy > 2 && el.scrollHeight - el.clientHeight > 2 && el.scrollTop > 1) {
+      if (dy > 2 && el.scrollHeight - el.clientHeight > NON_OVERFLOW_TOLERANCE_PX && el.scrollTop > 1) {
         detachFromBottom(el, dy);
       } else if (
         dy < -4 &&
         !isNearBottomRef.current &&
-        el.scrollHeight - el.scrollTop - el.clientHeight <= 2
+        el.scrollHeight - el.scrollTop - el.clientHeight <= NON_OVERFLOW_TOLERANCE_PX
       ) {
+        lastScrollTopRef.current = el.scrollTop;
         isNearBottomRef.current = true;
         upwardScrollTravelRef.current = 0;
         readAnchorRef.current = null;
@@ -839,11 +810,7 @@ export function BotGroupChatView({
         visit.autoScroll = null;
       }
     }
-    if (
-      programmaticTargetTopRef.current !== null &&
-      Math.abs(top - programmaticTargetTopRef.current) < 0.5
-    ) {
-      programmaticTargetTopRef.current = null;
+    if (programmaticScroll.consume(top)) {
       lastScrollTopRef.current = top;
       if (isNearBottomRef.current) {
         if (visit.holdId !== null) queueRead();
@@ -851,7 +818,6 @@ export function BotGroupChatView({
       }
       return;
     }
-    programmaticTargetTopRef.current = null;
     const prevScrollTop = lastScrollTopRef.current;
     lastScrollTopRef.current = top;
     const expectedTop = Math.min(visit.placedTop, maxTop);
@@ -865,10 +831,7 @@ export function BotGroupChatView({
     if (
       !isNearBottomRef.current &&
       visit.holdId === null &&
-      existingAnchor !== null &&
-      maxTop > 2 &&
-      existingAnchor.prevScrollTop > maxTop &&
-      Math.abs(top - maxTop) < 1
+      shouldReconcileClampedAnchor(el, existingAnchor, prevScrollTop)
     ) {
       // Layout shrank while detached and the browser clamped `scrollTop` before `ResizeObserver`
       // fired. Reconcile against the pre-shrink anchor instead of overwriting `readAnchorRef`.
@@ -896,6 +859,7 @@ export function BotGroupChatView({
   }, [
     captureLiveAnchor,
     clearAutoScrollTimer,
+    programmaticScroll,
     queueRead,
     restoreAnchor,
     scheduleAutoScrollSettle,
@@ -913,6 +877,14 @@ export function BotGroupChatView({
       const el = scrollRef.current;
       if (!snapshot || !el || isNearBottomRef.current || visitRef.current.holdId !== null) return;
       restoreAnchor(el, snapshot);
+      if (shouldReattachNonOverflowing(el, readAnchorRef.current)) {
+        lastScrollTopRef.current = el.scrollTop;
+        isNearBottomRef.current = true;
+        upwardScrollTravelRef.current = 0;
+        readAnchorRef.current = null;
+        setShowJumpLatest(false);
+        reportReadRef.current();
+      }
     },
     [restoreAnchor],
   );
@@ -948,16 +920,12 @@ export function BotGroupChatView({
         placeAtUnread();
         return;
       }
-      if (!scrollEl) return;
+      if (!scrollEl || scrollEl.clientHeight <= 0) return;
       if (isNearBottomRef.current) {
         const maxTop = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-        const effectivePrevTop = Math.min(lastScrollTopRef.current, maxTop);
-        if (
-          maxTop > 0 &&
-          scrollEl.scrollTop < effectivePrevTop - 1.5 &&
-          maxTop - scrollEl.scrollTop > 1.5
-        ) {
-          detachFromBottom(scrollEl, effectivePrevTop - scrollEl.scrollTop);
+        const upwardDelta = detectPendingUpwardScrollDelta(scrollEl, lastScrollTopRef.current);
+        if (upwardDelta > 0) {
+          detachFromBottom(scrollEl, upwardDelta);
           return;
         }
         if ((grew || viewportChanged) && !isTouchingRef.current) {
@@ -975,8 +943,10 @@ export function BotGroupChatView({
         restoreAnchor(scrollEl, readAnchorRef.current);
       }
       const maxTop = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-      if (maxTop <= 2) {
+      if (shouldReattachNonOverflowing(scrollEl, readAnchorRef.current)) {
+        lastScrollTopRef.current = scrollEl.scrollTop;
         isNearBottomRef.current = true;
+        upwardScrollTravelRef.current = 0;
         readAnchorRef.current = null;
         setShowJumpLatest(false);
         reportReadRef.current();
@@ -984,7 +954,7 @@ export function BotGroupChatView({
         if (visitRef.current.placedTop > maxTop) {
           visitRef.current.placedTop = maxTop;
         }
-        setShowJumpLatest(true);
+        setShowJumpLatest(maxTop > NON_OVERFLOW_TOLERANCE_PX);
       }
     });
     observer.observe(column);

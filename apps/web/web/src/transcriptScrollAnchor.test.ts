@@ -1,11 +1,19 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   advanceTranscriptScrollSnapshot,
+  capturePinnedElementScrollSnapshot,
   captureTranscriptScrollSnapshot,
   computeTranscriptAnchorShift,
+  createProgrammaticScrollGuard,
+  detectPendingUpwardScrollDelta,
+  isScrolledInnerBox,
+  isTranscriptNonOverflowing,
   measureTranscriptAnchorShift,
   resolveTranscriptAnchorTargetTop,
+  restoreTranscriptScrollAnchor,
+  shouldReattachNonOverflowing,
+  shouldReconcileClampedAnchor,
 } from './transcriptScrollAnchor';
 
 function mockRect(el: HTMLElement, getRect: () => { top: number; height: number; width?: number }) {
@@ -390,5 +398,238 @@ describe('transcriptScrollAnchor', () => {
 
     wrapperTop = 690;
     expect(computeTranscriptAnchorShift(env.container, snap, 'data-transcript-key')).toBe(150);
+  });
+
+  it('guards programmatic scroll writes with next-frame rAF expiry and does not arm on no-op writes', () => {
+    const rafQueue: Array<{ id: number; cb: FrameRequestCallback; cancelled: boolean }> = [];
+    let nextRafId = 1;
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      const entry = { id: nextRafId++, cb, cancelled: false };
+      rafQueue.push(entry);
+      return entry.id;
+    });
+    const cancelSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      const entry = rafQueue.find((item) => item.id === id);
+      if (entry) entry.cancelled = true;
+    });
+
+    try {
+      const env = setupContainer(400, 1600);
+      const guard = createProgrammaticScrollGuard();
+
+      // Already at bottom (maxTop = 1600) with matching prevScrollTop: apply and noteScroll must NOT arm.
+      expect(guard.apply(env.container, 2000, 1600)).toBe(1600);
+      expect(guard.consume(1599.7)).toBe(false);
+      guard.noteScroll(1600, 1600, 1600);
+      expect(guard.consume(1599.7)).toBe(false);
+
+      // Actual programmatic move arms and consumes a matching scroll event once.
+      expect(guard.apply(env.container, 900, 1600)).toBe(900);
+      expect(guard.consume(900.2)).toBe(true);
+      expect(guard.consume(900.2)).toBe(false);
+
+      // If no scroll event fires, the next animation frame expires the guard so later <0.5px scroll is not swallowed.
+      expect(guard.apply(env.container, 600, 900)).toBe(600);
+      for (const item of rafQueue.splice(0)) {
+        if (!item.cancelled) item.cb(16);
+      }
+      expect(guard.consume(599.7)).toBe(false);
+
+      // Clear cancels pending rAF and immediately disarms.
+      expect(guard.apply(env.container, 300, 600)).toBe(300);
+      guard.clear();
+      expect(cancelSpy).toHaveBeenCalled();
+      expect(guard.consume(300)).toBe(false);
+    } finally {
+      rafSpy.mockRestore();
+      cancelSpy.mockRestore();
+    }
+  });
+
+  it('detects scrolled inner boxes, non-overflowing containers, pending upward scroll, clamped anchors, and restores anchors', () => {
+    const env = setupContainer(400, 500);
+    const inner = document.createElement('div');
+    const leaf = document.createElement('span');
+    inner.appendChild(leaf);
+    env.container.appendChild(inner);
+
+    Object.defineProperty(inner, 'scrollTop', { value: 0, configurable: true });
+    expect(isScrolledInnerBox(leaf, env.container)).toBe(false);
+    Object.defineProperty(inner, 'scrollTop', { value: 12, configurable: true });
+    expect(isScrolledInnerBox(leaf, env.container)).toBe(true);
+    expect(isScrolledInnerBox(env.container, env.container)).toBe(false);
+
+    expect(isTranscriptNonOverflowing({ clientHeight: 400, scrollHeight: 400 })).toBe(true);
+    expect(isTranscriptNonOverflowing({ clientHeight: 400, scrollHeight: 402 })).toBe(true);
+    expect(isTranscriptNonOverflowing({ clientHeight: 400, scrollHeight: 403 })).toBe(false);
+    expect(isTranscriptNonOverflowing({ clientHeight: 0, scrollHeight: 0 })).toBe(false);
+
+    expect(
+      detectPendingUpwardScrollDelta({ clientHeight: 400, scrollHeight: 1200, scrollTop: 790 }, 800),
+    ).toBe(10);
+    expect(
+      detectPendingUpwardScrollDelta({ clientHeight: 400, scrollHeight: 1200, scrollTop: 800 }, 800),
+    ).toBe(0);
+
+    let rowTop = 540;
+    const row = document.createElement('div');
+    row.setAttribute('data-transcript-key', 'm-restore');
+    env.container.appendChild(row);
+    mockRect(row, () => ({ top: 100 + rowTop - env.getScrollTop(), height: 100 }));
+
+    const snap = captureTranscriptScrollSnapshot(
+      env.container,
+      '[data-transcript-key]',
+      'data-transcript-key',
+    )!;
+    expect(
+      shouldReconcileClampedAnchor(
+        { clientHeight: 400, scrollHeight: 800, scrollTop: 400, contains: () => false },
+        snap,
+      ),
+    ).toBe(true);
+    expect(
+      shouldReconcileClampedAnchor(
+        { clientHeight: 400, scrollHeight: 402, scrollTop: 2, contains: () => false },
+        snap,
+      ),
+    ).toBe(false);
+
+    rowTop = 660;
+    const updated = restoreTranscriptScrollAnchor(env.container, snap, {
+      itemSelector: '[data-transcript-key]',
+      keyAttr: 'data-transcript-key',
+      applyScrollTop: (nextTop) => env.setScrollTop(nextTop),
+    });
+    expect(updated).toBe(snap);
+    expect(env.getScrollTop()).toBe(620);
+
+    // Non-pinned non-overflowing container re-attaches immediately.
+    expect(shouldReattachNonOverflowing(env.container, snap)).toBe(false); // currently 1200 > 400
+    const nonOverflow = document.createElement('div');
+    const toggle = document.createElement('button');
+    toggle.setAttribute('aria-expanded', 'true');
+    nonOverflow.appendChild(toggle);
+    let noClientH = 400;
+    let noScrollH = 400;
+    Object.defineProperty(nonOverflow, 'clientHeight', { get: () => noClientH, configurable: true });
+    Object.defineProperty(nonOverflow, 'scrollHeight', { get: () => noScrollH, configurable: true });
+    mockRect(nonOverflow, () => ({ top: 0, height: noClientH }));
+    mockRect(toggle, () => ({ top: 20, height: 24 }));
+    document.body.appendChild(nonOverflow);
+    try {
+      expect(shouldReattachNonOverflowing(nonOverflow, snap)).toBe(true);
+
+      // Without preserveWhileExpanded, pinned snapshot re-attaches on non-overflowing containers.
+      const plainPinned = capturePinnedElementScrollSnapshot(
+        nonOverflow,
+        toggle,
+        '[data-transcript-key]',
+        'data-transcript-key',
+      )!;
+      expect(plainPinned.pinnedToggle).toBeUndefined();
+      expect(shouldReattachNonOverflowing(nonOverflow, plainPinned)).toBe(true);
+
+      // With preserveWhileExpanded, stays held while toggle is mounted and expanded
+      // (`aria-expanded="true"`), including across transient overflow loss, intermediate clamps,
+      // and spacer-range scrolls at scrollTop=0.
+      noScrollH = 720;
+      const expandedPinned = capturePinnedElementScrollSnapshot(
+        nonOverflow,
+        toggle,
+        '[data-transcript-key]',
+        'data-transcript-key',
+        { preserveWhileExpanded: true },
+      )!;
+      expect(expandedPinned.pinnedToggle).toBe(toggle);
+      noScrollH = 402;
+      expect(shouldReattachNonOverflowing(nonOverflow, expandedPinned)).toBe(false);
+      expect(
+        shouldReconcileClampedAnchor(
+          {
+            clientHeight: 400,
+            scrollHeight: 402,
+            scrollTop: 2,
+            contains: (n) => nonOverflow.contains(n),
+          },
+          { ...expandedPinned, prevScrollTop: 180 },
+        ),
+      ).toBe(true);
+      expect(
+        shouldReconcileClampedAnchor(
+          {
+            clientHeight: 400,
+            scrollHeight: 402,
+            scrollTop: 2,
+            contains: (n) => nonOverflow.contains(n),
+          },
+          { ...expandedPinned, prevScrollTop: 2 },
+        ),
+      ).toBe(true);
+      expect(
+        shouldReconcileClampedAnchor(
+          {
+            clientHeight: 400,
+            scrollHeight: 402,
+            scrollTop: 0,
+            contains: (n) => nonOverflow.contains(n),
+          },
+          { ...expandedPinned, prevScrollTop: 2 },
+          2,
+        ),
+      ).toBe(true);
+      expect(
+        shouldReconcileClampedAnchor(
+          {
+            clientHeight: 400,
+            scrollHeight: 480,
+            scrollTop: 80,
+            contains: (n) => nonOverflow.contains(n),
+          },
+          { ...expandedPinned, prevScrollTop: 80 },
+          180,
+        ),
+      ).toBe(true);
+      expect(
+        shouldReconcileClampedAnchor(
+          {
+            clientHeight: 400,
+            scrollHeight: 480,
+            scrollTop: 80,
+            contains: (n) => nonOverflow.contains(n),
+          },
+          { ...expandedPinned, prevScrollTop: 40 },
+          40,
+        ),
+      ).toBe(false);
+      noScrollH = 400;
+
+      // Hidden container (clientHeight === 0) never re-attaches.
+      noClientH = 0;
+      noScrollH = 0;
+      expect(shouldReattachNonOverflowing(nonOverflow, expandedPinned)).toBe(false);
+      noClientH = 400;
+      noScrollH = 400;
+
+      // Collapsing the disclosure (`aria-expanded="false"`) releases immediately even though
+      // scrollHeight stayed equal to clientHeight.
+      toggle.setAttribute('aria-expanded', 'false');
+      expect(shouldReattachNonOverflowing(nonOverflow, expandedPinned)).toBe(true);
+
+      // Disconnecting the toggle also releases immediately.
+      toggle.setAttribute('aria-expanded', 'true');
+      toggle.remove();
+      expect(shouldReattachNonOverflowing(nonOverflow, expandedPinned)).toBe(true);
+
+      // Spacer-only overflow (maxTop <= 2) must not report a pending upward scroll.
+      expect(
+        detectPendingUpwardScrollDelta({ clientHeight: 400, scrollHeight: 402, scrollTop: 0 }, 2),
+      ).toBe(0);
+      expect(
+        detectPendingUpwardScrollDelta({ clientHeight: 400, scrollHeight: 500, scrollTop: 95 }, 100),
+      ).toBe(5);
+    } finally {
+      nonOverflow.remove();
+    }
   });
 });

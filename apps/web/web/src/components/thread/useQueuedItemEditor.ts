@@ -962,6 +962,19 @@ export function useQueuedItemEditor({
     setOpenQueueMenu(null);
   }, [setWithdrawingEditClientId]);
 
+  const handleMutateUnsentRef = useRef(handleMutateUnsent);
+  handleMutateUnsentRef.current = handleMutateUnsent;
+  const stableHandleMutateUnsent = useCallback(
+    (mutation: UnsentInputMutation) => handleMutateUnsentRef.current(mutation),
+    [],
+  );
+  const handleEditUnsentRef = useRef(handleEditUnsent);
+  handleEditUnsentRef.current = handleEditUnsent;
+  const stableHandleEditUnsent = useCallback(
+    (entry: UnsentQueuedInput) => handleEditUnsentRef.current(entry),
+    [],
+  );
+
   return {
     removingClientId,
     steeringClientId,
@@ -976,8 +989,8 @@ export function useQueuedItemEditor({
     resetForThreadSwitch,
     handleEditQueuedItem,
     handleRemoveQueuedItem,
-    handleMutateUnsent,
-    handleEditUnsent,
+    handleMutateUnsent: stableHandleMutateUnsent,
+    handleEditUnsent: stableHandleEditUnsent,
     composerReadyForEdit,
     handleSteerQueuedItem,
   };

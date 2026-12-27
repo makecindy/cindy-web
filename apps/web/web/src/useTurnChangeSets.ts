@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isSharedTaskPeer } from '@cindy/device-link';
 import { api } from './api';
 import { isExplicitUnsupportedChannelError } from './net/channelErrors';
@@ -508,12 +508,19 @@ export function useTurnChangeSets({
   );
 
   const sameScope = state.scopeKey === scopeKey;
-  return {
-    summaries: sameScope ? state.summaries : EMPTY_SUMMARIES,
-    detailsById: sameScope ? state.detailsById : EMPTY_DETAILS,
-    loadingDetailById: sameScope ? loadingDetailById : EMPTY_LOADING,
-    detailErrorById: sameScope ? state.detailErrorById : EMPTY_ERRORS,
-    loadDetail,
-    applyAction,
-  };
+  const summaries = sameScope ? state.summaries : EMPTY_SUMMARIES;
+  const detailsById = sameScope ? state.detailsById : EMPTY_DETAILS;
+  const detailErrorById = sameScope ? state.detailErrorById : EMPTY_ERRORS;
+  const activeLoadingDetailById = sameScope ? loadingDetailById : EMPTY_LOADING;
+  return useMemo(
+    () => ({
+      summaries,
+      detailsById,
+      loadingDetailById: activeLoadingDetailById,
+      detailErrorById,
+      loadDetail,
+      applyAction,
+    }),
+    [summaries, detailsById, activeLoadingDetailById, detailErrorById, loadDetail, applyAction],
+  );
 }

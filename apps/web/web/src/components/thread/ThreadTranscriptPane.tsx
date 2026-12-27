@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown, RefreshCw } from 'lucide-react';
 import type { UnsentInputMutation } from '@cindy/device-link';
 import type { MessageSender } from '@cindy/maker-shared/message-sender';
@@ -104,12 +104,29 @@ export interface ThreadTranscriptPaneProps {
   providerGuidance?: string;
   waitingLabel?: string | null;
   onChooseAnotherModelForTailError?: () => void;
-  modelQueue: ReturnType<typeof useThreadModelSwitchQueue>;
-  queueEditor: ReturnType<typeof useQueuedItemEditor>;
+  modelQueue: Pick<
+    ReturnType<typeof useThreadModelSwitchQueue>,
+    'switchingModel' | 'switchingPermission' | 'threadRunnerMeta'
+  >;
+  queueEditor: Pick<
+    ReturnType<typeof useQueuedItemEditor>,
+    'unsentActions' | 'handleMutateUnsent' | 'handleEditUnsent'
+  >;
   outbox: OutboxActions;
   offlineReason: string;
   withdrawingEdit: boolean;
-  helpers: ReturnType<typeof useThreadTranscriptHelpers>;
+  helpers: Pick<
+    ReturnType<typeof useThreadTranscriptHelpers>,
+    | 'transcriptActionMeta'
+    | 'handleForkAtMessage'
+    | 'handleDeleteAtMessage'
+    | 'handleMessageLinkCopied'
+    | 'handleOpenFile'
+    | 'handleOpenSettingsLink'
+    | 'handleOpenSender'
+    | 'answerHost'
+    | 'routeDeviceName'
+  >;
   scroll: ReturnType<typeof useThreadScrollPagination>;
   overlay?: ReactNode;
 }
@@ -205,7 +222,7 @@ function FilteredTurnFold({
   );
 }
 
-export function ThreadTranscriptPane({
+export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
   activeThread,
   accountScope,
   buddyId,
@@ -723,4 +740,4 @@ export function ThreadTranscriptPane({
       {overlay}
     </div>
   );
-}
+});

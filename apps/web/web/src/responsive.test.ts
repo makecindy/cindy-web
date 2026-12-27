@@ -220,7 +220,7 @@ describe('responsive helpers', () => {
       }),
     ).toEqual({ nearBottom: true, scrolledUp: false, atBottom: true, upwardTravelPx: 0 });
 
-    // Non-overflowing container stays pinned
+    // Non-overflowing container (including <= 2px coarse-pointer spacer overflow) stays pinned
     expect(
       resolveNextNearBottom({
         prevNearBottom: false,
@@ -228,6 +228,15 @@ describe('responsive helpers', () => {
         scrollTop: 0,
         clientHeight: 800,
         scrollHeight: 500,
+      }),
+    ).toEqual({ nearBottom: true, scrolledUp: false, atBottom: true, upwardTravelPx: 0 });
+    expect(
+      resolveNextNearBottom({
+        prevNearBottom: false,
+        prevScrollTop: 120,
+        scrollTop: 2,
+        clientHeight: 800,
+        scrollHeight: 802,
       }),
     ).toEqual({ nearBottom: true, scrolledUp: false, atBottom: true, upwardTravelPx: 0 });
   });

@@ -30,7 +30,8 @@ export interface UseThreadSubmitParams {
   scroll: Pick<ReturnType<typeof useThreadScrollPagination>, 'nearBottomRef' | 'scrollToBottom'>;
   modelQueue: ReturnType<typeof useThreadModelSwitchQueue>;
   draftBridge: ReturnType<typeof useThreadDraftBridge>;
-  actionButton: ComposerActionButtonState;
+  actionButton?: ComposerActionButtonState;
+  getActionButton?: () => ComposerActionButtonState;
   attachments: ReturnType<typeof useComposerAttachments>;
   pendingSend: ReturnType<typeof useIdempotentSend>;
   plan: Pick<PlanModeControl, 'takeForSend'>;
@@ -63,6 +64,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     modelQueue,
     draftBridge,
     actionButton,
+    getActionButton,
     attachments,
     pendingSend,
     plan,
@@ -195,8 +197,11 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
   }, [outboxScope, threadId, waitingCount, canDeliver]);
 
   const handleSubmit = (): void => {
-    if (actionButton.kind !== 'send' || actionButton.disabled) return;
-    const written = draftBridge.draft;
+    const currentActionButton = getActionButton ? getActionButton() : actionButton;
+    if (!currentActionButton || currentActionButton.kind !== 'send' || currentActionButton.disabled) {
+      return;
+    }
+    const written = draftBridge.draftRef.current;
     const text = written.trim();
     const items = attachments.items;
     if (!text && items.length === 0) return;

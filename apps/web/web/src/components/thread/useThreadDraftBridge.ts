@@ -37,6 +37,11 @@ import {
 
 type ComposerAttachmentsHandle = ReturnType<typeof useComposerAttachments>;
 
+export interface ThreadDraftTextSnapshot {
+  hasText: boolean;
+  version: number;
+}
+
 export interface UseThreadDraftBridgeParams {
   accountScope: string;
   accountScopeRef: MutableRefObject<string>;
@@ -70,24 +75,67 @@ export function useThreadDraftBridge({
   withdrawingEditClientId,
   setInteractionsCollapsed,
 }: UseThreadDraftBridgeParams) {
-  const [draft, setDraft] = useState(() =>
-    accountScope ? threadDraftSync.getDraft(accountScope, activeThread.id).text : '',
-  );
-  const [draftVersion, setDraftVersion] = useState(0);
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
-  const setLocalDraft = useCallback((nextText: string) => {
-    draftRef.current = nextText;
-    setDraft(nextText);
-  }, []);
-  const applyExternalDraft = useCallback((nextText: string, opts?: { force?: boolean }) => {
-    const changed = opts?.force === true || nextText !== draftRef.current;
-    draftRef.current = nextText;
-    setDraft(nextText);
-    if (changed) {
-      setDraftVersion((v) => v + 1);
+  const [draftStore] = useState(() => {
+    const initialDraftText =
+      accountScope ? threadDraftSync.getDraft(accountScope, activeThread.id).text : '';
+    return {
+      draftRef: { current: initialDraftText } as MutableRefObject<string>,
+      snapshot: {
+        hasText: initialDraftText.trim().length > 0,
+        version: 0,
+      } as ThreadDraftTextSnapshot,
+      listeners: new Set<() => void>(),
+    };
+  });
+  const { draftRef } = draftStore;
+  const notifyDraftListeners = useCallback(() => {
+    for (const listener of draftStore.listeners) {
+      listener();
     }
-  }, []);
+  }, [draftStore]);
+  const subscribeDraft = useCallback(
+    (listener: () => void) => {
+      draftStore.listeners.add(listener);
+      return () => {
+        draftStore.listeners.delete(listener);
+      };
+    },
+    [draftStore],
+  );
+  const getDraftSnapshot = useCallback(() => draftStore.snapshot, [draftStore]);
+  const setLocalDraft = useCallback(
+    (nextText: string) => {
+      draftRef.current = nextText;
+      const nextHasText = nextText.trim().length > 0;
+      if (draftStore.snapshot.hasText !== nextHasText) {
+        draftStore.snapshot = {
+          hasText: nextHasText,
+          version: draftStore.snapshot.version,
+        };
+        notifyDraftListeners();
+      }
+    },
+    [draftRef, draftStore, notifyDraftListeners],
+  );
+  const applyExternalDraft = useCallback(
+    (nextText: string, opts?: { force?: boolean }) => {
+      const changed = opts?.force === true || nextText !== draftRef.current;
+      draftRef.current = nextText;
+      const nextHasText = nextText.trim().length > 0;
+      const nextVersion = changed ? draftStore.snapshot.version + 1 : draftStore.snapshot.version;
+      if (
+        draftStore.snapshot.hasText !== nextHasText ||
+        draftStore.snapshot.version !== nextVersion
+      ) {
+        draftStore.snapshot = {
+          hasText: nextHasText,
+          version: nextVersion,
+        };
+        notifyDraftListeners();
+      }
+    },
+    [draftRef, draftStore, notifyDraftListeners],
+  );
   const lastSyncedAttachmentsKeyRef = useRef('');
   const suppressAttachmentsSyncRef = useRef(true);
   const [pendingSends, setPendingSends] = useState<
@@ -384,7 +432,7 @@ export function useThreadDraftBridge({
     }
     setInteractionsCollapsed(true);
     const targetThreadId = activeThread.id;
-    const currentText = draft;
+    const currentText = draftRef.current;
     const currentReadyAttachments = attachments.items
       .filter((entry) => entry.status === 'ready' && entry.uploaded !== null)
       .map((entry) => ({ file: entry.file, uploaded: entry.uploaded! }));
@@ -480,12 +528,11 @@ export function useThreadDraftBridge({
   const hasAnyStashedDrafts = Object.values(stashedDraftsByThread).some((list) => list.length > 0);
 
   return {
-    draft,
-    draftVersion,
-    setDraft,
+    draftRef,
+    subscribeDraft,
+    getDraftSnapshot,
     setLocalDraft,
     applyExternalDraft,
-    draftRef,
     lastSyncedAttachmentsKeyRef,
     pendingSends,
     updatePendingSends,
