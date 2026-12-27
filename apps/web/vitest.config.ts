@@ -27,7 +27,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function collectVendorCacheKey(packagesDir: string): string {
+function collectVendorCacheKey(vendorDir: string): string {
   const hash = createHash('sha256');
   for (const file of [
     path.join(repoRoot, 'mirror.lock.json'),
@@ -44,11 +44,11 @@ function collectVendorCacheKey(packagesDir: string): string {
         walk(full);
       } else if (entry.isFile()) {
         const stat = fs.statSync(full);
-        hash.update(`${path.relative(packagesDir, full)}:${stat.size}:${Math.trunc(stat.mtimeMs)}\n`);
+        hash.update(`${path.relative(vendorDir, full)}:${stat.size}:${Math.trunc(stat.mtimeMs)}\n`);
       }
     }
   };
-  walk(packagesDir);
+  walk(vendorDir);
   return hash.digest('hex').slice(0, 16);
 }
 
@@ -68,10 +68,11 @@ function pruneStaleVendorCaches(activeKey: string): void {
 }
 
 async function prebundleVendorPackages(): Promise<Array<{ find: RegExp; replacement: string }>> {
-  const packagesDir = path.join(repoRoot, 'vendor/cindy/packages');
+  const vendorDir = path.join(repoRoot, 'vendor/cindy');
+  const packagesDir = path.join(vendorDir, 'packages');
   if (!fs.existsSync(packagesDir)) return [];
 
-  const cacheKey = collectVendorCacheKey(packagesDir);
+  const cacheKey = collectVendorCacheKey(vendorDir);
   const cacheDir = path.join(VENDOR_CACHE_ROOT, cacheKey);
   const entryPoints: Record<string, string> = {};
   const aliases: Array<{ find: RegExp; replacement: string }> = [];
