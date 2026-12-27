@@ -6,11 +6,21 @@ import {
   sessionScopedPermissionSuggestions,
   type InteractionRequestLike,
 } from '@cindy/maker-shared/interaction';
-import { useI18n } from '../../i18n';
+import type { PresentationLocalizer } from '@cindy/maker-shared/presentation-localization';
+import { formatLocalizedNumber, useI18n, type MessageKey } from '../../i18n';
 import type { InteractionRequest } from '../../types';
 import { Spinner } from '../Spinner';
 import { CardShell } from './CardShell';
 import { inspectPluginInstallConsent, type InteractionQueueMeta } from './helpers';
+
+const PERMISSION_TEXT: Readonly<Record<string, MessageKey>> = {
+  'interaction.presentation.permission.fileAdd': 'thread.interaction.permission.fileAdd',
+  'interaction.presentation.permission.fileUpdate': 'thread.interaction.permission.fileUpdate',
+  'interaction.presentation.permission.fileDelete': 'thread.interaction.permission.fileDelete',
+  'interaction.presentation.permission.fileCount': 'thread.interaction.permission.fileCount',
+  'interaction.presentation.permission.hiddenFiles': 'thread.interaction.permission.hiddenFiles',
+  'interaction.presentation.permission.hiddenCharacters': 'thread.interaction.permission.hiddenCharacters',
+};
 
 export function PermissionInteractionCard({
   req,
@@ -27,7 +37,7 @@ export function PermissionInteractionCard({
   onCollapse?: () => void;
   onSubmit: (decision: unknown) => Promise<boolean>;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const pluginInstall = useMemo(() => inspectPluginInstallConsent(req), [req]);
   const safeReq = pluginInstall.sanitizedRequest;
   const [armedHighRisk, setArmedHighRisk] = useState(false);
@@ -45,7 +55,17 @@ export function PermissionInteractionCard({
     }),
     [safeReq],
   );
-  const presentation = useMemo(() => buildPermissionReviewPresentation(sharedInput), [sharedInput]);
+  const presentation = useMemo(() => {
+    const localizer: PresentationLocalizer = {
+      translate: (key, fallback, values) => {
+        const messageKey = PERMISSION_TEXT[key];
+        if (!messageKey) return fallback;
+        const count = values?.total ?? values?.hidden;
+        return t(messageKey, typeof count === 'number' ? { count: formatLocalizedNumber(count, locale) } : undefined);
+      },
+    };
+    return buildPermissionReviewPresentation(sharedInput, localizer);
+  }, [sharedInput, t, locale]);
   const sessionSuggestions = useMemo(
     () => sessionScopedPermissionSuggestions(sharedInput.suggestions),
     [sharedInput.suggestions],

@@ -540,14 +540,14 @@ class InteractionSubmissionStore {
 
 export const interactionSubmissionStore = new InteractionSubmissionStore();
 
-class PlanReviewDraftCache {
-  private entries = new Map<string, PlanReviewDraft>();
+class DraftCache<T extends object> {
+  private entries = new Map<string, T>();
 
   private makeKey(threadId: string | undefined, requestId: string): string {
     return makeDraftKey(threadId, requestId);
   }
 
-  get(threadId: string | undefined, requestId: string): PlanReviewDraft | null {
+  get(threadId: string | undefined, requestId: string): T | null {
     const key = this.makeKey(threadId, requestId);
     const hit = this.entries.get(key);
     if (!hit) return null;
@@ -556,7 +556,7 @@ class PlanReviewDraftCache {
     return { ...hit };
   }
 
-  set(threadId: string | undefined, requestId: string, draft: PlanReviewDraft): void {
+  set(threadId: string | undefined, requestId: string, draft: T): void {
     const key = this.makeKey(threadId, requestId);
     if (this.entries.has(key)) {
       this.entries.delete(key);
@@ -591,60 +591,17 @@ class PlanReviewDraftCache {
   }
 }
 
-export const planReviewDraftStore = new PlanReviewDraftCache();
+export const planReviewDraftStore = new DraftCache<PlanReviewDraft>();
 
-class IssueConfirmDraftCache {
-  private entries = new Map<string, IssueConfirmDraft>();
+export const issueConfirmDraftStore = new DraftCache<IssueConfirmDraft>();
 
-  private makeKey(threadId: string | undefined, requestId: string): string {
-    return makeDraftKey(threadId, requestId);
-  }
-
-  get(threadId: string | undefined, requestId: string): IssueConfirmDraft | null {
-    const key = this.makeKey(threadId, requestId);
-    const hit = this.entries.get(key);
-    if (!hit) return null;
-    this.entries.delete(key);
-    this.entries.set(key, hit);
-    return { ...hit };
-  }
-
-  set(threadId: string | undefined, requestId: string, draft: IssueConfirmDraft): void {
-    const key = this.makeKey(threadId, requestId);
-    if (this.entries.has(key)) {
-      this.entries.delete(key);
-    } else if (this.entries.size >= MAX_DRAFT_ENTRIES) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest !== undefined) this.entries.delete(oldest);
-    }
-    this.entries.set(key, { ...draft });
-  }
-
-  delete(threadId: string | undefined, requestId: string): void {
-    this.entries.delete(this.makeKey(threadId, requestId));
-  }
-
-  deleteThread(threadId: string): void {
-    if (!threadId) return;
-    for (const key of [...this.entries.keys()]) {
-      if (readDraftKey(key)?.[0] === threadId) this.entries.delete(key);
-    }
-  }
-
-  deleteDevice(deviceId: string): void {
-    if (!deviceId) return;
-    for (const key of [...this.entries.keys()]) {
-      const keyThread = readDraftKey(key)?.[0];
-      if (keyThread && isThreadOnDevice(keyThread, deviceId)) this.entries.delete(key);
-    }
-  }
-
-  clear(): void {
-    this.entries.clear();
-  }
+export interface InputHandoffDraft {
+  stepKey: string;
+  place: string;
+  values: Readonly<Record<string, string>>;
 }
 
-export const issueConfirmDraftStore = new IssueConfirmDraftCache();
+export const inputHandoffDraftStore = new DraftCache<InputHandoffDraft>();
 
 /**
  * Releases all in-memory interaction drafts and submission guards on sign-out
@@ -662,6 +619,7 @@ export function clearThreadInteractionDrafts(threadId: string): void {
   askUserDraftStore.deleteThread(threadId);
   planReviewDraftStore.deleteThread(threadId);
   issueConfirmDraftStore.deleteThread(threadId);
+  inputHandoffDraftStore.deleteThread(threadId);
   interactionSubmissionStore.deleteThread(threadId);
 }
 
@@ -669,6 +627,7 @@ export function clearDeviceInteractionDrafts(deviceId: string): void {
   askUserDraftStore.deleteDevice(deviceId);
   planReviewDraftStore.deleteDevice(deviceId);
   issueConfirmDraftStore.deleteDevice(deviceId);
+  inputHandoffDraftStore.deleteDevice(deviceId);
   interactionSubmissionStore.deleteDevice(deviceId);
 }
 
@@ -676,6 +635,7 @@ export function clearAllInteractionDrafts(): void {
   askUserDraftStore.clear();
   planReviewDraftStore.clear();
   issueConfirmDraftStore.clear();
+  inputHandoffDraftStore.clear();
   interactionSubmissionStore.clear();
 }
 

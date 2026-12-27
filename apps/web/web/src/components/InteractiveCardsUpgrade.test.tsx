@@ -397,6 +397,68 @@ describe('Upgraded interactive remote cards', () => {
     expect(container.textContent).toContain('Desktop');
   });
 
+  it('keeps plain hand-off text while the card is away, but no sign-in fields and nothing for another site', async () => {
+    const controls = [
+      { id: 'company', kind: 'text', label: 'Company', contentType: 'text' },
+      { id: 'email', kind: 'text', label: 'Email', contentType: 'email' },
+      { id: 'password', kind: 'text', label: 'Password', contentType: 'password' },
+    ];
+    const show = async (overrides: Partial<InteractionRequest> = {}) => {
+      const req = makeHandoffReq({ requestId: 'req-handoff-keep', controls, ...overrides });
+      await mount(<div />);
+      await mount(
+        <InteractionCard
+          entry={{ request: req }}
+          threadId="runner-1::keep"
+          executorId="runner-1"
+          executorOnline={true}
+          authIdentity={TEST_AUTH}
+          pluginOauthInvoke={makeDemoHostFor(req).invoke}
+          onResolve={async () => {}}
+        />,
+      );
+      return ['input[type="text"]', 'input[type="email"]', 'input[type="password"]'].map(
+        (selector) => container.querySelector(selector) as HTMLInputElement,
+      );
+    };
+    const values = (inputs: HTMLInputElement[]) => inputs.map((input) => input.value);
+
+    const inputs = await show();
+    await act(async () => {
+      setInputValue(inputs[0]!, 'Acme');
+      setInputValue(inputs[1]!, 'alex@example.com');
+      setInputValue(inputs[2]!, 's3cr3t!');
+    });
+    expect(values(await show({ revision: 2 }))).toEqual(['Acme', '', '']);
+    expect(values(await show({ source: { app: 'Chrome', origin: 'https://example.com' } }))).toEqual(['', '', '']);
+    expect(values(await show())).toEqual(['', '', '']);
+  });
+
+  it('describes file changes on a permission card in the interface language', async () => {
+    await mount(
+      <InteractionCard
+        entry={{
+          request: {
+            requestId: 'req-files',
+            kind: 'permission',
+            toolName: 'apply_patch',
+            input: {
+              changes: {
+                'src/a.ts': { type: 'update', unified_diff: 'x'.repeat(20_500) },
+                'src/b.ts': { type: 'delete' },
+              },
+            },
+          },
+        }}
+        onResolve={async () => {}}
+      />,
+    );
+    const code = container.querySelector('.nara-icard-code')!.textContent!;
+    expect(code).toContain('Files: 2\nEdit src/a.ts\nDelete src/b.ts');
+    expect(code).toMatch(/Characters not shown: \d+$/);
+    expect(code).not.toMatch(/\p{Script=Han}/u);
+  });
+
   it('submits encrypted input_handoff form, claims quietly on edit, handles picture tap & revision bump, and respects optimistic drop guard', async () => {
     expect(shouldOptimisticallyDropInteraction({ kind: 'issue_confirm', confirmed: true })).toBe(true);
     expect(shouldOptimisticallyDropInteraction({ kind: 'input_handoff', action: 'claim' })).toBe(false);

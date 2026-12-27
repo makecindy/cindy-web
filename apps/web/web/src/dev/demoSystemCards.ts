@@ -393,6 +393,13 @@ export function buildDemoSystemCardsMessages(now: number): RawMessage[] {
       createdAt: at(3),
     },
     {
+      id: 'm-sc-goal-answer',
+      clientId: 'm-sc-goal-answer',
+      role: 'assistant',
+      content: 'Every card now renders in the showcase.\n\n```json\n{"goal_status":"complete","reason":"All cards render"}\n```',
+      createdAt: at(3),
+    },
+    {
       id: 'm-sc-goal-complete',
       clientId: 'm-sc-goal-complete',
       role: 'assistant',

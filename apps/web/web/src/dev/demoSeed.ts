@@ -501,10 +501,19 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
         request: {
           requestId: 'req-perm-orca-art',
           kind: 'permission',
-          displayName: 'Run Shell Command',
-          toolName: 'bash',
-          description: '导出夜战验收截图到 docs/shots。',
-          input: { command: 'pnpm shots:export --scene night', cwd: '/workspace/caocao-3d' },
+          displayName: 'Edit files',
+          toolName: 'apply_patch',
+          description: '调整夜战泛光参数，并移除旧截图。',
+          input: {
+            changes: {
+              'src/scenes/night/bloom.ts': {
+                type: 'update',
+                unified_diff: '@@ -12,3 +12,3 @@\n-  threshold: 0.62,\n+  threshold: 0.7,\n   radius: 0.4,',
+              },
+              'src/scenes/night/presets.ts': { type: 'add', content: 'export const NIGHT_BLOOM = 0.7;' },
+              'docs/shots/night-old.png': { type: 'delete' },
+            },
+          },
         },
       },
     ],

@@ -1,3 +1,4 @@
+import { stripGoalVerdictBlock } from '@cindy/maker-shared/goal-verdict';
 import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { answeredAsyncQuestionRequestId } from '@cindy/maker-shared/interaction';
 import { managedToolMediaKind } from '@cindy/maker-shared/payload-summary';
@@ -997,12 +998,14 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
       if (ev.turnCompleted === true) {
         settleUnsettledProseGroups(state, false);
       }
+      const text = stripGoalVerdictBlock(ev.text);
+      if (!text.trim()) break;
       state.items.push({
         kind: 'assistant',
         key: ev.key,
         ...(ev.clientId ? { clientId: ev.clientId } : {}),
         ...(ev.timestampMs !== undefined ? { createdAtMs: ev.timestampMs } : {}),
-        text: ev.text,
+        text,
         ...(ev.isLive ? { isLive: true } : {}),
         ...(ev.stateKey ? { stateKey: ev.stateKey } : {}),
         ...(ev.usage ? { usage: ev.usage } : {}),
@@ -1510,14 +1513,15 @@ function resolveSingleTailLiveAssistant(
       }
       if (entry.kind === 'tool_use') return { ok: false };
       if (entry.reconciled) return { ok: false };
-      if (!entry.text.trim()) continue;
+      const text = stripGoalVerdictBlock(entry.text);
+      if (!text.trim()) continue;
       if (item !== null) return { ok: false };
       const atMs = typeof entry.atMs === 'number' && Number.isFinite(entry.atMs) ? entry.atMs : undefined;
       persistId = entry.persistId ?? undefined;
       item = {
         kind: 'assistant',
         key: entry.key,
-        text: entry.text,
+        text,
         isLive: true,
         ...(entry.persistId ? { stateKey: entry.persistId } : {}),
         ...(atMs !== undefined ? { createdAtMs: atMs } : {}),
@@ -1526,7 +1530,8 @@ function resolveSingleTailLiveAssistant(
     return { ok: true, persistId, item };
   }
   if (streaming.thinking.trim() || streaming.tools.length > 0) return { ok: false };
-  if (!streaming.text.trim()) return { ok: true, item: null };
+  const text = stripGoalVerdictBlock(streaming.text);
+  if (!text.trim()) return { ok: true, item: null };
   const atMs =
     typeof streaming.textStartedAtMs === 'number' && Number.isFinite(streaming.textStartedAtMs)
       ? streaming.textStartedAtMs
@@ -1538,7 +1543,7 @@ function resolveSingleTailLiveAssistant(
     item: {
       kind: 'assistant',
       key: 'live-text',
-      text: streaming.text,
+      text,
       isLive: true,
       ...(persistId ? { stateKey: persistId } : {}),
       ...(atMs !== undefined ? { createdAtMs: atMs } : {}),
