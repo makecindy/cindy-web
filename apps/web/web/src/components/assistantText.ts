@@ -315,13 +315,19 @@ function scanCindyUiBlock(
   }
 
   const hadNewline = source.slice(start, pos).includes('\n');
+  const closeAtBoundary =
+    pos === source.length ||
+    closeEllipsis ||
+    source[pos] === ' ' ||
+    source[pos] === '\t' ||
+    source[pos] === '\n';
   if (
     fenceChar === '`' &&
     closed &&
     !hadNewline &&
     !opts.allowBareOpen &&
     closeLen === fenceLen &&
-    (spaceAfterFence.length > 0 || !closePrecededBySpace)
+    (spaceAfterFence.length > 0 || !closePrecededBySpace || !closeAtBoundary)
   ) {
     return null;
   }
@@ -585,7 +591,9 @@ function findMidlineCindyUiInLine(
 ): { offset: number; block: ScannedBlock } | null {
   for (let i = lineStart; i < lineEnd; ) {
     const ch = source[i]!;
-    if ((ch === '`' || ch === '~') && (i === lineStart || source[i - 1] !== ch)) {
+    // In multiline excerpts, mid-line backtick runs are CommonMark code spans (including spans
+    // crossing newlines), not fenced blocks; only mid-line tilde fences are normalized here.
+    if (ch === '~' && (i === lineStart || source[i - 1] !== '~')) {
       const block = scanCindyUiBlock(source, i, {
         allowLeadingSpaces: false,
         allowBareOpen: false,

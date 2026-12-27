@@ -313,6 +313,27 @@ describe('Answer components in assistant replies', () => {
     );
     expect(
       assistantCollapsedExcerptText(
+        'Use ```cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n``` for cards.',
+      ),
+    ).toBe(
+      'Use ```cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n``` for cards.',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        'Example:\nUse ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` for cards.',
+      ),
+    ).toBe(
+      'Example:\nUse ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` for cards.',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        'Use ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ```, not a draft.',
+      ),
+    ).toBe(
+      'Use ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ```, not a draft.',
+    );
+    expect(
+      assistantCollapsedExcerptText(
         '~~~markdown ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ```…',
         { clipped: true },
       ),
