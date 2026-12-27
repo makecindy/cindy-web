@@ -505,6 +505,355 @@ describe('Answer components in assistant replies', () => {
         'Intro\n\n    example\n\n~~~cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n~~~',
       ),
     ).toBe('Intro\n\n    example\n\nHi');
+    // Single-line Markdown metadata protection (HTML blocks/raw HTML, images, links, definitions,
+    // math, and fenced/indented code) via the shared remark parser.
+    expect(
+      assistantCollapsedExcerptText(
+        '<pre>~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~</pre>',
+      ),
+    ).toBe(
+      '<pre>~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~</pre>',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro <pre>~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~</pre>',
+      ),
+    ).toBe(
+      'Intro <pre>~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~</pre>',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '<pre>example</pre> ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+      ),
+    ).toBe('<pre>example</pre>\nHi');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro <pre>example</pre> ~~~cindy-draft title=Note Hello ~~~',
+      ),
+    ).toBe('Intro <pre>example</pre>\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example: <pre> tag ~~~cindy-draft title="Closing </pre>" Hello ~~~',
+      ),
+    ).toBe('Example: <pre> tag\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example: <pre> tag ~~~cindy-draft title=Note Use ` ~~~ ` before </pre> here ~~~',
+      ),
+    ).toBe('Example: <pre> tag\nUse ` ~~~ ` before </pre> here');
+    expect(
+      assistantCollapsedExcerptText(
+        "[Example](doc 'Use `') \\` ~~~cindy-draft title=Note Hello ~~~ and `done`",
+      ),
+    ).toBe("[Example](doc 'Use `') \\`\nHello\nand `done`");
+    expect(
+      assistantCollapsedExcerptText(
+        'Example: <pre> tag ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Closing </pre>"}} ~~~',
+      ),
+    ).toBe('Example: <pre> tag\nClosing </pre>');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example: <pre> tag ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Closing </pre>"}} ~~~\nNext line',
+      ),
+    ).toBe('Example: <pre> tag\n\nClosing </pre>\n\nNext line');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example: ![ ~~~cindy-draft title="Closing ](img)" Hello ~~~',
+      ),
+    ).toBe('Example: ![\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example: <!-- ~~~cindy-draft title="Closing -->" Hello ~~~',
+      ),
+    ).toBe('Example: <!--\nHello');
+    expect(
+      assistantCollapsedExcerptText('<pre data-src=/docs/> ~~~cindy-draft A ~~~ </pre>'),
+    ).toBe('<pre data-src=/docs/> ~~~cindy-draft A ~~~ </pre>');
+    expect(
+      assistantCollapsedExcerptText(
+        '<pre><span title="<!--">Example</span></pre> ~~~cindy-draft A ~~~',
+      ),
+    ).toBe('<pre><span title="<!--">Example</span></pre>\nA');
+    expect(
+      assistantCollapsedExcerptText(
+        '<pre><code title="</pre>"> ~~~cindy-draft A ~~~ </code></pre> ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+      ),
+    ).toBe('<pre><code title="</pre>"> ~~~cindy-draft A ~~~ </code></pre>\nHi');
+    expect(
+      assistantCollapsedExcerptText('Intro <pre data-src=/docs/> ~~~cindy-draft A ~~~ </pre>'),
+    ).toBe('Intro <pre data-src=/docs/> ~~~cindy-draft A ~~~ </pre>');
+    expect(
+      assistantCollapsedExcerptText(
+        '<pre @click="copy">Example</pre> ~~~cindy-draft title=Note Hello ~~~',
+      ),
+    ).toBe('<pre @click="copy">Example</pre>\nHello');
+    expect(
+      assistantCollapsedExcerptText('<pre/post> ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('<pre/post>\nHello');
+    expect(
+      assistantCollapsedExcerptText('<div> ~~~cindy-draft Hi ~~~ </div>'),
+    ).toBe('<div> ~~~cindy-draft Hi ~~~ </div>');
+    expect(
+      assistantCollapsedExcerptText('<div>Summary</div> ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('<div>Summary</div>\nHello');
+    expect(
+      assistantCollapsedExcerptText('- <div>ok</div> ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('- <div>ok</div>\nHello');
+    expect(
+      assistantCollapsedExcerptText('• <div>ok</div> ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('• <div>ok</div>\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        '◦ <div>ok</div> ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+      ),
+    ).toBe('◦ <div>ok</div>\nHi');
+    expect(
+      assistantCollapsedExcerptText(
+        '> <div>ok</div> ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+      ),
+    ).toBe('> <div>ok</div>\nHi');
+    expect(
+      assistantCollapsedExcerptText('<p>Summary ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('<p>Summary\nHello');
+    expect(
+      assistantCollapsedExcerptText('<p>Summary ~~~cindy-draft title="Closing </p>" Hello ~~~'),
+    ).toBe('<p>Summary\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        '<p>Summary ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Closing </p>"}} ~~~',
+      ),
+    ).toBe('<p>Summary\nClosing </p>');
+    expect(
+      assistantCollapsedExcerptText('<hr> ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('<hr>\nHello');
+    expect(
+      assistantCollapsedExcerptText('<hr>    ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('<hr>\nHello');
+    expect(
+      assistantCollapsedExcerptText('<hr>\t~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('<hr>\nHello');
+    expect(
+      assistantCollapsedExcerptText('<hr>~~~js x ~~~ ~~~cindy-draft B ~~~'),
+    ).toBe('<hr>~~~js x ~~~\nB');
+    expect(
+      assistantCollapsedExcerptText('~~~cindy-draft A ~~~ -     ~~~cindy-draft B ~~~'),
+    ).toBe('A\n-     ~~~cindy-draft B ~~~');
+    expect(
+      assistantCollapsedExcerptText(
+        '<!-- ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ -->',
+      ),
+    ).toBe(
+      '<!-- ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ -->',
+    );
+    expect(
+      assistantCollapsedExcerptText('<!-- note --> ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('<!-- note -->\nHello');
+    expect(
+      assistantCollapsedExcerptText('<!--> ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('<!-->\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        '![~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~](img.png)',
+      ),
+    ).toBe(
+      '![~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~](img.png)',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '![~~~cindy-draft title=Note Hello ~~~](/tmp/my folder/sample.png) ~~~cindy-draft title=Real Done ~~~',
+      ),
+    ).toBe('![~~~cindy-draft title=Note Hello ~~~](/tmp/my folder/sample.png)\nDone');
+    expect(
+      assistantCollapsedExcerptText(
+        '![Example: ~~~cindy-draft Example ~~~](image.png) ~~~cindy-draft title=Note Hello ~~~',
+      ),
+    ).toBe('![Example: ~~~cindy-draft Example ~~~](image.png)\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        '![ ~~~cindy-draft syntax ](img) ~~~cindy-draft title="Use `" Hello ~~~ and `done`',
+      ),
+    ).toBe('![ ~~~cindy-draft syntax ](img)\nHello\nand `done`');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro ~~~cindy-draft A ~~~ <pre>Use ~~~cindy-draft here</pre>',
+      ),
+    ).toBe('Intro\nA\n<pre>Use ~~~cindy-draft here</pre>');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro ~~~cindy-draft syntax ~~~~cindy-draft title=X Use ~~~cindy-ui {} ~~~ here ~~~~',
+      ),
+    ).toBe('Intro ~~~cindy-draft syntax\nUse ~~~cindy-ui {} ~~~ here');
+    expect(
+      assistantCollapsedExcerptText(
+        "[ ~~~cindy-draft title=A Hello ~~~ ](url ' ~~~cindy-draft title=B World ~~~ ')",
+      ),
+    ).toBe("[\nHello\n](url ' ~~~cindy-draft title=B World ~~~ ')");
+    expect(
+      assistantCollapsedExcerptText(
+        `[ref]: https://example.com '~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~'`,
+      ),
+    ).toBe(
+      `[ref]: https://example.com '~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~'`,
+    );
+    expect(
+      assistantCollapsedExcerptText('$$ ~~~cindy-draft A ~~~ $$'),
+    ).toBe('$$ ~~~cindy-draft A ~~~ $$');
+    expect(
+      assistantCollapsedExcerptText('Price $$: ~~~cindy-draft title="$$" Hello ~~~'),
+    ).toBe('Price $$:\nHello');
+    expect(
+      assistantCollapsedExcerptText('$$: ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('$$:\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        '$$: ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+      ),
+    ).toBe('$$:\nHi');
+    expect(
+      assistantCollapsedExcerptText('Price $$: ~~~cindy-draft title="Report" $$x$$ ~~~'),
+    ).toBe('Price $$:\n$$x$$');
+    expect(
+      assistantCollapsedExcerptText('Price $10: ~~~cindy-draft title=Note 5$ ~~~'),
+    ).toBe('Price $10:\n5$');
+    expect(
+      assistantCollapsedExcerptText(
+        'Price: $$ ~~~cindy-draft title="Budget $$ per person" Hello ~~~',
+      ),
+    ).toBe('Price: $$\nHello');
+    expect(
+      assistantCollapsedExcerptText(
+        'Price: $$ ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Costs $$ more"}} ~~~',
+      ),
+    ).toBe('Price: $$\nCosts $$ more');
+    expect(
+      assistantCollapsedExcerptText('</section> ~~~cindy-draft title=Note Hello ~~~'),
+    ).toBe('</section>\nHello');
+    expect(
+      assistantCollapsedExcerptText('```cindy-draft A ``` [r]: url " ~~~cindy-draft A ~~~ "'),
+    ).toBe('A\n[r]: url " ~~~cindy-draft A ~~~ "');
+    expect(
+      assistantCollapsedExcerptText(
+        "[ ~~~cindy-draft A ~~~ <hr> ](url ' ~~~cindy-draft B ~~~ ')",
+      ),
+    ).toBe("[\nA\n<hr> ](url ' ~~~cindy-draft B ~~~ ')");
+    expect(
+      assistantPlainText('~~~cindy-draft A ~~~ x ~~~cindy-draft B ~~~ <hr> '.repeat(20).trimEnd()),
+    ).toBe(`${'A\nx\nB\n<hr>\n'.repeat(19)}A\nx\nB\n<hr>`);
+    expect(
+      assistantPlainText(
+        `~~~cindy-draft A ~~~ text ${'[x]'.repeat(16000)} ~~~cindy-draft B ~~~`,
+      ),
+    ).toBe(`A\ntext ${'[x]'.repeat(16000)}\nB`);
+    expect(assistantPlainText('~~~cindy-draft A ~~~ [x] '.repeat(4000).trimEnd())).toBe(
+      `${'A\n[x]\n'.repeat(3999)}A\n[x]`,
+    );
+    const commentedPre = `<pre>${'<!-- foo -->'.repeat(8000)}</pre>`;
+    expect(assistantPlainText(`~~~cindy-draft A ~~~ ${commentedPre} ~~~cindy-draft B ~~~`)).toBe(
+      `A\n${commentedPre}\nB`,
+    );
+    const preCodeDraftNoise = `<pre>\`${' ~~~cindy-draft X'.repeat(4000)}~~~ \`</pre>`;
+    expect(assistantPlainText(`~~~cindy-draft A ~~~ ${preCodeDraftNoise}`)).toBe(
+      `A\n${preCodeDraftNoise}`,
+    );
+    const longProseWithImage = `~~~cindy-draft A ~~~ ${'a'.repeat(4096)} ![ ~~~cindy-draft Example ~~~ ](img)`;
+    expect(assistantPlainText(longProseWithImage)).toBe(
+      `A\n${'a'.repeat(4096)} ![ ~~~cindy-draft Example ~~~ ](img)`,
+    );
+    const longTailAfterImage = `~~~cindy-draft A ~~~ ![ ~~~cindy-draft B ~~~ ](img) ${'x'.repeat(4100)}`;
+    expect(assistantPlainText(longTailAfterImage)).toBe(
+      `A\n![ ~~~cindy-draft B ~~~ ](img) ${'x'.repeat(4100)}`,
+    );
+    const repeatedPreCodeWithUi = `~~~cindy-draft A ~~~ ${'<pre>` ~~~cindy-draft X </pre>`'.repeat(2000)} ~~~cindy-ui {} ~~~`;
+    expect(assistantPlainText(repeatedPreCodeWithUi)).toBe(
+      `A\n${'<pre>` ~~~cindy-draft X </pre>`'.repeat(2000)}`,
+    );
+    const longProseWithHrAndUi = `~~~cindy-draft A ~~~ ${'a'.repeat(4200)} <hr> ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~`;
+    expect(assistantPlainText(longProseWithHrAndUi)).toBe(
+      `A\n${'a'.repeat(4200)} <hr>\nHi`,
+    );
+    const longCodeSpanBeforeUi = `~~~cindy-draft A ~~~ Intro \`${'x'.repeat(4100)}\` ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ and \`done\``;
+    expect(assistantPlainText(longCodeSpanBeforeUi)).toBe(
+      `A\nIntro \`${'x'.repeat(4100)}\`\nHi\nand \`done\``,
+    );
+    const repeatedDraftMentions = `~~~cindy-draft A ~~~ ${'cindy-draft '.repeat(8000).trimEnd()}`;
+    expect(assistantPlainText(repeatedDraftMentions)).toBe(
+      `A\n${'cindy-draft '.repeat(8000).trimEnd()}`,
+    );
+    expect(
+      assistantCollapsedExcerptText('$$ ~~~cindy-draft A ~~~ $$…', { clipped: true }),
+    ).toBe('$$ ~~~cindy-draft A ~~~ $$…');
+    expect(
+      assistantCollapsedExcerptText(
+        `${'~~~cindy-draft A ~~~ <hr> '.repeat(9)}![ ~~~cindy-draft A ~~~ ](img)`,
+      ),
+    ).toBe(`${'A\n<hr>\n'.repeat(8)}A\n<hr> ![ ~~~cindy-draft A ~~~ ](img)`);
+    const repeatedPreBetweenDrafts = `~~~cindy-draft A ~~~ ${'<pre>x</pre>'.repeat(4000)} ~~~cindy-draft B ~~~`;
+    expect(assistantPlainText(repeatedPreBetweenDrafts)).toBe(
+      `A\n${'<pre>x</pre>'.repeat(4000)}\nB`,
+    );
+    const repeatedListDrafts = '~~~cindy-draft A ~~~ - '.repeat(800).trimEnd();
+    expect(assistantPlainText(repeatedListDrafts)).toBe(
+      `${'A\n-\n'.repeat(799)}A\n-`,
+    );
+    const repeatedBacktickHrDrafts = `~~~cindy-draft A ~~~ ${'<hr> ```cindy-draft B ``` '.repeat(4000).trimEnd()}`;
+    expect(assistantPlainText(repeatedBacktickHrDrafts)).toBe(
+      `A\n${'<hr>\nB\n'.repeat(3999)}<hr>\nB`,
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~cindy-draft A ~~~ ![ ~~~cindy-draft Example ~~~ ](img.png)',
+      ),
+    ).toBe('A\n![ ~~~cindy-draft Example ~~~ ](img.png)');
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~cindy-draft A ~~~ ```foo``` ![ ~~~cindy-draft Example ~~~ ](img.png)',
+      ),
+    ).toBe('A\n```foo``` ![ ~~~cindy-draft Example ~~~ ](img.png)');
+    expect(
+      assistantCollapsedExcerptText('~~~cindy-draft A ~~~ ```foo``` ~~~cindy-draft B ~~~'),
+    ).toBe('A\n```foo```\nB');
+    expect(
+      assistantCollapsedExcerptText(
+        `Summary: ~~~cindy-ui {${' '.repeat(40)}"version":1,"seq":1,"op":"cre…`,
+        { clipped: true },
+      ),
+    ).toBe('Summary:');
+    expect(
+      assistantCollapsedExcerptText('> ~~~ ~~~cindy-draft secret ~~~ ~~~'),
+    ).toBe('> ~~~ ~~~cindy-draft secret ~~~ ~~~');
+    expect(
+      assistantCollapsedExcerptText('>     ~~~cindy-draft secret ~~~'),
+    ).toBe('>     ~~~cindy-draft secret ~~~');
+    expect(
+      assistantCollapsedExcerptText(
+        'Example: ~~~html <!-- ~~~ ~~~cindy-draft title=Note Hello ~~~ <!-- end -->',
+      ),
+    ).toBe('Example: ~~~html <!-- ~~~\nHello\n<!-- end -->');
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Use ` tick"}} ~~~ ~~~cindy-draft title=B Use ` tick ~~~',
+      ),
+    ).toBe('Use ` tick\nUse ` tick');
+    const repeatedPre = '<pre>x</pre>'.repeat(2000);
+    expect(assistantPlainText(`~~~cindy-draft title=Note Hello ~~~ ${repeatedPre}`)).toBe(
+      `Hello\n${repeatedPre}`,
+    );
+    const repeatedOpenDrafts = '~~~cindy-draft { '.repeat(4000).trimEnd();
+    expect(assistantPlainText(`~~~cindy-draft A ~~~ Intro ${repeatedOpenDrafts}`)).toBe(
+      `A\nIntro ${repeatedOpenDrafts}`,
+    );
+    const repeatedUnclosedDrafts = '~~~cindy-draft X '.repeat(4000).trimEnd();
+    expect(assistantPlainText(`~~~cindy-draft A ~~~ Intro ${repeatedUnclosedDrafts}`)).toBe(
+      `A\nIntro ${repeatedUnclosedDrafts}`,
+    );
+    const repeatedOpenUi = '~~~cindy-ui { '.repeat(4000).trimEnd();
+    expect(assistantPlainText(`~~~cindy-draft A ~~~ Intro ${repeatedOpenUi}`)).toBe(
+      `A\nIntro ${repeatedOpenUi}`,
+    );
+    const interleavedPreInLink = `${'[<pre>x</pre>'.repeat(4000)}${']'.repeat(4000)}(url)`;
+    expect(assistantPlainText(`~~~cindy-draft A ~~~ Intro ${interleavedPreInLink}`)).toBe(
+      `A\nIntro ${interleavedPreInLink}`,
+    );
     expect(
       assistantCollapsedExcerptText(
         '~~~markdown ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ```…',
