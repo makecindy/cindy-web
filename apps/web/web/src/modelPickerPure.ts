@@ -65,7 +65,7 @@ export interface PickerHarnessOption {
 
 export interface ModelPickerItem {
   id: string;
-  section: 'favorite' | 'antigravity' | 'other';
+  section: 'favorite' | 'other';
   kind: 'builtin' | 'plugin';
   providerId: string;
   providerName: string;

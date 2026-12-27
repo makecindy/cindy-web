@@ -10,7 +10,6 @@ import {
   ZapOff,
 } from 'lucide-react';
 import {
-  ANTIGRAVITY_HARNESS_NAME,
   ANTIGRAVITY_MARK_PATH,
   GOOGLE_GEMINI_MARK_PATH,
 } from '@cindy/maker-shared/branding';
@@ -111,21 +110,6 @@ export function ModelBrandIcon({
     );
   }
   return <Sparkles size={size} aria-hidden="true" className="nara-model-brand-svg" />;
-}
-
-function AntigravityBadgeIcon({ size = 13 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-      className="nara-model-plugin-mark"
-    >
-      <path d={ANTIGRAVITY_MARK_PATH} />
-    </svg>
-  );
 }
 
 function WindowUnverifiedHint({
@@ -599,18 +583,6 @@ export function ModelPicker({
             </span>
           )}
           {quota && <ModelQuotaMeter quota={quota} nowMs={quotaNowMs} />}
-          {item.section === 'antigravity' && (
-            <span
-              className="nara-model-source-chip"
-              title={
-                item.agentDeviceName
-                  ? `${ANTIGRAVITY_HARNESS_NAME} · ${item.agentDeviceName}`
-                  : ANTIGRAVITY_HARNESS_NAME
-              }
-            >
-              <AntigravityBadgeIcon size={13} />
-            </span>
-          )}
           {windowUnverifiedLabel && <WindowUnverifiedHint label={windowUnverifiedLabel} size={13} />}
           {isSelected && <Check size={14} className="nara-popover-check" aria-hidden="true" />}
         </span>

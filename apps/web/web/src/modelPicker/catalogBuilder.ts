@@ -23,11 +23,7 @@ import {
   makePluginItem,
   resolveDefaultEffort,
 } from './items';
-import {
-  appendAntigravityGeminiItems,
-  markDisambiguatedPrimaryItems,
-  resolveFavoriteItems,
-} from './primarySection';
+import { markDisambiguatedPrimaryItems, resolveFavoriteItems } from './primarySection';
 
 function makeDefaultBuiltinOtherItem(opts: {
   id: string;
@@ -87,15 +83,12 @@ function appendPluginOtherItems(
   target: ModelPickerItem[],
   engines: readonly NaraPluginEngine[],
   idPrefix: string,
-  primaryDirectItemIds: ReadonlySet<string>,
 ): void {
   for (const engine of engines) {
     for (const model of pluginEngineModelsOrDefault(engine)) {
-      const itemId = `${idPrefix}${engine.providerId}:${model.id}`;
-      if (primaryDirectItemIds.has(itemId)) continue;
       target.push(
         makePluginItem({
-          id: itemId,
+          id: `${idPrefix}${engine.providerId}:${model.id}`,
           section: 'other',
           engine,
           model,
@@ -108,7 +101,6 @@ function appendPluginOtherItems(
 function collectOtherModelItems(opts: {
   local: CompiledLocalCatalog;
   remoteCatalogs: readonly CompiledRemoteCatalog[];
-  primaryDirectItemIds: ReadonlySet<string>;
   agentFastModeCaps: RunnerMetaResponse['agentFastModeCaps'];
 }): ModelPickerItem[] {
   const otherItems: ModelPickerItem[] = [];
@@ -124,12 +116,7 @@ function collectOtherModelItems(opts: {
     if (item) otherItems.push(item);
   }
 
-  appendPluginOtherItems(
-    otherItems,
-    opts.local.listedPluginEngines,
-    'plugin:',
-    opts.primaryDirectItemIds,
-  );
+  appendPluginOtherItems(otherItems, opts.local.listedPluginEngines, 'plugin:');
 
   for (const remote of opts.remoteCatalogs) {
     if (remote.offline) {
@@ -147,12 +134,7 @@ function collectOtherModelItems(opts: {
       });
       if (item) otherItems.push(item);
     }
-    appendPluginOtherItems(
-      otherItems,
-      remote.pluginEngines,
-      `plugin:${remote.deviceId}:`,
-      opts.primaryDirectItemIds,
-    );
+    appendPluginOtherItems(otherItems, remote.pluginEngines, `plugin:${remote.deviceId}:`);
   }
 
   return otherItems;
@@ -232,7 +214,7 @@ function buildCapabilityFallbackItems(
 export function buildModelPickerCatalog(meta: RunnerMetaResponse): ModelPickerCatalog {
   const local = compileLocalCatalog(meta);
   const { remoteCatalogs, remoteCatalogByDeviceId } = compileRemoteCatalogs(meta);
-  const resolvedFavorites = resolveFavoriteItems({
+  const primaryItems = resolveFavoriteItems({
     rawFavorites: meta.favorites,
     localDeviceId: meta.deviceId,
     agentFastModeCaps: meta.agentFastModeCaps,
@@ -240,17 +222,11 @@ export function buildModelPickerCatalog(meta: RunnerMetaResponse): ModelPickerCa
     remoteCatalogs,
     remoteCatalogByDeviceId,
   });
-  const { primaryItems, primaryDirectItemIds } = appendAntigravityGeminiItems({
-    resolvedFavorites,
-    local,
-    remoteCatalogs,
-  });
   markDisambiguatedPrimaryItems(primaryItems);
 
   const otherItems = collectOtherModelItems({
     local,
     remoteCatalogs,
-    primaryDirectItemIds,
     agentFastModeCaps: meta.agentFastModeCaps,
   });
   const providerMetadataUnavailable =

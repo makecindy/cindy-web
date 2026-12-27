@@ -450,14 +450,6 @@
   flex-shrink: 0;
 }
 
-.nara-model-source-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--nara-fg-muted);
-  opacity: 0.8;
-}
-
 .nara-model-window-hint {
   display: inline-flex;
   align-items: center;
@@ -465,10 +457,6 @@
   color: var(--nara-fg-muted);
   opacity: 0.78;
   flex-shrink: 0;
-}
-
-.nara-model-plugin-mark {
-  display: block;
 }
 
 .nara-model-quota,
