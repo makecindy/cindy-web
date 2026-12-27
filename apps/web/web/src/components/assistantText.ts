@@ -9,8 +9,8 @@ export const mayHoldComponents = (text: string): boolean => /cindy-(?:ui|draft)/
 
 const LEADING_DRAFT_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([ \t]*)cindy-draft(?=$|[ \t]|…$)/i;
 const MIDLINE_DRAFT_OPEN_RE = /^(`{3,}|~{3,})([ \t]*)cindy-draft(?=$|[ \t]|…$)/i;
-const LEADING_UI_OPEN_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*cindy-ui/i;
-const MIDLINE_UI_OPEN_RE = /^(`{3,}|~{3,})[ \t]*cindy-ui/i;
+const LEADING_UI_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([ \t]*)cindy-ui/i;
+const MIDLINE_UI_OPEN_RE = /^(`{3,}|~{3,})([ \t]*)cindy-ui/i;
 const LINE_FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)$/;
 const CINDY_UI_FENCE_RE = /(?:`{3,}|~{3,})\s*cindy-ui/i;
 const CINDY_UI_INLINE_RE = /(?:^|[ \t])(?:`{3,}|~{3,})[ \t]*cindy-ui[ \t]*\{/i;
@@ -210,7 +210,9 @@ function scanCindyUiBlock(
   const fence = open[1]!;
   const fenceChar = fence[0]!;
   const fenceLen = fence.length;
-  let pos = start + open[0].length;
+  const spaceAfterFence = open[2]!;
+  const afterOpen = start + open[0].length;
+  let pos = afterOpen;
   while (pos < source.length && (source[pos] === ' ' || source[pos] === '\t')) pos += 1;
 
   if (pos === source.length) {
@@ -241,6 +243,8 @@ function scanCindyUiBlock(
 
   const opLines: string[] = [];
   let closed = false;
+  let closeLen = 0;
+  let closePrecededBySpace = false;
   let closeEllipsis = false;
   let hasTruncatedJsonOp = false;
 
@@ -257,14 +261,20 @@ function scanCindyUiBlock(
       let runEnd = pos;
       while (runEnd < source.length && source[runEnd] === fenceChar) runEnd += 1;
       if (runEnd - pos >= fenceLen) {
+        const precededBySpace =
+          pos > afterOpen && (source[pos - 1] === ' ' || source[pos - 1] === '\t');
         const hasEllipsis = source[runEnd] === '…' && runEnd + 1 === source.length;
         if (hasEllipsis) {
+          closeLen = runEnd - pos;
+          closePrecededBySpace = precededBySpace;
           pos = runEnd + 1;
           closed = true;
           closeEllipsis = true;
           break;
         }
         if (!/^cindy-(?:ui|draft)\b/i.test(source.slice(runEnd))) {
+          closeLen = runEnd - pos;
+          closePrecededBySpace = precededBySpace;
           pos = runEnd;
           closed = true;
           break;
@@ -303,11 +313,22 @@ function scanCindyUiBlock(
     pos = source.length;
   }
 
+  const hadNewline = source.slice(start, pos).includes('\n');
+  if (
+    fenceChar === '`' &&
+    closed &&
+    !hadNewline &&
+    !opts.allowBareOpen &&
+    closeLen === fenceLen &&
+    (spaceAfterFence.length > 0 || !closePrecededBySpace)
+  ) {
+    return null;
+  }
+
   const normalizedBlock = closed
     ? `${fence}cindy-ui\n${opLines.join('\n')}\n${fence}`
     : `${fence}cindy-ui\n${opLines.join('\n')}`;
   const rendered = richAnswerText(normalizedBlock).trim();
-  const hadNewline = source.slice(start, pos).includes('\n');
   if (!rendered && !hasTruncatedJsonOp && !opts.allowBareOpen) {
     const isClosedInlineBacktick = fenceChar === '`' && closed && !hadNewline;
     if (isClosedInlineBacktick || !closed) {

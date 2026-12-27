@@ -266,6 +266,20 @@ describe('Answer components in assistant replies', () => {
     expect(assistantCollapsedExcerptText('Use ```cindy-ui {"version":1}``` to show the schema.')).toBe(
       'Use ```cindy-ui {"version":1}``` to show the schema.',
     );
+    expect(
+      assistantCollapsedExcerptText(
+        'Use ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}``` for cards.',
+      ),
+    ).toBe(
+      'Use ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}``` for cards.',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        'Use ``` cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` for cards.',
+      ),
+    ).toBe(
+      'Use ``` cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` for cards.',
+    );
     expect(assistantCollapsedExcerptText('Use ```cindy-ui {``` as opener.')).toBe(
       'Use ```cindy-ui {``` as opener.',
     );
