@@ -39,6 +39,7 @@ import {
 import { api } from '../../api';
 import { useI18n, type MessageKey } from '../../i18n';
 import { isImeComposing } from '../../ime';
+import { inputHandoffDraftStore } from '../../interactionQuestionModel';
 import {
   openWebPluginOauthSession,
   runWebPluginAuthorization,
@@ -194,6 +195,7 @@ function FinishingCountdown({ until, active = true }: { until?: number; active?:
 
 export function InputHandoffInteractionCard({
   req,
+  threadId,
   executorId,
   executorOnline = true,
   active = true,
@@ -208,6 +210,7 @@ export function InputHandoffInteractionCard({
   onSubmit,
 }: {
   req: InteractionRequest;
+  threadId?: string;
   executorId?: string;
   executorOnline?: boolean;
   active?: boolean;
@@ -271,6 +274,11 @@ export function InputHandoffInteractionCard({
   } | null>(null);
 
   const stepKey = snapshot ? inputHandoffStepKey(snapshot) : '';
+  const draftPlace = snapshot ? JSON.stringify([
+        snapshot.source.app,
+        snapshot.source.origin ?? snapshot.source.window,
+        snapshot.command,
+      ]) : '';
   const pictureEngageKey = snapshot ? `${executorId ?? ''}:${snapshot.requestId}` : '';
   const pictureRevisionKey =
     snapshot?.picture === true ? `${executorId ?? ''}:${snapshot.requestId}:${snapshot.revision}` : '';
@@ -311,13 +319,27 @@ export function InputHandoffInteractionCard({
     }
   }, [abortInFlight, snapshotTerminal]);
 
+  const requestEnded =
+    snapshot !== null && ['succeeded', 'cancelled', 'failed', 'expired'].includes(snapshot.phase);
   useEffect(() => {
+    if (requestEnded) inputHandoffDraftStore.delete(threadId, req.requestId);
+  }, [requestEnded, threadId, req.requestId]);
+
+  const clearDraft = () => {
+    inputHandoffDraftStore.delete(threadId, req.requestId);
     setDraft({});
+  };
+
+  useEffect(() => {
+    const saved = inputHandoffDraftStore.get(threadId, req.requestId);
+    const kept = saved?.stepKey === stepKey && saved.place === draftPlace;
+    if (saved && !kept) inputHandoffDraftStore.delete(threadId, req.requestId);
+    setDraft(kept ? { ...saved.values } : {});
     setRevealedFields({});
     setLocalError(null);
     setCopiedTarget(null);
     startedRef.current = false;
-  }, [stepKey]);
+  }, [stepKey, draftPlace]);
 
   useEffect(() => {
     setPictureRevealed(false);
@@ -437,7 +459,7 @@ export function InputHandoffInteractionCard({
           clearInput: () => {
             if (!aliveRef.current || generation !== opGenRef.current) return;
             if (mode.kind === 'submit') {
-              setDraft({});
+              clearDraft();
             } else if (mode.shouldClearTyped()) {
               setPictureTyped('');
             }
@@ -617,6 +639,9 @@ export function InputHandoffInteractionCard({
       action,
       expectedRevision: snapshot.revision,
     });
+    if (ok && (action === 'cancel' || action === 'done')) {
+      inputHandoffDraftStore.delete(threadId, req.requestId);
+    }
     if (
       !ok &&
       aliveRef.current &&
@@ -692,6 +717,16 @@ export function InputHandoffInteractionCard({
       claimQuietly();
     }
     setDraft((prev) => ({ ...prev, [id]: value }));
+    if (snapshotTerminal || snapshot.command || textFields.find((field) => field.id === id)?.contentType !== 'text') return;
+    const saved = inputHandoffDraftStore.get(threadId, req.requestId);
+    inputHandoffDraftStore.set(threadId, req.requestId, {
+      stepKey,
+      place: draftPlace,
+      values: {
+        ...(saved?.stepKey === stepKey && saved.place === draftPlace ? saved.values : {}),
+        [id]: value,
+      },
+    });
   };
 
   const submitFormValues = async (action: InputHandoffAction) => {
@@ -713,7 +748,7 @@ export function InputHandoffInteractionCard({
       });
       if (!aliveRef.current) return;
       setAcceptedStep({ key: stepKey, revision: snapshot.revision });
-      setDraft({});
+      clearDraft();
     } catch (err) {
       if (!aliveRef.current) return;
       setLocalError(mapRemoteError(err));

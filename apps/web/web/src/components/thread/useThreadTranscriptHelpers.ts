@@ -30,7 +30,7 @@ import {
 import { INPUT_RETAINED_UNSENT_ERROR_CODE } from '../../runtimeErrorCodes';
 import { THREAD_CHAT_TAB_ID, type ThreadFeatureTab } from '../../threadTabs';
 import type { TranscriptItem } from '../../transcriptModel';
-import { isTurnBoundary } from '../../turnFold';
+import { isThinkingOnly, isTurnBoundary } from '../../turnFold';
 import type { RunnerDevice, UnifiedThread } from '../../types';
 import { useHorizontalScrollStrip } from '../../useHorizontalScrollStrip';
 import type { LightboxImageTarget } from '../ComposerAttachments';
@@ -80,7 +80,7 @@ export function computeTranscriptActionMeta(
       continue;
     }
     if (item.kind === 'activity') {
-      seenWorkBeforeNextUser = true;
+      if (!isThinkingOnly(item) || item.media?.length) seenWorkBeforeNextUser = true;
       continue;
     }
     if (item.kind === 'assistant') {

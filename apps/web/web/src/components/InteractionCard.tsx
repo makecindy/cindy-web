@@ -192,6 +192,7 @@ export function InteractionCard({
     return (
       <InputHandoffInteractionCard
         req={req}
+        threadId={threadId}
         executorId={executorId}
         executorOnline={executorOnline}
         active={active}

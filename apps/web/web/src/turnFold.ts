@@ -57,7 +57,7 @@ function isFailedAttempt(item: TranscriptItem): boolean {
   return item.kind === 'assistant' && item.failedAttempt === true;
 }
 
-function isThinkingOnly(item: ActivityItem): boolean {
+export function isThinkingOnly(item: ActivityItem): boolean {
   return item.steps.length > 0 && item.steps.every((step) => step.category === 'thinking');
 }
 
