@@ -306,6 +306,13 @@ describe('Answer components in assistant replies', () => {
     );
     expect(
       assistantCollapsedExcerptText(
+        'Example:\n\t~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+      ),
+    ).toBe(
+      'Example:\n\t~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+    );
+    expect(
+      assistantCollapsedExcerptText(
         '~~~markdown ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ```…',
         { clipped: true },
       ),

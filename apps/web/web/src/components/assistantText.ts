@@ -12,6 +12,7 @@ const MIDLINE_DRAFT_OPEN_RE = /^(`{3,}|~{3,})([ \t]*)cindy-draft(?=$|[ \t]|…$)
 const LEADING_UI_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([ \t]*)cindy-ui/i;
 const MIDLINE_UI_OPEN_RE = /^(`{3,}|~{3,})([ \t]*)cindy-ui/i;
 const LINE_FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)$/;
+const INDENTED_CODE_LINE_RE = /^(?: {4}| {0,3}\t)/;
 const CINDY_UI_FENCE_RE = /(?:`{3,}|~{3,})\s*cindy-ui/i;
 const CINDY_UI_INLINE_RE = /(?:^|[ \t])(?:`{3,}|~{3,})[ \t]*cindy-ui[ \t]*\{/i;
 const DRAFT_ATTR_TOKEN_RE =
@@ -482,7 +483,7 @@ function scanCollapsedLine(
   line: string,
   opts: { clipped: boolean; unwrapDrafts: boolean },
 ): string | null {
-  if (/^ {4}/.test(line)) return null;
+  if (INDENTED_CODE_LINE_RE.test(line)) return null;
 
   const segments: string[] = [];
   let matched = false;
@@ -633,7 +634,7 @@ function scanMultilineExcerpt(source: string): string | null {
       continue;
     }
 
-    if (/^ {4}/.test(line)) {
+    if (INDENTED_CODE_LINE_RE.test(line)) {
       proseLines.push(line);
       pos = nextPos;
       continue;
