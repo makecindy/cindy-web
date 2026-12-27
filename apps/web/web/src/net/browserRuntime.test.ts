@@ -3921,7 +3921,6 @@ describe('BrowserNaraRuntime & review regressions', () => {
         phase: 'completed',
         classified: 'completed',
         attention: false,
-        workingPhase: '',
         compactDetail: '',
       });
       expect(rt.aggregator.getConfirmedManualUnreadToken('dev-1::s-1')).toBeUndefined();

@@ -501,6 +501,7 @@ export class ProviderUsageStore {
       changed = true;
     }
     for (const [deviceId, entry] of Object.entries(cached.balances ?? {})) {
+      if (entry.readAtMs <= 0 || now - entry.readAtMs > USAGE_CACHE_MAX_AGE_MS) continue;
       const currentReadAtMs = this.balances.get(deviceId)?.readAtMs ?? 0;
       const currentIsFuture = currentReadAtMs > now;
       const incomingIsFuture = entry.readAtMs > now;
@@ -768,6 +769,10 @@ export class ProviderUsageStore {
       return;
     }
     const rank = this.runners.findIndex((runner) => runner.deviceId === deviceId);
+    if (rank < 0) {
+      if (this.isActive()) this.refreshStale();
+      return;
+    }
     const now = this.deps.now();
     const cache = scope && this.accountScope === scope ? this.deps.cache : undefined;
     const useOverview = (overview: UsageOverview, sourceId: string, readAtMs: number) => {
@@ -776,7 +781,7 @@ export class ProviderUsageStore {
       this.overviewReadAtMs = readAtMs;
       if (scope) cache?.saveOverview(scope, overview, sourceId, readAtMs, writeToken, now);
     };
-    if (answer && rank >= 0) {
+    if (answer) {
       const newer = (readAtMs: number) => readAtMs > startedAtMs && readAtMs <= now;
       this.overviewRetryAtMs.delete(deviceId);
       if (!newer(this.balances.get(deviceId)?.readAtMs ?? 0)) {
@@ -787,7 +792,7 @@ export class ProviderUsageStore {
       const sourceRank = this.runners.findIndex((runner) => runner.deviceId === this.overviewSourceId);
       const sourceCurrent = sourceRank >= 0 && now - this.overviewReadAtMs < USAGE_OVERVIEW_POLL_MS;
       const preferred = !sourceCurrent || rank <= sourceRank;
-      if (preferred && (rank < sourceRank || !newer(this.overviewReadAtMs))) {
+      if (preferred && (sourceRank < 0 || rank < sourceRank || !newer(this.overviewReadAtMs))) {
         useOverview(answer, deviceId, now);
       }
       this.spareOverviews.set(deviceId, { overview: answer, readAtMs: now });

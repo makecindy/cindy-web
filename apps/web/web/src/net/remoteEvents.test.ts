@@ -57,6 +57,15 @@ describe('remoteEvents', () => {
       message: { id: 'm-2', role: 'assistant', content: '{"type":"tool"}' },
     });
     expect(json).toMatchObject({ kind: 'message-created', preview: null });
+
+    const emojiBoundary = decodeRemotePush('dev-1', 'local-db:messages:created', {
+      sessionId: 's-1',
+      message: { id: 'm-3', role: 'assistant', content: `${'a'.repeat(139)}🚀tail` },
+    });
+    expect(emojiBoundary).toMatchObject({ kind: 'message-created', preview: 'a'.repeat(139) });
+    if (emojiBoundary.kind === 'message-created') {
+      expect(emojiBoundary.preview?.isWellFormed()).toBe(true);
+    }
   });
 
   it('decodes messages-deleted without mistaking deleted message id for sessionId', () => {
@@ -116,12 +125,12 @@ describe('remoteEvents', () => {
       kind: 'session-activity',
       classified: 'interaction',
       attention: true,
-      workingPhase: 'tool',
       compactDetail: 'Approve',
       completionToken: 'tok',
       lastActivityAtMs: undefined,
       orcaWorkerActivityHost: true,
     });
+    expect(activity && 'workingPhase' in activity).toBe(false);
 
     expect(
       decodeRemotePush('dev-1', 'local-db:sessions:activity', {
@@ -134,7 +143,6 @@ describe('remoteEvents', () => {
       kind: 'session-activity',
       classified: 'error',
       attention: true,
-      workingPhase: '',
       lastActivityAtMs: 1_700_000_000_000,
     });
 

@@ -11,6 +11,7 @@ import {
   type HostTurnObservation,
   type TaskTag,
 } from '@cindy/maker-shared';
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import {
   normalizeUsageCostMoney,
   type UsageCostMoney,
@@ -81,7 +82,7 @@ export type DecodedRemotePush =
   | ThreadPush<'message-created', { readonly message: RawMessage; readonly preview: string | null }>
   | ThreadPush<'messages-deleted', { readonly deletedIds: ReadonlySet<string> }>
   | PushBase<'session-patched', { readonly patch: Record<string, unknown> | null; readonly status: SessionPatchStatus | null; readonly hasClearedAt: boolean; readonly clearedAt: number | null }>
-  | ThreadPush<'session-activity', { readonly phase: string; readonly classified: ClassifiedActivityPhase; readonly attention: boolean | undefined; readonly workingPhase: string; readonly compactDetail: string; readonly completionNotification: string | undefined; readonly completionToken: string | undefined; readonly lastActivityAtMs: number | undefined; readonly orcaWorkerActivityHost: boolean }>
+  | ThreadPush<'session-activity', { readonly phase: string; readonly classified: ClassifiedActivityPhase; readonly attention: boolean | undefined; readonly compactDetail: string; readonly completionNotification: string | undefined; readonly completionToken: string | undefined; readonly lastActivityAtMs: number | undefined; readonly orcaWorkerActivityHost: boolean }>
   | ThreadPush<'interaction-request', { readonly request: InteractionRequest; readonly requestId: string | null; readonly persistId?: string }>
   | PushBase<'interaction-dismissed', { readonly requestId: string; readonly reason?: string; readonly withdrawalReason?: string }>
   | ThreadPush<'input-projection', { readonly projection: ThreadInputProjection | null; readonly rawPayload: Record<string, unknown> }>
@@ -202,7 +203,7 @@ function readLiveSessionId(p: Record<string, unknown>, nested?: Record<string, u
 function readMessagePreview(msg: RawMessage): string | null {
   if ((msg.role !== 'user' && msg.role !== 'assistant') || typeof msg.content !== 'string') return null;
   const cleaned = msg.content.replace(/\s+/g, ' ').trim();
-  return cleaned && !cleaned.startsWith('{') && !cleaned.startsWith('[') ? cleaned.slice(0, 140) : null;
+  return cleaned && !cleaned.startsWith('{') && !cleaned.startsWith('[') ? clipPreviewText(cleaned, 140) : null;
 }
 
 export function isRunnerMetaInvalidation(push: DecodedRemotePush): boolean {
@@ -273,7 +274,6 @@ export function decodeRemotePush(
         phase,
         classified: classifyActivityPhase(phase),
         attention: typeof p.attention === 'boolean' ? p.attention : undefined,
-        workingPhase: typeof p.workingPhase === 'string' ? p.workingPhase.trim() : '',
         compactDetail: typeof p.compactDetail === 'string' ? p.compactDetail.trim() : '',
         completionNotification: typeof p.completionNotification === 'string' ? p.completionNotification : undefined,
         completionToken: readTrimmed(p.completionToken) ?? undefined,

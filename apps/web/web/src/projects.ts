@@ -199,7 +199,7 @@ export function buildProjects(input: {
     if (thread.needsYou) project.needsYouCount += 1;
     const threadActiveAt = getThreadRecencyTimestamp(thread);
     project.lastActiveAt = Math.max(project.lastActiveAt ?? 0, threadActiveAt) || null;
-    for (const day of new Set([thread.createdAt, thread.updatedAt, threadActiveAt].map((at) => Math.floor(at / DAY_MS)))) {
+    for (const day of new Set([thread.createdAt, thread.updatedAt].map((at) => Math.floor(at / DAY_MS)))) {
       const slot = PROJECT_ACTIVITY_DAYS - 1 - (today - day);
       if (slot >= 0 && slot < PROJECT_ACTIVITY_DAYS) project.activity[slot]! += 1;
     }

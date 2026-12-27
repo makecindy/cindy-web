@@ -24,6 +24,7 @@ import {
   collectWorkMedia,
   findWorkFoldKeyForClientId,
   forgetWorkMemory,
+  headlineOf,
   observeWorkSteps,
   rememberWorkDetails,
   workMemoryKey,
@@ -646,5 +647,11 @@ describe('work phases', () => {
       true,
     );
     expect(folds(completedRows)[0]?.hasRunningTools).toBeUndefined();
+  });
+
+  it('keeps emoji surrogate pairs intact when clipping long narration headlines', () => {
+    const clipped = headlineOf(`${'a'.repeat(138)}🚀tail`)!;
+    expect(clipped).toBe(`${'a'.repeat(138)}…`);
+    expect(clipped.isWellFormed()).toBe(true);
   });
 });

@@ -200,12 +200,18 @@ describe('providerUsageCache', () => {
     const at = 1_900_000_200_000;
     cache.saveOverview(scope, makeOverview(), 'mac', at);
     cache.saveBalances!(scope, 'pc', { readAtMs: at, rows: [row, { ...row, currency: 'USD', totalBalance: 'lots' }] });
+    cache.saveBalances!(scope, 'pc', { readAtMs: at - 1, rows: [] });
     cache.saveBalances!(scope, 'pc', { readAtMs: at - 1, rows: [] }, undefined, at);
     cache.saveBalances!(scope, 'mini', { readAtMs: at, rows: [] });
+    cache.saveBalances!(scope, 'expired', { readAtMs: at - USAGE_CACHE_MAX_AGE_MS - 1_000, rows: [row] }, undefined, at);
     cache.removeDevice!(scope, 'mac');
     const { overview, balances } = cache.load(scope)!;
     expect(overview).toBeNull();
     expect({ ...balances }).toEqual({ pc: { readAtMs: at, rows: [row] }, mini: { readAtMs: at, rows: [] } });
+    cache.saveBalances!(scope, 'future', { readAtMs: at + 3_600_000, rows: [row] });
+    cache.saveBalances!(scope, 'future', { readAtMs: at, rows: [] }, undefined, at);
+    expect(cache.load(scope)!.balances!.future).toEqual({ readAtMs: at, rows: [] });
+    cache.removeDevice!(scope, 'future');
     cache.removeDevice!(scope, 'pc');
     expect(Object.keys(cache.load(scope)!.balances!)).toEqual(['mini']);
   });

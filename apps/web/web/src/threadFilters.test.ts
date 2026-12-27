@@ -17,7 +17,6 @@ import {
   diffThreadFilters,
   filterThreads,
   getActiveFilterBadge,
-  getThreadLatestActivityAt,
   getThreadRecencyTimestamp,
   GROUP_BY_PROJECT_STORAGE_KEY,
   groupThreadsByProject,
@@ -788,7 +787,6 @@ describe('running tasks and persisted ordering', () => {
 
   it('keeps running tasks in their persisted order while still surfacing them in running filters and HomeDesk running', () => {
     expect(getThreadRecencyTimestamp(autoRun)).toBe(NOW - 80 * HOUR);
-    expect(getThreadLatestActivityAt(autoRun)).toBe(NOW - 80 * HOUR);
     expect(list(autoRun)).toEqual(['dev-a::recent', 'dev-a::auto']);
     expect(list(idle)).toEqual(['dev-a::recent', 'dev-a::auto']);
     expect(groupThreadsByProject([autoRun, recent]).map((g) => g.label)).toEqual(['recent', 'auto']);

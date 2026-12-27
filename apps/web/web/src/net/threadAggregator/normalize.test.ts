@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { originGroupName, parseCreatedBySession } from './normalize';
+import { extractPreview, originGroupName, parseCreatedBySession } from './normalize';
 
 describe('task origin group', () => {
   it('keeps a trimmed group name and drops blank or invalid ones', () => {
@@ -20,5 +20,11 @@ describe('task origin group', () => {
     expect(named({ sessionId: 's', groupId: 'g', groupName: 'Squad' })).toBeNull();
     expect(named({ sessionId: 's', botId: 'b' })).toBeNull();
     expect(named(null)).toBeNull();
+  });
+
+  it('keeps emoji surrogate pairs intact when clipping message previews', () => {
+    const preview = extractPreview({ lastMessagePreview: `${'a'.repeat(139)}🚀tail` });
+    expect(preview).toBe('a'.repeat(139));
+    expect(preview?.isWellFormed()).toBe(true);
   });
 });

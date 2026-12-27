@@ -8,7 +8,7 @@ import {
 import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
 import { sideChatCreatedAtOf } from '../../sideChatHistory';
 import { parseThreadTaskMove } from '../../taskMoveRecord';
-import { getThreadLatestActivityAt } from '../../threadFilters';
+import { getThreadRecencyTimestamp } from '../../threadFilters';
 import { makeThreadKey, parseOrcaRemoteLead } from '../../threadKey';
 import { isClearableUnreadActivity } from '../../threadMarkRead';
 import type { RunnerDevice, UnifiedThread } from '../../types';
@@ -756,7 +756,7 @@ function pruneRunnerCachedThreads(
       overflowCandidates.sort(
         (a, b) =>
           Number(params.seenIds.has(b.id)) - Number(params.seenIds.has(a.id)) ||
-          getThreadLatestActivityAt(b) - getThreadLatestActivityAt(a) ||
+          getThreadRecencyTimestamp(b) - getThreadRecencyTimestamp(a) ||
           b.updatedAt - a.updatedAt,
       );
       for (const evict of overflowCandidates.slice(retentionCap)) {
