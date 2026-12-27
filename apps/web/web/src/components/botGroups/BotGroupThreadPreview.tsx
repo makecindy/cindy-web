@@ -8,7 +8,7 @@ import type {
 import { chatGroupHumanDisplayName } from '@cindy/maker-shared/botGroupPresentation';
 import { formatBotMessageGroupTime } from '@cindy/maker-shared/botTimeline';
 import { useI18n } from '../../i18n';
-import { assistantCollapsedExcerptText, assistantPlainText } from '../AssistantBody';
+import { assistantCollapsedExcerptText } from '../assistantText';
 import { BotIdentityAvatar } from '../BuddyAvatar';
 import { MediaCategoryIcon } from '../DesktopMediaViews';
 
@@ -27,51 +27,18 @@ export function groupAuthor(
 }
 
 const HOST_PREVIEW_CHARS = 280;
-const CINDY_UI_FENCE_RE = /(?:`{3,}|~{3,})\s*cindy-ui/i;
-const CINDY_DRAFT_FENCE_RE = /^ {0,3}(?:`{3,}|~{3,})[ \t]*cindy-draft(?=$|\s|…$)/im;
-const CINDY_DRAFT_ANY_RE = /(?:^|[ \t])(?:`{3,}|~{3,})[ \t]*cindy-draft(?=$|\s|…$)/im;
 
 const INLINE_CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gs;
 const INLINE_MARKDOWN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|\*\*(.+?)\*\*/gs;
-
-function wrapCollapsedDraft(line: string, clipped: boolean): string {
-  const body = assistantCollapsedExcerptText(line, { clipped });
-  if (!body) return '';
-  const fence = /^ {0,3}`/.test(line) ? '```' : '~~~';
-  return `${fence}cindy-draft\n${body}\n${fence}`;
-}
 
 function plainReplyText(reply: BotGroupThreadPreviewReply): string {
   const clipped = reply.text.length >= HOST_PREVIEW_CHARS - 1;
   let plain = reply.text;
   if (reply.authorKind === 'bot') {
-    plain = plain.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, '');
-    if (CINDY_UI_FENCE_RE.test(plain)) {
-      const collapsed = !plain.includes('\n');
-      const lines = plain
-        .replace(/\s*(`{3,}|~{3,})\s*(cindy-ui)\s*(?=\{)/gi, '\n$1$2\n')
-        .split('\n')
-        .flatMap((line) => {
-          if (collapsed && CINDY_DRAFT_FENCE_RE.test(line)) {
-            return [wrapCollapsedDraft(line, clipped)];
-          }
-          const normalized = line
-            .replace(/\}(?:\s+(?=\{")|\s*(?=`{3,}|~{3,}))/g, '}\n')
-            .replace(
-              /^(`{3,}|~{3,})(?: +(?!cindy-ui\b)(?=\S)|(?!cindy-(?:ui|draft)\b)(?=[^\s`~]))/gim,
-              '$1\n',
-            );
-          if (!collapsed) return [normalized];
-          return normalized.split('\n').map((part) =>
-            CINDY_DRAFT_FENCE_RE.test(part) ? wrapCollapsedDraft(part, clipped) : part,
-          );
-        })
-        .join('\n');
-      plain = assistantPlainText(lines);
-    } else if (CINDY_DRAFT_ANY_RE.test(plain)) {
-      plain = assistantCollapsedExcerptText(plain, { clipped });
-    }
-    plain = plain
+    plain = assistantCollapsedExcerptText(
+      plain.replace(/\r\n?/g, '\n').replace(/^\n+|\s+$/g, ''),
+      { clipped },
+    )
       .replace(
         INLINE_MARKDOWN_RE,
         (_match, _ticks: string | undefined, code: string | undefined, bold: string | undefined) =>

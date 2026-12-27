@@ -19,6 +19,7 @@ import { createVitalsStore, useDeviceVitals } from './deviceVitals';
 import { I18nProvider, setActiveLocaleForTests } from './i18n';
 import {
   askUserDraftStore,
+  inputHandoffDraftStore,
   interactionSubmissionStore,
   issueConfirmDraftStore,
   planReviewDraftStore,
@@ -690,6 +691,11 @@ describe('account cache reset on scope switch and logout', () => {
         identityKind: 'platform',
         publicName: 'p',
       });
+      inputHandoffDraftStore.set(threadId, 'handoff-1', {
+        stepKey: 'handoff-1:1:abc',
+        place: '["Chrome","https://example.com",null]',
+        values: { company: 'Acme' },
+      });
       interactionSubmissionStore.set(
         interactionSubmissionStore.makeKey(threadId, 'q-withdrawn', 'withdrawn'),
         { submitting: true, error: null },
@@ -734,6 +740,7 @@ describe('account cache reset on scope switch and logout', () => {
     expect(askUserDraftStore.get(threadId, 'q-pending')).toBeNull();
     expect(planReviewDraftStore.get(threadId, 'plan-1')).toBeNull();
     expect(issueConfirmDraftStore.get(threadId, 'issue-1')).toBeNull();
+    expect(inputHandoffDraftStore.get(threadId, 'handoff-1')).toBeNull();
     expect(
       interactionSubmissionStore.get(
         interactionSubmissionStore.makeKey(threadId, 'q-withdrawn', 'withdrawn'),
@@ -767,6 +774,11 @@ describe('account cache reset on scope switch and logout', () => {
     expect(withdrawnQuestionStore.list(threadId)).toEqual([]);
 
     // 2. Colliding authScopeKey with different userCacheScope clears caches and cancels scheduled retry timer.
+    inputHandoffDraftStore.set(threadId, 'handoff-1', {
+      stepKey: 'handoff-1:1:abc',
+      place: '["Chrome","https://example.com",null]',
+      values: { company: 'Acme' },
+    });
     await act(async () => {
       root.render(<RecoveryProbe />);
     });
@@ -775,6 +787,7 @@ describe('account cache reset on scope switch and logout', () => {
       syncAccountCacheScope(colliding.auth, colliding.user);
     });
     expect(askUserDraftStore.get(threadId, 'q-pending')).toBeNull();
+    expect(inputHandoffDraftStore.get(threadId, 'handoff-1')).toBeNull();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });
@@ -784,6 +797,7 @@ describe('account cache reset on scope switch and logout', () => {
     seedDrafts();
     syncAccountCacheScope('', '');
     expect(askUserDraftStore.get(threadId, 'q-pending')).toBeNull();
+    expect(inputHandoffDraftStore.get(threadId, 'handoff-1')).toBeNull();
     expect(withdrawnQuestionStore.hasAny()).toBe(false);
   });
 });

@@ -2136,6 +2136,20 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
     excerpt:
       '~~~cindy-draft title=Note Hello ~~~ ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~',
   });
+  const snapshotUiOnlyQuoted = makeQuoted('11111111-1111-4111-8111-000000000109', {
+    messageId: '11111111-1111-4111-8111-000000000195',
+    authorName: 'Cindy',
+    authorKind: 'bot',
+    excerpt:
+      'Summary: ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"r","kind":"row"} {"seq":2,"op":"create","id":"s","kind":"stat","parent":"r","props":{"label":"Pantry","value":2}} ~~~',
+  });
+  const humanUiQuoted = makeQuoted('11111111-1111-4111-8111-000000000110', {
+    messageId: '11111111-1111-4111-8111-000000000194',
+    authorName: 'Maya',
+    authorKind: 'user',
+    excerpt:
+      '~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~',
+  });
 
   const group = {
     id: 'g-quote-test',
@@ -2150,6 +2164,8 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
       liveProseDraftQuoted,
       snapshotProseDraftQuoted,
       snapshotDraftThenUiQuoted,
+      snapshotUiOnlyQuoted,
+      humanUiQuoted,
     ],
     plans: [],
   } as unknown as BotGroupRemoteChatData;
@@ -2197,4 +2213,8 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
     'Here it is: Hello **team**, See you Friday. Shorter?',
   );
   expect(renderQuote(snapshotDraftThenUiQuoted)).toBe('Hello Done');
+  expect(renderQuote(snapshotUiOnlyQuoted)).toBe('Summary: Pantry: 2');
+  expect(renderQuote(humanUiQuoted)).toBe(
+    '~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~',
+  );
 });

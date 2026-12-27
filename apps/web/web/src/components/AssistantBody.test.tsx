@@ -242,7 +242,104 @@ describe('Answer components in assistant replies', () => {
       assistantCollapsedExcerptText(
         '~~~cindy-draft title=Note Hello ~~~ ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~ ~~~cindy-draft title=B World ~~~',
       ),
-    ).toBe('Hello\nDone\n\nWorld');
+    ).toBe('Hello\nDone\nWorld');
+    expect(
+      assistantCollapsedExcerptText(
+        'Intro ~~~cindy-draft title=Note Dear {name} ~~~ ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~ Note: ~~~cindy-draft title=B Dear {team} ~~~',
+      ),
+    ).toBe('Intro\nDear {name}\nDone\nNote:\nDear {team}');
+    expect(
+      assistantCollapsedExcerptText(
+        'Summary: ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"r","kind":"row"} {"seq":2,"op":"create","id":"s","kind":"stat","parent":"r","props":{"label":"Pantry","value":2}} ~~~ done',
+      ),
+    ).toBe('Summary:\nPantry: 2\ndone');
+    expect(
+      assistantCollapsedExcerptText(
+        'Type ` ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` ` to embed UI.',
+      ),
+    ).toBe(
+      'Type ` ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` ` to embed UI.',
+    );
+    expect(assistantCollapsedExcerptText('Use ```cindy-ui {}``` for cards.')).toBe(
+      'Use ```cindy-ui {}``` for cards.',
+    );
+    expect(assistantCollapsedExcerptText('Use ```cindy-ui {"version":1}``` to show the schema.')).toBe(
+      'Use ```cindy-ui {"version":1}``` to show the schema.',
+    );
+    expect(assistantCollapsedExcerptText('Use ```cindy-ui {``` as opener.')).toBe(
+      'Use ```cindy-ui {``` as opener.',
+    );
+    expect(assistantCollapsedExcerptText('Use ```cindy-ui {"version":1``` as an example.')).toBe(
+      'Use ```cindy-ui {"version":1``` as an example.',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '```cindy-ui {"version":1,"seq":1,"op":"create","id":"x","kind":"unknown"} ```',
+      ),
+    ).toBe('');
+    expect(
+      assistantCollapsedExcerptText('```cindy-ui {"seq":1,"op":"create" ```'),
+    ).toBe('');
+    expect(
+      assistantCollapsedExcerptText('Summary: ~~~cindy-ui {', { clipped: true }),
+    ).toBe('Summary:');
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~ ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` ~~~',
+      ),
+    ).toBe(
+      '~~~ ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` ~~~',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~markdown ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ```…',
+        { clipped: true },
+      ),
+    ).toBe(
+      '~~~markdown ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ```…',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"markdown","props":{"text":"test ```ts\\nconsole.log(42)',
+      ),
+    ).toBe('');
+    expect(
+      assistantCollapsedExcerptText('Syntax: ~~~cindy-ui {options} starts a component. End.'),
+    ).toBe('Syntax: ~~~cindy-ui {options} starts a component. End.');
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~~markdown ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ ~~~~',
+      ),
+    ).toBe(
+      '~~~~markdown ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ ~~~~',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~markdown ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` ~~~',
+      ),
+    ).toBe(
+      '~~~markdown ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ``` ~~~',
+    );
+    expect(
+      assistantCollapsedExcerptText(
+        '结果：~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~',
+      ),
+    ).toBe('结果：\nHi');
+    expect(
+      assistantCollapsedExcerptText(
+        '结果：~~~cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n~~~',
+      ),
+    ).toBe('结果：\n\nHi');
+    expect(
+      assistantCollapsedExcerptText(
+        '~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}~~~，继续阅读',
+      ),
+    ).toBe('Hi\n，继续阅读');
+    expect(
+      assistantCollapsedExcerptText(
+        'Summary: ~~~cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n~~~. Next paragraph',
+      ),
+    ).toBe('Summary:\n\nHi\n\n. Next paragraph');
     expect(
       assistantCollapsedExcerptText(
         'Here it is: ```cindy-draft title="Invite" width=narrow align=center Hello **team**, See you Friday. ``` Shorter?',

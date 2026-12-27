@@ -21,6 +21,7 @@ import { useAppNotifications } from './useAppNotifications';
 import {
   askUserDraftStore,
   clearAllInteractionDrafts,
+  inputHandoffDraftStore,
   interactionSubmissionStore,
   issueConfirmDraftStore,
   planReviewDraftStore,
@@ -1363,6 +1364,11 @@ describe('app badge and Orca Workers', () => {
       requestingChanges: true,
       feedback: 'fix',
     });
+    inputHandoffDraftStore.set('dev-1::t-1', 'h-del', {
+      stepKey: 'h-del:1:abc',
+      place: '["Chrome","https://example.com",null]',
+      values: { company: 'Acme' },
+    });
 
     act(() =>
       emit({
@@ -1373,6 +1379,7 @@ describe('app badge and Orca Workers', () => {
     expect(forgetThreadSessionState).toHaveBeenCalledWith('dev-1::t-1');
     expect(askUserDraftStore.get('dev-1::t-1', 'q-del')).toBeNull();
     expect(planReviewDraftStore.get('dev-1::t-1', 'p-del')).toBeNull();
+    expect(inputHandoffDraftStore.get('dev-1::t-1', 'h-del')).toBeNull();
 
     // Seed withdrawn and interaction drafts on dev-1 and dev-2, then remove dev-1.
     for (const threadId of ['dev-1::t-1', 'dev-2::t-2']) {
@@ -1413,6 +1420,11 @@ describe('app badge and Orca Workers', () => {
         identityKind: 'platform',
         publicName: 'p',
       });
+      inputHandoffDraftStore.set(threadId, 'h-live', {
+        stepKey: 'h-live:1:abc',
+        place: '["Chrome","https://example.com",null]',
+        values: { company: 'Acme' },
+      });
       interactionSubmissionStore.set(
         interactionSubmissionStore.makeKey(threadId, 'q-rem', 'withdrawn'),
         { submitting: true, error: null },
@@ -1425,6 +1437,7 @@ describe('app badge and Orca Workers', () => {
     expect(askUserDraftStore.get('dev-1::t-1', 'q-live')).toBeNull();
     expect(planReviewDraftStore.get('dev-1::t-1', 'p-live')).toBeNull();
     expect(issueConfirmDraftStore.get('dev-1::t-1', 'i-live')).toBeNull();
+    expect(inputHandoffDraftStore.get('dev-1::t-1', 'h-live')).toBeNull();
     expect(
       interactionSubmissionStore.get(
         interactionSubmissionStore.makeKey('dev-1::t-1', 'q-rem', 'withdrawn'),
@@ -1433,9 +1446,11 @@ describe('app badge and Orca Workers', () => {
     // dev-2 drafts must remain intact until dev-2 is removed.
     expect(withdrawnQuestionStore.list('dev-2::t-2')).toHaveLength(1);
     expect(askUserDraftStore.get('dev-2::t-2', 'q-live')).not.toBeNull();
+    expect(inputHandoffDraftStore.get('dev-2::t-2', 'h-live')).not.toBeNull();
 
     act(() => emit({ type: 'runner-removed', data: { deviceId: 'dev-2' } }));
     expect(withdrawnQuestionStore.hasAny()).toBe(false);
+    expect(inputHandoffDraftStore.get('dev-2::t-2', 'h-live')).toBeNull();
 
     act(() =>
       emit({

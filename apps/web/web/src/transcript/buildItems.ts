@@ -438,6 +438,110 @@ function commandMediaOrder(group: PendingActivityGroup, item: TranscriptToolMedi
   return item.toolUseId ? group.steps.findIndex((step) => step.toolUseId === item.toolUseId) : -1;
 }
 
+function hasUsageTokens(usage: TranscriptTurnUsage): boolean {
+  return (
+    usage.totalTokens !== undefined ||
+    usage.inputTokens !== undefined ||
+    usage.outputTokens !== undefined ||
+    usage.cacheReadTokens !== undefined ||
+    usage.cacheCreateTokens !== undefined
+  );
+}
+
+const COST_DETAIL_KEYS = [
+  'additionalCosts',
+  'userTurnConversationAmounts',
+  'userTurnAmounts',
+  'actualAmounts',
+  'estimatedAmounts',
+  'perModelCost',
+] as const;
+
+function mergeCreditedUsage(
+  base: TranscriptTurnUsage | undefined,
+  incoming: TranscriptTurnUsage,
+): TranscriptTurnUsage {
+  if (!base) return incoming;
+
+  const incomingHasMoney = incoming.money !== undefined;
+  const incomingHasTokens = hasUsageTokens(incoming);
+  const baseVideoSettlements = normalizeVideoSettlementDisplays(base.rawDetails?.videoSettlements);
+  const incomingVideoSettlements = normalizeVideoSettlementDisplays(
+    incoming.rawDetails?.videoSettlements,
+  );
+  const videoSettlements = incomingVideoSettlements ?? baseVideoSettlements;
+
+  // Settlement-only incoming usage (no money, no tokens): keep base measurements untouched and
+  // attach only valid videoSettlements so verdict timing fields never corrupt base output rate.
+  if (!incomingHasMoney && !incomingHasTokens) {
+    if (!videoSettlements) return base;
+    return {
+      ...base,
+      rawDetails: {
+        ...(base.rawDetails ?? {}),
+        videoSettlements,
+      },
+    };
+  }
+
+  const moneySource = incomingHasMoney ? incoming : base;
+  const tokenSource = incomingHasTokens ? incoming : base;
+
+  // Compose rawDetails from the authoritative source of each orthogonal domain:
+  // output-rate timing follows tokenSource, cost breakdown follows moneySource,
+  // and videoSettlements carry forward independently.
+  let rawDetails: Record<string, unknown> | undefined;
+  if (moneySource === tokenSource) {
+    if (moneySource.rawDetails) {
+      rawDetails =
+        videoSettlements &&
+        !normalizeVideoSettlementDisplays(moneySource.rawDetails.videoSettlements)
+          ? { ...moneySource.rawDetails, videoSettlements }
+          : moneySource.rawDetails;
+    } else if (videoSettlements) {
+      rawDetails = { videoSettlements };
+    }
+  } else {
+    const composed: Record<string, unknown> = {};
+    if (tokenSource.rawDetails) {
+      for (const [k, v] of Object.entries(tokenSource.rawDetails)) {
+        if ((COST_DETAIL_KEYS as readonly string[]).includes(k) || k === 'videoSettlements') continue;
+        composed[k] = v;
+      }
+    }
+    if (moneySource.money !== undefined && moneySource.rawDetails) {
+      for (const key of COST_DETAIL_KEYS) {
+        if (moneySource.rawDetails[key] !== undefined) {
+          composed[key] = moneySource.rawDetails[key];
+        }
+      }
+    }
+    if (videoSettlements) {
+      composed.videoSettlements = videoSettlements;
+    }
+    rawDetails = Object.keys(composed).length > 0 ? composed : undefined;
+  }
+
+  const aggregated = incoming.aggregated ?? base.aggregated;
+
+  return {
+    ...(moneySource.money !== undefined ? { money: moneySource.money } : {}),
+    ...(moneySource.isEstimate ? { isEstimate: true } : {}),
+    ...(moneySource.isUserTurnTotal ? { isUserTurnTotal: true } : {}),
+    ...(aggregated ? { aggregated: true } : {}),
+    ...(tokenSource.totalTokens !== undefined ? { totalTokens: tokenSource.totalTokens } : {}),
+    ...(tokenSource.inputTokens !== undefined ? { inputTokens: tokenSource.inputTokens } : {}),
+    ...(tokenSource.outputTokens !== undefined ? { outputTokens: tokenSource.outputTokens } : {}),
+    ...(tokenSource.cacheReadTokens !== undefined
+      ? { cacheReadTokens: tokenSource.cacheReadTokens }
+      : {}),
+    ...(tokenSource.cacheCreateTokens !== undefined
+      ? { cacheCreateTokens: tokenSource.cacheCreateTokens }
+      : {}),
+    ...(rawDetails ? { rawDetails } : {}),
+  };
+}
+
 function creditVisibleReply(
   items: TranscriptItem[],
   ev: Pick<Extract<FlatEvent, { kind: 'assistant' }>, 'usage' | 'turnCompleted'>,
@@ -446,9 +550,10 @@ function creditVisibleReply(
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i]!;
     if (item.kind === 'assistant') {
+      if (item.failedAttempt) continue;
       items[i] = {
         ...item,
-        ...(ev.usage ? { usage: { ...item.usage, ...ev.usage } } : {}),
+        ...(ev.usage ? { usage: mergeCreditedUsage(item.usage, ev.usage) } : {}),
         ...(ev.turnCompleted ? { turnCompleted: true } : {}),
       };
       return;
@@ -1019,7 +1124,7 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
       }
       const text = withoutGoalVerdict(ev.text, ev.isLive);
       if (!text.trim()) {
-        creditVisibleReply(state.items, ev);
+        if (!ev.failedAttempt) creditVisibleReply(state.items, ev);
         break;
       }
       state.items.push({

@@ -395,4 +395,22 @@ it('renders cindy-draft bot thread previews as plain text without leaking fence 
     }),
   );
   expect(body().textContent).toBe('…');
+
+  render(
+    reply({
+      id: 'bot-midline-draft-before-and-after-ui',
+      authorKind: 'bot',
+      text: 'Intro ~~~cindy-draft title=A Dear {name} ~~~ ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ Follow-up ~~~cindy-draft title=B Dear {team} ~~~',
+    }),
+  );
+  expect(body().textContent).toBe('Intro\nDear {name}\nHi\nFollow-up\nDear {team}');
+
+  render(
+    reply({
+      id: 'bot-midline-multiline-ui-with-attached-suffix',
+      authorKind: 'bot',
+      text: 'Summary: ~~~cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n~~~，继续阅读',
+    }),
+  );
+  expect(body().textContent).toBe('Summary:\nHi\n，继续阅读');
 });
