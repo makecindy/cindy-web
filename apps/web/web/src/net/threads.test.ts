@@ -1837,8 +1837,10 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       | 'sleep-expired-before-write'
       | 'sleep-expired-before-dispatch'
       | 'sleep-expired-before-session-dispatch'
+      | 'sleep-expired-across-system-suspend'
       | 'sleep-auth-timeout-before-write'
       | 'no-sleep-expired-before-write'
+      | 'no-sleep-expired-across-system-suspend'
       | 'sleep-real-backlog'
       | 'sleep-scheduler-queue-full'
       | 'sleep-wrapped-transport-backpressure' = 'sleep-expired-before-write';
@@ -1868,6 +1870,12 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
             code: 'BACKPRESSURE',
           });
         }
+        if (mode === 'sleep-expired-across-system-suspend') {
+          suspendEpoch += 1;
+          throw Object.assign(new Error('remote invoke expired across system suspend'), {
+            code: 'BACKPRESSURE',
+          });
+        }
         if (mode === 'sleep-auth-timeout-before-write') {
           suspendEpoch += 1;
           throw Object.assign(new Error('relay authentication timed out before socket write'), {
@@ -1876,6 +1884,11 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
         }
         if (mode === 'no-sleep-expired-before-write') {
           throw Object.assign(new Error('request expired before socket write within 12000ms'), {
+            code: 'BACKPRESSURE',
+          });
+        }
+        if (mode === 'no-sleep-expired-across-system-suspend') {
+          throw Object.assign(new Error('remote invoke expired across system suspend'), {
             code: 'BACKPRESSURE',
           });
         }
@@ -1905,6 +1918,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       'sleep-expired-before-write',
       'sleep-expired-before-dispatch',
       'sleep-expired-before-session-dispatch',
+      'sleep-expired-across-system-suspend',
       'sleep-auth-timeout-before-write',
     ] as const) {
       mode = nextMode;
@@ -1916,12 +1930,17 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
     }
 
     // 2. Pre-write expiration WITHOUT a suspend epoch advance must still report BACKPRESSURE and back off.
-    mode = 'no-sleep-expired-before-write';
-    const nonSleepRes = await agg.syncAllDetailed({ status: 'active' });
-    expect(nonSleepRes.response.interruptedBySuspend).toBeUndefined();
-    expect(nonSleepRes.response.errors).toHaveLength(1);
-    expect(nonSleepRes.response.errors[0]?.errorCode).toBe('BACKPRESSURE');
-    expect(nonSleepRes.response.unhealthyRunners).toHaveLength(1);
+    for (const nextMode of [
+      'no-sleep-expired-before-write',
+      'no-sleep-expired-across-system-suspend',
+    ] as const) {
+      mode = nextMode;
+      const nonSleepRes = await agg.syncAllDetailed({ status: 'active', force: true });
+      expect(nonSleepRes.response.interruptedBySuspend).toBeUndefined();
+      expect(nonSleepRes.response.errors).toHaveLength(1);
+      expect(nonSleepRes.response.errors[0]?.errorCode).toBe('BACKPRESSURE');
+      expect(nonSleepRes.response.unhealthyRunners).toHaveLength(1);
+    }
 
     // 3. Real send-queue saturation BACKPRESSURE (including wrapped inside an outer transport code)
     // must NEVER be masked even if suspendWakeEpoch advanced.

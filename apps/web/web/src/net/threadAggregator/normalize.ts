@@ -250,6 +250,7 @@ export function isSuspendInterruptibleSyncError(
     text.includes('expired before socket write') ||
     text.includes('expired before dispatch') ||
     text.includes('expired before session dispatch') ||
+    text.includes('expired across system suspend') ||
     text.includes('timed out before socket write');
   if (
     text.includes('access_revoked') ||
