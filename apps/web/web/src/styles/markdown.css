@@ -1,10 +1,21 @@
+/* Markdown also renders in files, cards and settings, where it keeps the UI scale. Inside a
+   message its code and tables follow the content scale. */
+.nara-msg-assistant,
+.nara-msg-user-bubble,
+.nara-msg-automation-body,
+.nara-msg-agent-content,
+.nara-bg-other-bubble,
+.nara-bg-bot-text {
+  --nara-prose-rem: var(--nara-content-rem);
+}
+
 /* Assistant editorial prose — NO bubble, NO border */
 .nara-msg-assistant {
   width: 100%;
   min-width: 0;
   max-width: 100%;
   color: var(--nara-fg);
-  font-size: 0.90625rem;
+  font-size: calc(0.90625 * var(--nara-content-rem));
   line-height: 1.65;
   overflow-wrap: break-word;
 }
@@ -424,7 +435,7 @@
   padding: 0;
   border: none;
   background: transparent;
-  font-size: 0.78125rem;
+  font-size: calc(0.78125 * var(--nara-prose-rem, 1rem));
   line-height: 1.55;
   overflow-wrap: normal;
   word-break: normal;
@@ -1319,7 +1330,7 @@
 .nara-prose table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.8125rem;
+  font-size: calc(0.8125 * var(--nara-prose-rem, 1rem));
   line-height: 1.45;
 }
 

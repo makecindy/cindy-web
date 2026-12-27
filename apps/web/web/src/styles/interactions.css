@@ -666,7 +666,7 @@
   margin: 0;
   color: var(--nara-fg);
   font-family: var(--font-sans);
-  font-size: 0.8125rem;
+  font-size: calc(0.8125 * var(--nara-content-rem));
   line-height: 1.45;
   outline: none;
 }
@@ -780,7 +780,7 @@
   background: var(--nara-surface);
   color: var(--nara-fg);
   font-family: var(--font-sans);
-  font-size: 0.8125rem;
+  font-size: calc(0.8125 * var(--nara-content-rem));
   line-height: 1.45;
   padding: 8px 11px;
   transition: border-color 140ms ease, background-color 140ms ease;
@@ -812,7 +812,7 @@
 
 .nara-icard-textarea.is-mono {
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: calc(0.75 * var(--nara-content-rem));
 }
 
 .nara-icard-breathe-dot {
@@ -860,7 +860,7 @@
   background: var(--nara-surface);
   color: var(--nara-fg);
   font-family: var(--font-sans);
-  font-size: 0.8125rem;
+  font-size: calc(0.8125 * var(--nara-content-rem));
   line-height: 1.4;
   padding: 0 11px;
   transition: border-color 140ms ease;
