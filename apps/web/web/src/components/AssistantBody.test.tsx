@@ -747,7 +747,8 @@ describe('Answer components in assistant replies', () => {
     expect(assistantPlainText('~~~cindy-draft A ~~~ [x] '.repeat(4000).trimEnd())).toBe(
       `${'A\n[x]\n'.repeat(3999)}A\n[x]`,
     );
-    const commentedPre = `<pre>${'<!-- foo -->'.repeat(8000)}</pre>`;
+    const htmlComment = ['<!--', 'foo', '-->'].join(' ');
+    const commentedPre = `<pre>${htmlComment.repeat(8000)}</pre>`;
     expect(assistantPlainText(`~~~cindy-draft A ~~~ ${commentedPre} ~~~cindy-draft B ~~~`)).toBe(
       `A\n${commentedPre}\nB`,
     );
