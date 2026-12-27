@@ -379,7 +379,15 @@ describe('color palettes and appearance preferences', () => {
   // Basis: text must not change size between the field it is typed into and the message it becomes.
   it('sizes conversation fields like the messages they become', () => {
     const sized = {
-      'content-body': ['msg-assistant', 'msg-user-bubble', 'bg-other-bubble', 'bg-bot-text', 'bg-plain-text'],
+      'content-body': [
+        'msg-assistant',
+        'msg-user-bubble',
+        'msg-automation-body',
+        'msg-agent-content',
+        'bg-other-bubble',
+        'bg-bot-text',
+        'bg-plain-text',
+      ],
       'content-input': [
         'composer-textarea',
         'command-textarea',
@@ -411,7 +419,11 @@ describe('color palettes and appearance preferences', () => {
         expect(sizes, name).toEqual([`var(--nara-${token})`]);
       }
     }
-    expect(tokensOf(':root')['content-input']).toBe('max(16px, var(--nara-content-body))');
+    const inputs = [...themesCss.matchAll(/(@media[^{]*\{\s*)?:root\s*\{[^}]*--nara-content-input:\s*([^;]+);/g)];
+    expect(inputs.map(([, media, value]) => [media?.replace(/\s*\{\s*$/, ''), value])).toEqual([
+      [undefined, 'var(--nara-content-body)'],
+      ['@media (max-width: 767px), (pointer: coarse)', 'max(16px, var(--nara-content-body))'],
+    ]);
   });
 
   describe.each(COLOR_PALETTE_IDS)('%s contrast', (id) => {
