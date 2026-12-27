@@ -264,13 +264,11 @@ export function reconcileModelSelection(
   }
   const listed = listedModelCatalog(catalog, null);
   const usable = (item: ModelPickerItem) => !item.offline && !item.askBeforeUse;
-  const usableFavorite = listed.primaryItems.find(
-    (item) => item.section === 'favorite' && usable(item),
-  );
+  const usableFavorite = listed.primaryItems.find(usable);
   if (usableFavorite) return selectionForItem(usableFavorite);
   const recommended = findRecommendedDefaultSelection(listed, catalog, usable);
   if (recommended) return recommended;
-  const fallback = listed.primaryItems.find(usable) ?? listed.otherItems.find(usable);
+  const fallback = listed.otherItems.find(usable);
   return fallback ? selectionForItem(fallback) : null;
 }
 

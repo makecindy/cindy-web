@@ -4,10 +4,8 @@ import {
   parseProviderShareFavoriteSource,
   type RemoteModelFavorite,
 } from '@cindy/device-link';
-import { isAntigravityEngine } from '@cindy/maker-shared/branding';
 import { resolveStoredModelEntry, type ProviderView, type UnifiedModelEntry } from '@cindy/model-providers';
 import {
-  isGeminiModel,
   isPluginEngineProviderId,
   pluginEngineModelsOrDefault,
   type ModelPickerItem,
@@ -19,7 +17,6 @@ import {
   favoriteAgentToBuiltin,
   makeBuiltinItem,
   makePluginItem,
-  modelRouteKey,
   reconcileEffortForHarness,
   reconcileSpeedForHarness,
 } from './items';
@@ -33,17 +30,6 @@ interface FavoriteLookupScope {
   pluginEngines: readonly NaraPluginEngine[];
   agentFastModeCaps?: RunnerMetaResponse['agentFastModeCaps'];
   remoteDevice?: { deviceId: string; deviceName: string };
-}
-
-export interface ResolvedFavorites {
-  items: ModelPickerItem[];
-  modelKeys: Set<string>;
-  antigravityModelIds: Set<string>;
-}
-
-export interface PrimarySectionResult {
-  primaryItems: ModelPickerItem[];
-  primaryDirectItemIds: Set<string>;
 }
 
 function makeFavoriteItemId(
@@ -147,10 +133,8 @@ export function resolveFavoriteItems(opts: {
   local: CompiledLocalCatalog;
   remoteCatalogs: readonly CompiledRemoteCatalog[];
   remoteCatalogByDeviceId: ReadonlyMap<string, CompiledRemoteCatalog>;
-}): ResolvedFavorites {
+}): ModelPickerItem[] {
   const items: ModelPickerItem[] = [];
-  const modelKeys = new Set<string>();
-  const antigravityModelIds = new Set<string>();
   const favoriteRunnerId = opts.localDeviceId ?? 'local';
   const localScope: FavoriteLookupScope = {
     unifiedEntries: opts.local.unifiedEntries,
@@ -207,60 +191,10 @@ export function resolveFavoriteItems(opts: {
       resolvedFav = resolveFavoriteInScope(favoriteRunnerId, fav, fav.providerId, localScope);
     }
 
-    if (!resolvedFav) continue;
-    items.push(resolvedFav);
-    modelKeys.add(modelRouteKey(resolvedFav.agentDeviceId, resolvedFav.providerId, resolvedFav.modelId));
-    if (
-      resolvedFav.harnessBrand === 'antigravity' &&
-      isGeminiModel({ id: resolvedFav.modelId, displayName: resolvedFav.displayName })
-    ) {
-      antigravityModelIds.add(resolvedFav.modelId);
-    }
+    if (resolvedFav) items.push(resolvedFav);
   }
 
-  return { items, modelKeys, antigravityModelIds };
-}
-
-export function appendAntigravityGeminiItems(opts: {
-  resolvedFavorites: ResolvedFavorites;
-  local: CompiledLocalCatalog;
-  remoteCatalogs: readonly CompiledRemoteCatalog[];
-}): PrimarySectionResult {
-  const primaryItems = [...opts.resolvedFavorites.items];
-  const primaryModelKeys = new Set(opts.resolvedFavorites.modelKeys);
-  const primaryAntigravityModelIds = new Set(opts.resolvedFavorites.antigravityModelIds);
-  const primaryDirectItemIds = new Set<string>();
-  const candidateAntigravityEngines: NaraPluginEngine[] = [
-    ...opts.local.listedPluginEngines,
-    ...opts.remoteCatalogs
-      .filter((remote) => !remote.isShare)
-      .flatMap((remote) => remote.pluginEngines),
-  ];
-
-  for (const engine of candidateAntigravityEngines) {
-    if (engine.availability.state !== 'available') continue;
-    if (!isAntigravityEngine(engine)) continue;
-    for (const model of engine.models) {
-      if (!isGeminiModel(model)) continue;
-      const key = modelRouteKey(engine.agentDeviceId, engine.providerId, model.id);
-      if (primaryModelKeys.has(key) || primaryAntigravityModelIds.has(model.id)) continue;
-      const idPrefix = engine.agentDeviceId ? `plugin:${engine.agentDeviceId}:` : 'plugin:';
-      const itemId = `${idPrefix}${engine.providerId}:${model.id}`;
-      primaryItems.push(
-        makePluginItem({
-          id: itemId,
-          section: 'antigravity',
-          engine,
-          model,
-        }),
-      );
-      primaryDirectItemIds.add(itemId);
-      primaryModelKeys.add(key);
-      primaryAntigravityModelIds.add(model.id);
-    }
-  }
-
-  return { primaryItems, primaryDirectItemIds };
+  return items;
 }
 
 export function markDisambiguatedPrimaryItems(primaryItems: readonly ModelPickerItem[]): void {

@@ -57,14 +57,6 @@ export function favoriteAgentToBuiltin(agent: NaraModelFavorite['agent']): Built
   return agent;
 }
 
-export function modelRouteKey(
-  agentDeviceId: string | undefined,
-  providerId: string,
-  modelId: string,
-): string {
-  return `${agentDeviceId ?? ''}\n${providerId}\n${modelId}`;
-}
-
 export function resolveDefaultEffort(
   preferredEffort: string | null | undefined,
   efforts: readonly string[],

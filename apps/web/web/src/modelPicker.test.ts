@@ -4,13 +4,13 @@
  * 测试价值
  * - 生产入口与可观察结果：通过公开入口 `buildModelPickerCatalog`、`selectionForItem`、
  *   `switchSelectionHarness`、`reconcileModelSelection`、`resolveSelectedModel` 验证模型列表分栏
- *   （仅收藏模型 + Antigravity 启用 Gemini 模型在主列表，其余归入 Other Models）、Harness/Effort/Speed
+ *   （仅收藏模型在主列表，其余归入 Other Models）、Harness/Effort/Speed
  *   随模型和引擎切换的联动，以及最终发往 `maker:create-session` 的 wireModelId/providerId。
  * - Bug／规则依据：runcindy.com 网页版新建任务模型优先选择器需求（仅选模型不选 Harness；主列表仅展示
- *   收藏 + 检测 Antigravity 插件已启用 Gemini 模型；下方按模型动态提供 Harness/Effort/Speed/Other Models）。
+ *   收藏模型，未收藏的 Antigravity Gemini 模型不固定展示；下方按模型动态提供 Harness/Effort/Speed/Other Models）。
  * - 现有覆盖缺口：此前 Nara 仅有 `reconcileAgentSelection`，无 provider/favorites/plugin-engine 解析覆盖。
  * - 最小失败输入：包含重复收藏、bridge 前缀 wireModelId（`chatgpt/gpt-6.2-astra`）、Antigravity 插件启用
- *   单模型 `gemini-4-neon` + 不可用/隐藏插件、以及跨设备复合收藏键的 RunnerMetaResponse。
+ *   单模型 `gemini-4-neon` + 隐藏插件、以及跨设备复合收藏键的 RunnerMetaResponse。
  * - tier：unit（纯函数，零网络/DOM 依赖，单文件耗时 < 10ms）。
  */
 import { describe, expect, it } from 'vitest';
@@ -204,7 +204,7 @@ describe('modelPicker catalog & selection', () => {
     expect(astra.defaultSpeed).toBe('ultrafast');
   });
 
-  it('appends enabled Antigravity Gemini model(s) at the bottom of the primary list and puts non-Gemini plugin models in Other Models', () => {
+  it('keeps unfavorited Antigravity Gemini models in Other Models with the rest of the plugin models', () => {
     const catalog = buildModelPickerCatalog(
       makeBaseMeta({
         pluginEngines: [
@@ -255,10 +255,10 @@ describe('modelPicker catalog & selection', () => {
     expect(catalog.primaryItems.map((i) => ({ name: i.displayName, section: i.section }))).toEqual([
       { name: 'Opus 5.5', section: 'favorite' },
       { name: 'GPT-6.2 Astra', section: 'favorite' },
-      { name: 'Gemini 4 Neon', section: 'antigravity' },
     ]);
 
-    const neon = catalog.primaryItems[2]!;
+    const neon = catalog.otherItems.find((i) => i.modelId === 'gemini-4-neon')!;
+    expect(neon.section).toBe('other');
     expect(neon.kind).toBe('plugin');
     expect(neon.defaultHarness).toBe('acp');
     expect(neon.harnesses).toHaveLength(1);
@@ -269,28 +269,10 @@ describe('modelPicker catalog & selection', () => {
 
     expect(catalog.otherItems.map((i) => i.displayName)).toContain('Claude via Antigravity');
     expect(catalog.otherItems.map((i) => i.displayName)).toContain('Gemini Other');
-    expect(catalog.otherItems.map((i) => i.displayName)).not.toContain('Gemini 4 Neon');
   });
 
-  it('skips unavailable or hidden Antigravity plugins and deduplicates favorited Antigravity models', () => {
-    const unavailable = buildModelPickerCatalog(
-      makeBaseMeta({
-        pluginEngines: [
-          {
-            key: 'antigravity:agy',
-            providerId: 'acp-plugin:antigravity:agy',
-            name: 'Antigravity',
-            availability: { state: 'unavailable' },
-            models: [{ id: 'gemini-4-neon', displayName: 'Gemini 4 Neon', efforts: ['high'] }],
-            permissionModes: [{ id: 'ask', displayName: 'Ask' }],
-            defaultPermissionMode: 'ask',
-          },
-        ],
-      }),
-    );
-    expect(unavailable.primaryItems.some((i) => i.modelId === 'gemini-4-neon')).toBe(false);
-
-    const hidden = buildModelPickerCatalog(
+  it('leaves hidden plugin engines out of the picker entirely', () => {
+    const catalog = buildModelPickerCatalog(
       makeBaseMeta({
         pluginEngines: [
           {
@@ -306,9 +288,11 @@ describe('modelPicker catalog & selection', () => {
         ],
       }),
     );
-    expect(hidden.primaryItems.some((i) => i.modelId === 'gemini-4-neon')).toBe(false);
+    expect(catalog.allItems.some((i) => i.modelId === 'gemini-4-neon')).toBe(false);
+  });
 
-    const alreadyFavorited = buildModelPickerCatalog(
+  it('shows a favorited Antigravity model in the primary list with its saved effort', () => {
+    const catalog = buildModelPickerCatalog(
       makeBaseMeta({
         favorites: [
           {
@@ -339,8 +323,13 @@ describe('modelPicker catalog & selection', () => {
         ],
       }),
     );
-    expect(alreadyFavorited.primaryItems.filter((i) => i.modelId === 'gemini-4-neon')).toHaveLength(1);
-    expect(alreadyFavorited.primaryItems[0]!.defaultEffort).toBe('low');
+    expect(catalog.primaryItems).toHaveLength(1);
+    expect(catalog.primaryItems[0]).toMatchObject({
+      modelId: 'gemini-4-neon',
+      section: 'favorite',
+      iconKind: 'gemini',
+      defaultEffort: 'low',
+    });
   });
 
   it('reconciles wireModelId, effort, and speed when switching harnesses on a model', () => {
@@ -464,7 +453,7 @@ describe('modelPicker catalog & selection', () => {
     expect(engines[0]!.iconDataUrl).toContain('data:image/svg+xml');
   });
 
-  it('resolves cross-device agent-device-favorite entries, sibling fallback favorites, and remote Antigravity Gemini 4 Neon', () => {
+  it('resolves cross-device agent-device-favorite entries, sibling fallback favorites, and leaves unfavorited remote Antigravity models in Other Models', () => {
     const catalog = buildModelPickerCatalog(
       makeBaseMeta({
         deviceId: 'siena-nara',
@@ -547,28 +536,11 @@ describe('modelPicker catalog & selection', () => {
     ).toEqual([
       { name: 'Opus 5.5', section: 'favorite', agentDeviceId: undefined },
       { name: 'GPT-6.2 Astra', section: 'favorite', agentDeviceId: 'siena' },
-      { name: 'Gemini 4 Neon', section: 'antigravity', agentDeviceId: 'siena' },
     ]);
-
-    // Antigravity with availability.state === 'unknown' (no active Google AI subscription) is NOT promoted
-    const unsubscribed = buildModelPickerCatalog(
-      makeBaseMeta({
-        deviceId: 'siena-nara',
-        favorites: [],
-        pluginEngines: [
-          {
-            key: 'antigravity:agy',
-            providerId: 'acp-plugin:antigravity:agy',
-            name: 'Antigravity',
-            availability: { state: 'unknown' },
-            models: [{ id: 'gemini-4-neon', displayName: 'Gemini 4 Neon', efforts: ['high'] }],
-            permissionModes: [{ id: 'ask', displayName: 'Ask' }],
-            defaultPermissionMode: 'ask',
-          },
-        ],
-      }),
-    );
-    expect(unsubscribed.primaryItems).toEqual([]);
+    expect(catalog.otherItems.find((i) => i.modelId === 'gemini-4-neon')).toMatchObject({
+      section: 'other',
+      agentDeviceId: 'siena',
+    });
   });
 
   it('keeps unavailable local plugin favorites unbound, offers default model for empty-catalog plugins, and resolves accepted provider shares', () => {
@@ -1586,9 +1558,9 @@ describe('Antigravity provider versus Harness identity', () => {
         pluginEngines: [legacyAntigravity] as unknown as RunnerMetaResponse['pluginEngines'],
       }),
     );
-    const neon = catalog.primaryItems.find((item) => item.modelId === 'gemini-4-neon');
+    const neon = catalog.otherItems.find((item) => item.modelId === 'gemini-4-neon');
     expect(neon).toMatchObject({
-      section: 'antigravity',
+      section: 'other',
       providerName: 'Google Gemini',
       iconKind: 'gemini',
       harnessBrand: 'antigravity',
