@@ -5,7 +5,8 @@
 .nara-msg-automation-body,
 .nara-msg-agent-content,
 .nara-bg-other-bubble,
-.nara-bg-bot-text {
+.nara-bg-bot-text,
+.rich-answer-expanded-body {
   --nara-prose-rem: var(--nara-content-rem);
 }
 

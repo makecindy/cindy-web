@@ -288,13 +288,14 @@
 .rich-answer-chart-guide {
   stroke: var(--border-default);
 }
+/* The plot layout reserves fixed room per character, so chart labels stay on the UI scale. */
 .rich-answer-chart-axis {
   fill: var(--text-secondary);
-  font-size: var(--text-xs);
+  font-size: 0.75rem;
 }
 .rich-answer-chart-value {
   fill: var(--text-primary);
-  font-size: var(--text-xs);
+  font-size: 0.75rem;
 }
 /* Model styles are inherited by the text inside compound primitives. */
 .rich-answer-caption {
@@ -576,6 +577,7 @@
 }
 .rich-answer-expanded-body {
   flex: 1 1 auto;
+  font-size: calc(0.875 * var(--nara-content-rem));
   min-height: 0;
   overflow: auto;
 }
