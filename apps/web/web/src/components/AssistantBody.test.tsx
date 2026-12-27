@@ -862,6 +862,47 @@ describe('Answer components in assistant replies', () => {
     ).toBe(
       '~~~markdown ```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ```…',
     );
+    const escapedUi =
+      'Write \\~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ literally.';
+    expect(assistantCollapsedExcerptText(escapedUi)).toBe(escapedUi);
+    expect(assistantCollapsedExcerptText(`${escapedUi}\nNext line`)).toBe(
+      `${escapedUi}\nNext line`,
+    );
+    const escapedLineStartUi =
+      '\\~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~';
+    expect(assistantCollapsedExcerptText(escapedLineStartUi)).toBe(escapedLineStartUi);
+    const escapedMultilineUi =
+      '\\~~~cindy-ui\n{"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}\n~~~';
+    expect(assistantCollapsedExcerptText(escapedMultilineUi)).toBe(escapedMultilineUi);
+    const escapedDraft = 'Write \\~~~cindy-draft title=Note Hello ~~~ literally.';
+    expect(assistantCollapsedExcerptText(escapedDraft)).toBe(escapedDraft);
+    expect(
+      assistantCollapsedExcerptText(
+        'Use \\~~~cindy-draft for drafts. Example: ~~~cindy-draft title=Note Hello ~~~',
+      ),
+    ).toBe('Use \\~~~cindy-draft for drafts. Example:\nHello');
+    const escapedFourTildeUi =
+      'Write \\~~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~~ literally.';
+    expect(assistantCollapsedExcerptText(escapedFourTildeUi)).toBe(escapedFourTildeUi);
+    const doubleBackslashUi =
+      'Write \\\\~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}} ~~~ literally.';
+    expect(assistantCollapsedExcerptText(doubleBackslashUi)).toBe('Write \\\\\nHi\nliterally.');
+    expect(assistantCollapsedExcerptText(`${doubleBackslashUi}\nNext line`)).toBe(
+      'Write \\\\\n\nHi\n\nliterally.\nNext line',
+    );
+    const escapedStraddlingLink =
+      '[Write \\~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}](https://example.com) ~~~';
+    expect(assistantCollapsedExcerptText(escapedStraddlingLink)).toBe(escapedStraddlingLink);
+    const escapedStraddlingPre =
+      '<pre>Write \\~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Hi"}}</pre> ~~~\nNext line';
+    expect(assistantCollapsedExcerptText(escapedStraddlingPre)).toBe(escapedStraddlingPre);
+    expect(
+      assistantCollapsedExcerptText(
+        'Write \\~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Literal"}} ~~~ and ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"u","kind":"text","props":{"text":"Rendered"}} ~~~',
+      ),
+    ).toBe(
+      'Write \\~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Literal"}} ~~~ and\nRendered',
+    );
     expect(
       assistantCollapsedExcerptText(
         '```cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"markdown","props":{"text":"test ```ts\\nconsole.log(42)',

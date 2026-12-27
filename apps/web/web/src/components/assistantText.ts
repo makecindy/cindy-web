@@ -872,6 +872,14 @@ function scanCollapsedLine(
     }
     for (let p = searchStart; p < searchEnd; p += 1) {
       const c = line[p]!;
+      if (
+        c === '\\' &&
+        p + 1 < searchEnd &&
+        (line[p + 1] === '`' || line[p + 1] === '~' || line[p + 1] === '\\')
+      ) {
+        p += 1;
+        continue;
+      }
       if ((c !== '`' && c !== '~') || (p > 0 && line[p - 1] === c)) continue;
       const atWs = p === 0 || line[p - 1] === ' ' || line[p - 1] === '\t';
       let probe: ScannedBlock | null = null;
@@ -1156,7 +1164,11 @@ function scanCollapsedLine(
       continue;
     }
 
-    if (ch === '\\' && i + 1 < line.length && (line[i + 1] === '`' || line[i + 1] === '\\')) {
+    if (
+      ch === '\\' &&
+      i + 1 < line.length &&
+      (line[i + 1] === '`' || line[i + 1] === '~' || line[i + 1] === '\\')
+    ) {
       hasProse = true;
       i += 2;
       continue;
@@ -1940,6 +1952,14 @@ function collectProtectedMarkdownRanges(
         return -1;
       }
       for (let p = localStart; p < localEnd; p += 1) {
+        if (
+          segText[p] === '\\' &&
+          p + 1 < localEnd &&
+          (segText[p + 1] === '~' || segText[p + 1] === '\\')
+        ) {
+          p += 1;
+          continue;
+        }
         if (segText[p] !== '~' || (p > 0 && segText[p - 1] === '~')) continue;
         const probe = scanCindyUiBlock(segText, p, {
           allowLeadingSpaces: false,
@@ -1997,6 +2017,10 @@ function findMidlineCindyUiInLine(
       continue;
     }
     const ch = source[i]!;
+    if (ch === '\\' && i + 1 < lineEnd && (source[i + 1] === '~' || source[i + 1] === '\\')) {
+      i += 2;
+      continue;
+    }
     // In multiline excerpts, mid-line backtick runs are CommonMark code spans (including spans
     // crossing newlines), not fenced blocks; only mid-line tilde fences are normalized here.
     if (ch === '~' && (i === lineStart || source[i - 1] !== '~')) {
