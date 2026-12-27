@@ -2098,4 +2098,136 @@ describe('ProviderUsageStore', () => {
     unsub();
     store.dispose();
   });
+
+  it('adopts a peer overview when the completed overview source leaves runners without firing a duplicate RPC', async () => {
+    const pendingOverviews = new Map<string, (val: UsageOverview | null) => void>();
+    const readOverview = vi.fn(
+      (deviceId: string) =>
+        new Promise<UsageOverview | null>((resolve) => {
+          pendingOverviews.set(deviceId, resolve);
+        }),
+    );
+    const store = new ProviderUsageStore({
+      readDevice: () => new Promise(() => undefined),
+      readOverview,
+      now: () => Date.now(),
+    });
+    store.setAccountScope('global:alice:');
+    store.setRunners([runner('mac'), runner('pc')]);
+    const unsub = store.subscribe(() => undefined);
+    expect(readOverview.mock.calls.map(([id]) => id)).toEqual(['mac', 'pc']);
+
+    await vi.advanceTimersByTimeAsync(100);
+    const macOverview: UsageOverview = {
+      generatedAtMs: Date.now(),
+      moneySymbol: '$',
+      scope: 'all',
+      balance: null,
+      days: [],
+      models: [],
+    };
+    pendingOverviews.get('mac')!(macOverview);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(store.getSnapshot().overview).toBe(macOverview);
+
+    await vi.advanceTimersByTimeAsync(100);
+    store.setRunners([runner('pc')]);
+    expect(store.getSnapshot().overview).toBeNull();
+    expect(readOverview).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(100);
+    const pcOverview: UsageOverview = {
+      generatedAtMs: Date.now(),
+      moneySymbol: '$',
+      scope: 'local',
+      balance: null,
+      days: [],
+      models: [],
+    };
+    pendingOverviews.get('pc')!(pcOverview);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(store.getSnapshot().overview).toBe(pcOverview);
+    expect(store.getSnapshot().overviewDeviceName).toBe('pc');
+    expect(readOverview).toHaveBeenCalledTimes(2);
+
+    unsub();
+    store.dispose();
+  });
+
+  it('ignores overview responses from removed devices without recording retry backoff', async () => {
+    const pendingOverviews = new Map<string, (val: UsageOverview | null) => void>();
+    const readOverview = vi.fn(
+      (deviceId: string) =>
+        new Promise<UsageOverview | null>((resolve) => {
+          pendingOverviews.set(deviceId, resolve);
+        }),
+    );
+    const store = new ProviderUsageStore({
+      readDevice: () => new Promise(() => undefined),
+      readOverview,
+      now: () => Date.now(),
+    });
+    store.setAccountScope('global:alice:');
+    store.setRunners([runner('mac'), runner('pc')]);
+    const unsub = store.subscribe(() => undefined);
+
+    store.setRunners([]);
+    await vi.advanceTimersByTimeAsync(50);
+    pendingOverviews.get('mac')!({
+      generatedAtMs: Date.now(),
+      moneySymbol: '$',
+      scope: 'all',
+      balance: null,
+      days: [],
+      models: [],
+    });
+    pendingOverviews.get('pc')!(null);
+    await vi.advanceTimersByTimeAsync(0);
+
+    const retryMap = (store as unknown as { overviewRetryAtMs: Map<string, number> }).overviewRetryAtMs;
+    expect(retryMap.has('mac')).toBe(false);
+    expect(retryMap.has('pc')).toBe(false);
+    expect(store.getSnapshot().overview).toBeNull();
+
+    unsub();
+    store.dispose();
+  });
+
+  it('skips expired cached balances returned by a custom cache port', () => {
+    const now = Date.now();
+    const cache: ProviderUsageCachePort = {
+      load: () => ({
+        devices: {},
+        balances: {
+          mac: {
+            readAtMs: now - USAGE_CACHE_MAX_AGE_MS - 1_000,
+            rows: [
+              {
+                providerId: 'ds',
+                name: 'DeepSeek',
+                currency: 'CNY',
+                totalBalance: '8.20',
+                fetchedAtMs: now - 1_000,
+              },
+            ],
+          },
+        },
+        overview: null,
+        overviewSourceId: null,
+        overviewReadAtMs: 0,
+      }),
+      saveDevice: vi.fn(),
+      saveOverview: vi.fn(),
+    };
+    const store = new ProviderUsageStore({
+      readDevice: () => new Promise(() => undefined),
+      cache,
+      now: () => now,
+    });
+    store.setAccountScope('global:alice:');
+    store.setRunners([runner('mac', false)]);
+    expect(store.getSnapshot().providerBalances).toEqual([]);
+    store.dispose();
+  });
 });

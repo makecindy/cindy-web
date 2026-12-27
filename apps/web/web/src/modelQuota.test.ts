@@ -422,6 +422,22 @@ describe('modelQuota', () => {
     expect(formatRemainingPercent(left(sliver('a', 99.4), sliver('b', 99.4)), 'en')).toBe('<1%');
     expect(left(sliver('a', 100), sliver('b', 100))).toBe(0);
     expect(left(sliver('a', 40), sliver('b', 60))).toBe(50);
+
+    const shortThrottled = claudeMember('throttled', {
+      fiveHour: { utilization: 100, resetsAt: sec(NOW + HOUR) },
+      sevenDay: { utilization: 20, resetsAt: sec(NOW + 3 * DAY) },
+    });
+    const sliverUsable = claudeMember('sliver', {
+      fiveHour: { utilization: 50, resetsAt: sec(NOW + HOUR) },
+      sevenDay: { utilization: 99.1, resetsAt: sec(NOW + 3 * DAY) },
+    });
+    expect(left(shortThrottled, sliverUsable)).toBe(40);
+
+    const cooling = {
+      ...claudeMember('cooling', { sevenDay: { utilization: 20, resetsAt: sec(NOW + 3 * DAY) } }),
+      coolingScopes: { '': NOW + 5 * MIN },
+    };
+    expect(left(cooling, sliverUsable)).toBe(40);
   });
 
   it('lets a known spent window recover after its reset while on overage without a claim', () => {

@@ -549,7 +549,7 @@ export function headlineOf(text: string): string | undefined {
     )
     .find(Boolean);
   if (!line) return undefined;
-  return line.length > 140 ? `${line.slice(0, 139).trimEnd()}…` : line;
+  return line.length > 140 ? `${clipPreviewText(line, 139).trimEnd()}…` : line;
 }
 
 /**

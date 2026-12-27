@@ -466,10 +466,6 @@ export function listProjectFacets(
   });
 }
 
-export function getThreadLatestActivityAt(thread: UnifiedThread): number {
-  return getThreadRecencyTimestamp(thread);
-}
-
 export function getThreadRecencyTimestamp(thread: UnifiedThread): number {
   return thread.updatedAt || thread.createdAt || 0;
 }
@@ -511,7 +507,7 @@ export function filterThreads(
       if (opts.statusFilter === 'running' && !t.running) return false;
 
       if (cutoff != null) {
-        const ts = getThreadLatestActivityAt(t);
+        const ts = getThreadRecencyTimestamp(t);
         if (ts < cutoff) return false;
       }
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire, isBuiltin } from 'node:module';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
@@ -21,7 +21,21 @@ const SKIP_VENDOR_PACKAGES = new Set([
   '@cindy/agent-net-protocol',
   '@cindy/agent-net-relay',
 ]);
-const EXTERNAL_PACKAGES = new Set(['bonjour-service', 'ws', 'react', 'react-dom', 'pako']);
+
+function packageNameOf(specifier: string): string {
+  if (specifier.startsWith('@')) {
+    const parts = specifier.split('/');
+    return parts.length >= 2 ? `${parts[0]}/${parts[1]}` : specifier;
+  }
+  return specifier.split('/')[0]!;
+}
+
+function resolveExportTarget(target: unknown): string | null {
+  if (typeof target === 'string') return target;
+  if (!target || typeof target !== 'object' || Array.isArray(target)) return null;
+  const record = target as Record<string, unknown>;
+  return resolveExportTarget(record.import) ?? resolveExportTarget(record.default);
+}
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -76,6 +90,7 @@ async function prebundleVendorPackages(): Promise<Array<{ find: RegExp; replacem
   const cacheDir = path.join(VENDOR_CACHE_ROOT, cacheKey);
   const entryPoints: Record<string, string> = {};
   const aliases: Array<{ find: RegExp; replacement: string }> = [];
+  const prebundledPackages = new Set<string>();
 
   for (const dirName of fs.readdirSync(packagesDir).sort()) {
     const pkgDir = path.join(packagesDir, dirName);
@@ -87,10 +102,10 @@ async function prebundleVendorPackages(): Promise<Array<{ find: RegExp; replacem
     };
     const pkgName = pkg.name;
     if (!pkgName || SKIP_VENDOR_PACKAGES.has(pkgName)) continue;
+    prebundledPackages.add(pkgName);
     for (const [subpath, target] of Object.entries(pkg.exports ?? {})) {
-      const targetRecord = typeof target === 'object' && target !== null ? (target as Record<string, unknown>) : null;
-      const raw = typeof target === 'string' ? target : (targetRecord?.default ?? targetRecord?.import);
-      if (typeof raw !== 'string' || !raw.endsWith('.ts') || raw.includes('*')) continue;
+      const raw = resolveExportTarget(target);
+      if (!raw || !raw.endsWith('.ts') || raw.includes('*')) continue;
       const spec = subpath === '.' ? pkgName : `${pkgName}/${subpath.replace(/^\.\//, '')}`;
       const entryAbs = path.resolve(pkgDir, raw);
       if (!fs.existsSync(entryAbs)) continue;
@@ -133,19 +148,12 @@ async function prebundleVendorPackages(): Promise<Array<{ find: RegExp; replacem
             setup(build: {
               onResolve: (
                 opts: { filter: RegExp },
-                cb: (args: { path: string }) => { external: boolean } | null,
+                cb: (args: { path: string; kind: string }) => { external: boolean } | null,
               ) => void;
             }) {
-              build.onResolve({ filter: /^[^./]/ }, (args) => {
-                if (
-                  isBuiltin(args.path) ||
-                  EXTERNAL_PACKAGES.has(args.path) ||
-                  args.path.startsWith('@cindy/agent-net') ||
-                  args.path.startsWith('@noble/')
-                ) {
-                  return { external: true };
-                }
-                return null;
+              build.onResolve({ filter: /^[^./#]/ }, (args) => {
+                if (args.kind === 'entry-point' || path.isAbsolute(args.path)) return null;
+                return prebundledPackages.has(packageNameOf(args.path)) ? null : { external: true };
               });
             },
           },

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, TextQuote, X } from 'lucide-react';
 import type { BotGroupSelectionQuote } from '@cindy/maker-shared/botGroupChat';
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import type { GroupSelectionQuotes } from '../../groupSelectionQuotes';
 import { useI18n } from '../../i18n';
 
@@ -31,7 +32,7 @@ export function BotGroupSelectionQuoteChips({
           <TextQuote size={13} aria-hidden="true" />
           <span className="nara-bg-composer-quote-author">{quote.authorName}</span>
           <span className="nara-bg-composer-quote-text">
-            {quote.text.slice(0, CHIP_MAX_CHARS).replace(/\s+/g, ' ')}
+            {clipPreviewText(quote.text, CHIP_MAX_CHARS).replace(/\s+/g, ' ')}
           </span>
           <button
             type="button"

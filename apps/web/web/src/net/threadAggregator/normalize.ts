@@ -1,4 +1,5 @@
 import { taskSnoozeUntil } from '@cindy/maker-shared/live-task-priority';
+import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { sortThreadsByRecency } from '../../threadFilters';
 import type { ThreadCreatedBySession, ThreadWaitingOn, UnifiedThread } from '../../types';
 import {
@@ -132,7 +133,7 @@ export function extractPreview(row: Record<string, unknown>): string | null {
   for (const item of candidates) {
     if (typeof item === 'string') {
       const cleaned = item.replace(/\s+/g, ' ').trim();
-      if (cleaned) return cleaned.slice(0, 140);
+      if (cleaned) return clipPreviewText(cleaned, 140);
     }
   }
   return null;

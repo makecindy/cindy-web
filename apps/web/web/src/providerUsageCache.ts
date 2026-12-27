@@ -754,13 +754,15 @@ export function createProviderUsageCachePort(explicitStorage?: CacheStorage | nu
       const clean = ownGet(sanitizeBalances({ [deviceId]: entry }), deviceId);
       if (!clean) return;
       const referenceNow = nowMs !== undefined && Number.isFinite(nowMs) ? nowMs : clean.readAtMs;
+      if (referenceNow - clean.readAtMs > USAGE_CACHE_MAX_AGE_MS) return;
       const storage = resolveStorage();
       const existing = providerUsageScopedStore.get(scope, {
         storage: asStorageReader(storage),
         fresh: true,
       });
       const previousReadAtMs = ownGet(existing?.balances ?? {}, deviceId)?.readAtMs ?? 0;
-      if (previousReadAtMs > clean.readAtMs && previousReadAtMs <= referenceNow) return;
+      const prevIsFuture = nowMs !== undefined && Number.isFinite(nowMs) && previousReadAtMs > nowMs;
+      if (!prevIsFuture && previousReadAtMs > clean.readAtMs) return;
       const { state: pruned } = pruneExpiredCacheState(existing, referenceNow);
       const candidate = fitWithinBudget(
         { ...pruned, balances: sanitizeBalances({ ...pruned.balances, [deviceId]: clean }) },

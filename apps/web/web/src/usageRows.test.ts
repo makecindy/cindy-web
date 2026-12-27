@@ -818,4 +818,16 @@ describe('weighted pools', () => {
       weighted: true,
     });
   });
+
+  it('keeps healthy pool average when a short-throttled account pairs with a sub-1% account', () => {
+    const throttled = claude([win('session', 0, 2), win('week', 80, 24)]);
+    expect(poolOf([throttled, claude([win('session', 50, 2), win('week', 0.9, 24)])]).average).toBe(40);
+    expect(poolOf([throttled, claude([win('session', 50, 2), win('week', 1, 24)])]).average).toBe(41);
+    const wholePoolThrottled = poolOf([throttled, claude([win('session', 50, 2), win('week', 0.4, 24)])]).average;
+    expect(wholePoolThrottled).toBeGreaterThan(0);
+    expect(wholePoolThrottled).toBeLessThan(1);
+    const allSlivers = poolOf([claude([win('week', 0.6, 24)]), claude([win('week', 0.6, 24)])]).average;
+    expect(allSlivers).toBeGreaterThan(0);
+    expect(allSlivers).toBeLessThan(1);
+  });
 });

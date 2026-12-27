@@ -71,7 +71,6 @@ import {
   type CustomProjectOrders,
   DEFAULT_THREAD_FILTERS,
   filterThreads,
-  getThreadLatestActivityAt,
   getThreadRecencyTimestamp,
   groupThreadsByProject,
   hasActiveFilters,
@@ -555,7 +554,7 @@ export function ThreadSidebar({
     const cutoff = filterNow - rangeMs;
     let earliestTs = Number.POSITIVE_INFINITY;
     for (const th of threads) {
-      const ts = getThreadLatestActivityAt(th);
+      const ts = getThreadRecencyTimestamp(th);
       if (ts >= cutoff && ts < earliestTs) {
         earliestTs = ts;
       }
