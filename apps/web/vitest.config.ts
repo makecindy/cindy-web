@@ -1,46 +1,232 @@
-import { createRequire } from 'node:module';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import { createRequire, isBuiltin } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 const require = createRequire(import.meta.url);
+const webDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(webDir, '../..');
 const reactDir = path.dirname(require.resolve('react/package.json'));
 const reactDomDir = path.dirname(require.resolve('react-dom/package.json'));
+const esbuild = createRequire(require.resolve('vite/package.json'))('esbuild') as {
+  build: (options: Record<string, unknown>) => Promise<unknown>;
+};
 
-export default defineConfig({
-  resolve: {
-    dedupe: ['react', 'react-dom', 'prosemirror-model', 'prosemirror-state', 'prosemirror-view'],
-    alias: {
-      react: reactDir,
-      'react-dom': reactDomDir,
+const VENDOR_CACHE_ROOT = path.join(webDir, 'node_modules/.cindy-vitest-vendor-cache');
+const SKIP_VENDOR_PACKAGES = new Set([
+  '@cindy/agent-net',
+  '@cindy/agent-net-core',
+  '@cindy/agent-net-protocol',
+  '@cindy/agent-net-relay',
+]);
+const EXTERNAL_PACKAGES = new Set(['bonjour-service', 'ws', 'react', 'react-dom', 'pako']);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function collectVendorCacheKey(vendorDir: string): string {
+  const hash = createHash('sha256');
+  for (const file of [
+    path.join(repoRoot, 'mirror.lock.json'),
+    path.join(repoRoot, 'pnpm-lock.yaml'),
+    path.join(webDir, 'vitest.config.ts'),
+  ]) {
+    if (fs.existsSync(file)) hash.update(fs.readFileSync(file));
+  }
+  const walk = (dir: string) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile()) {
+        const stat = fs.statSync(full);
+        hash.update(`${path.relative(vendorDir, full)}:${stat.size}:${Math.trunc(stat.mtimeMs)}\n`);
+      }
+    }
+  };
+  walk(vendorDir);
+  return hash.digest('hex').slice(0, 16);
+}
+
+function pruneStaleVendorCaches(activeKey: string): void {
+  if (!fs.existsSync(VENDOR_CACHE_ROOT)) return;
+  const staleCutoffMs = Date.now() - 60 * 60 * 1000;
+  for (const name of fs.readdirSync(VENDOR_CACHE_ROOT)) {
+    if (name === activeKey) continue;
+    const entryPath = path.join(VENDOR_CACHE_ROOT, name);
+    try {
+      if (fs.statSync(entryPath).mtimeMs >= staleCutoffMs) continue;
+      fs.rmSync(entryPath, { recursive: true, force: true });
+    } catch {
+      continue;
+    }
+  }
+}
+
+async function prebundleVendorPackages(): Promise<Array<{ find: RegExp; replacement: string }>> {
+  const vendorDir = path.join(repoRoot, 'vendor/cindy');
+  const packagesDir = path.join(vendorDir, 'packages');
+  if (!fs.existsSync(packagesDir)) return [];
+
+  const cacheKey = collectVendorCacheKey(vendorDir);
+  const cacheDir = path.join(VENDOR_CACHE_ROOT, cacheKey);
+  const entryPoints: Record<string, string> = {};
+  const aliases: Array<{ find: RegExp; replacement: string }> = [];
+
+  for (const dirName of fs.readdirSync(packagesDir).sort()) {
+    const pkgDir = path.join(packagesDir, dirName);
+    const pkgJsonPath = path.join(pkgDir, 'package.json');
+    if (!fs.existsSync(pkgJsonPath)) continue;
+    const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8')) as {
+      name?: string;
+      exports?: Record<string, unknown>;
+    };
+    const pkgName = pkg.name;
+    if (!pkgName || SKIP_VENDOR_PACKAGES.has(pkgName)) continue;
+    for (const [subpath, target] of Object.entries(pkg.exports ?? {})) {
+      const targetRecord = typeof target === 'object' && target !== null ? (target as Record<string, unknown>) : null;
+      const raw = typeof target === 'string' ? target : (targetRecord?.default ?? targetRecord?.import);
+      if (typeof raw !== 'string' || !raw.endsWith('.ts') || raw.includes('*')) continue;
+      const spec = subpath === '.' ? pkgName : `${pkgName}/${subpath.replace(/^\.\//, '')}`;
+      const entryAbs = path.resolve(pkgDir, raw);
+      if (!fs.existsSync(entryAbs)) continue;
+      const safeName = spec.replace(/^@/, '').replace(/[^a-zA-Z0-9_-]/g, '__');
+      entryPoints[safeName] = entryAbs;
+      aliases.push({
+        find: new RegExp(`^${escapeRegExp(spec)}$`),
+        replacement: path.join(cacheDir, `${safeName}.mjs`),
+      });
+    }
+  }
+
+  if (aliases.length === 0) return [];
+
+  const stampFile = path.join(cacheDir, '.stamp');
+  if (fs.existsSync(stampFile)) {
+    try {
+      const now = new Date();
+      fs.utimesSync(cacheDir, now, now);
+    } catch {
+      void 0;
+    }
+  } else {
+    const tmpDir = `${cacheDir}.tmp-${process.pid}-${Date.now()}`;
+    fs.mkdirSync(tmpDir, { recursive: true });
+    try {
+      await esbuild.build({
+        entryPoints,
+        bundle: true,
+        format: 'esm',
+        platform: 'node',
+        target: 'node22',
+        outdir: tmpDir,
+        outExtension: { '.js': '.mjs' },
+        splitting: true,
+        chunkNames: 'chunk-[hash]',
+        plugins: [
+          {
+            name: 'cindy-vendor-externals',
+            setup(build: {
+              onResolve: (
+                opts: { filter: RegExp },
+                cb: (args: { path: string }) => { external: boolean } | null,
+              ) => void;
+            }) {
+              build.onResolve({ filter: /^[^./]/ }, (args) => {
+                if (
+                  isBuiltin(args.path) ||
+                  EXTERNAL_PACKAGES.has(args.path) ||
+                  args.path.startsWith('@cindy/agent-net') ||
+                  args.path.startsWith('@noble/')
+                ) {
+                  return { external: true };
+                }
+                return null;
+              });
+            },
+          },
+        ],
+      });
+      fs.writeFileSync(path.join(tmpDir, '.stamp'), cacheKey);
+      fs.mkdirSync(VENDOR_CACHE_ROOT, { recursive: true });
+      try {
+        fs.renameSync(tmpDir, cacheDir);
+      } catch {
+        if (!fs.existsSync(stampFile)) {
+          throw new Error(`Failed to finalize vendor test cache at ${cacheDir}`);
+        }
+      }
+      pruneStaleVendorCaches(cacheKey);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+
+  return aliases;
+}
+
+function shouldPrebundleVendor(): boolean {
+  const args = process.argv.slice(2);
+  const watchRequested = args.some(
+    (arg) =>
+      arg === 'watch' ||
+      arg === '--watch' ||
+      arg === '-w' ||
+      ((arg.startsWith('--watch=') || arg.startsWith('-w=')) && !arg.endsWith('=false') && !arg.endsWith('=0')),
+  );
+  if (watchRequested) return false;
+  if (args.includes('related') || args.some((arg) => arg === '--changed' || arg.startsWith('--changed='))) return false;
+  return args.includes('run') || args.includes('--run') || process.env.CI === 'true';
+}
+
+export default defineConfig(async () => {
+  const vendorAliases = shouldPrebundleVendor() ? await prebundleVendorPackages() : [];
+  return {
+    resolve: {
+      dedupe: ['react', 'react-dom', 'prosemirror-model', 'prosemirror-state', 'prosemirror-view'],
+      alias: [
+        ...vendorAliases,
+        { find: 'react', replacement: reactDir },
+        { find: 'react-dom', replacement: reactDomDir },
+      ],
     },
-  },
-  test: {
-    setupFiles: ['./vitest.setup.ts'],
-    poolOptions: {
-      forks: { execArgv: ['--no-experimental-webstorage'] },
-    },
-    deps: {
-      optimizer: {
-        web: {
-          enabled: true,
-          include: [
-            '@tiptap/react',
-            'lucide-react',
-            'use-sync-external-store/shim/index.js',
-            'use-sync-external-store/shim/with-selector.js',
-          ],
-          exclude: [
-            '@tiptap/core',
-            '@tiptap/pm',
-            'prosemirror-model',
-            'prosemirror-state',
-            'prosemirror-transform',
-            'prosemirror-view',
-          ],
+    test: {
+      setupFiles: ['./vitest.setup.ts'],
+      server: {
+        deps: {
+          external: [/\.cindy-vitest-vendor-cache/],
         },
       },
+      poolOptions: {
+        forks: { execArgv: ['--no-experimental-webstorage'] },
+      },
+      deps: {
+        optimizer: {
+          web: {
+            enabled: true,
+            include: [
+              '@tiptap/react',
+              'lucide-react',
+              'use-sync-external-store/shim/index.js',
+              'use-sync-external-store/shim/with-selector.js',
+            ],
+            exclude: [
+              '@tiptap/core',
+              '@tiptap/pm',
+              'prosemirror-model',
+              'prosemirror-state',
+              'prosemirror-transform',
+              'prosemirror-view',
+            ],
+          },
+        },
+      },
+      include: ['worker/**/*.test.ts', 'scripts/**/*.test.ts', 'web/src/**/*.test.ts', 'web/src/**/*.test.tsx'],
+      exclude: ['dist/**', 'node_modules/**'],
     },
-    include: ['worker/**/*.test.ts', 'scripts/**/*.test.ts', 'web/src/**/*.test.ts', 'web/src/**/*.test.tsx'],
-    exclude: ['dist/**', 'node_modules/**'],
-  },
+  };
 });
