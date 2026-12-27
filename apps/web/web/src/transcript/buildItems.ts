@@ -1,4 +1,4 @@
-import { stripGoalVerdictBlock } from '@cindy/maker-shared/goal-verdict';
+import { withoutGoalVerdict } from './goalVerdict';
 import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { answeredAsyncQuestionRequestId } from '@cindy/maker-shared/interaction';
 import { managedToolMediaKind } from '@cindy/maker-shared/payload-summary';
@@ -436,6 +436,25 @@ function ensureGroup(state: ActivityGroupBuilderState, key: string, running = fa
 
 function commandMediaOrder(group: PendingActivityGroup, item: TranscriptToolMedia): number {
   return item.toolUseId ? group.steps.findIndex((step) => step.toolUseId === item.toolUseId) : -1;
+}
+
+function creditVisibleReply(
+  items: TranscriptItem[],
+  ev: Pick<Extract<FlatEvent, { kind: 'assistant' }>, 'usage' | 'turnCompleted'>,
+): void {
+  if (!ev.usage && !ev.turnCompleted) return;
+  for (let i = items.length - 1; i >= 0; i -= 1) {
+    const item = items[i]!;
+    if (item.kind === 'assistant') {
+      items[i] = {
+        ...item,
+        ...(ev.usage && !item.usage ? { usage: ev.usage } : {}),
+        ...(ev.turnCompleted ? { turnCompleted: true } : {}),
+      };
+      return;
+    }
+    if (item.kind !== 'activity') return;
+  }
 }
 
 function appendGroupMedia(group: PendingActivityGroup, media?: readonly TranscriptToolMedia[]): void {
@@ -998,8 +1017,11 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
       if (ev.turnCompleted === true) {
         settleUnsettledProseGroups(state, false);
       }
-      const text = stripGoalVerdictBlock(ev.text);
-      if (!text.trim()) break;
+      const text = withoutGoalVerdict(ev.text);
+      if (!text.trim()) {
+        creditVisibleReply(state.items, ev);
+        break;
+      }
       state.items.push({
         kind: 'assistant',
         key: ev.key,
@@ -1513,8 +1535,11 @@ function resolveSingleTailLiveAssistant(
       }
       if (entry.kind === 'tool_use') return { ok: false };
       if (entry.reconciled) return { ok: false };
-      const text = stripGoalVerdictBlock(entry.text);
-      if (!text.trim()) continue;
+      const text = withoutGoalVerdict(entry.text);
+      if (!text.trim()) {
+        if (entry.text.trim()) return { ok: false };
+        continue;
+      }
       if (item !== null) return { ok: false };
       const atMs = typeof entry.atMs === 'number' && Number.isFinite(entry.atMs) ? entry.atMs : undefined;
       persistId = entry.persistId ?? undefined;
@@ -1530,8 +1555,8 @@ function resolveSingleTailLiveAssistant(
     return { ok: true, persistId, item };
   }
   if (streaming.thinking.trim() || streaming.tools.length > 0) return { ok: false };
-  const text = stripGoalVerdictBlock(streaming.text);
-  if (!text.trim()) return { ok: true, item: null };
+  const text = withoutGoalVerdict(streaming.text);
+  if (!text.trim()) return streaming.text.trim() ? { ok: false } : { ok: true, item: null };
   const atMs =
     typeof streaming.textStartedAtMs === 'number' && Number.isFinite(streaming.textStartedAtMs)
       ? streaming.textStartedAtMs

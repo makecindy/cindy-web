@@ -403,9 +403,9 @@ describe('Upgraded interactive remote cards', () => {
       { id: 'email', kind: 'text', label: 'Email', contentType: 'email' },
       { id: 'password', kind: 'text', label: 'Password', contentType: 'password' },
     ];
-    const show = async (overrides: Partial<InteractionRequest> = {}) => {
+    const show = async (overrides: Partial<InteractionRequest> = {}, remount = true) => {
       const req = makeHandoffReq({ requestId: 'req-handoff-keep', controls, ...overrides });
-      await mount(<div />);
+      if (remount) await mount(<div />);
       await mount(
         <InteractionCard
           entry={{ request: req }}
@@ -431,7 +431,12 @@ describe('Upgraded interactive remote cards', () => {
     });
     expect(values(await show({ revision: 2 }))).toEqual(['Acme', '', '']);
     expect(values(await show({ source: { app: 'Chrome', origin: 'https://example.com' } }))).toEqual(['', '', '']);
-    expect(values(await show())).toEqual(['', '', '']);
+    const reopened = await show();
+    expect(values(reopened)).toEqual(['', '', '']);
+    await act(async () => setInputValue(reopened[0]!, 'Acme'));
+    const elsewhere = { source: { app: 'Chrome', origin: 'https://example.com' } };
+    expect(values(await show(elsewhere, false))).toEqual(['', '', '']);
+    expect(values(await show(elsewhere))).toEqual(['', '', '']);
   });
 
   it('describes file changes on a permission card in the interface language', async () => {

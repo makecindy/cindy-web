@@ -23,4 +23,17 @@ it('leaves the goal verdict out of saved and streaming replies', () => {
   expect(texts([], live(`All done.\n\n${VERDICT}`, [{ name: 'Bash', input: { command: 'ls' } }]))).toEqual(['All done.']);
   const quoted = '```json\n{"status":"complete"}\n```';
   expect(texts([reply('a', quoted)])).toEqual([quoted]);
+  const mention = '```json\n{"column":"goal_status"}\n```';
+  expect(texts([reply('a', mention)])).toEqual([mention]);
+});
+
+it('replaces a half-saved verdict and moves the turn details to the visible reply', () => {
+  expect(texts([reply('live-1', '```json\n{"goal_status":')], live(VERDICT))).toEqual([]);
+  const items = buildTranscriptItems([
+    {
+      ...reply('a', [{ type: 'text', text: 'All done.' }, { type: 'text', text: VERDICT }]),
+      agentMeta: { turnCompleted: true },
+    },
+  ]);
+  expect(items).toMatchObject([{ kind: 'assistant', text: 'All done.', turnCompleted: true }]);
 });

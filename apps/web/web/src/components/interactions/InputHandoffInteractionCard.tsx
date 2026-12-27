@@ -274,7 +274,7 @@ export function InputHandoffInteractionCard({
   } | null>(null);
 
   const stepKey = snapshot ? inputHandoffStepKey(snapshot) : '';
-  const draftPlace = snapshot ? JSON.stringify([snapshot.source.origin, snapshot.command]) : '';
+  const draftPlace = snapshot ? JSON.stringify([snapshot.source.app, snapshot.source.origin, snapshot.command]) : '';
   const pictureEngageKey = snapshot ? `${executorId ?? ''}:${snapshot.requestId}` : '';
   const pictureRevisionKey =
     snapshot?.picture === true ? `${executorId ?? ''}:${snapshot.requestId}:${snapshot.revision}` : '';
@@ -329,7 +329,7 @@ export function InputHandoffInteractionCard({
     setLocalError(null);
     setCopiedTarget(null);
     startedRef.current = false;
-  }, [stepKey]);
+  }, [stepKey, draftPlace]);
 
   useEffect(() => {
     setPictureRevealed(false);
@@ -709,7 +709,10 @@ export function InputHandoffInteractionCard({
     inputHandoffDraftStore.set(threadId, req.requestId, {
       stepKey,
       place: draftPlace,
-      values: { ...(saved?.stepKey === stepKey ? saved.values : {}), [id]: value },
+      values: {
+        ...(saved?.stepKey === stepKey && saved.place === draftPlace ? saved.values : {}),
+        [id]: value,
+      },
     });
   };
 
