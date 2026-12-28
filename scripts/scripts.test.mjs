@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { findForbiddenContent } from './check.mjs';
+import { findForbiddenContent, findRepoForbiddenContent } from './check.mjs';
+import { resolveDemoUrl } from '../.agents/skills/nara-upstream-port/scripts/demo-browser.mjs';
 import {
   LOCK_FILE, VENDOR_DIR, hashDirectory, isMirroredPackageFile, isVendorEdited, resolvePackageClosure,
 } from './mirror.mjs';
@@ -58,6 +59,40 @@ test('blocks private names without tripping on ordinary words', () => {
     assert.deepEqual(findForbiddenContent(dir, ['a.css', 'b.ts']), ['a.css:1 another product used as the design reference']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('scans both apps/web and .agents for forbidden content without scanning scripts/', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-content-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true });
+    fs.mkdirSync(path.join(dir, '.agents/skills/demo/scripts'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'apps/web/a.css'), "/* Amp's palette */\n");
+    fs.writeFileSync(path.join(dir, '.agents/skills/demo/SKILL.md'), 'Ref: ampcode\n');
+    fs.writeFileSync(path.join(dir, '.agents/skills/demo/scripts/run.mjs'), "// amp-style\n");
+    fs.writeFileSync(path.join(dir, 'scripts/fixture.mjs'), "/* Amp's palette */\n");
+    assert.deepEqual(findRepoForbiddenContent(dir), [
+      'apps/web/a.css:1 another product used as the design reference',
+      '.agents/skills/demo/SKILL.md:1 another product used as the design reference',
+      '.agents/skills/demo/scripts/run.mjs:1 another product used as the design reference',
+    ]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('demo-browser preserves valid demo scenarios and defaults missing or disabled values to 1', () => {
+  const origin = 'http://localhost:5179';
+  for (const scenario of ['empty', 'offline', 'login', 'legacy', '1', 'default', 'EMPTY']) {
+    const url = resolveDemoUrl(`/threads?foo=bar&demo=${scenario}#top`, origin);
+    assert.equal(url.searchParams.get('demo'), scenario);
+    assert.equal(url.searchParams.get('foo'), 'bar');
+    assert.equal(url.hash, '#top');
+  }
+  for (const pathInput of ['/threads', '/threads?demo=', '/threads?demo=0', '/threads?demo=false', '/threads?demo=off', '/threads?demo=OFF', '/threads?demo=%20false%20']) {
+    const url = resolveDemoUrl(pathInput, origin);
+    assert.equal(url.searchParams.get('demo'), '1', pathInput);
   }
 });
 

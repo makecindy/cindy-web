@@ -25,7 +25,7 @@ import {
 import { splitBotGroupMentionSegments } from '@cindy/maker-shared/botGroupMentions';
 import { chatGroupHumanDisplayName } from '@cindy/maker-shared/botGroupPresentation';
 import { formatBotMessageGroupTime, formatBotTimelineClock } from '@cindy/maker-shared/botTimeline';
-import type { PendingBotGroupSend } from '../../groupOutbox';
+import { isOptimisticGroupMessage, type PendingBotGroupSend } from '../../groupOutbox';
 import { api } from '../../api';
 import {
   categorizeAttachment,
@@ -596,6 +596,7 @@ export function BotGroupMessageRow({
       : undefined;
   const quotable = canQuote && !failed && isBotGroupMessageQuotable(message);
   const isSelf = message.authorKind === 'user' && message.isSelf !== false;
+  const localQuoteExcerptReady = Boolean(pending) || failed || isOptimisticGroupMessage(message);
 
   const quoteNode =
     resolvedQuote && message.quote ? (
@@ -612,7 +613,7 @@ export function BotGroupMessageRow({
                 ? botGroupQuoteExcerpt(
                     assistantPlainText(botGroupMessageSummaryText(liveBotQuoteSource)),
                   )
-                : message.quote.authorKind === 'bot'
+                : message.quote.authorKind === 'bot' && !localQuoteExcerptReady
                   ? (() => {
                       const raw = resolvedQuote.excerpt || '';
                       const wasClipped = raw.endsWith('…');

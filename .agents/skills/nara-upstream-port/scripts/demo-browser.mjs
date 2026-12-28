@@ -4,17 +4,31 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const pwDir = resolve(process.env.NARA_PW_DIR || join(homedir(), '.cache', 'nara-pw'));
-if (!existsSync(join(pwDir, 'node_modules', 'playwright-core'))) {
-  console.error(`playwright-core missing. Run: npm i --prefix ${pwDir} playwright-core`);
-  process.exit(2);
+const DISABLED_DEMO_VALUES = new Set(['', '0', 'false', 'off']);
+let cachedChromium;
+
+function loadChromium() {
+  if (cachedChromium) return cachedChromium;
+  const pwDir = resolve(process.env.NARA_PW_DIR || join(homedir(), '.cache', 'nara-pw'));
+  if (!existsSync(join(pwDir, 'node_modules', 'playwright-core'))) {
+    console.error(`playwright-core missing. Run: npm i --prefix ${pwDir} playwright-core`);
+    process.exit(2);
+  }
+  ({ chromium: cachedChromium } = createRequire(join(pwDir, 'package.json'))('playwright-core'));
+  return cachedChromium;
 }
-const { chromium } = createRequire(join(pwDir, 'package.json'))('playwright-core');
 
 export const base = () => `http://localhost:${process.env.PORT || '5179'}`;
 
+export function resolveDemoUrl(path, origin = base()) {
+  const url = new URL(path, origin);
+  const raw = url.searchParams.get('demo')?.trim().toLowerCase() ?? '';
+  if (DISABLED_DEMO_VALUES.has(raw)) url.searchParams.set('demo', '1');
+  return url;
+}
+
 export async function open(path, { width = 1280, height = 800, scheme = 'light', mobile = false, reducedMotion = 'no-preference' } = {}) {
-  const browser = await chromium.launch({ channel: 'chrome' });
+  const browser = await loadChromium().launch({ channel: 'chrome' });
   try {
     const context = await browser.newContext({
       viewport: { width, height },
@@ -24,9 +38,7 @@ export async function open(path, { width = 1280, height = 800, scheme = 'light',
     });
     const page = await context.newPage();
     page.on('pageerror', (e) => console.log('PAGEERR', e.message));
-    const url = new URL(path, base());
-    url.searchParams.set('demo', '1');
-    await page.goto(url.toString());
+    await page.goto(resolveDemoUrl(path).toString());
     await page.waitForFunction(
       () => '__naraDemo' in window && !document.querySelector('.nara-boot-shell') && (document.getElementById('root')?.childElementCount ?? 0) > 0,
       null,
@@ -52,6 +64,7 @@ const isEntrypoint = Boolean(process.argv[1])
   && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
 
 if (isEntrypoint) {
+  loadChromium();
   const [path, outDir, ...clicks] = process.argv.slice(2);
   if (!path || !outDir) {
     console.error('usage: PORT=5179 node demo-browser.mjs <path> <outDir> [css selector to click]...');

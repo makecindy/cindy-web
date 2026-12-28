@@ -80,6 +80,41 @@ it('keeps non-verdict goal_status and goal_setup JSON visible while streaming an
   expect(withoutGoalVerdict(jsoncSetup, false)).toBe('All done.');
 });
 
+it('handles live verdict tails and whitespace-heavy non-verdicts in linear time', () => {
+  // Edge cases for the linear live-tail scanner: nested/preceding braces, closing backtick counts,
+  // case-insensitive fences, and leading closing braces.
+  expect(withoutGoalVerdict('All done.\n\n```JsonC\n{"goal_status":"complete"}\n``', true)).toBe('All done.');
+  expect(withoutGoalVerdict('All done.\n\n{"goal_status":"complete"}   ````', true)).toBe(
+    'All done.\n\n{"goal_status":"complete"}   ````',
+  );
+  expect(withoutGoalVerdict('{"goal_status":"in_progress"}\n\n{"goal_status":"complete"}', true)).toBe(
+    '{"goal_status":"in_progress"}',
+  );
+  expect(withoutGoalVerdict('} {"goal_status":"complete"}', true)).toBe('}');
+  expect(withoutGoalVerdict('All done.\n\n{"goal_status":   }', true)).toBe('All done.\n\n{"goal_status":   }');
+  expect(withoutGoalVerdict('All done.\n\n{"goal_status":   ', true)).toBe('All done.');
+  expect(withoutGoalVerdict('All done. json\n{"goal_status":"complete"}', true)).toBe('All done. json');
+  expect(withoutGoalVerdict('Note { "a": 1, {"goal_status":"complete"}', true)).toBe('Note { "a": 1,');
+  expect(withoutGoalVerdict('All done.\n\n{"goal_status":"complete"}\u00a0```\u00a0', true)).toBe('All done.');
+
+  // Adversarial inputs that previously caused O(N^2) / O(N^3) regex backtracking in LIVE_VERDICT_TAIL_RE.
+  const trailingSpaces = `{"goal_status":"complete"}${' '.repeat(40_000)}x`;
+  const midSpaces = `{"goal_status":${' '.repeat(40_000)}}x`;
+  const unclosedMidSpaces = `{"goal_status":${' '.repeat(40_000)}x`;
+  const combined = `{"goal_status":${' '.repeat(20_000)}"complete"}${' '.repeat(20_000)}\`\`\`${' '.repeat(20_000)}x`;
+  const repeatedOpens = '{"goal_status":'.repeat(10_000) + 'x';
+  const validSpaced = `All done.\n\n{"goal_status":${' '.repeat(20_000)}"complete"${' '.repeat(20_000)}}`;
+
+  const start = performance.now();
+  expect(withoutGoalVerdict(trailingSpaces, true)).toBe(trailingSpaces);
+  expect(withoutGoalVerdict(midSpaces, true)).toBe(midSpaces);
+  expect(withoutGoalVerdict(unclosedMidSpaces, true)).toBe(unclosedMidSpaces);
+  expect(withoutGoalVerdict(combined, true)).toBe(combined);
+  expect(withoutGoalVerdict(repeatedOpens, true)).toBe(repeatedOpens);
+  expect(withoutGoalVerdict(validSpaced, true)).toBe('All done.');
+  expect(performance.now() - start).toBeLessThan(200);
+});
+
 it('keeps the final totals and the action bar on the visible reply', () => {
   const usage = (totalTokens: number) => ({ turnUsageDetails: { totalTokens } });
   const items = buildTranscriptItems([

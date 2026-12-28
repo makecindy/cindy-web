@@ -1,9 +1,13 @@
 import {
+  botGroupMessageSummaryText,
+  botGroupQuoteExcerpt,
   botGroupQuoteFromMessage,
   type BotGroupMention,
   type BotGroupMessageView,
+  type BotGroupQuoteView,
 } from '@cindy/maker-shared/botGroupChat';
 import type { NaraSerializedAttachment } from './attachments';
+import { assistantPlainText } from './components/assistantText';
 import {
   getRemoteBotGroupOnDevice,
   invokeRemoteBotGroupAction,
@@ -55,6 +59,20 @@ export function reconcileGroupSends(
   return { pendingSends, messageKeys };
 }
 
+const PENDING_GROUP_MESSAGE_ID_PREFIX = 'pending:';
+
+export const isOptimisticGroupMessage = (message: Pick<BotGroupMessageView, 'id'>): boolean =>
+  message.id.startsWith(PENDING_GROUP_MESSAGE_ID_PREFIX);
+
+function optimisticBotGroupQuote(quote: BotGroupMessageView): BotGroupQuoteView {
+  const view = botGroupQuoteFromMessage(quote);
+  if (quote.authorKind !== 'bot') return view;
+  return {
+    ...view,
+    excerpt: botGroupQuoteExcerpt(assistantPlainText(botGroupMessageSummaryText(quote))),
+  };
+}
+
 export function groupSendMessage({
   clientId,
   text,
@@ -75,7 +93,7 @@ export function groupSendMessage({
   self: BotGroupMessageView | undefined;
 }): BotGroupMessageView {
   return {
-    id: `pending:${clientId}`,
+    id: `${PENDING_GROUP_MESSAGE_ID_PREFIX}${clientId}`,
     sequence: placedAfter + 1,
     kind: 'message',
     authorKind: 'user',
@@ -84,7 +102,7 @@ export function groupSendMessage({
     isSelf: true,
     content: text,
     mentions,
-    ...(quote ? { quote: botGroupQuoteFromMessage(quote) } : {}),
+    ...(quote ? { quote: optimisticBotGroupQuote(quote) } : {}),
     attachments: attachments.map((item) => ({ ...item, url: item.url ?? null })),
     noticeCode: null,
     planId: null,

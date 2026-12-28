@@ -8,13 +8,14 @@ import {
   BOT_GROUP_MEMBER_LINK_REL,
   BOT_GROUP_REMOTE_COLLECTION_ID,
   BOT_GROUP_REMOTE_RESOURCE_KIND,
+  type BotGroupMessageView,
   type BotGroupRemoteChatData,
 } from '@cindy/maker-shared/botGroupChat';
 import { api } from '../../api';
 import { formatBotGroupSelectionQuotes } from '@cindy/maker-shared/botGroupChat';
 import { useGroupSelectionQuotes, type UpdateGroupSelectionQuotes } from '../../groupSelectionQuotes';
 import { groupConversationId, listOutbox, putOutboxEntry } from '../../outbox';
-import { reconcileGroupSends, type PendingBotGroupSend } from '../../groupOutbox';
+import { groupSendMessage, reconcileGroupSends, type PendingBotGroupSend } from '../../groupOutbox';
 import {
   DEMO_HOUSEHOLD_GROUP_ID,
   DEMO_HOUSEHOLD_MSG_4_ID,
@@ -2339,13 +2340,18 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
     plans: [],
   } as unknown as BotGroupRemoteChatData;
 
-  const renderQuote = (msg: typeof liveQuoted) => {
+  const renderQuote = (
+    msg: BotGroupMessageView,
+    opts?: { pending?: PendingBotGroupSend; failed?: boolean },
+  ) => {
     act(() => {
       root.render(
         <I18nProvider initialLocale="en">
           <BotGroupMessageRow
             group={group}
             message={msg}
+            pending={opts?.pending}
+            failed={opts?.failed}
             continued={false}
             highlighted={false}
             canQuote={false}
@@ -2386,4 +2392,43 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
   expect(renderQuote(humanUiQuoted)).toBe(
     '~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~',
   );
+
+  // Optimistic pending/failed bot quotes whose originals were evicted from group.messages must
+  // render their locally extracted excerpt without re-running collapsed excerpt parsing.
+  const evictedDraftWithLiteralUi = {
+    id: '00000000-0000-4000-8000-000000000099',
+    sequence: 1,
+    kind: 'message' as const,
+    authorKind: 'bot' as const,
+    authorName: 'Writer',
+    authorBotId: 'bot-1',
+    content: '~~~cindy-draft title=Example\n```cindy-ui\n{}\n```\n~~~',
+    mentions: { all: false, botIds: [] },
+    attachments: [],
+    noticeCode: null,
+    planId: null,
+    files: [],
+    createdAt: 1_000,
+  };
+  const optimisticLiteralUiQuote = groupSendMessage({
+    clientId: 'c-opt-literal-ui',
+    text: 'Looks good',
+    mentions: { all: false, botIds: [] },
+    quote: evictedDraftWithLiteralUi,
+    attachments: [],
+    placedAfter: 99,
+    createdAt: 2_000,
+    self: undefined,
+  });
+  expect(
+    renderQuote(optimisticLiteralUiQuote, {
+      pending: {
+        clientId: 'c-opt-literal-ui',
+        message: optimisticLiteralUiQuote,
+        afterSequence: 99,
+        acked: false,
+      },
+    }),
+  ).toBe('```cindy-ui {} ```');
+  expect(renderQuote(optimisticLiteralUiQuote, { failed: true })).toBe('```cindy-ui {} ```');
 });

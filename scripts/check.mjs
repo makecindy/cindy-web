@@ -13,6 +13,8 @@ export const FORBIDDEN_CONTENT = [
 ];
 const TEXT_FILE = /\.(?:[cm]?[jt]sx?|css|html|jsonc?|md|ya?ml|txt|svg|webmanifest)$|(?:^|\/)_headers$/;
 
+export const CONTENT_DIRS = [WEB_DIR, '.agents'];
+
 export function findForbiddenContent(baseDir, files) {
   const hits = [];
   for (const file of files.filter((name) => TEXT_FILE.test(name))) {
@@ -27,12 +29,19 @@ export function findForbiddenContent(baseDir, files) {
   return hits;
 }
 
+export function findRepoForbiddenContent(repoRoot) {
+  return CONTENT_DIRS.flatMap((dir) => {
+    const baseDir = path.join(repoRoot, dir);
+    return findForbiddenContent(baseDir, listFiles(baseDir)).map((hit) => `${dir}/${hit}`);
+  });
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const problems = isVendorEdited(root)
     ? [`${VENDOR_DIR} differs from the last sync. Change it in makecindy/cindy instead; see CONTRIBUTING.md.`]
     : [];
-  const hits = findForbiddenContent(path.join(root, WEB_DIR), listFiles(path.join(root, WEB_DIR)));
-  problems.push(...hits.slice(0, 40).map((hit) => `${WEB_DIR}/${hit}`));
+  const hits = findRepoForbiddenContent(root);
+  problems.push(...hits.slice(0, 40));
   if (hits.length > 40) problems.push(`…and ${hits.length - 40} more lines`);
   if (problems.length > 0) {
     console.error(problems.join('\n'));

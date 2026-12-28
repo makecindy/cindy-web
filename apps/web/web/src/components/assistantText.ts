@@ -98,20 +98,15 @@ function scanJsonObjectEnd(source: string, start: number): number {
   return -1;
 }
 
-function findBacktickRun(
-  source: string,
-  from: number,
-  exactLen: number,
-  limit = source.length,
-): number {
+function findBacktickRun(source: string, from: number, exactLen: number): number {
   let i = from;
-  while (i < limit) {
+  while (i < source.length) {
     if (source[i] !== '`') {
       i += 1;
       continue;
     }
     const start = i;
-    while (i < limit && source[i] === '`') i += 1;
+    while (i < source.length && source[i] === '`') i += 1;
     if (i - start === exactLen) return start;
   }
   return -1;
@@ -770,10 +765,7 @@ function findClosingTildeFence(source: string, from: number, minLen: number): nu
  * `remark-parse` + `MARKDOWN_SYNTAX_PLUGINS` parser to protect Markdown metadata (HTML, images,
  * link targets/titles, definitions, math, and code spans) while unwrapping real components in O(n).
  */
-function scanCollapsedLine(
-  line: string,
-  opts: { clipped: boolean; unwrapDrafts: boolean },
-): string | null {
+function scanCollapsedLine(line: string, opts: { clipped: boolean }): string | null {
   if (INDENTED_CODE_LINE_RE.test(line)) return null;
 
   const lower = asciiLower(line);
@@ -886,7 +878,7 @@ function scanCollapsedLine(
       let isDraftProbe = false;
       let draftFenceLen = 0;
       let draftAttrsEnd = -1;
-      if (atWs && opts.unwrapDrafts) {
+      if (atWs) {
         const { block, open: draftOpen } = scanCollapsedDraftWithCache(p, true);
         if (block && draftOpen) {
           probe = block;
@@ -1132,7 +1124,7 @@ function scanCollapsedLine(
     if ((ch === '`' || ch === '~') && (i === 0 || line[i - 1] !== ch)) {
       const atBlockStart = !hasProse;
       let block: ScannedBlock | null = null;
-      if (atWhitespaceBoundary && opts.unwrapDrafts) {
+      if (atWhitespaceBoundary) {
         block = scanCollapsedDraftWithCache(i, !atBlockStart).block;
       }
       if (!block) {
@@ -2211,9 +2203,7 @@ export function assistantCollapsedExcerptText(
   if (!mayHoldComponents(text)) return text;
   const normalized = text.replace(/\r\n?/g, '\n');
   if (!normalized.includes('\n')) {
-    return (
-      scanCollapsedLine(normalized, { clipped: Boolean(opts?.clipped), unwrapDrafts: true }) ?? text
-    );
+    return scanCollapsedLine(normalized, { clipped: Boolean(opts?.clipped) }) ?? text;
   }
   return scanMultilineExcerpt(normalized) ?? text;
 }
@@ -2225,5 +2215,5 @@ export function assistantPlainText(text: string): string {
   // Only fall back when the shared parser treated a single-line `cindy-draft` fence as empty
   // (e.g. a clipped excerpt or a streaming opening line with attributes).
   if (readable.trim() || /[\r\n]/.test(text)) return readable;
-  return scanCollapsedLine(text, { clipped: false, unwrapDrafts: true }) ?? readable;
+  return scanCollapsedLine(text, { clipped: false }) ?? readable;
 }
