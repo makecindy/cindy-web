@@ -72,7 +72,7 @@ PORT=<port> node .agents/skills/nara-upstream-port/scripts/demo-browser.mjs <pat
 
 For custom interaction scripts, import the module helpers directly:
 
-- `open(path, { width, height, scheme, mobile, reducedMotion })`: launches Chrome on `http://localhost:${PORT || 5179}` with `?demo=1` and waits for `window.__naraDemo`.
+- `open(path, { width, height, scheme, mobile, reducedMotion })`: launches Chrome on `http://localhost:${PORT || 5179}` (defaulting to `?demo=1` unless a valid `?demo=<scenario>` is already set) and waits for `window.__naraDemo`.
 - `pushRemote(page, deviceId, channel, payload)`: emits a `remote-push` event through `window.__naraDemo`.
 
 Always open and visually inspect the generated screenshots directly before finishing a UI change.
