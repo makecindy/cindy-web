@@ -125,6 +125,7 @@ export function useMessageDeepLink({
     activeThread.orcaRemoteLead?.leadDeviceId,
     activeThread.orcaRemoteLead?.leadSessionId,
     embedded,
+    isChatTabActive,
     locatingHashTargetRef,
     nearBottomRef,
     urlAnchorContext,

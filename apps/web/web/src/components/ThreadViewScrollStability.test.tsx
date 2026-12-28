@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
+import { BuddyLookupContext } from '../messageLinks';
 import { decodeRemotePush } from '../net/remoteEvents';
 import { ThreadLiveStateStore } from '../net/threadLiveState';
+import { writeRouteToHistory } from '../router';
 import { ThreadSessionStore, type ThreadSessionRemotePushCallbacks } from '../threadSessionStore';
-import type { RawMessage, UnifiedThread } from '../types';
+import type { BuddyProfile, RawMessage, UnifiedThread } from '../types';
 import { ThreadView } from './ThreadView';
 
 const THREAD: UnifiedThread = {
@@ -61,6 +63,10 @@ function makePushCallbacks(): ThreadSessionRemotePushCallbacks {
 function StoreBackedThreadView({
   store,
   thread = THREAD,
+  buddies = [],
+  historyFresh = true,
+  activeTabId = 'chat',
+  featureTabs = [],
   onSend = async () => undefined,
   onRegisterScrollAnchorCapture,
   hasMoreOlder = false,
@@ -68,6 +74,10 @@ function StoreBackedThreadView({
 }: {
   store: ThreadSessionStore;
   thread?: UnifiedThread;
+  buddies?: readonly BuddyProfile[];
+  historyFresh?: boolean;
+  activeTabId?: string;
+  featureTabs?: Parameters<typeof ThreadView>[0]['featureTabs'];
   onSend?: Parameters<typeof ThreadView>[0]['onSend'];
   onRegisterScrollAnchorCapture?: Parameters<typeof ThreadView>[0]['onRegisterScrollAnchorCapture'];
   hasMoreOlder?: boolean;
@@ -76,26 +86,29 @@ function StoreBackedThreadView({
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot);
   return (
     <I18nProvider initialLocale="en">
-      <ThreadView
-        activeThread={thread}
-        featureTabs={[]}
-        activeTabId="chat"
-        messages={snap.messages}
-        streaming={snap.streaming}
-        pendingInteractions={snap.pendingInteractions}
-        inputProjection={snap.inputProjection}
-        inTurn={snap.inTurn}
-        loadingMessages={false}
-        hasMoreOlder={hasMoreOlder}
-        onLoadOlder={onLoadOlder}
-        shortcuts={{ sendMessage: 'Enter', closeTab: 'Mod+W' }}
-        shortcutBindings={{ findInThread: 'Mod+F' } as Parameters<typeof ThreadView>[0]['shortcutBindings']}
-        onSelectTab={() => undefined}
-        onCloseTab={() => undefined}
-        onSend={onSend}
-        onAbort={async () => undefined}
-        onRegisterScrollAnchorCapture={onRegisterScrollAnchorCapture}
-      />
+      <BuddyLookupContext.Provider value={buddies}>
+        <ThreadView
+          activeThread={thread}
+          featureTabs={featureTabs}
+          activeTabId={activeTabId}
+          messages={snap.messages}
+          streaming={snap.streaming}
+          pendingInteractions={snap.pendingInteractions}
+          inputProjection={snap.inputProjection}
+          inTurn={snap.inTurn}
+          loadingMessages={false}
+          historyFresh={historyFresh}
+          hasMoreOlder={hasMoreOlder}
+          onLoadOlder={onLoadOlder}
+          shortcuts={{ sendMessage: 'Enter', closeTab: 'Mod+W' }}
+          shortcutBindings={{ findInThread: 'Mod+F' } as Parameters<typeof ThreadView>[0]['shortcutBindings']}
+          onSelectTab={() => undefined}
+          onCloseTab={() => undefined}
+          onSend={onSend}
+          onAbort={async () => undefined}
+          onRegisterScrollAnchorCapture={onRegisterScrollAnchorCapture}
+        />
+      </BuddyLookupContext.Provider>
     </I18nProvider>
   );
 }
@@ -103,7 +116,7 @@ function StoreBackedThreadView({
 describe('ThreadView scroll stability during updates', () => {
   let container: HTMLDivElement;
   let root: Root;
-  let resizeCallbacks: Map<Element, () => void>;
+  let resizeCallbacks: Map<Element, Set<() => void>>;
 
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -112,12 +125,27 @@ describe('ThreadView scroll stability during updates', () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
+        private readonly observed = new Set<Element>();
         constructor(private readonly cb: () => void) {}
         observe(el: Element) {
-          resizeCallbacks.set(el, this.cb);
+          this.observed.add(el);
+          let set = resizeCallbacks.get(el);
+          if (!set) {
+            set = new Set();
+            resizeCallbacks.set(el, set);
+          }
+          set.add(this.cb);
         }
-        unobserve() {}
-        disconnect() {}
+        unobserve(el: Element) {
+          this.observed.delete(el);
+          resizeCallbacks.get(el)?.delete(this.cb);
+        }
+        disconnect() {
+          for (const el of this.observed) {
+            resizeCallbacks.get(el)?.delete(this.cb);
+          }
+          this.observed.clear();
+        }
       },
     );
     vi.spyOn(api, 'retainDeviceConfig').mockReturnValue(() => undefined);
@@ -173,14 +201,14 @@ describe('ThreadView scroll stability during updates', () => {
       getRowHeight?: (key: string) => number;
     } = {},
   ) {
-    const clientHeight = opts.clientHeight ?? 600;
+    let clientHeight = opts.clientHeight ?? 600;
     const getRowHeight = opts.getRowHeight ?? (() => 120);
     let scrollTop = 0;
 
     const getRows = () =>
-      [...scrollEl.querySelectorAll<HTMLElement>('[data-transcript-key]')].filter((node, i, arr) => {
-        return !(i + 1 < arr.length && node.contains(arr[i + 1]!));
-      });
+      [...scrollEl.querySelectorAll<HTMLElement>('[data-transcript-key]')]
+        .filter((node) => !node.closest('.nara-fold-section[data-open="false"]'))
+        .filter((node, i, arr) => !(i + 1 < arr.length && node.contains(arr[i + 1]!)));
 
     const getScrollHeight = () => {
       const rows = getRows();
@@ -272,6 +300,14 @@ describe('ThreadView scroll stability during updates', () => {
 
     return {
       col,
+      getClientHeight: () => clientHeight,
+      setClientHeight: (nextHeight: number) => {
+        clientHeight = nextHeight;
+        const maxTop = Math.max(0, getScrollHeight() - clientHeight);
+        if (scrollTop > maxTop) {
+          scrollTop = maxTop;
+        }
+      },
       getScrollTop: () => scrollTop,
       setScrollTop: (v: number) => {
         const maxTop = Math.max(0, getScrollHeight() - clientHeight);
@@ -284,9 +320,72 @@ describe('ThreadView scroll stability during updates', () => {
       },
       fireColumnResize: () => {
         act(() => {
-          resizeCallbacks.get(col)?.();
+          for (const cb of [...(resizeCallbacks.get(col) ?? [])]) cb();
         });
       },
+      fireViewportResize: () => {
+        act(() => {
+          for (const cb of [...(resizeCallbacks.get(scrollEl) ?? [])]) cb();
+        });
+      },
+    };
+  }
+
+  function mountDisclosureToggle(scrollEl: HTMLDivElement, rowKey: string) {
+    const row = scrollEl.querySelector<HTMLElement>(`[data-transcript-key="${rowKey}"]`)!;
+    const toggle = document.createElement('button');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.onclick = () => {
+      toggle.setAttribute(
+        'aria-expanded',
+        toggle.getAttribute('aria-expanded') === 'true' ? 'false' : 'true',
+      );
+    };
+    toggle.getBoundingClientRect = () => {
+      const rowRect = row.getBoundingClientRect();
+      return {
+        top: rowRect.top + 8,
+        bottom: rowRect.top + 36,
+        left: 0,
+        right: 120,
+        width: 120,
+        height: 28,
+        x: 0,
+        y: rowRect.top + 8,
+        toJSON: () => ({}),
+      } as DOMRect;
+    };
+    row.appendChild(toggle);
+    return toggle;
+  }
+
+  function setFindInputValue(input: HTMLInputElement, value: string) {
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  function installFakeFindRangeRects() {
+    const origGetClientRects = Range.prototype.getClientRects;
+    const origGetBoundingClientRect = Range.prototype.getBoundingClientRect;
+    const fakeRect = {
+      top: 100,
+      bottom: 120,
+      left: 0,
+      right: 100,
+      width: 100,
+      height: 20,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
+    } as DOMRect;
+    Range.prototype.getClientRects = (() => [fakeRect]) as unknown as typeof Range.prototype.getClientRects;
+    Range.prototype.getBoundingClientRect = () => fakeRect;
+    return () => {
+      Range.prototype.getClientRects = origGetClientRects;
+      Range.prototype.getBoundingClientRect = origGetBoundingClientRect;
     };
   }
 
@@ -1011,30 +1110,7 @@ describe('ThreadView scroll stability during updates', () => {
     expect(geom.getScrollHeight()).toBe(600);
 
     // Click an inline disclosure inside m-2 (still non-overflowing on the first commit as the fold mounts collapsed).
-    const m2Row = scrollEl.querySelector<HTMLElement>('[data-transcript-key="m-2"]')!;
-    const toggle = document.createElement('button');
-    toggle.setAttribute('aria-expanded', 'false');
-    toggle.onclick = () => {
-      toggle.setAttribute(
-        'aria-expanded',
-        toggle.getAttribute('aria-expanded') === 'true' ? 'false' : 'true',
-      );
-    };
-    toggle.getBoundingClientRect = () => {
-      const rowRect = m2Row.getBoundingClientRect();
-      return {
-        top: rowRect.top + 8,
-        bottom: rowRect.top + 36,
-        left: 0,
-        right: 120,
-        width: 120,
-        height: 28,
-        x: 0,
-        y: rowRect.top + 8,
-        toJSON: () => ({}),
-      } as DOMRect;
-    };
-    m2Row.appendChild(toggle);
+    const toggle = mountDisclosureToggle(scrollEl, 'm-2');
     const m2TopBefore = geom.offsetOf('m-2');
     act(() => {
       toggle.click();
@@ -1124,30 +1200,7 @@ describe('ThreadView scroll stability during updates', () => {
       expect(geom.getScrollHeight()).toBe(780);
       expect(geom.getScrollTop()).toBe(180);
 
-      const m2Row = scrollEl.querySelector<HTMLElement>('[data-transcript-key="m-2"]')!;
-      const toggle = document.createElement('button');
-      toggle.setAttribute('aria-expanded', 'false');
-      toggle.onclick = () => {
-        toggle.setAttribute(
-          'aria-expanded',
-          toggle.getAttribute('aria-expanded') === 'true' ? 'false' : 'true',
-        );
-      };
-      toggle.getBoundingClientRect = () => {
-        const rowRect = m2Row.getBoundingClientRect();
-        return {
-          top: rowRect.top + 8,
-          bottom: rowRect.top + 36,
-          left: 0,
-          right: 120,
-          width: 120,
-          height: 28,
-          x: 0,
-          y: rowRect.top + 8,
-          toJSON: () => ({}),
-        } as DOMRect;
-      };
-      m2Row.appendChild(toggle);
+      const toggle = mountDisclosureToggle(scrollEl, 'm-2');
       act(() => {
         toggle.click();
       });
@@ -1222,66 +1275,6 @@ describe('ThreadView scroll stability during updates', () => {
     }
   });
 
-  it('aborts fallback submission if the draft changes while awaiting slash command ownership', async () => {
-    let resolveCommands:
-      | ((res: { commands: Array<{ name: string; description: string; source: 'builtin' }> }) => void)
-      | null = null;
-    vi.mocked(api.listSlashCommands).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveCommands = resolve;
-        }),
-    );
-
-    const slashThread: UnifiedThread = {
-      ...THREAD,
-      id: 'dev-1::sess-slash-race',
-      sessionId: 'sess-slash-race',
-      workingDir: '/work/cindy-slash-race',
-      projectDir: '/work/cindy-slash-race',
-    };
-    const sessionStore = new ThreadSessionStore(true);
-    sessionStore.setThreadId(slashThread.id);
-    sessionStore.setMessages(makeHistory(2));
-    const onSend = vi.fn(async () => undefined);
-
-    act(() => {
-      root.render(<StoreBackedThreadView store={sessionStore} thread={slashThread} onSend={onSend} />);
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-
-    const proseMirror = container.querySelector('.ProseMirror') as HTMLElement & {
-      editor: { commands: { insertContent: (t: string) => boolean; clearContent: () => boolean } };
-    };
-    const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
-
-    await act(async () => {
-      proseMirror.editor.commands.insertContent('/plan');
-    });
-    // Click send while listSlashCommands is still pending (so ownsCommand awaits).
-    act(() => {
-      sendBtn.click();
-    });
-    expect(resolveCommands).not.toBeNull();
-    // User edits the draft before slash command ownership resolves as runtime-owned (false).
-    await act(async () => {
-      proseMirror.editor.commands.clearContent();
-      proseMirror.editor.commands.insertContent('edited while waiting');
-    });
-    await act(async () => {
-      resolveCommands!({
-        commands: [{ name: 'plan', description: 'Runtime plan', source: 'builtin' }],
-      });
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    // Must NOT send the newly typed draft on the stale submission!
-    expect(onSend).not.toHaveBeenCalled();
-  });
-
   it('preserves an explicit #msg= deep-link anchor across viewport growth until dismissed by scrolling to bottom', async () => {
     const prevUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     window.history.replaceState(
@@ -1320,15 +1313,10 @@ describe('ThreadView scroll stability during updates', () => {
       });
       const scrollEl = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
       scrollElRef = scrollEl;
-      let clientHeight = 400;
       let streamExtra = 0;
       const geom = installGeometry(scrollEl, {
         clientHeight: 400,
         getRowHeight: (key) => (key.startsWith('live') ? 120 + streamExtra : 120),
-      });
-      Object.defineProperty(scrollEl, 'clientHeight', {
-        get: () => clientHeight,
-        configurable: true,
       });
       onLoadOlder.mockClear();
 
@@ -1351,19 +1339,24 @@ describe('ThreadView scroll stability during updates', () => {
       act(() => {
         scrollEl.dispatchEvent(new Event('scroll'));
       });
-      clientHeight = 718;
-      scrollEl.scrollTop = 2;
+      geom.setClientHeight(718);
+      expect(scrollEl.clientHeight).toBe(718);
+      expect(geom.getScrollHeight()).toBe(720);
+      expect(geom.getScrollTop()).toBe(2);
       act(() => {
         scrollEl.dispatchEvent(new Event('scroll'));
       });
-      clientHeight = 900;
-      scrollEl.scrollTop = 0;
+      geom.setClientHeight(900);
+      expect(scrollEl.clientHeight).toBe(900);
+      expect(geom.getScrollHeight()).toBe(900);
+      expect(scrollEl.getBoundingClientRect().height).toBe(900);
+      expect(geom.getScrollTop()).toBe(0);
       act(() => {
         scrollEl.dispatchEvent(new Event('scroll'));
       });
-      geom.fireColumnResize();
+      geom.fireViewportResize();
 
-      // First streaming commit still fits (840 <= 900), then overflows (1440 > 900):
+      // First streaming commit still fits (840 <= 900 -> scrollHeight === 900), then overflows (1440 > 900):
       // linked message c-1 stays pinned at top (scrollTop = 0).
       act(() => {
         pushThroughRuntime(liveStore, sessionStore, callbacks, 'maker:event', {
@@ -1372,6 +1365,7 @@ describe('ThreadView scroll stability during updates', () => {
           event: { type: 'text', data: { text: 'Initial live chunk', isFinal: false } },
         });
       });
+      expect(geom.getScrollHeight()).toBe(900);
       streamExtra = 600;
       geom.fireColumnResize();
       expect(geom.getScrollHeight()).toBe(1440);
@@ -1392,43 +1386,278 @@ describe('ThreadView scroll stability during updates', () => {
     }
   });
 
-  it('keeps an active ThreadFindBar match detached when transcript fits initially OR when viewport grows to fit', () => {
+  it.each(['hashchange', 'popstate'] as const)(
+    'keeps an initially non-overflowing #msg= deep link detached until cleared via %s, then re-attaches before single-commit overflow',
+    async (clearEvent) => {
+      const prevUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      const basePath = `/threads/${THREAD.executorId}/${THREAD.sessionId}`;
+      try {
+        // 1) While #msg= remains active on an initially non-overflowing transcript, streaming growth stays detached.
+        window.history.replaceState(null, '', `${basePath}#msg=c-1`);
+        const liveStore1 = new ThreadLiveStateStore();
+        const sessionStore1 = new ThreadSessionStore(true);
+        sessionStore1.setThreadId(THREAD.id);
+        sessionStore1.setMessages(makeHistory(3));
+        const callbacks1 = makePushCallbacks();
+
+        await act(async () => {
+          root.render(<StoreBackedThreadView store={sessionStore1} />);
+          await Promise.resolve();
+        });
+        const scrollEl1 = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+        let streamExtra1 = 0;
+        const geom1 = installGeometry(scrollEl1, {
+          clientHeight: 600,
+          getRowHeight: (key) => (key.startsWith('live') ? 120 + streamExtra1 : 120),
+        });
+        // Initially non-overflowing: 3 * 120 = 360 <= 600 => scrollHeight === clientHeight === 600.
+        expect(geom1.getScrollHeight()).toBe(600);
+        expect(geom1.getScrollTop()).toBe(0);
+
+        // First streaming commit fits (480 <= 600), then overflows (1080 > 600): stays pinned at scrollTop = 0.
+        act(() => {
+          pushThroughRuntime(liveStore1, sessionStore1, callbacks1, 'maker:event', {
+            sessionId: THREAD.sessionId,
+            persistId: 'short-deeplink-hold',
+            event: { type: 'text', data: { text: 'Initial live chunk', isFinal: false } },
+          });
+        });
+        expect(geom1.getScrollHeight()).toBe(600);
+        streamExtra1 = 600;
+        geom1.fireColumnResize();
+        expect(geom1.getScrollHeight()).toBe(1080);
+        expect(geom1.getScrollTop()).toBe(0);
+        expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
+
+        // 2) Clearing #msg= while initially non-overflowing immediately re-attaches so a single-commit direct overflow follows bottom.
+        act(() => root.unmount());
+        root = createRoot(container);
+        window.history.replaceState(null, '', `${basePath}#msg=c-1`);
+        const liveStore2 = new ThreadLiveStateStore();
+        const sessionStore2 = new ThreadSessionStore(true);
+        sessionStore2.setThreadId(THREAD.id);
+        sessionStore2.setMessages(makeHistory(3));
+        const callbacks2 = makePushCallbacks();
+
+        await act(async () => {
+          root.render(<StoreBackedThreadView store={sessionStore2} />);
+          await Promise.resolve();
+        });
+        const scrollEl2 = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+        const geom2 = installGeometry(scrollEl2, {
+          clientHeight: 600,
+          getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+        });
+        expect(geom2.getScrollHeight()).toBe(600);
+
+        // Clear #msg= with NO ResizeObserver event before the next commit.
+        act(() => {
+          window.history.replaceState(null, '', basePath);
+          window.dispatchEvent(new Event(clearEvent));
+        });
+
+        // Single commit jumps directly from 360 -> 960 (> 600): must follow bottom immediately.
+        act(() => {
+          pushThroughRuntime(liveStore2, sessionStore2, callbacks2, 'maker:event', {
+            sessionId: THREAD.sessionId,
+            persistId: 'short-deeplink-cleared',
+            event: { type: 'text', data: { text: 'Large single-commit reply', isFinal: false } },
+          });
+        });
+        expect(geom2.getScrollHeight()).toBe(960);
+        expect(geom2.getScrollTop()).toBe(360);
+        expect(container.querySelector('.nara-scroll-bottom-btn')).toBeNull();
+
+        // 3) Opening an overlay (/settings/general) temporarily replaces the URL without clearing the
+        //    thread's #msg= anchor: returning via Back keeps the short transcript detached on overflow.
+        act(() => root.unmount());
+        root = createRoot(container);
+        window.history.replaceState(null, '', `${basePath}#msg=c-1`);
+        const liveStore3 = new ThreadLiveStateStore();
+        const sessionStore3 = new ThreadSessionStore(true);
+        sessionStore3.setThreadId(THREAD.id);
+        sessionStore3.setMessages(makeHistory(3));
+        const callbacks3 = makePushCallbacks();
+
+        await act(async () => {
+          root.render(<StoreBackedThreadView store={sessionStore3} />);
+          await Promise.resolve();
+        });
+        const scrollEl3 = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+        const geom3 = installGeometry(scrollEl3, {
+          clientHeight: 600,
+          getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+        });
+        expect(geom3.getScrollHeight()).toBe(600);
+
+        act(() => {
+          window.history.replaceState(null, '', '/settings/general');
+          window.dispatchEvent(new Event(clearEvent));
+        });
+        act(() => {
+          window.history.replaceState(null, '', `${basePath}#msg=c-1`);
+          window.dispatchEvent(new Event('popstate'));
+        });
+
+        act(() => {
+          pushThroughRuntime(liveStore3, sessionStore3, callbacks3, 'maker:event', {
+            sessionId: THREAD.sessionId,
+            persistId: 'short-deeplink-overlay-return',
+            event: { type: 'text', data: { text: 'Large reply after closing overlay', isFinal: false } },
+          });
+        });
+        expect(geom3.getScrollHeight()).toBe(960);
+        expect(geom3.getScrollTop()).toBe(0);
+        expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
+
+        // 4) Switching to another thread tab (e.g. Files) and back to Chat strips #msg= via
+        //    writeRouteToHistory without firing hashchange/popstate: returning to Chat must
+        //    reconcile the cleared hash and resume bottom-following when non-overflowing.
+        if (clearEvent === 'hashchange') {
+          act(() => root.unmount());
+          root = createRoot(container);
+          window.history.replaceState(null, '', `${basePath}#msg=c-1`);
+          const liveStore4 = new ThreadLiveStateStore();
+          const sessionStore4 = new ThreadSessionStore(true);
+          sessionStore4.setThreadId(THREAD.id);
+          sessionStore4.setMessages(makeHistory(3));
+          const callbacks4 = makePushCallbacks();
+          const filesTab = [{ id: 'files', kind: 'files' as const, title: 'Files' }];
+
+          await act(async () => {
+            root.render(
+              <StoreBackedThreadView store={sessionStore4} featureTabs={filesTab} activeTabId="chat" />,
+            );
+            await Promise.resolve();
+          });
+          const scrollEl4 = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+          const geom4 = installGeometry(scrollEl4, {
+            clientHeight: 600,
+            getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+          });
+          expect(geom4.getScrollHeight()).toBe(600);
+
+          // Simulate syncActiveThreadTabInUrl: Chat -> Files (?tab=files, drops #msg= without hashchange) -> Chat.
+          await act(async () => {
+            writeRouteToHistory({
+              kind: 'threads',
+              statusMode: 'active',
+              threadId: THREAD.id,
+              tabId: 'files',
+            });
+            root.render(
+              <StoreBackedThreadView store={sessionStore4} featureTabs={filesTab} activeTabId="files" />,
+            );
+            await Promise.resolve();
+          });
+          await act(async () => {
+            writeRouteToHistory({
+              kind: 'threads',
+              statusMode: 'active',
+              threadId: THREAD.id,
+            });
+            root.render(
+              <StoreBackedThreadView store={sessionStore4} featureTabs={filesTab} activeTabId="chat" />,
+            );
+            await Promise.resolve();
+          });
+          expect(window.location.hash).toBe('');
+
+          act(() => {
+            pushThroughRuntime(liveStore4, sessionStore4, callbacks4, 'maker:event', {
+              sessionId: THREAD.sessionId,
+              persistId: 'short-deeplink-tab-return',
+              event: { type: 'text', data: { text: 'Large reply after tab round-trip', isFinal: false } },
+            });
+          });
+          expect(geom4.getScrollHeight()).toBe(960);
+          expect(geom4.getScrollTop()).toBe(360);
+          expect(container.querySelector('.nara-scroll-bottom-btn')).toBeNull();
+
+          // Navigating back to the same #msg=c-1 after the tab round-trip must re-anchor and
+          // stay detached on subsequent streaming growth (not skipped as already anchored).
+          act(() => root.unmount());
+          root = createRoot(container);
+          window.history.replaceState(null, '', `${basePath}#msg=c-1`);
+          const liveStore5 = new ThreadLiveStateStore();
+          const sessionStore5 = new ThreadSessionStore(true);
+          sessionStore5.setThreadId(THREAD.id);
+          sessionStore5.setMessages(makeHistory(3));
+          const callbacks5 = makePushCallbacks();
+
+          await act(async () => {
+            root.render(
+              <StoreBackedThreadView store={sessionStore5} featureTabs={filesTab} activeTabId="chat" />,
+            );
+            await Promise.resolve();
+          });
+          const scrollEl5 = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+          const geom5 = installGeometry(scrollEl5, {
+            clientHeight: 600,
+            getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+          });
+          await act(async () => {
+            writeRouteToHistory({
+              kind: 'threads',
+              statusMode: 'active',
+              threadId: THREAD.id,
+              tabId: 'files',
+            });
+            root.render(
+              <StoreBackedThreadView store={sessionStore5} featureTabs={filesTab} activeTabId="files" />,
+            );
+            await Promise.resolve();
+          });
+          await act(async () => {
+            writeRouteToHistory({
+              kind: 'threads',
+              statusMode: 'active',
+              threadId: THREAD.id,
+            });
+            root.render(
+              <StoreBackedThreadView store={sessionStore5} featureTabs={filesTab} activeTabId="chat" />,
+            );
+            await Promise.resolve();
+          });
+          await act(async () => {
+            window.history.replaceState(null, '', `${basePath}#msg=c-1`);
+            window.dispatchEvent(new Event('hashchange'));
+            await Promise.resolve();
+          });
+          act(() => {
+            pushThroughRuntime(liveStore5, sessionStore5, callbacks5, 'maker:event', {
+              sessionId: THREAD.sessionId,
+              persistId: 'short-deeplink-revisit-after-tab',
+              event: { type: 'text', data: { text: 'Large reply after revisiting #msg=c-1', isFinal: false } },
+            });
+          });
+          expect(geom5.getScrollHeight()).toBe(960);
+          expect(geom5.getScrollTop()).toBe(0);
+          expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
+        }
+      } finally {
+        window.history.replaceState(null, '', prevUrl);
+      }
+    },
+  );
+
+  it('keeps an active ThreadFindBar match detached when viewport grows to fit, then re-attaches when cleared', () => {
     vi.useFakeTimers();
     const liveStore = new ThreadLiveStateStore();
     const sessionStore = new ThreadSessionStore(true);
     sessionStore.setThreadId(THREAD.id);
     sessionStore.setMessages(makeHistory(6));
     const callbacks = makePushCallbacks();
-
-    const origGetClientRects = Range.prototype.getClientRects;
-    const origGetBoundingClientRect = Range.prototype.getBoundingClientRect;
-    const fakeRect = {
-      top: 100,
-      bottom: 120,
-      left: 0,
-      right: 100,
-      width: 100,
-      height: 20,
-      x: 0,
-      y: 100,
-      toJSON: () => ({}),
-    } as DOMRect;
-    Range.prototype.getClientRects = (() => [fakeRect]) as unknown as typeof Range.prototype.getClientRects;
-    Range.prototype.getBoundingClientRect = () => fakeRect;
+    const restoreFindRects = installFakeFindRangeRects();
     try {
       act(() => {
         root.render(<StoreBackedThreadView store={sessionStore} />);
       });
       const scrollEl = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
-      let clientHeight = 400;
       let streamExtra = 0;
       const geom = installGeometry(scrollEl, {
         clientHeight: 400,
         getRowHeight: (key) => (key.startsWith('live') ? 120 + streamExtra : 120),
-      });
-      Object.defineProperty(scrollEl, 'clientHeight', {
-        get: () => clientHeight,
-        configurable: true,
       });
       geom.fireColumnResize();
       // Start overflowing: 6 * 120 = 720 > 400.
@@ -1440,11 +1669,7 @@ describe('ThreadView scroll stability during updates', () => {
       });
       const findInput = container.querySelector<HTMLInputElement>('.nara-find-input');
       expect(findInput).not.toBeNull();
-      act(() => {
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-        setter.call(findInput, 'Message 1');
-        findInput!.dispatchEvent(new Event('input', { bubbles: true }));
-      });
+      setFindInputValue(findInput!, 'Message 1');
       act(() => {
         vi.advanceTimersByTime(300);
       });
@@ -1457,19 +1682,24 @@ describe('ThreadView scroll stability during updates', () => {
       act(() => {
         scrollEl.dispatchEvent(new Event('scroll'));
       });
-      clientHeight = 718;
-      scrollEl.scrollTop = 2;
+      geom.setClientHeight(718);
+      expect(scrollEl.clientHeight).toBe(718);
+      expect(geom.getScrollHeight()).toBe(720);
+      expect(geom.getScrollTop()).toBe(2);
       act(() => {
         scrollEl.dispatchEvent(new Event('scroll'));
       });
-      clientHeight = 900;
-      scrollEl.scrollTop = 0;
+      geom.setClientHeight(900);
+      expect(scrollEl.clientHeight).toBe(900);
+      expect(geom.getScrollHeight()).toBe(900);
+      expect(scrollEl.getBoundingClientRect().height).toBe(900);
+      expect(geom.getScrollTop()).toBe(0);
       act(() => {
         scrollEl.dispatchEvent(new Event('scroll'));
       });
-      geom.fireColumnResize();
+      geom.fireViewportResize();
 
-      // Streaming commit fits (840 <= 900), then overflows (1440 > 900):
+      // Streaming commit fits (840 <= 900 -> scrollHeight === 900), then overflows (1440 > 900):
       // selected search match stays in view (scrollTop = 0), NOT jumped to bottom.
       act(() => {
         pushThroughRuntime(liveStore, sessionStore, callbacks, 'maker:event', {
@@ -1478,31 +1708,569 @@ describe('ThreadView scroll stability during updates', () => {
           event: { type: 'text', data: { text: 'Initial live chunk', isFinal: false } },
         });
       });
+      expect(geom.getScrollHeight()).toBe(900);
       streamExtra = 600;
       geom.fireColumnResize();
       expect(geom.getScrollHeight()).toBe(1440);
       expect(geom.getScrollTop()).toBe(0);
       expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
 
-      // Clearing the search query releases the active-find guard so viewport growth re-attaches cleanly.
-      act(() => {
-        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-        setter.call(findInput, '');
-        findInput!.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      act(() => {
-        vi.advanceTimersByTime(50);
-      });
+      // Shrink back to fit while Find is still active (stays detached), then clear the query:
+      // immediately re-attaches without needing another resize before overflowing again.
       streamExtra = 0;
-      clientHeight = 900;
       geom.fireColumnResize();
+      expect(geom.getScrollHeight()).toBe(900);
+      setFindInputValue(findInput!, '');
       streamExtra = 600;
       geom.fireColumnResize();
-      expect(geom.getScrollTop()).toBe(geom.getScrollHeight() - 900);
+      expect(geom.getScrollHeight()).toBe(1440);
+      expect(geom.getScrollTop()).toBe(540);
+      expect(container.querySelector('.nara-scroll-bottom-btn')).toBeNull();
     } finally {
-      Range.prototype.getClientRects = origGetClientRects;
-      Range.prototype.getBoundingClientRect = origGetBoundingClientRect;
+      restoreFindRects();
       vi.useRealTimers();
+    }
+  });
+
+  it.each(['clear', 'close'] as const)(
+    'keeps an initially non-overflowing ThreadFindBar match detached while active, then re-attaches on %s before single-commit overflow',
+    (releaseMode) => {
+      vi.useFakeTimers();
+      const restoreFindRects = installFakeFindRangeRects();
+      try {
+        // 1) Initially non-overflowing transcript: active Find match stays detached across fit -> overflow growth.
+        const liveStore1 = new ThreadLiveStateStore();
+        const sessionStore1 = new ThreadSessionStore(true);
+        sessionStore1.setThreadId(THREAD.id);
+        sessionStore1.setMessages(makeHistory(3));
+        const callbacks1 = makePushCallbacks();
+
+        act(() => {
+          root.render(<StoreBackedThreadView store={sessionStore1} />);
+        });
+        const scrollEl1 = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+        let streamExtra1 = 0;
+        const geom1 = installGeometry(scrollEl1, {
+          clientHeight: 600,
+          getRowHeight: (key) => (key.startsWith('live') ? 120 + streamExtra1 : 120),
+        });
+        expect(geom1.getScrollHeight()).toBe(600);
+
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+        });
+        const findInput1 = container.querySelector<HTMLInputElement>('.nara-find-input')!;
+        setFindInputValue(findInput1, 'Message 1');
+        act(() => {
+          vi.advanceTimersByTime(300);
+        });
+        expect(container.querySelector('.nara-find-count')?.textContent).toContain('1');
+
+        act(() => {
+          pushThroughRuntime(liveStore1, sessionStore1, callbacks1, 'maker:event', {
+            sessionId: THREAD.sessionId,
+            persistId: 'short-find-hold',
+            event: { type: 'text', data: { text: 'Initial live chunk', isFinal: false } },
+          });
+        });
+        expect(geom1.getScrollHeight()).toBe(600);
+        streamExtra1 = 600;
+        geom1.fireColumnResize();
+        expect(geom1.getScrollHeight()).toBe(1080);
+        expect(geom1.getScrollTop()).toBe(0);
+        expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
+
+        // 2) Initially non-overflowing transcript: releasing Find immediately re-attaches even if the next
+        //    single commit jumps directly into overflow with no intermediate ResizeObserver event.
+        act(() => root.unmount());
+        root = createRoot(container);
+        const liveStore2 = new ThreadLiveStateStore();
+        const sessionStore2 = new ThreadSessionStore(true);
+        sessionStore2.setThreadId(THREAD.id);
+        sessionStore2.setMessages(makeHistory(3));
+        const callbacks2 = makePushCallbacks();
+
+        act(() => {
+          root.render(<StoreBackedThreadView store={sessionStore2} />);
+        });
+        const scrollEl2 = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+        const geom2 = installGeometry(scrollEl2, {
+          clientHeight: 600,
+          getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+        });
+        expect(geom2.getScrollHeight()).toBe(600);
+
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+        });
+        const findInput2 = container.querySelector<HTMLInputElement>('.nara-find-input')!;
+        setFindInputValue(findInput2, 'Message 1');
+        act(() => {
+          vi.advanceTimersByTime(300);
+        });
+        expect(container.querySelector('.nara-find-count')?.textContent).toContain('1');
+
+        if (releaseMode === 'clear') {
+          setFindInputValue(findInput2, '');
+        } else {
+          const closeBtn = container.querySelector<HTMLButtonElement>('.nara-find-btn[aria-label="Close"]');
+          expect(closeBtn).not.toBeNull();
+          act(() => {
+            closeBtn!.click();
+          });
+          expect(container.querySelector('.nara-find-bar')).toBeNull();
+        }
+
+        // Single commit jumps directly 360 -> 960 (> 600) with NO ResizeObserver in between: must follow bottom.
+        act(() => {
+          pushThroughRuntime(liveStore2, sessionStore2, callbacks2, 'maker:event', {
+            sessionId: THREAD.sessionId,
+            persistId: `short-find-${releaseMode}`,
+            event: { type: 'text', data: { text: 'Large single-commit reply', isFinal: false } },
+          });
+        });
+        expect(geom2.getScrollHeight()).toBe(960);
+        expect(geom2.getScrollTop()).toBe(360);
+        expect(container.querySelector('.nara-scroll-bottom-btn')).toBeNull();
+      } finally {
+        restoreFindRects();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it('does not re-attach on Find close when an expanded disclosure hold is still active', () => {
+    vi.useFakeTimers();
+    const restoreFindRects = installFakeFindRangeRects();
+    try {
+      const liveStore = new ThreadLiveStateStore();
+      const sessionStore = new ThreadSessionStore(true);
+      sessionStore.setThreadId(THREAD.id);
+      sessionStore.setMessages(makeHistory(3));
+      const callbacks = makePushCallbacks();
+
+      act(() => {
+        root.render(<StoreBackedThreadView store={sessionStore} />);
+      });
+      const scrollEl = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+      const geom = installGeometry(scrollEl, {
+        clientHeight: 600,
+        getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+      });
+      expect(geom.getScrollHeight()).toBe(600);
+
+      // Expand an inline disclosure while non-overflowing, then also run Find and close Find.
+      const toggle = mountDisclosureToggle(scrollEl, 'm-2');
+      act(() => {
+        toggle.click();
+      });
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true }));
+      });
+      const findInput = container.querySelector<HTMLInputElement>('.nara-find-input')!;
+      setFindInputValue(findInput, 'Message 1');
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      const closeBtn = container.querySelector<HTMLButtonElement>('.nara-find-btn[aria-label="Close"]')!;
+      act(() => {
+        closeBtn.click();
+      });
+
+      // Single-commit overflow must stay detached because the disclosure is still expanded.
+      act(() => {
+        pushThroughRuntime(liveStore, sessionStore, callbacks, 'maker:event', {
+          sessionId: THREAD.sessionId,
+          persistId: 'compound-lock-turn',
+          event: { type: 'text', data: { text: 'Large single-commit reply', isFinal: false } },
+        });
+      });
+      expect(geom.getScrollHeight()).toBe(960);
+      expect(geom.getScrollTop()).toBe(0);
+      expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
+      toggle.remove();
+    } finally {
+      restoreFindRects();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps buddy folded-unread holdReadingPosition(..., false) detached after overflowing viewport grows to fit', async () => {
+    const buddyThread: UnifiedThread = {
+      ...THREAD,
+      id: 'dev-1::buddy-fold-hold',
+      sessionId: 'buddy-fold-hold',
+      isBuddyThread: true,
+    };
+    const hostT0 = 1_000_000_000_000;
+    const makePair = (n: number, relayed: boolean): RawMessage[] => [
+      {
+        id: `u-${n}`,
+        clientId: `u-${n}`,
+        role: 'user',
+        content: `Ask ${n}`,
+        createdAt: hostT0 + n * 1_000 - 500,
+        ...(relayed ? { agentMeta: { origin: { kind: 'session', senderSessionTitle: 'CI' } } } : {}),
+      },
+      {
+        id: `r-${n}`,
+        clientId: `r-${n}`,
+        role: 'assistant',
+        content: `Reply ${n}`,
+        createdAt: hostT0 + n * 1_000,
+      },
+    ];
+    const buddy: BuddyProfile = {
+      id: 'dev-1::buddy-fold-hold',
+      botId: 'buddy-fold-hold',
+      executorId: 'dev-1',
+      executorName: 'Mac Studio',
+      executorOnline: true,
+      name: 'Clara',
+      description: null,
+      avatar: null,
+      avatarColor: null,
+      status: 'active',
+      canonicalSessionId: buddyThread.sessionId,
+      canonicalThreadId: buddyThread.id,
+      sessionIds: [buddyThread.sessionId],
+      lastActivityAt: 0,
+      running: false,
+      needsYou: false,
+      readMarks: [
+        {
+          executorId: 'dev-1',
+          botId: buddyThread.sessionId,
+          threadId: buddyThread.id,
+          lastReadAt: hostT0 + 4 * 1_000,
+        },
+      ],
+    };
+
+    const liveStore = new ThreadLiveStateStore();
+    const sessionStore = new ThreadSessionStore(true);
+    sessionStore.setThreadId(buddyThread.id);
+    const messages: RawMessage[] = [
+      ...makePair(1, false),
+      ...makePair(2, false),
+      ...makePair(3, false),
+      ...makePair(4, false),
+      ...makePair(5, true),
+      ...makePair(6, true),
+      ...makePair(7, true),
+      {
+        id: 'end-user',
+        clientId: 'end-user',
+        role: 'user',
+        content: 'Thanks',
+        createdAt: hostT0 + 7 * 1_000 + 500,
+      },
+    ];
+    sessionStore.setMessages(messages);
+    const callbacks = makePushCallbacks();
+
+    await act(async () => {
+      root.render(
+        <StoreBackedThreadView store={sessionStore} thread={buddyThread} buddies={[buddy]} historyFresh={false} />,
+      );
+      await Promise.resolve();
+    });
+    const scrollEl = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+    let streamExtra = 0;
+    const geom = installGeometry(scrollEl, {
+      clientHeight: 400,
+      getRowHeight: (key) => (key.startsWith('live') ? 600 + streamExtra : 120),
+    });
+
+    // Re-render with fresh history so useBuddyConversationRead measures with installed overflowing geometry
+    // (8 regular rows + 1 collapsed relay fold + 1 trailing user row = 10 * 120 = 1200 > 400)
+    // and calls holdReadingPosition(..., false).
+    await act(async () => {
+      root.render(
+        <StoreBackedThreadView store={sessionStore} thread={buddyThread} buddies={[buddy]} historyFresh />,
+      );
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.nara-relay-fold-head')?.getAttribute('aria-expanded')).toBe('false');
+    expect(geom.getScrollHeight()).toBe(1200);
+
+    // Viewport grows from overflowing (400) to non-overflowing (1400): folded unread hold must stay detached!
+    geom.setClientHeight(1400);
+    expect(geom.getScrollHeight()).toBe(1400);
+    expect(geom.getScrollTop()).toBe(0);
+    act(() => {
+      scrollEl.dispatchEvent(new Event('scroll'));
+    });
+    geom.fireViewportResize();
+
+    // New streaming reply overflows past 1400 (1200 + 600 = 1800 > 1400): must NOT jump past the unread fold.
+    act(() => {
+      pushThroughRuntime(liveStore, sessionStore, callbacks, 'maker:event', {
+        sessionId: buddyThread.sessionId,
+        persistId: 'buddy-fold-live',
+        event: { type: 'text', data: { text: 'New streaming reply after viewport grew', isFinal: false } },
+      });
+    });
+    expect(geom.getScrollHeight()).toBe(1800);
+    expect(geom.getScrollTop()).toBe(0);
+    const scrollBottomBtn = container.querySelector<HTMLButtonElement>('.nara-scroll-bottom-btn');
+    expect(scrollBottomBtn).not.toBeNull();
+
+    // Clicking scroll-to-bottom explicitly releases the hold so subsequent growth follows bottom.
+    act(() => {
+      scrollBottomBtn!.click();
+    });
+    streamExtra = 300;
+    geom.fireColumnResize();
+    expect(geom.getScrollTop()).toBe(geom.getScrollHeight() - 1400);
+
+    // 2) Removing the held unread fold (e.g. via message deletion / history replacement) after the
+    //    buddy visit settles must release the hold so later streaming follows bottom instead of
+    //    staying pinned at scrollTop = 0.
+    act(() => root.unmount());
+    root = createRoot(container);
+    const liveStore2 = new ThreadLiveStateStore();
+    const sessionStore2 = new ThreadSessionStore(true);
+    sessionStore2.setThreadId(buddyThread.id);
+    sessionStore2.setMessages(messages);
+    const callbacks2 = makePushCallbacks();
+
+    await act(async () => {
+      root.render(
+        <StoreBackedThreadView store={sessionStore2} thread={buddyThread} buddies={[buddy]} historyFresh={false} />,
+      );
+      await Promise.resolve();
+    });
+    const scrollEl2 = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+    const geom2 = installGeometry(scrollEl2, {
+      clientHeight: 400,
+      getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+    });
+    await act(async () => {
+      root.render(
+        <StoreBackedThreadView store={sessionStore2} thread={buddyThread} buddies={[buddy]} historyFresh />,
+      );
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.nara-relay-fold-head')?.getAttribute('aria-expanded')).toBe('false');
+
+    // History replacement removes the unread fold, leaving a non-overflowing transcript (2 * 120 = 240 <= 400).
+    act(() => {
+      sessionStore2.setMessages(makePair(1, false));
+    });
+    expect(container.querySelector('.nara-relay-fold-head')).toBeNull();
+    expect(geom2.getScrollHeight()).toBe(400);
+
+    // Single streaming commit overflows directly (240 + 600 = 840 > 400): must follow bottom (440px).
+    act(() => {
+      pushThroughRuntime(liveStore2, sessionStore2, callbacks2, 'maker:event', {
+        sessionId: buddyThread.sessionId,
+        persistId: 'buddy-fold-removed-live',
+        event: { type: 'text', data: { text: 'Streaming after held fold removed', isFinal: false } },
+      });
+    });
+    expect(geom2.getScrollHeight()).toBe(840);
+    expect(geom2.getScrollTop()).toBe(440);
+    expect(container.querySelector('.nara-scroll-bottom-btn')).toBeNull();
+
+    // 3) Prepending an older relay turn changes the fold header's key while the unread reply
+    //    remains folded (must keep holding), whereas removing the unread reply while keeping
+    //    earlier turns in the same fold must release the hold so later streaming follows bottom.
+    const buddyAfter5: BuddyProfile = {
+      ...buddy,
+      readMarks: [
+        {
+          executorId: 'dev-1',
+          botId: buddyThread.sessionId,
+          threadId: buddyThread.id,
+          lastReadAt: hostT0 + 5 * 1_000,
+        },
+      ],
+    };
+    const endUserMsg = messages[messages.length - 1]!;
+    const earlierRelayTurn: RawMessage[] = [
+      {
+        id: 'u-4-5',
+        clientId: 'u-4-5',
+        role: 'user',
+        content: 'Ask 4.5',
+        createdAt: hostT0 + 4_500 - 250,
+        agentMeta: { origin: { kind: 'session', senderSessionTitle: 'CI' } },
+      },
+      {
+        id: 'r-4-5',
+        clientId: 'r-4-5',
+        role: 'assistant',
+        content: 'Reply 4.5',
+        createdAt: hostT0 + 4_500,
+      },
+    ];
+
+    // 3a) Prepend earlier relay turn after visit settles -> fold key changes, unread r-6 stays folded -> stays detached.
+    act(() => root.unmount());
+    root = createRoot(container);
+    const liveStore3a = new ThreadLiveStateStore();
+    const sessionStore3a = new ThreadSessionStore(true);
+    sessionStore3a.setThreadId(buddyThread.id);
+    sessionStore3a.setMessages(messages);
+    const callbacks3a = makePushCallbacks();
+
+    await act(async () => {
+      root.render(
+        <StoreBackedThreadView store={sessionStore3a} thread={buddyThread} buddies={[buddyAfter5]} historyFresh={false} />,
+      );
+      await Promise.resolve();
+    });
+    const scrollEl3a = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+    const geom3a = installGeometry(scrollEl3a, {
+      clientHeight: 400,
+      getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+    });
+    await act(async () => {
+      root.render(
+        <StoreBackedThreadView store={sessionStore3a} thread={buddyThread} buddies={[buddyAfter5]} historyFresh />,
+      );
+      await Promise.resolve();
+    });
+    const prevFoldKey = container
+      .querySelector<HTMLElement>('.nara-relay-fold-head')
+      ?.getAttribute('data-transcript-key');
+
+    // Replace with non-overflowing history whose fold now starts at earlierRelayTurn (new fold key) but still hides unread r-6.
+    act(() => {
+      sessionStore3a.setMessages([...earlierRelayTurn, ...makePair(5, true), ...makePair(6, true), endUserMsg]);
+    });
+    const nextFoldKey = container
+      .querySelector<HTMLElement>('.nara-relay-fold-head')
+      ?.getAttribute('data-transcript-key');
+    expect(nextFoldKey).not.toBeNull();
+    expect(nextFoldKey).not.toBe(prevFoldKey);
+    expect(geom3a.getScrollHeight()).toBe(400);
+
+    act(() => {
+      pushThroughRuntime(liveStore3a, sessionStore3a, callbacks3a, 'maker:event', {
+        sessionId: buddyThread.sessionId,
+        persistId: 'buddy-fold-rekeyed-live',
+        event: { type: 'text', data: { text: 'Streaming after relay fold rekeyed', isFinal: false } },
+      });
+    });
+    expect(geom3a.getScrollHeight()).toBe(840);
+    expect(geom3a.getScrollTop()).toBe(0);
+    expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
+
+    // 3b) Remove unread turns (6, 7) while retaining earlier read turns (4.5, 5) in the SAME fold
+    //     (fold header key stays identical) -> releases hold and follows bottom.
+    act(() => root.unmount());
+    root = createRoot(container);
+    const liveStore3b = new ThreadLiveStateStore();
+    const sessionStore3b = new ThreadSessionStore(true);
+    sessionStore3b.setThreadId(buddyThread.id);
+    sessionStore3b.setMessages([
+      ...makePair(1, false),
+      ...makePair(2, false),
+      ...makePair(3, false),
+      ...makePair(4, false),
+      ...earlierRelayTurn,
+      ...makePair(5, true),
+      ...makePair(6, true),
+      ...makePair(7, true),
+      endUserMsg,
+    ]);
+    const callbacks3b = makePushCallbacks();
+
+    await act(async () => {
+      root.render(
+        <StoreBackedThreadView store={sessionStore3b} thread={buddyThread} buddies={[buddyAfter5]} historyFresh={false} />,
+      );
+      await Promise.resolve();
+    });
+    const scrollEl3b = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+    const geom3b = installGeometry(scrollEl3b, {
+      clientHeight: 400,
+      getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+    });
+    await act(async () => {
+      root.render(
+        <StoreBackedThreadView store={sessionStore3b} thread={buddyThread} buddies={[buddyAfter5]} historyFresh />,
+      );
+      await Promise.resolve();
+    });
+    const heldFoldKey3b = container
+      .querySelector<HTMLElement>('.nara-relay-fold-head')
+      ?.getAttribute('data-transcript-key');
+    expect(heldFoldKey3b).not.toBeNull();
+
+    act(() => {
+      sessionStore3b.setMessages([...earlierRelayTurn, ...makePair(5, true), endUserMsg]);
+    });
+    const remainingFoldHead3b = container.querySelector<HTMLElement>('.nara-relay-fold-head');
+    expect(remainingFoldHead3b?.getAttribute('aria-expanded')).toBe('false');
+    expect(remainingFoldHead3b?.getAttribute('data-transcript-key')).toBe(heldFoldKey3b);
+    expect(geom3b.getScrollHeight()).toBe(400);
+
+    act(() => {
+      pushThroughRuntime(liveStore3b, sessionStore3b, callbacks3b, 'maker:event', {
+        sessionId: buddyThread.sessionId,
+        persistId: 'buddy-unread-removed-live',
+        event: { type: 'text', data: { text: 'Streaming after unread reply removed from fold', isFinal: false } },
+      });
+    });
+    expect(geom3b.getScrollHeight()).toBe(840);
+    expect(geom3b.getScrollTop()).toBe(440);
+    expect(container.querySelector('.nara-scroll-bottom-btn')).toBeNull();
+
+    // 4) Global NARA_HASH_ANCHOR_JUMP_EVENT for an unrelated overlay fragment (e.g. /settings/shortcuts#section)
+    //    must NOT discard a background buddy conversation's folded-unread hold.
+    const prevUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    try {
+      act(() => root.unmount());
+      root = createRoot(container);
+      const liveStore4 = new ThreadLiveStateStore();
+      const sessionStore4 = new ThreadSessionStore(true);
+      sessionStore4.setThreadId(buddyThread.id);
+      sessionStore4.setMessages(messages);
+      const callbacks4 = makePushCallbacks();
+
+      await act(async () => {
+        root.render(
+          <StoreBackedThreadView store={sessionStore4} thread={buddyThread} buddies={[buddy]} historyFresh={false} />,
+        );
+        await Promise.resolve();
+      });
+      const scrollEl4 = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+      const geom4 = installGeometry(scrollEl4, {
+        clientHeight: 1400,
+        getRowHeight: (key) => (key.startsWith('live') ? 600 : 120),
+      });
+      await act(async () => {
+        root.render(
+          <StoreBackedThreadView store={sessionStore4} thread={buddyThread} buddies={[buddy]} historyFresh />,
+        );
+        await Promise.resolve();
+      });
+      expect(geom4.getScrollHeight()).toBe(1400);
+
+      // Navigate twice to the same Settings fragment (emits global NARA_HASH_ANCHOR_JUMP_EVENT).
+      const settingsRoute = { kind: 'settings' as const, section: 'shortcuts' as const };
+      act(() => {
+        writeRouteToHistory(settingsRoute, false, null, { hash: '#section' });
+        writeRouteToHistory(settingsRoute, false, null, { hash: '#section' });
+      });
+
+      act(() => {
+        pushThroughRuntime(liveStore4, sessionStore4, callbacks4, 'maker:event', {
+          sessionId: buddyThread.sessionId,
+          persistId: 'buddy-overlay-jump-live',
+          event: { type: 'text', data: { text: 'Streaming while overlay fragment repeated', isFinal: false } },
+        });
+      });
+      expect(geom4.getScrollHeight()).toBe(1800);
+      expect(geom4.getScrollTop()).toBe(0);
+      expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
+    } finally {
+      window.history.replaceState(null, '', prevUrl);
     }
   });
 

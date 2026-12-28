@@ -180,6 +180,7 @@ export function ThreadNavLayer({
   shortcutBindings,
   onLoadOlder,
   onNavigateHash,
+  onFindActiveChange,
 }: {
   threadId: string;
   items: readonly TranscriptItem[];
@@ -193,6 +194,7 @@ export function ThreadNavLayer({
   shortcutBindings?: ShortcutBindings;
   onLoadOlder: () => void;
   onNavigateHash: (hash: string) => void;
+  onFindActiveChange?: (active: boolean) => void;
 }) {
   const { t } = useI18n();
   const layerRef = useRef<HTMLDivElement | null>(null);
@@ -325,6 +327,7 @@ export function ThreadNavLayer({
           focusSeq={findSeq}
           onLoadOlder={onLoadOlder}
           onClose={closeFind}
+          onFindActiveChange={onFindActiveChange}
         />
       )}
       {(open || (available && mode === 'rail')) && (

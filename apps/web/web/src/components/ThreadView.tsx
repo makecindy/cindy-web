@@ -2025,6 +2025,7 @@ export function ThreadView({
         shortcutBindings={shortcutBindings}
         onLoadOlder={handleNavLoadOlder}
         onNavigateHash={deepLink.handleThreadHashNavigate}
+        onFindActiveChange={scroll.setFindActive}
       />
     ),
     [
@@ -2034,6 +2035,7 @@ export function ThreadView({
       messages,
       scroll.scrollRef,
       scroll.nearBottomRef,
+      scroll.setFindActive,
       chatSurfaceVisible,
       hasMoreOlder,
       loadingOlder,
