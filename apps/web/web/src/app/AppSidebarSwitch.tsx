@@ -6,6 +6,7 @@ import { api } from '../api';
 import { AccountAvatarButton, type ServerConnectionState } from '../components/AccountAvatarButton';
 import type { BotGroupRemoteChatData } from '@cindy/maker-shared/botGroupChat';
 import { BuddyStrip, useBuddyTasks } from '../components/BuddyStrip';
+import { toBuddyTaskRowThread } from '../net/buddyTasks';
 import { isBuddyMainThread, pickPrimaryThreadForBuddy } from '../net/buddies';
 import { resolveBuddyFromRoute, resolveBuddyRouteThreadId } from '../router';
 import type { BotGroupLocalReadState, UnifiedBotGroup } from '../net/botGroups';
@@ -473,12 +474,7 @@ export function AppSidebarSwitch({
   };
   const scopedTasks = scoped ? tasks.get(scoped.id) : undefined;
   const taskThreads = useMemo(
-    () =>
-      scopedTasks?.map((item) => ({
-        ...item.thread,
-        running: item.isRunning,
-        needsYou: item.status === 'awaiting' || item.status === 'error' || item.unreadDone,
-      })) ?? [],
+    () => scopedTasks?.map(toBuddyTaskRowThread) ?? [],
     [scopedTasks],
   );
 

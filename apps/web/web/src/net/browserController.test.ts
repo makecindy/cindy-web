@@ -930,6 +930,53 @@ describe('BrowserNaraController device naming & rename', () => {
     expect(invokeSpy).toHaveBeenCalledTimes(1);
   });
 
+  // Coverage gap: opening a task re-sent `sessions`, and the runner answers each one by replaying
+  // the activity of every task.
+  it('re-sends only the listed topics while the rest are confirmed on a healthy link', async () => {
+    const { controller } = makeControllerHarness();
+    const invokeSpy = vi.spyOn(controller, 'invoke').mockResolvedValue(undefined);
+    const internal = controller.state as unknown as {
+      client: { needsLinkRecovery: () => boolean };
+      linkedDevices: Map<string, { accepted: unknown; topics: Set<string> }>;
+    };
+    let needsRecovery = false;
+    internal.client = { needsLinkRecovery: () => needsRecovery };
+    internal.linkedDevices.set('siena-dev', { accepted: {}, topics: new Set() });
+    const open = (id: string) =>
+      controller.subscribe('siena-dev', ['sessions', `session:${id}`], { force: [`session:${id}`] });
+    const lastTopics = () => (invokeSpy.mock.lastCall?.[2]?.[0] as { topics: string[] }).topics;
+
+    // First connection, with another `sessions` request not yet confirmed.
+    let confirmFirst!: () => void;
+    invokeSpy.mockImplementationOnce(
+      () => new Promise((resolve) => { confirmFirst = () => resolve(undefined); }),
+    );
+    const first = controller.subscribe('siena-dev', ['sessions']);
+    await open('a');
+    expect(lastTopics()).toEqual(['sessions', 'session:a']);
+    confirmFirst();
+    await first;
+
+    await open('b');
+    expect(lastTopics()).toEqual(['session:b']);
+    await open('b');
+    expect(lastTopics()).toEqual(['session:b']);
+    expect(invokeSpy).toHaveBeenCalledTimes(4);
+
+    needsRecovery = true;
+    await open('c');
+    expect(lastTopics()).toEqual(['sessions', 'session:c']);
+    needsRecovery = false;
+
+    // A reopened link starts with no confirmed topics.
+    internal.linkedDevices.set('siena-dev', { accepted: {}, topics: new Set() });
+    await open('d');
+    expect(lastTopics()).toEqual(['sessions', 'session:d']);
+
+    await controller.subscribe('siena-dev', ['sessions', 'session:d'], { force: true });
+    expect(lastTopics()).toEqual(['sessions', 'session:d']);
+  });
+
   // Basis: Agent-Net peers must never silently downgrade remote image previews to plaintext legacy OSS.
   // Coverage gap: prior tests did not exercise BrowserNaraController.fetchRemoteMedia encryption guard.
   // Minimal failing input: Agent-Net peer returns a legacy ossKey without inlineBase64.

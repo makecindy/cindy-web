@@ -129,6 +129,14 @@ export interface StopControllerOptions {
   preserveAgentNetRevokedIssue?: DeviceLinkConnectionIssue | null;
 }
 
+export interface SubscribeOptions {
+  /**
+   * `true` re-sends every topic. A list re-sends those topics and skips any other one the runner
+   * already confirmed on a healthy link: each `'sessions'` request makes it replay all activity.
+   */
+  force?: boolean | readonly Topic[];
+}
+
 export interface ControllerInvokeOptions {
   timeoutMs?: number;
   maxTimeoutMs?: number;
@@ -380,7 +388,7 @@ export interface ControllerCoordinators {
     args?: unknown[],
     opts?: ControllerInvokeOptions,
   ): Promise<T>;
-  subscribe(deviceId: string, topics: Topic[], opts?: { force?: boolean }): Promise<void>;
+  subscribe(deviceId: string, topics: Topic[], opts?: SubscribeOptions): Promise<void>;
   closeDevice(deviceId: string): Promise<void>;
 }
 

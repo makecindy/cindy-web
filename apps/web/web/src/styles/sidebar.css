@@ -974,6 +974,10 @@ a.nara-thread-row {
   background: var(--nara-blue);
 }
 
+.nara-thread-avatar-dot.unread {
+  background: color-mix(in srgb, var(--nara-blue) 60%, var(--nara-shell));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nara-thread-avatar-dot.running::after {
     animation: none;
@@ -983,7 +987,8 @@ a.nara-thread-row {
 
 @media (forced-colors: active) {
   .nara-thread-avatar-dot.running,
-  .nara-thread-avatar-dot.needs-you {
+  .nara-thread-avatar-dot.needs-you,
+  .nara-thread-avatar-dot.unread {
     forced-color-adjust: none;
     background: CanvasText;
     box-shadow: 0 0 0 1.5px Canvas;

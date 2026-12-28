@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
 import { DEFAULT_THREAD_FILTERS } from '../threadFilters';
 import type { BuddyProfile, UnifiedThread } from '../types';
+import { toBuddyTaskRowThread } from '../net/buddyTasks';
 import { BuddyStrip } from './BuddyStrip';
 import type { MobileDrawerChromeProps } from './MobileDrawerChrome';
 import { setThreadPreviewsShown } from '../threadListDensity';
@@ -2050,6 +2051,35 @@ describe('Thread list keyboard navigation', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('counts and bolds only waiting tasks in a Buddy list and marks unread results with a quiet dot', () => {
+    const dash: BuddyProfile = {
+      id: 'buddy:dash', botId: 'bot-dash', executorId: 'mac-1', executorName: 'siena', executorOnline: true,
+      name: 'Dash', description: null, avatar: null, avatarColor: 'blue', status: 'active',
+      canonicalSessionId: 's-dash-main', canonicalThreadId: 'mac-1::s-dash-main', sessionIds: ['s-dash-main'],
+      lastActivityAt: 1, running: false, needsYou: false, hasNonCanonicalAttention: false,
+    };
+    const base = { activityAtMs: 5_000, isRunning: false, unreadDone: false };
+    const items = [
+      { ...base, thread: makeThread({ id: 'waiting', title: 'Waiting', needsYou: true }), status: 'awaiting' as const },
+      { ...base, thread: makeThread({ id: 'read', title: 'Read' }), status: 'pending' as const },
+      {
+        ...base,
+        thread: makeThread({ id: 'unread', title: 'Unread', needsYou: true, unreadAttention: true }),
+        status: 'pending' as const,
+        unreadDone: true,
+      },
+    ];
+    renderThreadSidebar({
+      threads: items.map(toBuddyTaskRowThread), buddies: [dash], scopedBuddy: dash, buddyTasks: items,
+    });
+    const rows = [...container.querySelectorAll('a.nara-thread-row')];
+    expect(rows.map((row) => row.querySelector('.nara-thread-title')?.textContent)).toEqual(['Waiting', 'Read', 'Unread']);
+    expect(rows.map((row) => row.classList.contains('needs-you'))).toEqual([true, false, false]);
+    expect(rows.map((row) => Boolean(row.querySelector('.nara-thread-avatar-dot.unread')))).toEqual([false, false, true]);
+    expect(rows[2]!.querySelector('.nara-sr-only')?.textContent).toBe('Completed, unread');
+    expect(container.querySelector('.nara-status-btn .nara-status-count')?.textContent).toBe('1');
   });
 
   it('preserves creator Buddy avatar during inline rename, on scheduled tasks, and omits it on Orca workers', () => {

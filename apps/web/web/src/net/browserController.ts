@@ -55,6 +55,7 @@ import {
   createControllerState,
   type ControllerContext,
   type ControllerInvokeOptions,
+  type SubscribeOptions,
   type OfficialFetchOptions,
   type StartControllerOptions,
   type StopControllerOptions,
@@ -172,7 +173,7 @@ export class BrowserNaraController {
         subscribe: (
           deviceId: string,
           topics: Parameters<typeof subscribeController>[2],
-          ...rest: [opts?: { force?: boolean }]
+          ...rest: [opts?: SubscribeOptions]
         ) => this.subscribe(deviceId, topics, ...rest),
         closeDevice: (deviceId: string) => this.closeDevice(deviceId),
       },

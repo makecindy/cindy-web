@@ -38,10 +38,11 @@ export function subscribeThreadRemoteDeduped(runtime: BrowserRuntimeContext, thr
   if (existing) return existing;
   const parsed = parseThreadKey(threadId);
   if (!parsed) return Promise.reject(new Error('Invalid thread id'));
+  const sessionTopic = `session:${parsed.sessionId}` as Topic;
   let work: Promise<void> | null = null;
   work = runtime.controller
-    .subscribe(parsed.executorId, ['sessions', `session:${parsed.sessionId}` as Topic], {
-      force: true,
+    .subscribe(parsed.executorId, ['sessions', sessionTopic], {
+      force: opts?.force ? true : [sessionTopic],
     })
     .then(() => {
       if (

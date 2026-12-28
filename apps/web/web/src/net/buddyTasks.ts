@@ -1,6 +1,7 @@
 import { taskSnoozeUntil } from '@cindy/maker-shared/live-task-priority';
 import {
   classifyPartnerTaskList,
+  comparePartnerActiveTasks,
   type PartnerTaskInput,
   type PartnerTaskSessionLike,
   type PartnerTaskStatus,
@@ -268,6 +269,34 @@ export function createBuddyOwnerResolver(
   };
 }
 
+/** Unread results keep their place in time; only waiting, failed and running tasks move up. */
+function compareBuddyTasks(a: BuddyDispatchedTaskItem, b: BuddyDispatchedTaskItem): number {
+  return comparePartnerActiveTasks({ ...a, unreadDone: false }, { ...b, unreadDone: false });
+}
+
+/**
+ * Sidebar view of a Buddy's task, where `needsYou` means waiting or failed and a finished task
+ * keeps only `unreadAttention`. Read receipts depend on the original thread's `needsYou`, so this
+ * copy must never be written back to the thread store.
+ */
+export function toBuddyTaskRowThread(item: BuddyDispatchedTaskItem): UnifiedThread {
+  const { thread } = item;
+  return {
+    ...thread,
+    running: item.isRunning,
+    needsYou: item.status === 'awaiting' || item.status === 'error',
+    ...(thread.orcaWorkers
+      ? {
+          orcaWorkers: thread.orcaWorkers.map((worker) =>
+            worker.needsYou && worker.unreadAttention === true && worker.hasError !== true
+              ? { ...worker, needsYou: false }
+              : worker,
+          ),
+        }
+      : {}),
+  };
+}
+
 export function buildDispatchedTasksByBuddy(
   buddies: readonly BuddyProfile[],
   threads: readonly UnifiedThread[],
@@ -301,7 +330,7 @@ export function buildDispatchedTasksByBuddy(
         unreadDone: item.unreadDone,
         isRunning: item.isRunning,
         activityAtMs: item.activityAtMs,
-      })),
+      })).sort(compareBuddyTasks),
     );
   }
 
