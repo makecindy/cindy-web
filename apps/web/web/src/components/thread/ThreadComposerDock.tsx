@@ -456,7 +456,7 @@ export function ThreadComposerDock({
       contextKey: sendContextKey,
       blurContextKey: activeThread.id,
       isComposing: () => Boolean(composerRef.current?.isComposing()),
-      shouldBlurEditableAfterPress: () => !draftRef.current.trim(),
+      shouldBlurEditableAfterPress: () => !draftRef.current.trim() && !attachments.hasItems(),
     },
   );
   const stopPress = useTouchSafePress(

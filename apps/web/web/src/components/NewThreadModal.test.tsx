@@ -25,6 +25,7 @@ import {
 } from '../net/localCache';
 import { newThreadDraftStore } from '../newThreadDraftStore';
 import type { RunnerMetaResponse, UnifiedThread } from '../types';
+import { dispatchTouchTap, stubTouchButtonRect } from '../../../test/touchTap';
 import { NewThreadModal } from './NewThreadModal';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -2106,37 +2107,16 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
       editor?: { commands: { insertContent: (v: string) => void } };
     };
     const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
-    vi.spyOn(sendBtn, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      top: 0,
-      right: 34,
-      bottom: 34,
-      width: 34,
-      height: 34,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    });
+    stubTouchButtonRect(sendBtn);
     editorEl.focus();
     await act(async () => {
       editorEl.editor!.commands.insertContent('新建任务首次点发送');
     });
     await flushMicrotasks();
 
-    const makeTouch = (type: 'touchstart' | 'touchend') => {
-      const point = { identifier: 1, clientX: 16, clientY: 16 };
-      const ev = new Event(type, { bubbles: true, cancelable: true });
-      const list = Object.assign([point], { item: (i: number) => (i === 0 ? point : null) });
-      const empty = Object.assign([], { item: () => null });
-      Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? list : empty });
-      Object.defineProperty(ev, 'changedTouches', { value: list });
-      return ev;
-    };
-
-    const endEv = makeTouch('touchend');
+    let endEv!: Event;
     await act(async () => {
-      sendBtn.dispatchEvent(makeTouch('touchstart'));
-      sendBtn.dispatchEvent(endEv);
+      endEv = dispatchTouchTap(sendBtn);
     });
     await flushMicrotasks();
 
@@ -2168,26 +2148,7 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
       };
     };
     const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
-    vi.spyOn(sendBtn, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      top: 0,
-      right: 34,
-      bottom: 34,
-      width: 34,
-      height: 34,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    });
-    const makeTouch = (type: 'touchstart' | 'touchend', id: number) => {
-      const point = { identifier: id, clientX: 16, clientY: 16 };
-      const ev = new Event(type, { bubbles: true, cancelable: true });
-      const list = Object.assign([point], { item: (i: number) => (i === 0 ? point : null) });
-      const empty = Object.assign([], { item: () => null });
-      Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? list : empty });
-      Object.defineProperty(ev, 'changedTouches', { value: list });
-      return ev;
-    };
+    stubTouchButtonRect(sendBtn);
 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const origComposing = Object.getOwnPropertyDescriptor(
@@ -2231,8 +2192,7 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
       );
 
       await act(async () => {
-        sendBtn.dispatchEvent(makeTouch('touchstart', 1));
-        sendBtn.dispatchEvent(makeTouch('touchend', 1));
+        dispatchTouchTap(sendBtn, { identifier: 1 });
       });
       await act(async () => {
         vi.advanceTimersByTime(30);
@@ -2263,8 +2223,7 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
       );
 
       await act(async () => {
-        sendBtn.dispatchEvent(makeTouch('touchstart', 2));
-        sendBtn.dispatchEvent(makeTouch('touchend', 2));
+        dispatchTouchTap(sendBtn, { identifier: 2 });
       });
       await act(async () => {
         vi.advanceTimersByTime(30);
@@ -2316,26 +2275,7 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
         editor?: { commands: { insertContent: (v: string) => void } };
       };
       const sendBtn = inlineHost.querySelector<HTMLButtonElement>('.nara-send-circle')!;
-      vi.spyOn(sendBtn, 'getBoundingClientRect').mockReturnValue({
-        left: 0,
-        top: 0,
-        right: 34,
-        bottom: 34,
-        width: 34,
-        height: 34,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      });
-      const makeTouch = (type: 'touchstart' | 'touchend', id: number) => {
-        const point = { identifier: id, clientX: 16, clientY: 16 };
-        const ev = new Event(type, { bubbles: true, cancelable: true });
-        const list = Object.assign([point], { item: (i: number) => (i === 0 ? point : null) });
-        const empty = Object.assign([], { item: () => null });
-        Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? list : empty });
-        Object.defineProperty(ev, 'changedTouches', { value: list });
-        return ev;
-      };
+      stubTouchButtonRect(sendBtn);
 
       editorEl.focus();
       await act(async () => {
@@ -2346,8 +2286,7 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
 
       // 1. Touch tap starts async createThread; editor must keep focus while in flight and after failure.
       await act(async () => {
-        sendBtn.dispatchEvent(makeTouch('touchstart', 1));
-        sendBtn.dispatchEvent(makeTouch('touchend', 1));
+        dispatchTouchTap(sendBtn, { identifier: 1 });
       });
       await flushMicrotasks();
       expect(createThreadSpy).toHaveBeenCalledTimes(1);
@@ -2362,8 +2301,7 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
 
       // 2. Retry succeeds -> draft clears and editor blurs cleanly.
       await act(async () => {
-        sendBtn.dispatchEvent(makeTouch('touchstart', 2));
-        sendBtn.dispatchEvent(makeTouch('touchend', 2));
+        dispatchTouchTap(sendBtn, { identifier: 2 });
       });
       await flushMicrotasks();
       expect(createThreadSpy).toHaveBeenCalledTimes(2);

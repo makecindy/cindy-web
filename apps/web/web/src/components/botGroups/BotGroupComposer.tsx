@@ -67,7 +67,7 @@ import { isImeComposing } from '../../ime';
 import type { ComposerSendMode } from '../../shortcuts';
 import type { StashedDraftAttachment } from '../../composerState';
 import { useActionSlotGuard } from '../../useActionSlotGuard';
-import { useTouchSafePress } from '../../useTouchSafePress';
+import { IME_SETTLE_MAX_WAIT_MS, useTouchSafePress } from '../../useTouchSafePress';
 import type { OutboxEntry } from '../../outbox';
 import type { GroupSelectionQuotes, UpdateGroupSelectionQuotes } from '../../groupSelectionQuotes';
 import type {
@@ -97,6 +97,11 @@ interface DraftAttachmentItem {
   failed: boolean;
   protectedUpload?: boolean;
 }
+
+// Fallback delay after textarea blur when a mobile browser omits `compositionend`.
+// Strictly exceeds IME_SETTLE_MAX_WAIT_MS so legitimate delayed `compositionend` commits
+// after touch-triggered blur stay protected until the touch-send wait window expires.
+const BLUR_COMPOSITION_FALLBACK_MS = IME_SETTLE_MAX_WAIT_MS + 50;
 
 const MENTION_HINT_KEYS = {
   assistant: 'botGroup.role.assistant',
@@ -175,6 +180,14 @@ export const BotGroupComposer = forwardRef<
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const composingRef = useRef(false);
+  const imeRecoveryVersionRef = useRef(0);
+  const blurCompositionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearBlurCompositionTimer = useCallback(() => {
+    if (blurCompositionTimerRef.current !== null) {
+      clearTimeout(blurCompositionTimerRef.current);
+      blurCompositionTimerRef.current = null;
+    }
+  }, []);
   const mentionListRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const attachmentsRef = useRef<DraftAttachmentItem[]>(attachments);
@@ -213,6 +226,7 @@ export const BotGroupComposer = forwardRef<
   }, []);
 
   useEffect(() => {
+    clearBlurCompositionTimer();
     textRef.current = '';
     attachmentsRef.current = [];
     caretRef.current = 0;
@@ -230,7 +244,7 @@ export const BotGroupComposer = forwardRef<
       disposeAttachmentItems(prev, true);
       return [];
     });
-  }, [scopeKey, groupId, disposeAttachmentItems]);
+  }, [scopeKey, groupId, disposeAttachmentItems, clearBlurCompositionTimer]);
 
   useEffect(() => {
     setLastSelfSendByGroup({});
@@ -238,9 +252,10 @@ export const BotGroupComposer = forwardRef<
 
   useEffect(() => {
     return () => {
+      clearBlurCompositionTimer();
       disposeAttachmentItems(attachmentsRef.current, true);
     };
-  }, [disposeAttachmentItems]);
+  }, [disposeAttachmentItems, clearBlurCompositionTimer]);
 
   const selfMember = useMemo(
     () => group?.members.find((m) => m.isSelf === true) ?? null,
@@ -267,6 +282,12 @@ export const BotGroupComposer = forwardRef<
     if (!canPostTopic) return t('botGroup.state.topicManagersOnly');
     return null;
   }, [group, hostOnline, canPostTopic, t]);
+
+  useEffect(() => {
+    if (!readOnlyReason) return;
+    clearBlurCompositionTimer();
+    composingRef.current = false;
+  }, [readOnlyReason, clearBlurCompositionTimer]);
 
   const canSend = Boolean(group && !readOnlyReason);
   const canAttach = Boolean(canSend && group?.supportsAttachments === true && executorId);
@@ -734,6 +755,7 @@ export const BotGroupComposer = forwardRef<
       if (uploadsRef.current.has(localId)) handedOffRef.current.add(localId);
       uploadAbortsRef.current.delete(localId);
     }
+    clearBlurCompositionTimer();
     textRef.current = '';
     attachmentsRef.current = [];
     caretRef.current = 0;
@@ -770,6 +792,7 @@ export const BotGroupComposer = forwardRef<
     onSelectionQuotesChange,
     onSend,
     disposeAttachmentItems,
+    clearBlurCompositionTimer,
   ]);
 
   const composerContextKey = `${scopeKey}\0${groupId}`;
@@ -783,6 +806,7 @@ export const BotGroupComposer = forwardRef<
       contextKey: sendContextKey,
       blurContextKey: composerContextKey,
       isComposing: () => composingRef.current,
+      getImeRecoveryVersion: () => imeRecoveryVersionRef.current,
       shouldBlurEditableAfterPress: () =>
         !textRef.current.trim() && attachmentsRef.current.length === 0,
     },
@@ -1067,6 +1091,7 @@ export const BotGroupComposer = forwardRef<
                   nativeInput.inputType !== 'insertFromComposition' &&
                   nativeInput.inputType !== 'deleteByComposition'
                 ) {
+                  clearBlurCompositionTimer();
                   composingRef.current = false;
                 }
                 const prevText = textRef.current;
@@ -1101,11 +1126,30 @@ export const BotGroupComposer = forwardRef<
                 selectionRef.current = { start, end };
                 setCaret(start);
               }}
-              onFocus={preloadBotGroupMentionSearch}
+              onFocus={() => {
+                clearBlurCompositionTimer();
+                preloadBotGroupMentionSearch();
+              }}
+              onBlur={() => {
+                clearBlurCompositionTimer();
+                if (!composingRef.current) return;
+                blurCompositionTimerRef.current = setTimeout(() => {
+                  blurCompositionTimerRef.current = null;
+                  const el = textareaRef.current;
+                  if (!el || el.ownerDocument?.activeElement !== el) {
+                    if (composingRef.current) {
+                      imeRecoveryVersionRef.current += 1;
+                      composingRef.current = false;
+                    }
+                  }
+                }, BLUR_COMPOSITION_FALLBACK_MS);
+              }}
               onCompositionStart={() => {
+                clearBlurCompositionTimer();
                 composingRef.current = true;
               }}
               onCompositionEnd={() => {
+                clearBlurCompositionTimer();
                 composingRef.current = false;
               }}
               onKeyDown={handleKeyDown}

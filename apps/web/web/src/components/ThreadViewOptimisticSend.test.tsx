@@ -4,12 +4,15 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../api';
+import type { NaraSerializedAttachment } from '../attachments';
 import { threadDraftSync } from '../draftSync';
 import { listOutbox, putOutboxEntry } from '../outbox';
 import { I18nProvider } from '../i18n';
 import { onTooLateWithdrawal, resumeOutbox } from '../outboxRunner';
 import { SEND_RECEIPT_DELAY_MS } from '../pendingSends';
+import { beginAccountStoreSignOut, endAccountStoreSignOut } from '../scopedStorage';
 import type { RawMessage, StreamingState, ThreadInputProjection, UnifiedThread } from '../types';
+import { dispatchTouchTap, stubTouchButtonRect } from '../../../test/touchTap';
 import { ThreadView } from './ThreadView';
 
 function installJsdomPolyfills(): void {
@@ -869,18 +872,6 @@ describe('ThreadView optimistic send', () => {
   // can blur the contenteditable editor and resize visualViewport before synthetic `click` fires,
   // dropping the first tap so it only dismisses the keyboard.
   it('sends on the first touch tap even when synthetic click is dropped, blurs the editor, and commits active IME first', async () => {
-    const makeTouch = (
-      type: 'touchstart' | 'touchend',
-      point: { identifier: number; clientX: number; clientY: number },
-    ) => {
-      const ev = new Event(type, { bubbles: true, cancelable: true });
-      const list = Object.assign([point], { item: (i: number) => (i === 0 ? point : null) });
-      const empty = Object.assign([], { item: () => null });
-      Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? list : empty });
-      Object.defineProperty(ev, 'changedTouches', { value: list });
-      return ev;
-    };
-
     seedDraft('手机上第一次点发送');
     const onSend = vi.fn(async () => undefined);
     renderView({ onSend });
@@ -888,24 +879,13 @@ describe('ThreadView optimistic send', () => {
 
     const editorEl = editor()!;
     const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
-    vi.spyOn(sendBtn, 'getBoundingClientRect').mockReturnValue({
-      left: 0,
-      top: 0,
-      right: 34,
-      bottom: 34,
-      width: 34,
-      height: 34,
-      x: 0,
-      y: 0,
-      toJSON: () => ({}),
-    });
+    stubTouchButtonRect(sendBtn);
     editorEl.focus();
     expect(document.activeElement).toBe(editorEl);
 
-    const endEv = makeTouch('touchend', { identifier: 1, clientX: 20, clientY: 20 });
+    let endEv!: Event;
     await act(async () => {
-      sendBtn.dispatchEvent(makeTouch('touchstart', { identifier: 1, clientX: 20, clientY: 20 }));
-      sendBtn.dispatchEvent(endEv);
+      endEv = dispatchTouchTap(sendBtn, { identifier: 1, clientX: 20, clientY: 20 });
     });
     await flushMicrotasks();
 
@@ -954,8 +934,7 @@ describe('ThreadView optimistic send', () => {
       editorEl.addEventListener('blur', onBlurCommit, { once: true });
 
       await act(async () => {
-        sendBtn.dispatchEvent(makeTouch('touchstart', { identifier: 2, clientX: 20, clientY: 20 }));
-        sendBtn.dispatchEvent(makeTouch('touchend', { identifier: 2, clientX: 20, clientY: 20 }));
+        dispatchTouchTap(sendBtn, { identifier: 2, clientX: 20, clientY: 20 });
       });
       await act(async () => {
         vi.advanceTimersByTime(10);
@@ -975,5 +954,76 @@ describe('ThreadView optimistic send', () => {
         delete (pmEditor.view as { composing?: boolean }).composing;
       }
     }
+  });
+
+  it('keeps editor focused on touch send when an attachment-only stashed draft is restored or an attachment-only send is skipped, and blurs once cleared', async () => {
+    const attachment: NaraSerializedAttachment = {
+      id: 'att-1',
+      name: 'spec.pdf',
+      originalName: 'spec.pdf',
+      path: 'xdt-oss-attach://m/spec-1',
+      ext: '.pdf',
+      size: 1024,
+      sha256: 'abc123',
+      category: 'pdf',
+      mimeType: 'application/pdf',
+    };
+    threadDraftSync.updateDraft(
+      SCOPE,
+      THREAD_A,
+      {
+        text: '先发正文',
+        attachments: [],
+        stashedDrafts: [{ id: 'stash-att', text: '', attachments: [attachment], createdAt: T0 }],
+      },
+      { immediatePersist: true },
+    );
+
+    const onSend = vi.fn(async () => undefined);
+    renderView({ onSend });
+    await flushMicrotasks();
+
+    const editorEl = editor()!;
+    const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+    stubTouchButtonRect(sendBtn);
+
+    // 1. Sending the active draft pops and focuses the attachment-only stashed draft: must NOT blur.
+    editorEl.focus();
+    expect(document.activeElement).toBe(editorEl);
+    await act(async () => {
+      dispatchTouchTap(sendBtn, { identifier: 1 });
+    });
+    await flushMicrotasks();
+
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0]![0]).toBe('先发正文');
+    expect(editorEl.textContent).toBe('');
+    expect(container.textContent).toContain('spec.pdf');
+    expect(document.activeElement).toBe(editorEl);
+
+    // 2. When sending the attachment-only draft is rejected/skipped before clearing, keep focus.
+    beginAccountStoreSignOut(SCOPE);
+    try {
+      await act(async () => {
+        dispatchTouchTap(sendBtn, { identifier: 2 });
+      });
+      await flushMicrotasks();
+    } finally {
+      endAccountStoreSignOut(SCOPE);
+    }
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('spec.pdf');
+    expect(document.activeElement).toBe(editorEl);
+
+    // 3. Once the attachment-only draft actually sends and clears, blur cleanly.
+    await act(async () => {
+      dispatchTouchTap(sendBtn, { identifier: 3 });
+    });
+    await flushMicrotasks();
+
+    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(onSend.mock.calls[1]![0]).toBe('');
+    expect(onSend.mock.calls[1]![2]).toEqual([expect.objectContaining({ path: attachment.path })]);
+    expect(document.activeElement).not.toBe(editorEl);
   });
 });

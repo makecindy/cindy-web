@@ -577,7 +577,7 @@
 }
 .rich-answer-expanded-body {
   flex: 1 1 auto;
-  font-size: calc(0.875 * var(--nara-content-rem));
+  font-size: var(--nara-content-body);
   min-height: 0;
   overflow: auto;
 }
@@ -802,7 +802,7 @@ circle.rich-annotate-mark {
   border: 1px solid var(--nara-border-strong);
   background: var(--nara-surface);
   color: var(--nara-fg);
-  font-size: calc(0.84375 * var(--nara-content-rem));
+  font-size: var(--nara-content-input);
   outline: none;
 }
 textarea.rich-answer-input {
@@ -821,7 +821,7 @@ textarea.rich-answer-input {
   width: 100%;
   border-radius: 9px;
   border-color: var(--nara-border-strong);
-  font-size: calc(0.84375 * var(--nara-content-rem));
+  font-size: var(--nara-content-input);
 }
 .rich-answer-range {
   width: 100%;

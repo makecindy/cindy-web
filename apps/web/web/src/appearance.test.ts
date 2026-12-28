@@ -380,43 +380,70 @@ describe('color palettes and appearance preferences', () => {
   it('sizes conversation fields like the messages they become', () => {
     const sized = {
       'content-body': [
-        'msg-assistant',
-        'msg-user-bubble',
-        'msg-automation-body',
-        'msg-agent-content',
-        'bg-other-bubble',
-        'bg-bot-text',
-        'bg-plain-text',
+        'nara-msg-assistant',
+        'nara-msg-user-bubble',
+        'nara-msg-automation-body',
+        'nara-msg-agent-content',
+        'nara-bg-other-bubble',
+        'nara-bg-bot-text',
+        'nara-bg-plain-text',
+        'rich-answer-expanded-body',
       ],
       'content-input': [
-        'composer-textarea',
-        'command-textarea',
-        'msg-editor-input',
-        'bg-textarea',
-        'goal-input',
-        'icard-textarea',
-        'icard-custom-input',
-        'icard-input',
-        'orca-task-textarea',
-        'auto-editor-prompt',
+        'nara-composer-textarea',
+        'nara-command-textarea',
+        'nara-msg-editor-input',
+        'nara-bg-textarea',
+        'nara-goal-input',
+        'nara-icard-textarea',
+        'nara-icard-custom-input',
+        'nara-icard-input',
+        'nara-orca-task-textarea',
+        'nara-auto-editor-prompt',
+        'rich-answer-input',
+        'rich-answer-select',
       ],
     };
-    const dir = path.join(srcDir, 'styles');
-    const css = fs
-      .readdirSync(dir)
-      .filter((name) => name.endsWith('.css'))
-      .map((name) => fs.readFileSync(path.join(dir, name), 'utf8'))
+    const cssFiles = [
+      ...fs
+        .readdirSync(srcDir)
+        .filter((name) => name.endsWith('.css'))
+        .map((name) => path.join(srcDir, name)),
+      ...fs
+        .readdirSync(path.join(srcDir, 'styles'))
+        .filter((name) => name.endsWith('.css'))
+        .map((name) => path.join(srcDir, 'styles', name)),
+    ];
+    const css = cssFiles
+      .map((file) => fs.readFileSync(file, 'utf8'))
       .join('\n')
       .replace(/\/\*[\s\S]*?\*\//g, '');
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
-    for (const [token, names] of Object.entries(sized)) {
-      for (const name of names) {
+    const targetsClass = (selector: string, className: string) => {
+      const subject =
+        selector
+          .trim()
+          .split(/[\s>+~]+/)
+          .pop()
+          ?.replace(/:not\([^)]*\)|::[\w-]+/g, '') ?? '';
+      return new RegExp(`\\.${className}(?![\\w-])`).test(subject);
+    };
+    for (const [token, classNames] of Object.entries(sized)) {
+      for (const className of classNames) {
         const sizes = rules
-          .filter(([, prelude]) => prelude!.split(',').some((part) => part.trim().endsWith(`.nara-${name}`)))
-          .flatMap(([, , body]) => [...body!.matchAll(/(?:^|[;\s])font-size:\s*([^;]+);/g)].map((m) => m[1]))
+          .filter(([, prelude]) =>
+            prelude!.split(',').some((part) => targetsClass(part, className)),
+          )
+          .flatMap(([, , body]) =>
+            [...body!.matchAll(/(?:^|[;\s])font-size:\s*([^;]+);/g)].map((m) => m[1]!.trim()),
+          )
           // Finished phases read as a log, smaller than the reply they led to.
-          .filter((size) => name !== 'msg-assistant' || size !== 'calc(0.84375 * var(--nara-content-rem))');
-        expect(sizes, name).toEqual([`var(--nara-${token})`]);
+          .filter(
+            (size) =>
+              className !== 'nara-msg-assistant' ||
+              size !== 'calc(0.84375 * var(--nara-content-rem))',
+          );
+        expect(sizes, className).toEqual([`var(--nara-${token})`]);
       }
     }
     const inputs = [...themesCss.matchAll(/(@media[^{]*\{\s*)?:root\s*\{[^}]*--nara-content-input:\s*([^;]+);/g)];

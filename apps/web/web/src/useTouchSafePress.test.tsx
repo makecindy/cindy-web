@@ -863,4 +863,137 @@ describe('useTouchSafePress', () => {
     });
     expect(onPress).toHaveBeenCalledTimes(6);
   });
+
+  it('cancels a pending IME touch wait when recovery version advances, allowing a subsequent tap immediately', () => {
+    vi.useFakeTimers();
+    const onPress = vi.fn();
+    let composing = true;
+    let recoveryVersion = 0;
+
+    function Harness() {
+      const handlers = useTouchSafePress(onPress, {
+        contextKey: 'group-ime',
+        isComposing: () => composing,
+        getImeRecoveryVersion: () => recoveryVersion,
+      });
+      return (
+        <div>
+          <textarea data-testid="input" />
+          <button type="button" data-testid="btn" {...handlers}>
+            Send
+          </button>
+        </div>
+      );
+    }
+
+    act(() => {
+      root.render(<Harness />);
+    });
+    const btn = container.querySelector<HTMLButtonElement>('[data-testid="btn"]')!;
+    vi.spyOn(btn, 'getBoundingClientRect').mockReturnValue(BUTTON_RECT);
+
+    // 1. Tap starts waiting for IME settlement while composing is true.
+    act(() => {
+      btn.dispatchEvent(
+        makeTouchEvent('touchstart', {
+          touches: [{ identifier: 1, clientX: 117, clientY: 317 }],
+          changedTouches: [{ identifier: 1, clientX: 117, clientY: 317 }],
+        }),
+      );
+      btn.dispatchEvent(
+        makeTouchEvent('touchend', {
+          touches: [],
+          changedTouches: [{ identifier: 1, clientX: 117, clientY: 317 }],
+        }),
+      );
+    });
+
+    // 2. Fallback timeout recovers stuck IME mid-wait (before 150ms): pending tap must NOT fire.
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    recoveryVersion += 1;
+    composing = false;
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(onPress).not.toHaveBeenCalled();
+
+    // 3. Even a follow-up tap 1ms after fallback recovery (before the next 10ms poll) sends cleanly.
+    composing = true;
+    act(() => {
+      btn.dispatchEvent(
+        makeTouchEvent('touchstart', {
+          touches: [{ identifier: 2, clientX: 117, clientY: 317 }],
+          changedTouches: [{ identifier: 2, clientX: 117, clientY: 317 }],
+        }),
+      );
+      btn.dispatchEvent(
+        makeTouchEvent('touchend', {
+          touches: [],
+          changedTouches: [{ identifier: 2, clientX: 117, clientY: 317 }],
+        }),
+      );
+    });
+    recoveryVersion += 1;
+    composing = false;
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    act(() => {
+      btn.dispatchEvent(
+        makeTouchEvent('touchstart', {
+          touches: [{ identifier: 3, clientX: 117, clientY: 317 }],
+          changedTouches: [{ identifier: 3, clientX: 117, clientY: 317 }],
+        }),
+      );
+      btn.dispatchEvent(
+        makeTouchEvent('touchend', {
+          touches: [],
+          changedTouches: [{ identifier: 3, clientX: 117, clientY: 317 }],
+        }),
+      );
+    });
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    // 4. A touch gesture that starts before fallback recovery and releases after it is cancelled
+    //    (along with its trailing synthetic click), while a fresh tap afterwards sends cleanly.
+    composing = true;
+    act(() => {
+      btn.dispatchEvent(
+        makeTouchEvent('touchstart', {
+          touches: [{ identifier: 4, clientX: 117, clientY: 317 }],
+          changedTouches: [{ identifier: 4, clientX: 117, clientY: 317 }],
+        }),
+      );
+    });
+    recoveryVersion += 1;
+    composing = false;
+    const spanningEndEv = makeTouchEvent('touchend', {
+      touches: [],
+      changedTouches: [{ identifier: 4, clientX: 117, clientY: 317 }],
+    });
+    act(() => {
+      btn.dispatchEvent(spanningEndEv);
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    expect(spanningEndEv.defaultPrevented).toBe(true);
+    expect(onPress).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      btn.dispatchEvent(
+        makeTouchEvent('touchstart', {
+          touches: [{ identifier: 5, clientX: 117, clientY: 317 }],
+          changedTouches: [{ identifier: 5, clientX: 117, clientY: 317 }],
+        }),
+      );
+      btn.dispatchEvent(
+        makeTouchEvent('touchend', {
+          touches: [],
+          changedTouches: [{ identifier: 5, clientX: 117, clientY: 317 }],
+        }),
+      );
+    });
+    expect(onPress).toHaveBeenCalledTimes(2);
+  });
 });
