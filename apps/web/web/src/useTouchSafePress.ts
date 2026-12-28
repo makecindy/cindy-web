@@ -13,7 +13,7 @@ const TOUCH_TAP_SLOP_PX = 14;
 const TOUCH_HIT_SLOP_PX = 10;
 const SYNTHETIC_CLICK_GUARD_MS = 500;
 const IME_SETTLE_POLL_MS = 10;
-const IME_SETTLE_MAX_WAIT_MS = 150;
+export const IME_SETTLE_MAX_WAIT_MS = 150;
 
 interface TrackedTouch {
   id: number;
@@ -21,6 +21,7 @@ interface TrackedTouch {
   startY: number;
   moved: boolean;
   contextKey: string | undefined;
+  imeRecoveryVersion: number;
 }
 
 interface SuppressedTouchClick {
@@ -48,6 +49,13 @@ export interface UseTouchSafePressOptions {
    * commits its marked text before `onPress` reads and submits the draft.
    */
   isComposing?: () => boolean;
+  /**
+   * Optional monotonic token incremented when the composer clears a stuck IME state via a
+   * timeout fallback (without receiving `compositionend`). If this token changes while a touch
+   * tap is waiting for IME settlement, that pending tap is cancelled instead of sending
+   * potentially uncommitted text, while subsequent taps can submit normally.
+   */
+  getImeRecoveryVersion?: () => number;
   /**
    * After a touch-activated press finishes, blur the previously focused editable element
    * so the mobile software keyboard dismisses cleanly. Returning false keeps focus intact
@@ -158,6 +166,8 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
   blurContextKeyRef.current = effectiveBlurContextKey;
   const isComposingRef = useRef(options.isComposing);
   isComposingRef.current = options.isComposing;
+  const getImeRecoveryVersionRef = useRef(options.getImeRecoveryVersion);
+  getImeRecoveryVersionRef.current = options.getImeRecoveryVersion;
   const shouldBlurRef = useRef(options.shouldBlurEditableAfterPress);
   shouldBlurRef.current = options.shouldBlurEditableAfterPress;
 
@@ -165,12 +175,20 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
   const suppressedTouchClickRef = useRef<SuppressedTouchClick | null>(null);
   const cleanupMultiTouchRef = useRef<(() => void) | null>(null);
   const cancelPendingImeSubmitRef = useRef<(() => void) | null>(null);
+  const pendingImeRecoveryVersionRef = useRef<number | null>(null);
   const cancelPendingAsyncBlurRef = useRef<(() => void) | null>(null);
-  const armedSubmitContextRef = useRef<{ active: boolean; contextKey: string | undefined }>({
+  const armedSubmitContextRef = useRef<{
+    active: boolean;
+    contextKey: string | undefined;
+    imeRecoveryVersion: number;
+  }>({
     active: false,
     contextKey: undefined,
+    imeRecoveryVersion: 0,
   });
   const [submitTick, setSubmitTick] = useState(0);
+
+  const readImeRecoveryVersion = () => getImeRecoveryVersionRef.current?.() ?? 0;
 
   const clearTrackedTouch = () => {
     touchRef.current = null;
@@ -181,10 +199,25 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
   };
 
   const cancelPendingImeWork = () => {
-    armedSubmitContextRef.current = { active: false, contextKey: undefined };
+    armedSubmitContextRef.current = {
+      active: false,
+      contextKey: undefined,
+      imeRecoveryVersion: 0,
+    };
+    pendingImeRecoveryVersionRef.current = null;
     if (cancelPendingImeSubmitRef.current) {
       cancelPendingImeSubmitRef.current();
       cancelPendingImeSubmitRef.current = null;
+    }
+  };
+
+  const cancelStaleRecoveredImeWait = () => {
+    if (
+      cancelPendingImeSubmitRef.current !== null &&
+      pendingImeRecoveryVersionRef.current !== null &&
+      readImeRecoveryVersion() !== pendingImeRecoveryVersionRef.current
+    ) {
+      cancelPendingImeWork();
     }
   };
 
@@ -209,8 +242,14 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
   useEffect(() => {
     if (!armedSubmitContextRef.current.active) return;
     const expectedContextKey = armedSubmitContextRef.current.contextKey;
-    armedSubmitContextRef.current = { active: false, contextKey: undefined };
+    const expectedImeRecoveryVersion = armedSubmitContextRef.current.imeRecoveryVersion;
+    armedSubmitContextRef.current = {
+      active: false,
+      contextKey: undefined,
+      imeRecoveryVersion: 0,
+    };
     if (expectedContextKey !== contextKeyRef.current) return;
+    if (expectedImeRecoveryVersion !== readImeRecoveryVersion()) return;
     if (disabledRef.current || Boolean(isComposingRef.current?.())) return;
     void onPressRef.current();
   }, [submitTick]);
@@ -250,6 +289,7 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
       startY: touch.clientY,
       moved: false,
       contextKey: contextKeyRef.current,
+      imeRecoveryVersion: readImeRecoveryVersion(),
     };
     touchRef.current = tracked;
 
@@ -311,7 +351,10 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
     const touch = findTouchById(event.changedTouches, tracked.id);
     if (!touch) return;
 
-    if (tracked.contextKey !== contextKeyRef.current) {
+    if (
+      tracked.contextKey !== contextKeyRef.current ||
+      tracked.imeRecoveryVersion !== readImeRecoveryVersion()
+    ) {
       if (event.cancelable) {
         event.preventDefault();
       }
@@ -339,6 +382,7 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
       clientY: touch.clientY,
     };
 
+    cancelStaleRecoveredImeWait();
     if (cancelPendingImeSubmitRef.current !== null || armedSubmitContextRef.current.active) return;
 
     const originContextKey = tracked.contextKey;
@@ -350,6 +394,7 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
       let settled = false;
       let timerId: ReturnType<typeof setTimeout> | null = null;
       const startedAt = Date.now();
+      const originImeRecoveryVersion = readImeRecoveryVersion();
 
       const cleanup = () => {
         if (timerId !== null) {
@@ -359,6 +404,7 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
         activeEditable?.removeEventListener('compositionend', onCompositionEnd);
         if (cancelPendingImeSubmitRef.current === cancel) {
           cancelPendingImeSubmitRef.current = null;
+          pendingImeRecoveryVersionRef.current = null;
         }
       };
 
@@ -370,7 +416,10 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
       const trySubmit = () => {
         timerId = null;
         if (settled) return;
-        if (contextKeyRef.current !== originContextKey) {
+        if (
+          contextKeyRef.current !== originContextKey ||
+          readImeRecoveryVersion() !== originImeRecoveryVersion
+        ) {
           cancel();
           return;
         }
@@ -390,7 +439,11 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
         if (!disabledRef.current) {
           // Arm submission through a React state tick so the effect runs strictly after React
           // commits any pending prompt/target updates produced during IME settlement.
-          armedSubmitContextRef.current = { active: true, contextKey: originContextKey };
+          armedSubmitContextRef.current = {
+            active: true,
+            contextKey: originContextKey,
+            imeRecoveryVersion: originImeRecoveryVersion,
+          };
           setSubmitTick((n) => n + 1);
         }
       };
@@ -406,6 +459,7 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
       };
 
       cancelPendingImeSubmitRef.current = cancel;
+      pendingImeRecoveryVersionRef.current = originImeRecoveryVersion;
       if (activeEditable) {
         activeEditable.addEventListener('compositionend', onCompositionEnd);
         activeEditable.blur();
@@ -481,6 +535,7 @@ export function useTouchSafePress<T extends HTMLElement = HTMLButtonElement>(
         return;
       }
     }
+    cancelStaleRecoveredImeWait();
     if (
       disabledRef.current ||
       cancelPendingImeSubmitRef.current !== null ||

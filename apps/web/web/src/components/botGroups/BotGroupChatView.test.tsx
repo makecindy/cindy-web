@@ -36,6 +36,8 @@ import {
   invalidateAllAccountStores,
 } from '../../scopedStorage';
 import type { BuddyProfile, RunnerDevice } from '../../types';
+import { IME_SETTLE_MAX_WAIT_MS } from '../../useTouchSafePress';
+import { dispatchTouchTap, makeTouchTapEvent, stubTouchButtonRect } from '../../../../test/touchTap';
 import { BuddyStrip } from '../BuddyStrip';
 import { BotGroupChatView } from './BotGroupChatView';
 import { BotGroupMessageRow } from './BotGroupMessageRow';
@@ -949,31 +951,11 @@ describe('BuddyStrip and BotGroupChatView', () => {
       await flushUi(2);
 
       const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
-      vi.spyOn(sendBtn, 'getBoundingClientRect').mockReturnValue({
-        left: 0,
-        top: 0,
-        right: 34,
-        bottom: 34,
-        width: 34,
-        height: 34,
-        x: 0,
-        y: 0,
-        toJSON: () => ({}),
-      });
-      const makeTouch = (type: 'touchstart' | 'touchend') => {
-        const point = { identifier: 1, clientX: 16, clientY: 16 };
-        const ev = new Event(type, { bubbles: true, cancelable: true });
-        const list = Object.assign([point], { item: (i: number) => (i === 0 ? point : null) });
-        const empty = Object.assign([], { item: () => null });
-        Object.defineProperty(ev, 'touches', { value: type === 'touchstart' ? list : empty });
-        Object.defineProperty(ev, 'changedTouches', { value: list });
-        return ev;
-      };
+      stubTouchButtonRect(sendBtn);
 
-      const endEv = makeTouch('touchend');
+      let endEv!: Event;
       act(() => {
-        sendBtn.dispatchEvent(makeTouch('touchstart'));
-        sendBtn.dispatchEvent(endEv);
+        endEv = dispatchTouchTap(sendBtn);
       });
       await flushUi(4);
 
@@ -1024,8 +1006,7 @@ describe('BuddyStrip and BotGroupChatView', () => {
       );
 
       act(() => {
-        sendBtn.dispatchEvent(makeTouch('touchstart'));
-        sendBtn.dispatchEvent(makeTouch('touchend'));
+        dispatchTouchTap(sendBtn);
       });
       act(() => {
         vi.advanceTimersByTime(10);
@@ -1056,12 +1037,175 @@ describe('BuddyStrip and BotGroupChatView', () => {
       });
       await flushUi(2);
       act(() => {
-        sendBtn.dispatchEvent(makeTouch('touchstart'));
-        sendBtn.dispatchEvent(makeTouch('touchend'));
+        dispatchTouchTap(sendBtn);
       });
       await flushUi(4);
       expect(sentPayloads).toHaveLength(3);
       expect(sentPayloads[2]?.text).toBe('恢复发送');
+
+      // Omitted compositionend on blur: first tap cancels after IME_SETTLE_MAX_WAIT_MS rather than
+      // sending uncommitted text, then blur fallback releases composingRef while unfocused so a
+      // follow-up touch tap succeeds without needing to refocus.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'lostend',
+        );
+        textarea.setSelectionRange(7, 7);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 2 });
+      });
+      expect(document.activeElement).not.toBe(textarea);
+      act(() => {
+        vi.advanceTimersByTime(IME_SETTLE_MAX_WAIT_MS);
+      });
+      expect(sentPayloads).toHaveLength(3);
+
+      // Advance past the blur fallback delay (> IME_SETTLE_MAX_WAIT_MS) while still unfocused.
+      act(() => {
+        vi.advanceTimersByTime(60);
+      });
+      expect(document.activeElement).not.toBe(textarea);
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 3 });
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(4);
+      expect(sentPayloads[3]?.text).toBe('lostend');
+
+      // Refocusing before the blur fallback fires cancels the timer so delayed compositionend still wins.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'shijie',
+        );
+        textarea.setSelectionRange(6, 6);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        textarea.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      act(() => {
+        textarea.focus();
+      });
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      textarea.addEventListener(
+        'blur',
+        () => {
+          setTimeout(() => {
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+              textarea,
+              '世界',
+            );
+            textarea.setSelectionRange(2, 2);
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+            textarea.dispatchEvent(
+              new CompositionEvent('compositionend', { bubbles: true, data: '世界' }),
+            );
+          }, 12);
+        },
+        { once: true },
+      );
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 4 });
+      });
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      expect(sentPayloads).toHaveLength(4);
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(5);
+      expect(sentPayloads[4]?.text).toBe('世界');
+
+      // Omitted compositionend on blur followed by a tap 100ms later: an earlier blur fallback
+      // must NOT authorize the already-pending tap; only a subsequent tap after recovery sends.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'preblur',
+        );
+        textarea.setSelectionRange(7, 7);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        textarea.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      // Tap 100ms after blur: enters IME wait while blur fallback is still 100ms away.
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 5 });
+      });
+      // Blur fallback fires 100ms into the 150ms IME wait -> cancels the pending tap instead of sending.
+      act(() => {
+        vi.advanceTimersByTime(110);
+      });
+      expect(sentPayloads).toHaveLength(5);
+
+      // A subsequent tap immediately after recovery sends cleanly without refocusing.
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 6 });
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(6);
+      expect(sentPayloads[5]?.text).toBe('preblur');
+
+      // A touch gesture starting before the blur fallback and releasing after it must also be cancelled.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'spanblur',
+        );
+        textarea.setSelectionRange(8, 8);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        textarea.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+        sendBtn.dispatchEvent(makeTouchTapEvent('touchstart', { identifier: 7 }));
+      });
+      act(() => {
+        vi.advanceTimersByTime(110);
+        sendBtn.dispatchEvent(makeTouchTapEvent('touchend', { identifier: 7 }));
+        sendBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      });
+      expect(sentPayloads).toHaveLength(6);
+
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 8 });
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(7);
+      expect(sentPayloads[6]?.text).toBe('spanblur');
     } finally {
       vi.useRealTimers();
       act(() => invalidateAccountStores(scope));

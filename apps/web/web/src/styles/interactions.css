@@ -812,7 +812,6 @@
 
 .nara-icard-textarea.is-mono {
   font-family: var(--font-mono);
-  font-size: calc(0.75 * var(--nara-content-rem));
 }
 
 .nara-icard-breathe-dot {

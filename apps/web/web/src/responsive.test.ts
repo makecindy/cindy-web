@@ -394,98 +394,117 @@ describe('responsive helpers', () => {
     expect(isEditableElement(null)).toBe(false);
   });
 
-  it('syncs visualViewport keyboard bounds across pointer types, resets stray root scroll only on coarse touch, and cleans up', () => {
-    const makeFakeEnv = (coarse: boolean) => {
-      const winListeners = new Map<string, Set<() => void>>();
-      const docListeners = new Map<string, Set<() => void>>();
-      const vvListeners = new Map<string, Set<() => void>>();
-      const styleMap = new Map<string, string>();
-      const attrMap = new Map<string, string>();
-      const scrollCalls: Array<[number, number]> = [];
-      let nextRaf = 1;
-      const rafCallbacks = new Map<number, () => void>();
+  const makeFakeEnv = (coarse: boolean, initialActiveElement: Element | null = null) => {
+    const winListeners = new Map<string, Set<() => void>>();
+    const docListeners = new Map<string, Set<() => void>>();
+    const vvListeners = new Map<string, Set<() => void>>();
+    const styleMap = new Map<string, string>();
+    const attrMap = new Map<string, string>();
+    const scrollCalls: Array<[number, number]> = [];
+    let nextRaf = 1;
+    const rafCallbacks = new Map<number, () => void>();
 
-      const visualViewport = {
-        offsetTop: 0,
-        height: 844,
-        scale: 1,
-        addEventListener: (type: string, fn: () => void) => {
-          const set = vvListeners.get(type) ?? new Set();
-          set.add(fn);
-          vvListeners.set(type, set);
-        },
-        removeEventListener: (type: string, fn: () => void) => {
-          vvListeners.get(type)?.delete(fn);
-        },
-      };
-
-      const win: MobileViewportLockWindow = {
-        innerHeight: 844,
-        scrollX: 0,
-        scrollY: 0,
-        scrollTo: (x: number, y: number) => {
-          scrollCalls.push([x, y]);
-          win.scrollX = x;
-          win.scrollY = y;
-        },
-        matchMedia: (query: string) => ({ matches: coarse && query === COARSE_TOUCH_MEDIA_QUERY }),
-        visualViewport,
-        requestAnimationFrame: (cb: () => void) => {
-          const id = nextRaf++;
-          rafCallbacks.set(id, cb);
-          return id;
-        },
-        cancelAnimationFrame: (id: number) => {
-          rafCallbacks.delete(id);
-        },
-        addEventListener: (type: string, fn: () => void) => {
-          const set = winListeners.get(type) ?? new Set();
-          set.add(fn);
-          winListeners.set(type, set);
-        },
-        removeEventListener: (type: string, fn: () => void) => {
-          winListeners.get(type)?.delete(fn);
-        },
-      };
-
-      const doc: MobileViewportLockDocument = {
-        activeElement: null,
-        visibilityState: 'visible',
-        documentElement: {
-          style: {
-            getPropertyValue: (prop: string) => styleMap.get(prop) ?? '',
-            setProperty: (prop: string, value: string) => {
-              styleMap.set(prop, value);
-            },
-            removeProperty: (prop: string) => {
-              styleMap.delete(prop);
-            },
-          },
-          setAttribute: (name: string, value: string) => {
-            attrMap.set(name, value);
-          },
-          removeAttribute: (name: string) => {
-            attrMap.delete(name);
-          },
-          getAttribute: (name: string) => attrMap.get(name) ?? null,
-        },
-        addEventListener: (type: string, fn: () => void) => {
-          const set = docListeners.get(type) ?? new Set();
-          set.add(fn);
-          docListeners.set(type, set);
-        },
-        removeEventListener: (type: string, fn: () => void) => {
-          docListeners.get(type)?.delete(fn);
-        },
-      };
-
-      const emit = (map: Map<string, Set<() => void>>, type: string) => {
-        for (const fn of [...(map.get(type) ?? [])]) fn();
-      };
-
-      return { win, doc, visualViewport, styleMap, attrMap, scrollCalls, winListeners, docListeners, vvListeners, rafCallbacks, emit };
+    const visualViewport = {
+      offsetTop: 0,
+      height: 844,
+      scale: 1,
+      addEventListener: (type: string, fn: () => void) => {
+        const set = vvListeners.get(type) ?? new Set();
+        set.add(fn);
+        vvListeners.set(type, set);
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        vvListeners.get(type)?.delete(fn);
+      },
     };
 
+    const win: MobileViewportLockWindow = {
+      innerHeight: 844,
+      scrollX: 0,
+      scrollY: 0,
+      scrollTo: (x: number, y: number) => {
+        scrollCalls.push([x, y]);
+        win.scrollX = x;
+        win.scrollY = y;
+      },
+      matchMedia: (query: string) => ({ matches: coarse && query === COARSE_TOUCH_MEDIA_QUERY }),
+      visualViewport,
+      requestAnimationFrame: (cb: () => void) => {
+        const id = nextRaf++;
+        rafCallbacks.set(id, cb);
+        return id;
+      },
+      cancelAnimationFrame: (id: number) => {
+        rafCallbacks.delete(id);
+      },
+      addEventListener: (type: string, fn: () => void) => {
+        const set = winListeners.get(type) ?? new Set();
+        set.add(fn);
+        winListeners.set(type, set);
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        winListeners.get(type)?.delete(fn);
+      },
+    };
+
+    const doc: MobileViewportLockDocument = {
+      activeElement: initialActiveElement,
+      visibilityState: 'visible',
+      documentElement: {
+        style: {
+          getPropertyValue: (prop: string) => styleMap.get(prop) ?? '',
+          setProperty: (prop: string, value: string) => {
+            styleMap.set(prop, value);
+          },
+          removeProperty: (prop: string) => {
+            styleMap.delete(prop);
+          },
+        },
+        setAttribute: (name: string, value: string) => {
+          attrMap.set(name, value);
+        },
+        removeAttribute: (name: string) => {
+          attrMap.delete(name);
+        },
+        getAttribute: (name: string) => attrMap.get(name) ?? null,
+      },
+      addEventListener: (type: string, fn: () => void) => {
+        const set = docListeners.get(type) ?? new Set();
+        set.add(fn);
+        docListeners.set(type, set);
+      },
+      removeEventListener: (type: string, fn: () => void) => {
+        docListeners.get(type)?.delete(fn);
+      },
+    };
+
+    const flushRafs = () => {
+      const pending = [...rafCallbacks.entries()];
+      rafCallbacks.clear();
+      for (const [, cb] of pending) cb();
+    };
+
+    const emit = (map: Map<string, Set<() => void>>, type: string) => {
+      for (const fn of [...(map.get(type) ?? [])]) fn();
+    };
+
+    return {
+      win,
+      doc,
+      visualViewport,
+      styleMap,
+      attrMap,
+      scrollCalls,
+      winListeners,
+      docListeners,
+      vvListeners,
+      rafCallbacks,
+      flushRafs,
+      emit,
+    };
+  };
+
+  it('syncs visualViewport keyboard bounds across pointer types, resets stray root scroll only on coarse touch, and cleans up', () => {
     // Fine-pointer / hover-capable touch device: still syncs visualViewport keyboard bounds,
     // but does not force root window.scrollTo on stray scroll
     const finePointer = makeFakeEnv(false);
@@ -560,96 +579,12 @@ describe('responsive helpers', () => {
   it('holds keyboard-open state briefly across focusout while visualViewport stays shrunk, then closes on resize or timeout', () => {
     vi.useFakeTimers();
     try {
-      const winListeners = new Map<string, Set<() => void>>();
-      const docListeners = new Map<string, Set<() => void>>();
-      const vvListeners = new Map<string, Set<() => void>>();
-      const styleMap = new Map<string, string>();
-      const attrMap = new Map<string, string>();
-      let nextRaf = 1;
-      const rafCallbacks = new Map<number, () => void>();
-      const flushRafs = () => {
-        const pending = [...rafCallbacks.entries()];
-        rafCallbacks.clear();
-        for (const [, cb] of pending) cb();
-      };
-      const emit = (map: Map<string, Set<() => void>>, type: string) => {
-        for (const fn of [...(map.get(type) ?? [])]) fn();
-      };
-
-      const visualViewport = {
-        offsetTop: 0,
-        height: 844,
-        scale: 1,
-        addEventListener: (type: string, fn: () => void) => {
-          const set = vvListeners.get(type) ?? new Set();
-          set.add(fn);
-          vvListeners.set(type, set);
-        },
-        removeEventListener: (type: string, fn: () => void) => {
-          vvListeners.get(type)?.delete(fn);
-        },
-      };
-      const win: MobileViewportLockWindow = {
-        innerHeight: 844,
-        scrollX: 0,
-        scrollY: 0,
-        scrollTo: (x: number, y: number) => {
-          win.scrollX = x;
-          win.scrollY = y;
-        },
-        matchMedia: (query: string) => ({ matches: query === COARSE_TOUCH_MEDIA_QUERY }),
-        visualViewport,
-        requestAnimationFrame: (cb: () => void) => {
-          const id = nextRaf++;
-          rafCallbacks.set(id, cb);
-          return id;
-        },
-        cancelAnimationFrame: (id: number) => {
-          rafCallbacks.delete(id);
-        },
-        addEventListener: (type: string, fn: () => void) => {
-          const set = winListeners.get(type) ?? new Set();
-          set.add(fn);
-          winListeners.set(type, set);
-        },
-        removeEventListener: (type: string, fn: () => void) => {
-          winListeners.get(type)?.delete(fn);
-        },
-      };
       const editableEl = {
         tagName: 'DIV',
         getAttribute: (name: string) => (name === 'contenteditable' ? 'true' : null),
       } as unknown as Element;
-      const doc: MobileViewportLockDocument = {
-        activeElement: editableEl,
-        visibilityState: 'visible',
-        documentElement: {
-          style: {
-            getPropertyValue: (prop: string) => styleMap.get(prop) ?? '',
-            setProperty: (prop: string, value: string) => {
-              styleMap.set(prop, value);
-            },
-            removeProperty: (prop: string) => {
-              styleMap.delete(prop);
-            },
-          },
-          setAttribute: (name: string, value: string) => {
-            attrMap.set(name, value);
-          },
-          removeAttribute: (name: string) => {
-            attrMap.delete(name);
-          },
-          getAttribute: (name: string) => attrMap.get(name) ?? null,
-        },
-        addEventListener: (type: string, fn: () => void) => {
-          const set = docListeners.get(type) ?? new Set();
-          set.add(fn);
-          docListeners.set(type, set);
-        },
-        removeEventListener: (type: string, fn: () => void) => {
-          docListeners.get(type)?.delete(fn);
-        },
-      };
+      const { win, doc, visualViewport, attrMap, winListeners, docListeners, vvListeners, flushRafs, emit } =
+        makeFakeEnv(true, editableEl);
 
       const cleanup = installMobileViewportLock(win, doc);
       visualViewport.height = 480;

@@ -595,6 +595,8 @@ export function useComposerAttachments({
     [t],
   );
 
+  const hasItems = useCallback(() => itemsRef.current.length > 0, []);
+
   const hasUploading = items.some(
     (item) => item.status === 'queued' || item.status === 'uploading',
   );
@@ -612,6 +614,7 @@ export function useComposerAttachments({
       uploadErrorNoticeRef.current = null;
       setNotice(null);
     },
+    hasItems,
     hasUploading,
     hasFailed,
     sendable,
