@@ -106,22 +106,25 @@ describe('opening a group with unread messages', () => {
 
   const blocks = () =>
     [...container.querySelectorAll<HTMLElement>('.nara-bg-column > *')].filter(
-      (el) => el.matches('.nara-bg-unread-divider') || el.dataset.botGroupMsgId,
+      (el) => el.classList.contains('nara-bg-unread-divider') || el.dataset.botGroupMsgId,
     );
-  const heightOf = (el: HTMLElement) =>
-    (el.matches('.nara-bg-unread-divider') ? DIVIDER : ROW) +
-    (el === blocks().at(-1) ? extraTail : 0);
-  const contentHeight = () =>
-    extraAbove + blocks().reduce((total, el) => total + heightOf(el), 0);
-  const topOf = (target: Element) => {
+  const heightOf = (el: HTMLElement, last?: HTMLElement) =>
+    (el.classList.contains('nara-bg-unread-divider') ? DIVIDER : ROW) +
+    (el === last ? extraTail : 0);
+  const contentHeight = (list = blocks()) => {
+    const last = list.at(-1);
+    return extraAbove + list.reduce((total, el) => total + heightOf(el, last), 0);
+  };
+  const topOf = (target: Element, list = blocks()) => {
+    const last = list.at(-1);
     let top = extraAbove;
-    for (const el of blocks()) {
+    for (const el of list) {
       if (el === target) return top;
-      top += heightOf(el);
+      top += heightOf(el, last);
     }
     return top;
   };
-  const maxTop = () => Math.max(0, contentHeight() - VIEW);
+  const maxTop = (list?: HTMLElement[]) => Math.max(0, contentHeight(list) - VIEW);
 
   const settle = async (ms = 500) => {
     for (let passed = 0; passed < ms; passed += 50) {
@@ -263,20 +266,19 @@ describe('opening a group with unread messages', () => {
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
     ) {
-      const isBlock = blocks().includes(this as HTMLElement);
-      const height = this.matches('.nara-bg-column')
-        ? contentHeight()
-        : this.matches('.nara-bg-scroll')
+      const list = blocks();
+      const isBlock = list.includes(this as HTMLElement);
+      const isColumn = this.classList.contains('nara-bg-column');
+      const isScroll = this.classList.contains('nara-bg-scroll');
+      const height = isColumn
+        ? contentHeight(list)
+        : isScroll
           ? VIEW
           : isBlock
-            ? heightOf(this as HTMLElement)
+            ? heightOf(this as HTMLElement, list.at(-1))
             : 0;
-      const top = isBlock ? topOf(this) - scroller().scrollTop : 0;
-      const bottom = isBlock
-        ? top + height
-        : this.matches('.nara-bg-scroll')
-          ? VIEW
-          : top + height;
+      const top = isBlock ? topOf(this, list) - scroller().scrollTop : 0;
+      const bottom = isBlock ? top + height : isScroll ? VIEW : top + height;
       return { top, bottom, height } as DOMRect;
     });
     Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
