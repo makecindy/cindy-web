@@ -261,11 +261,35 @@ export function useBuddyConversationRead(view: {
     ) {
       const offset =
         nodes.get(targetKey)!.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      const isFoldedUnread = targetKey !== unread?.reply.key;
+      const heldReplyKey = isFoldedUnread ? unread!.reply.key : null;
       now.scroll.holdReadingPosition(
         el,
         Math.max(0, el.scrollTop + offset - FIRST_UNREAD_CONTEXT_PX),
         { key: targetKey, offsetFromContainerTop: FIRST_UNREAD_CONTEXT_PX },
-        targetKey === unread?.reply.key,
+        !isFoldedUnread,
+        heldReplyKey
+          ? () => {
+              const latest = viewRef.current;
+              const scroller = latest.scroll.scrollRef.current;
+              if (!scroller || latest.activeThread.id !== visit.threadId) return false;
+              const visibleNodes = transcriptNodes(scroller);
+              if (visibleNodes.has(heldReplyKey)) return false;
+              return latest.displayRows.some(
+                (row) =>
+                  row.kind === 'relay' &&
+                  visibleNodes.has(row.key) &&
+                  row.rounds.some((round) =>
+                    round.some(
+                      (entry) =>
+                        entry.kind === 'item' &&
+                        entry.item.kind === 'assistant' &&
+                        entry.item.key === heldReplyKey,
+                    ),
+                  ),
+              );
+            }
+          : undefined,
       );
     } else if (targetKey === null && visit.targetKey !== null) {
       now.scroll.holdReadingPosition(el, el.scrollHeight, null);

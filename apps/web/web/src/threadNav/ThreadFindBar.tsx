@@ -48,6 +48,7 @@ export function ThreadFindBar({
   focusSeq,
   onLoadOlder,
   onClose,
+  onFindActiveChange,
 }: {
   scrollRef: RefObject<HTMLDivElement | null>;
   nearBottomRef: RefObject<boolean>;
@@ -56,6 +57,7 @@ export function ThreadFindBar({
   focusSeq: number;
   onLoadOlder: () => void;
   onClose: () => void;
+  onFindActiveChange?: (active: boolean) => void;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState('');
@@ -64,6 +66,9 @@ export function ThreadFindBar({
   const rangesRef = useRef<Range[]>([]);
   const currentRef = useRef(-1);
   const queryRef = useRef('');
+  const onFindActiveChangeRef = useRef(onFindActiveChange);
+  onFindActiveChangeRef.current = onFindActiveChange;
+  const searching = query.trim().length > 0;
 
   useEffect(() => {
     inputRef.current?.focus({ preventScroll: true });
@@ -155,6 +160,13 @@ export function ThreadFindBar({
     return () => makeRoom(false);
   }, [scrollRef]);
 
+  useLayoutEffect(() => {
+    onFindActiveChangeRef.current?.(searching);
+    return () => {
+      onFindActiveChangeRef.current?.(false);
+    };
+  }, [searching]);
+
   const step = (delta: 1 | -1) => {
     const ranges = rangesRef.current;
     if (ranges.length === 0) return;
@@ -166,7 +178,6 @@ export function ThreadFindBar({
     select(ranges[next]!);
   };
 
-  const searching = query.trim().length > 0;
   const total = result.total >= MAX_FIND_MATCHES ? `${MAX_FIND_MATCHES}+` : String(result.total);
 
   return (
