@@ -809,7 +809,6 @@ export function BotGroupChatView({
     const baseline = scrollBaselineRef.current;
     if (
       visit.holdId !== null &&
-      !isTouchingRef.current &&
       top <= baseline.scrollTop + 1 &&
       isViewportResizeClamp(baseline, el)
     ) {

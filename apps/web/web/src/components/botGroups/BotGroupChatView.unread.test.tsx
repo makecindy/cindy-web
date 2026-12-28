@@ -1278,16 +1278,28 @@ describe('opening a group with unread messages', () => {
 
     afterEach(() => document.documentElement.removeAttribute(KEYBOARD_ATTR));
 
-    it('keeps the unread landing position and sends no receipt when the viewport resizes', async () => {
+    it.each([
+      ['untouched', false],
+      ['under a resting finger', true],
+    ])('keeps the unread landing position when the viewport resizes %s', async (_name, touching) => {
+      const touch = (type: string, touches: unknown[]) =>
+        act(
+          () =>
+            void scroller().dispatchEvent(
+              Object.assign(new Event(type, { bubbles: true }), { touches }),
+            ),
+        );
       extraTail = 50;
       served.g1 = unreadGroup({ readSequence: '27', serverUnread: { count: 3, mentioned: false } });
       render();
       await settle(2_000);
       expect(gap()).toBe(38);
+      if (touching) touch('touchstart', [{ clientY: 100 }]);
       resizeView(700);
       extraTail = 550;
       fireScroll();
       resize();
+      if (touching) touch('touchend', []);
       await settle(2_000);
       expect(gap()).toBeGreaterThan(200);
       expect(afterDivider()).toBe('m28');
