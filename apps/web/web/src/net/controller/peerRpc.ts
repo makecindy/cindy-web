@@ -14,7 +14,7 @@ import {
 import type { PeerLinks } from '@cindy/agent-net/portable';
 import { CONTROLLER_CAPABILITIES, HISTORY_VIEW_CHANNELS } from './constants';
 import { classifyOutboundCarrier } from './mediaGuard';
-import type { ControllerContext, ControllerInvokeOptions } from './types';
+import type { ControllerContext, ControllerInvokeOptions, SubscribeOptions } from './types';
 
 export function requireClient(ctx: ControllerContext): PeerLinks {
   if (!ctx.client) {
@@ -257,7 +257,7 @@ export async function subscribeController(
   ctx: ControllerContext,
   deviceId: string,
   topics: Topic[],
-  opts?: { force?: boolean },
+  opts?: SubscribeOptions,
 ): Promise<void> {
   if (topics.length === 0) return;
   ctx.checkSuspendWakeBeforeTraffic(deviceId);
@@ -265,13 +265,21 @@ export async function subscribeController(
   const client = ctx.requireClient();
   const existing = ctx.linkedDevices.get(deviceId);
   const linkHealthy = Boolean(existing && !client.needsLinkRecovery(deviceId));
+  const isConfirmed = (topic: Topic) => linkHealthy && Boolean(existing?.topics.has(topic));
   const pendingForDevice = ctx.pendingSubscribes.get(deviceId);
+
+  if (typeof opts?.force === 'object') {
+    const forced = opts.force;
+    const toSend = uniqueTopics.filter((topic) => forced.includes(topic) || !isConfirmed(topic));
+    if (toSend.length > 0) await subscribeTopicsNow(ctx, deviceId, toSend);
+    return;
+  }
 
   if (!opts?.force) {
     const waitPromises: Promise<void>[] = [];
     const toSend: Topic[] = [];
     for (const topic of uniqueTopics) {
-      if (linkHealthy && existing?.topics.has(topic)) continue;
+      if (isConfirmed(topic)) continue;
       const inFlight = pendingForDevice?.get(topic);
       if (inFlight) {
         waitPromises.push(inFlight);
