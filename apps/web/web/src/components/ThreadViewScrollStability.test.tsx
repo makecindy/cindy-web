@@ -2427,6 +2427,16 @@ describe('ThreadView scroll stability during updates', () => {
       expect(onLoadOlder).not.toHaveBeenCalled();
     });
 
+    it('loads older messages when the taller viewport is no longer filled', async () => {
+      const onLoadOlder = vi.fn(async () => ({ loadedCount: 0, hasMoreOlder: true }));
+      const { geom, scroll } = await mountPinned({ hasMoreOlder: true, onLoadOlder });
+      onLoadOlder.mockClear();
+      geom.setClientHeight(1_500);
+      scroll();
+      geom.fireViewportResize();
+      expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    });
+
     it('follows growth over 120px while waiting for the turn to start', async () => {
       const { store, geom, gap, button } = await mountPinned();
       act(() => store.patch({ awaitingTurnStart: true }));

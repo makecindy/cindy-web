@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installMobileViewportLock } from './responsive';
 import {
   POST_SEND_PIN_MAX_MS,
   POST_SEND_PIN_SETTLE_MS,
@@ -56,6 +57,24 @@ describe('createPostSendBottomPin', () => {
     el.appendChild(textarea);
     textarea.focus();
     expect(pin.arm(el, repin)).toBe(true);
+  });
+
+  it('arms when a touch composer was blurred just before the send so the IME could commit', () => {
+    setKeyboard('closed');
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('scrollTo', () => undefined);
+    const uninstall = installMobileViewportLock();
+    vi.advanceTimersByTime(1_000);
+    const textarea = document.createElement('textarea');
+    el.appendChild(textarea);
+    textarea.focus();
+    textarea.blur();
+    vi.advanceTimersByTime(150);
+    expect(pin.arm(el, repin)).toBe(true);
+    pin.cancel();
+    vi.advanceTimersByTime(1_000);
+    expect(pin.arm(el, repin)).toBe(false);
+    uninstall();
   });
 
   it('keeps repinning until the closed keyboard has settled', () => {

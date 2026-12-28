@@ -807,6 +807,16 @@ export function BotGroupChatView({
     const top = el.scrollTop;
     const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
     const baseline = scrollBaselineRef.current;
+    if (
+      visit.holdId !== null &&
+      !isTouchingRef.current &&
+      top <= baseline.scrollTop + 1 &&
+      isViewportResizeClamp(baseline, el)
+    ) {
+      placeAtUnread();
+      if (isNearBottomRef.current) queueRead();
+      return;
+    }
     const pinned = holdBottomAfterSend();
     if (
       pinned ||
@@ -907,6 +917,7 @@ export function BotGroupChatView({
     captureLiveAnchor,
     clearAutoScrollTimer,
     holdBottomAfterSend,
+    placeAtUnread,
     programmaticScroll,
     queueRead,
     restoreAnchor,

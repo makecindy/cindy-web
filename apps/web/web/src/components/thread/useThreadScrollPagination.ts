@@ -1314,6 +1314,7 @@ export function useThreadScrollPagination({
       prevWidth = nextWidth;
       prevContentHeight = nextContentHeight;
       if (!isChatTabActive || locatingHashTargetRef.current || el.clientHeight <= 0) return;
+      if (viewportChanged && isTranscriptNonOverflowing(el)) maybeTriggerLoadOlder('auto');
       if (nearBottomRef.current) {
         if (viewportChanged || isLiveTailActive() || postSendPin.isActive()) {
           if (followBottomIfAllowed(el)) {
@@ -1353,6 +1354,7 @@ export function useThreadScrollPagination({
     followBottomIfAllowed,
     isChatTabActive,
     isLiveTailActive,
+    maybeTriggerLoadOlder,
     pendingUpwardDelta,
     postSendPin,
     reattachAtBottom,

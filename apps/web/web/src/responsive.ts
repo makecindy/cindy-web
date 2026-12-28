@@ -546,9 +546,9 @@ export interface MobileViewportLockDocument {
 const SHELL_TOP_VAR = '--nara-shell-top';
 const SHELL_HEIGHT_VAR = '--nara-shell-height';
 const MOBILE_KEYBOARD_ATTR = 'data-nara-mobile-keyboard';
-const RECENT_KEYBOARD_CLOSE_MS = 400;
+const RECENT_KEYBOARD_MS = 400;
 
-let keyboardClosedAt = Number.NEGATIVE_INFINITY;
+let keyboardLeftAt = Number.NEGATIVE_INFINITY;
 
 function isPinchZoomed(vv: { scale?: number } | null | undefined): boolean {
   const scale = vv?.scale;
@@ -573,12 +573,12 @@ export function isMobileKeyboardOpen(): boolean {
 }
 
 /**
- * Whether a message is being sent from the software keyboard: it is open, it was closed moments ago
- * so the IME could commit, or a touch device still has the composer focused.
+ * Whether a message is being sent from the software keyboard: it is open, a touch device has the
+ * composer focused, or either was true moments ago, before a blur let the IME commit.
  */
 export function isMobileKeyboardSend(): boolean {
   if (isMobileKeyboardOpen()) return true;
-  if (Date.now() - keyboardClosedAt < RECENT_KEYBOARD_CLOSE_MS) return true;
+  if (Date.now() - keyboardLeftAt < RECENT_KEYBOARD_MS) return true;
   return (
     Boolean(window.matchMedia?.(COARSE_TOUCH_MEDIA_QUERY)?.matches) &&
     isEditableElement(document.activeElement)
@@ -663,7 +663,7 @@ export function installMobileViewportLock(
     const nextKb = metrics.keyboardOpen || holdKeyboardOpen ? 'open' : 'closed';
     const currentKb = root.getAttribute(MOBILE_KEYBOARD_ATTR);
     if (currentKb !== nextKb) {
-      if (currentKb === 'open') keyboardClosedAt = Date.now();
+      if (currentKb === 'open') keyboardLeftAt = Date.now();
       root.setAttribute(MOBILE_KEYBOARD_ATTR, nextKb);
     }
   };
@@ -689,7 +689,10 @@ export function installMobileViewportLock(
     scheduleSync();
   };
 
-  const onFocusOut = () => {
+  const onFocusOut = (event?: Event) => {
+    if (isCoarseTouch() && isEditableElement(event?.target as Element | null | undefined)) {
+      keyboardLeftAt = Date.now();
+    }
     // On mobile WebKit, tapping a button outside the focused composer fires `focusout` while the
     // software keyboard is still on screen and before synthetic `click` completes. Hold the open
     // safe-area state briefly until `visualViewport` actually grows back or the timer expires so

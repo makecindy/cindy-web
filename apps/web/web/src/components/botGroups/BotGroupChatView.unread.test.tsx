@@ -1278,6 +1278,23 @@ describe('opening a group with unread messages', () => {
 
     afterEach(() => document.documentElement.removeAttribute(KEYBOARD_ATTR));
 
+    it('keeps the unread landing position and sends no receipt when the viewport resizes', async () => {
+      extraTail = 50;
+      served.g1 = unreadGroup({ readSequence: '27', serverUnread: { count: 3, mentioned: false } });
+      render();
+      await settle(2_000);
+      expect(gap()).toBe(38);
+      resizeView(700);
+      extraTail = 550;
+      fireScroll();
+      resize();
+      await settle(2_000);
+      expect(gap()).toBeGreaterThan(200);
+      expect(afterDivider()).toBe('m28');
+      expect(scroller().scrollTop).toBe(27 * ROW - CONTEXT);
+      expect(reads).toEqual([]);
+    });
+
     it('stays at the end when the keyboard closes while content grows', async () => {
       await openAtEnd();
       resizeView(700);
