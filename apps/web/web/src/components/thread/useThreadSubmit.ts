@@ -27,7 +27,10 @@ export interface UseThreadSubmitParams {
   activeThreadIdRef: MutableRefObject<string>;
   accountScopeRef: MutableRefObject<string>;
   mountedRef: MutableRefObject<boolean>;
-  scroll: Pick<ReturnType<typeof useThreadScrollPagination>, 'nearBottomRef' | 'scrollToBottom'>;
+  scroll: Pick<
+    ReturnType<typeof useThreadScrollPagination>,
+    'nearBottomRef' | 'pinBottomAfterSend' | 'scrollToBottom'
+  >;
   modelQueue: ReturnType<typeof useThreadModelSwitchQueue>;
   draftBridge: ReturnType<typeof useThreadDraftBridge>;
   actionButton?: ComposerActionButtonState;
@@ -252,6 +255,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     });
     kickOutbox(outboxScope, threadId);
     scroll.scrollToBottom('auto');
+    scroll.pinBottomAfterSend();
   };
 
   const queueText = async ({ clientId, text }: { clientId: string; text: string }) => {

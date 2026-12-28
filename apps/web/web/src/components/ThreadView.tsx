@@ -538,6 +538,7 @@ export function ThreadView({
     ...outboxEntries.map((entry) => `${entry.clientId}\u0000${entry.state}\u0000${entry.createdAt}`),
   ].join('\u0001');
 
+  const hasTailPendingSendsRef = useRef(false);
   const scroll = useThreadScrollPagination({
     mountedRef,
     activeThreadIdRef,
@@ -552,6 +553,8 @@ export function ThreadView({
     unsentLayoutKey,
     streaming,
     inTurn,
+    awaitingTurnStart,
+    hasTailPendingSendsRef,
     hasMoreOlder,
     loadingMessages,
     canLoadOlderRemote,
@@ -1147,6 +1150,7 @@ export function ThreadView({
       ? t('outbox.waitingTurn')
       : t(creationPending ? 'outbox.taskWaiting' : 'outbox.waitingFor', { device: activeThread.executorName });
 
+  hasTailPendingSendsRef.current = tailPendingSends.length > 0;
   const newestTailPendingSendId = tailPendingSends[tailPendingSends.length - 1]?.clientId ?? null;
 
   const [turnsEnded, setTurnsEnded] = useState(0);

@@ -1,5 +1,5 @@
 import { Component, type ReactNode } from 'react';
-import { NON_OVERFLOW_TOLERANCE_PX } from './responsive';
+import { NON_OVERFLOW_TOLERANCE_PX, isViewportResizeClamp, type ScrollBaseline } from './responsive';
 
 const COLLAPSED_FOLD_SELECTOR =
   '.nara-fold-section[data-open="false"], .nara-activity-body[data-open="false"]';
@@ -543,11 +543,14 @@ export function shouldReattachNonOverflowing(
 /**
  * Detects whether the user has already scrolled upward ahead of an async `scroll` event
  * (e.g. while a live update or resize observer runs), returning the upward delta in px or `0`.
+ * With the previous heights supplied, a browser clamp from a viewport resize counts as `0`.
  */
 export function detectPendingUpwardScrollDelta(
   container: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'>,
   lastScrollTop: number,
+  prev?: Pick<ScrollBaseline, 'clientHeight' | 'scrollHeight'>,
 ): number {
+  if (prev && isViewportResizeClamp({ ...prev, scrollTop: lastScrollTop }, container)) return 0;
   const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
   const effectivePrevTop = Math.min(lastScrollTop, maxTop);
   if (

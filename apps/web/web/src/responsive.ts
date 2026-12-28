@@ -258,11 +258,42 @@ export function isNearScrollBottom(
   return scrollHeight - scrollTop - clientHeight <= threshold;
 }
 
+export interface ScrollBaseline {
+  scrollTop: number;
+  clientHeight: number;
+  scrollHeight: number;
+}
+
+export function readScrollBaseline(el: ScrollBaseline, scrollTop = el.scrollTop): ScrollBaseline {
+  return { scrollTop, clientHeight: el.clientHeight, scrollHeight: el.scrollHeight };
+}
+
+/**
+ * Returns true when the scroll container changed height since `prev` and `scrollTop` is no lower
+ * than where the browser itself would have clamped it, so the move is layout rather than the user.
+ * The clamp can predate content growth, hence the bound on the previous `scrollHeight` as well.
+ */
+export function isViewportResizeClamp(
+  prev: Partial<ScrollBaseline>,
+  next: ScrollBaseline,
+): boolean {
+  if (!prev.clientHeight || prev.scrollHeight === undefined || next.clientHeight <= 0) return false;
+  if (prev.clientHeight === next.clientHeight) return false;
+  const clampFloor = Math.min(
+    prev.scrollTop ?? 0,
+    Math.max(0, prev.scrollHeight - next.clientHeight),
+    Math.max(0, next.scrollHeight - next.clientHeight),
+  );
+  return next.scrollTop >= clampFloor - 1.5;
+}
+
 /**
  * Updates follow-bottom state on a user scroll event.
  * Disengages immediately when the user scrolls upward away from the bottom (including
  * consecutive <=1px trackpad steps via `upwardTravelPx`) so streaming updates do not snap
  * them back down, while ignoring bottom rubber-band bounce settling back at `maxScrollTop`.
+ * With the previous heights supplied, a viewport resize (`viewportClamped`) or content growing
+ * below an unmoved reader never disengages.
  */
 export function resolveNextNearBottom(input: {
   prevNearBottom: boolean;
@@ -270,15 +301,42 @@ export function resolveNextNearBottom(input: {
   scrollTop: number;
   clientHeight: number;
   scrollHeight: number;
+  prevClientHeight?: number;
+  prevScrollHeight?: number;
   prevUpwardTravelPx?: number;
   threshold?: number;
-}): { nearBottom: boolean; scrolledUp: boolean; atBottom: boolean; upwardTravelPx: number } {
+}): {
+  nearBottom: boolean;
+  scrolledUp: boolean;
+  atBottom: boolean;
+  upwardTravelPx: number;
+  viewportClamped?: true;
+} {
   const maxScrollTop = Math.max(0, input.scrollHeight - input.clientHeight);
+  const distanceFromBottom = Math.max(0, maxScrollTop - input.scrollTop);
+  const atBottom = distanceFromBottom <= 2;
+  if (
+    input.prevNearBottom &&
+    isViewportResizeClamp(
+      {
+        scrollTop: input.prevScrollTop,
+        clientHeight: input.prevClientHeight,
+        scrollHeight: input.prevScrollHeight,
+      },
+      input,
+    )
+  ) {
+    return {
+      nearBottom: true,
+      scrolledUp: false,
+      atBottom,
+      upwardTravelPx: 0,
+      viewportClamped: true,
+    };
+  }
   if (maxScrollTop <= NON_OVERFLOW_TOLERANCE_PX) {
     return { nearBottom: true, scrolledUp: false, atBottom: true, upwardTravelPx: 0 };
   }
-  const distanceFromBottom = Math.max(0, maxScrollTop - input.scrollTop);
-  const atBottom = distanceFromBottom <= 2;
   const effectivePrevTop = Math.min(input.prevScrollTop, maxScrollTop);
   const prevUpward = Math.max(0, input.prevUpwardTravelPx ?? 0);
   const upwardStep = input.scrollTop < effectivePrevTop ? effectivePrevTop - input.scrollTop : 0;
@@ -298,7 +356,9 @@ export function resolveNextNearBottom(input: {
   const near = isNearScrollBottom(
     input.scrollTop,
     input.clientHeight,
-    input.scrollHeight,
+    input.prevNearBottom && input.prevClientHeight && input.prevScrollHeight
+      ? Math.min(input.scrollHeight, input.prevScrollHeight)
+      : input.scrollHeight,
     input.threshold,
   );
   if (!input.prevNearBottom) {
@@ -486,6 +546,44 @@ export interface MobileViewportLockDocument {
 const SHELL_TOP_VAR = '--nara-shell-top';
 const SHELL_HEIGHT_VAR = '--nara-shell-height';
 const MOBILE_KEYBOARD_ATTR = 'data-nara-mobile-keyboard';
+const RECENT_KEYBOARD_CLOSE_MS = 400;
+
+let keyboardClosedAt = Number.NEGATIVE_INFINITY;
+
+function isPinchZoomed(vv: { scale?: number } | null | undefined): boolean {
+  const scale = vv?.scale;
+  return typeof scale === 'number' && Number.isFinite(scale) && scale > 1.01;
+}
+
+function visualViewportHeightLoss(win: Pick<MobileViewportLockWindow, 'innerHeight' | 'visualViewport'>) {
+  const vv = win.visualViewport;
+  if (!vv || !Number.isFinite(win.innerHeight) || win.innerHeight <= 0 || vv.height <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.round(win.innerHeight) - Math.round(vv.height));
+}
+
+export function isMobileKeyboardOpen(): boolean {
+  if (document.documentElement.getAttribute(MOBILE_KEYBOARD_ATTR) === 'open') return true;
+  return (
+    Boolean(window.matchMedia?.(COARSE_TOUCH_MEDIA_QUERY)?.matches) &&
+    !isPinchZoomed(window.visualViewport) &&
+    visualViewportHeightLoss(window) > MOBILE_KEYBOARD_THRESHOLD_PX
+  );
+}
+
+/**
+ * Whether a message is being sent from the software keyboard: it is open, it was closed moments ago
+ * so the IME could commit, or a touch device still has the composer focused.
+ */
+export function isMobileKeyboardSend(): boolean {
+  if (isMobileKeyboardOpen()) return true;
+  if (Date.now() - keyboardClosedAt < RECENT_KEYBOARD_CLOSE_MS) return true;
+  return (
+    Boolean(window.matchMedia?.(COARSE_TOUCH_MEDIA_QUERY)?.matches) &&
+    isEditableElement(document.activeElement)
+  );
+}
 
 /**
  * Installs mobile viewport locking:
@@ -514,13 +612,8 @@ export function installMobileViewportLock(
     }
   };
 
-  const isPinchZoomed = () => {
-    const scale = win.visualViewport?.scale;
-    return typeof scale === 'number' && Number.isFinite(scale) && scale > 1.01;
-  };
-
   const resetRootScroll = () => {
-    if (!isCoarseTouch() || isPinchZoomed()) return;
+    if (!isCoarseTouch() || isPinchZoomed(win.visualViewport)) return;
     if (win.scrollX !== 0 || win.scrollY !== 0) {
       win.scrollTo(0, 0);
     }
@@ -535,14 +628,6 @@ export function installMobileViewportLock(
       clearTimeout(focusOutTimerId);
       focusOutTimerId = null;
     }
-  };
-
-  const getVisualViewportHeightLoss = () => {
-    const vv = win.visualViewport;
-    if (!vv || !Number.isFinite(win.innerHeight) || win.innerHeight <= 0 || vv.height <= 0) {
-      return 0;
-    }
-    return Math.max(0, Math.round(win.innerHeight) - Math.round(vv.height));
   };
 
   const syncViewport = () => {
@@ -564,7 +649,7 @@ export function installMobileViewportLock(
       viewportScale: vv.scale,
       hasEditableFocus,
     });
-    const heightLoss = getVisualViewportHeightLoss();
+    const heightLoss = visualViewportHeightLoss(win);
     if (hasEditableFocus || heightLoss <= MOBILE_KEYBOARD_THRESHOLD_PX) {
       clearFocusOutTimer();
     }
@@ -573,10 +658,12 @@ export function installMobileViewportLock(
     const holdKeyboardOpen =
       focusOutTimerId !== null &&
       !hasEditableFocus &&
-      !isPinchZoomed() &&
+      !isPinchZoomed(win.visualViewport) &&
       heightLoss > MOBILE_KEYBOARD_THRESHOLD_PX;
     const nextKb = metrics.keyboardOpen || holdKeyboardOpen ? 'open' : 'closed';
-    if (root.getAttribute(MOBILE_KEYBOARD_ATTR) !== nextKb) {
+    const currentKb = root.getAttribute(MOBILE_KEYBOARD_ATTR);
+    if (currentKb !== nextKb) {
+      if (currentKb === 'open') keyboardClosedAt = Date.now();
       root.setAttribute(MOBILE_KEYBOARD_ATTR, nextKb);
     }
   };
@@ -609,8 +696,8 @@ export function installMobileViewportLock(
     // `--nara-safe-bottom` does not shift the composer upward mid-tap.
     if (
       root.getAttribute(MOBILE_KEYBOARD_ATTR) === 'open' &&
-      !isPinchZoomed() &&
-      getVisualViewportHeightLoss() > MOBILE_KEYBOARD_THRESHOLD_PX
+      !isPinchZoomed(win.visualViewport) &&
+      visualViewportHeightLoss(win) > MOBILE_KEYBOARD_THRESHOLD_PX
     ) {
       clearFocusOutTimer();
       focusOutTimerId = setTimeout(() => {
