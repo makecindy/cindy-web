@@ -93,6 +93,7 @@ describe('opening a group with unread messages', () => {
   let resizers: Map<Element, () => void>;
   let extraAbove: number;
   let extraTail: number;
+  let view: number;
   let listeners: Set<Parameters<typeof api.subscribeEvents>[0]>;
   let reads: Record<string, unknown>[];
   let origScrollTo: PropertyDescriptor | undefined;
@@ -124,7 +125,7 @@ describe('opening a group with unread messages', () => {
     }
     return top;
   };
-  const maxTop = (list?: HTMLElement[]) => Math.max(0, contentHeight(list) - VIEW);
+  const maxTop = (list?: HTMLElement[]) => Math.max(0, contentHeight(list) - view);
 
   const settle = async (ms = 500) => {
     for (let passed = 0; passed < ms; passed += 50) {
@@ -226,6 +227,7 @@ describe('opening a group with unread messages', () => {
     hidden = false;
     extraAbove = 0;
     extraTail = 0;
+    view = VIEW;
     reads = [];
     resizers = new Map();
     listeners = new Set();
@@ -258,10 +260,10 @@ describe('opening a group with unread messages', () => {
       setTimeout(() => this.dispatchEvent(new Event('scroll')), 16);
     });
     vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function (this: Element) {
-      return this.matches('.nara-bg-scroll') ? Math.max(VIEW, contentHeight()) : 0;
+      return this.matches('.nara-bg-scroll') ? Math.max(view, contentHeight()) : 0;
     });
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
-      return this.matches('.nara-bg-scroll') ? VIEW : 0;
+      return this.matches('.nara-bg-scroll') ? view : 0;
     });
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: Element,
@@ -273,12 +275,12 @@ describe('opening a group with unread messages', () => {
       const height = isColumn
         ? contentHeight(list)
         : isScroll
-          ? VIEW
+          ? view
           : isBlock
             ? heightOf(this as HTMLElement, list.at(-1))
             : 0;
       const top = isBlock ? topOf(this, list) - scroller().scrollTop : 0;
-      const bottom = isBlock ? top + height : isScroll ? VIEW : top + height;
+      const bottom = isBlock ? top + height : isScroll ? view : top + height;
       return { top, bottom, height } as DOMRect;
     });
     Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
@@ -1235,5 +1237,127 @@ describe('opening a group with unread messages', () => {
     } finally {
       toggleBtn.remove();
     }
+  });
+
+  describe('sending from a mobile keyboard', () => {
+    const KEYBOARD_ATTR = 'data-nara-mobile-keyboard';
+    const setKeyboard = (state: 'open' | 'closed') =>
+      document.documentElement.setAttribute(KEYBOARD_ATTR, state);
+    const gap = () => maxTop() - scroller().scrollTop;
+    const fireScroll = () => act(() => void scroller().dispatchEvent(new Event('scroll')));
+    const resizeView = (next: number) => {
+      view = next;
+      const clamped = scroller().scrollTop;
+      scroller().scrollTop = clamped - 1;
+      scroller().scrollTop = clamped;
+    };
+    const openAtEnd = async () => {
+      served.g1 = unreadGroup({ readSequence: '30', serverUnread: { count: 0, mentioned: false } });
+      render();
+      await settle();
+      resize();
+      await settle();
+      expect(gap()).toBe(0);
+    };
+    const type = async (text: string) => {
+      const textarea = container.querySelector<HTMLTextAreaElement>('textarea.nara-bg-textarea')!;
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          text,
+        );
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await settle(50);
+      act(() => {
+        textarea.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+        );
+      });
+    };
+
+    afterEach(() => document.documentElement.removeAttribute(KEYBOARD_ATTR));
+
+    it.each([
+      ['untouched', false],
+      ['under a resting finger', true],
+    ])('keeps the unread landing position when the viewport resizes %s', async (_name, touching) => {
+      const touch = (type: string, touches: unknown[]) =>
+        act(
+          () =>
+            void scroller().dispatchEvent(
+              Object.assign(new Event(type, { bubbles: true }), { touches }),
+            ),
+        );
+      extraTail = 50;
+      served.g1 = unreadGroup({ readSequence: '27', serverUnread: { count: 3, mentioned: false } });
+      render();
+      await settle(2_000);
+      expect(gap()).toBe(38);
+      if (touching) touch('touchstart', [{ clientY: 100 }]);
+      resizeView(700);
+      extraTail = 550;
+      fireScroll();
+      resize();
+      if (touching) touch('touchend', []);
+      await settle(2_000);
+      expect(gap()).toBeGreaterThan(200);
+      expect(afterDivider()).toBe('m28');
+      expect(scroller().scrollTop).toBe(27 * ROW - CONTEXT);
+      expect(reads).toEqual([]);
+    });
+
+    it('stays at the end when the keyboard closes while content grows', async () => {
+      await openAtEnd();
+      resizeView(700);
+      extraTail = 200;
+      fireScroll();
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+      view = 666;
+      extraTail = 300;
+      resize();
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+    });
+
+    it('finishes at the end when closing the keyboard interrupts the smooth scroll', async () => {
+      await openAtEnd();
+      Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        const { top = 0, behavior } = options as ScrollToOptions;
+        this.scrollTop = behavior === 'smooth' ? this.scrollTop + (top - this.scrollTop) / 4 : top;
+      } as typeof Element.prototype.scrollTo;
+      await type('hello');
+      await settle(50);
+      resizeView(700);
+      extraTail = 250;
+      fireScroll();
+      await settle();
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+    });
+
+    it('undoes jumps to the top after a send until the reader touches the transcript', async () => {
+      await openAtEnd();
+      setKeyboard('open');
+      await type('hello');
+      await settle(50);
+      act(() => void (scroller().scrollTop = 0));
+      await settle(50);
+      expect(gap()).toBe(0);
+      resizeView(700);
+      setKeyboard('closed');
+      await settle(100);
+      act(() => void (scroller().scrollTop = 0));
+      await settle(50);
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+
+      act(() => void scroller().dispatchEvent(new Event('pointerdown', { bubbles: true })));
+      scrollBy(maxTop() - 3);
+      await settle(50);
+      expect(gap()).toBe(3);
+      expect(jumpPill()).not.toBeNull();
+    });
   });
 });

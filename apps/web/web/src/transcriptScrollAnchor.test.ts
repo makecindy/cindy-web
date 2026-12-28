@@ -632,4 +632,15 @@ describe('transcriptScrollAnchor', () => {
       nonOverflow.remove();
     }
   });
+
+  it('does not read a keyboard-close clamp as an upward scroll', () => {
+    const prev = { clientHeight: 307, scrollHeight: 888 };
+    const el = { clientHeight: 701, scrollHeight: 1100, scrollTop: 187 };
+    expect(detectPendingUpwardScrollDelta(el, 581)).toBe(212);
+    expect(detectPendingUpwardScrollDelta(el, 581, prev)).toBe(0);
+    expect(detectPendingUpwardScrollDelta({ ...el, scrollTop: 150 }, 581, prev)).toBe(249);
+    expect(
+      detectPendingUpwardScrollDelta({ ...el, clientHeight: 307, scrollTop: 579 }, 581, prev),
+    ).toBe(2);
+  });
 });

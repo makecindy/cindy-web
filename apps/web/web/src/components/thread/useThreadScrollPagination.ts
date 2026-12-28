@@ -11,6 +11,7 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from 'react';
 import { prefersReducedMotion } from '../../frameClock';
+import { createPostSendBottomPin } from '../../postSendBottomPin';
 import {
   NON_OVERFLOW_TOLERANCE_PX,
   TRANSCRIPT_TRIM_KEEP_MESSAGES,
@@ -18,8 +19,10 @@ import {
   TRANSCRIPT_TRIM_MIN_MESSAGES,
   computeOlderLoadThreshold,
   isNearScrollBottom,
+  readScrollBaseline,
   resolveNextNearBottom,
   shouldTrimTranscriptToRecentWindow,
+  type ScrollBaseline,
 } from '../../responsive';
 import {
   NARA_HASH_ANCHOR_JUMP_EVENT,
@@ -48,6 +51,7 @@ import type { ThreadViewProps } from './types';
 const TRANSCRIPT_ITEM_SELECTOR = '[data-transcript-key]';
 const TRANSCRIPT_KEY_ATTR = 'data-transcript-key';
 const SMOOTH_SCROLL_IDLE_MS = 160;
+const EMPTY_BASELINE: ScrollBaseline = { scrollTop: 0, clientHeight: 0, scrollHeight: 0 };
 
 const MAX_AUTO_BACKFILL_PAGES = 5;
 const MAX_UNFILLED_VIEWPORT_AUTO_BACKFILL_PAGES = 15;
@@ -68,6 +72,7 @@ interface PendingPrependAnchor {
   mode: 'prepend' | 'revalidate';
   prevDistanceFromBottom: number;
   wasNearBottom: boolean;
+  scrolledUp: boolean;
   snapshot: TranscriptScrollSnapshot;
 }
 
@@ -85,6 +90,8 @@ export interface UseThreadScrollPaginationParams {
   unsentLayoutKey: string;
   streaming: StreamingState;
   inTurn?: boolean;
+  awaitingTurnStart?: boolean;
+  hasTailPendingSendsRef?: MutableRefObject<boolean>;
   hasMoreOlder: boolean;
   loadingMessages: boolean;
   canLoadOlderRemote: boolean;
@@ -107,6 +114,8 @@ export function useThreadScrollPagination({
   unsentLayoutKey,
   streaming,
   inTurn = false,
+  awaitingTurnStart = false,
+  hasTailPendingSendsRef,
   hasMoreOlder,
   loadingMessages,
   canLoadOlderRemote,
@@ -133,7 +142,8 @@ export function useThreadScrollPagination({
     );
   const nearBottomRef = useRef(!hasInitialMsgHash);
   const locatingHashTargetRef = useRef(hasInitialMsgHash);
-  const lastScrollTopRef = useRef(0);
+  const scrollBaselineRef = useRef<ScrollBaseline>(EMPTY_BASELINE);
+  const [postSendPin] = useState(createPostSendBottomPin);
   const upwardScrollTravelRef = useRef(0);
   const smoothScrollingToBottomRef = useRef(false);
   const smoothScrollTimerRef = useRef<number | null>(null);
@@ -158,11 +168,16 @@ export function useThreadScrollPagination({
   const isLiveTailActiveRef = useRef(false);
   isLiveTailActiveRef.current = Boolean(
     inTurn ||
+      awaitingTurnStart ||
       ((streaming.text ||
         streaming.thinking ||
         streaming.tools.length > 0 ||
         (streaming.timeline?.length ?? 0) > 0) &&
         !streaming.settling),
+  );
+  const isLiveTailActive = useCallback(
+    () => isLiveTailActiveRef.current || Boolean(hasTailPendingSendsRef?.current),
+    [hasTailPendingSendsRef],
   );
   const activeThreadRef = useRef(activeThread);
   activeThreadRef.current = activeThread;
@@ -209,10 +224,45 @@ export function useThreadScrollPagination({
       if (opts?.resetUpwardTravel) {
         upwardScrollTravelRef.current = 0;
       }
-      lastScrollTopRef.current = programmaticScroll.apply(el, nextTop, lastScrollTopRef.current);
+      scrollBaselineRef.current = readScrollBaseline(
+        el,
+        programmaticScroll.apply(el, nextTop, scrollBaselineRef.current.scrollTop),
+      );
     },
     [clearSmoothScrollTimer, programmaticScroll],
   );
+
+  const pendingUpwardDelta = useCallback((el: HTMLDivElement): number => {
+    const { scrollTop, ...prevHeights } = scrollBaselineRef.current;
+    return detectPendingUpwardScrollDelta(el, scrollTop, prevHeights);
+  }, []);
+
+  const holdBottomAfterSend = useCallback((): boolean => {
+    if (!postSendPin.isActive()) return false;
+    const el = scrollRef.current;
+    if (
+      !el ||
+      !isChatTabActiveRef.current ||
+      locatingHashTargetRef.current ||
+      !nearBottomRef.current
+    ) {
+      postSendPin.cancel();
+      return false;
+    }
+    if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) {
+      setScrollTopProgrammatically(el, el.scrollHeight, { resetUpwardTravel: true });
+    } else {
+      scrollBaselineRef.current = readScrollBaseline(el);
+    }
+    setShowScrollToBottom(false);
+    return true;
+  }, [isChatTabActiveRef, postSendPin, setScrollTopProgrammatically]);
+
+  const pinBottomAfterSend = useCallback(() => {
+    if (scrollRef.current) postSendPin.arm(scrollRef.current, holdBottomAfterSend);
+  }, [holdBottomAfterSend, postSendPin]);
+
+  useEffect(() => () => postSendPin.cancel(), [postSendPin]);
 
   const captureLiveReadAnchor = useCallback(
     (el: HTMLDivElement): TranscriptScrollSnapshot | null =>
@@ -255,7 +305,7 @@ export function useThreadScrollPagination({
     (opts?: { dismissHash?: boolean }) => {
       const el = scrollRef.current;
       if (el) {
-        lastScrollTopRef.current = el.scrollTop;
+        scrollBaselineRef.current = readScrollBaseline(el);
       }
       if (opts?.dismissHash && hasActiveMsgHash()) {
         hashAnchorDismissedRef.current = true;
@@ -328,10 +378,11 @@ export function useThreadScrollPagination({
 
   const followBottomIfAllowed = useCallback(
     (el: HTMLDivElement): boolean => {
+      if (holdBottomAfterSend()) return true;
       if (!nearBottomRef.current || isTouchingRef.current || smoothScrollingToBottomRef.current) {
         return false;
       }
-      const upwardDelta = detectPendingUpwardScrollDelta(el, lastScrollTopRef.current);
+      const upwardDelta = pendingUpwardDelta(el);
       if (upwardDelta > 0) {
         detachFromBottom(el, upwardDelta);
         return false;
@@ -339,7 +390,7 @@ export function useThreadScrollPagination({
       setScrollTopProgrammatically(el, el.scrollHeight);
       return true;
     },
-    [detachFromBottom, setScrollTopProgrammatically],
+    [detachFromBottom, holdBottomAfterSend, pendingUpwardDelta, setScrollTopProgrammatically],
   );
 
   const finishSmoothScrollToBottom = useCallback(() => {
@@ -413,10 +464,11 @@ export function useThreadScrollPagination({
         mode,
         prevDistanceFromBottom,
         wasNearBottom: nearBottomRef.current,
+        scrolledUp: pendingUpwardDelta(currentEl) > 0,
         snapshot,
       };
     },
-    [activeThreadIdRef, captureLiveReadAnchor],
+    [activeThreadIdRef, captureLiveReadAnchor, pendingUpwardDelta],
   );
 
   const measureRetainedTailHeight = useCallback(
@@ -536,6 +588,7 @@ export function useThreadScrollPagination({
       followAtEnd = true,
       isStillHeld?: () => boolean,
     ) => {
+      postSendPin.cancel();
       const scrollable = el.scrollHeight - el.clientHeight;
       const atEnd = scrollable - top <= 2;
       nearBottomRef.current = atEnd && followAtEnd;
@@ -555,7 +608,7 @@ export function useThreadScrollPagination({
             : null));
       setShowScrollToBottom(!atEnd && scrollable > 120);
     },
-    [activeThreadIdRef, captureLiveReadAnchor, setScrollTopProgrammatically],
+    [activeThreadIdRef, captureLiveReadAnchor, postSendPin, setScrollTopProgrammatically],
   );
 
   const startTrackedOlderLoad = useCallback(
@@ -884,12 +937,14 @@ export function useThreadScrollPagination({
   const handleTranscriptScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
+    if (holdBottomAfterSend()) return;
     if (programmaticScroll.consume(el.scrollTop)) {
-      lastScrollTopRef.current = el.scrollTop;
+      scrollBaselineRef.current = readScrollBaseline(el);
       return;
     }
-    const prevScrollTop = lastScrollTopRef.current;
-    lastScrollTopRef.current = el.scrollTop;
+    const baseline = scrollBaselineRef.current;
+    const prevScrollTop = baseline.scrollTop;
+    scrollBaselineRef.current = readScrollBaseline(el);
 
     const existingAnchor = readAnchorRef.current;
     if (
@@ -910,12 +965,20 @@ export function useThreadScrollPagination({
       return;
     }
 
-    const { nearBottom, scrolledUp, atBottom, upwardTravelPx } = resolveNextNearBottom({
+    const {
+      nearBottom,
+      scrolledUp,
+      atBottom,
+      upwardTravelPx,
+      viewportClamped,
+    } = resolveNextNearBottom({
       prevNearBottom: nearBottomRef.current,
       prevScrollTop,
       scrollTop: el.scrollTop,
       clientHeight: el.clientHeight,
       scrollHeight: el.scrollHeight,
+      prevClientHeight: baseline.clientHeight,
+      prevScrollHeight: baseline.scrollHeight,
       prevUpwardTravelPx: upwardScrollTravelRef.current,
     });
     upwardScrollTravelRef.current = upwardTravelPx;
@@ -928,6 +991,13 @@ export function useThreadScrollPagination({
         scheduleSmoothScrollSettle();
         return;
       }
+    }
+    if (viewportClamped) {
+      if (!isTouchingRef.current && el.scrollHeight - el.clientHeight - el.scrollTop > 1.5) {
+        setScrollTopProgrammatically(el, el.scrollHeight);
+      }
+      setShowScrollToBottom(false);
+      return;
     }
     nearBottomRef.current = nearBottom;
     if (nearBottom) {
@@ -951,11 +1021,13 @@ export function useThreadScrollPagination({
     captureLiveReadAnchor,
     clearSmoothScrollTimer,
     hasActiveMsgHash,
+    holdBottomAfterSend,
     maybeTriggerLoadOlder,
     maybeTrimToRecentWindow,
     programmaticScroll,
     restoreReadingAnchor,
     scheduleSmoothScrollSettle,
+    setScrollTopProgrammatically,
     shouldReattachThreadNonOverflowing,
   ]);
 
@@ -1030,6 +1102,7 @@ export function useThreadScrollPagination({
 
   const resetForThreadSwitch = useCallback(
     (threadId: string) => {
+      postSendPin.cancel();
       const hasDeepLink = hasTargetingMsgHash();
       nearBottomRef.current = !hasDeepLink;
       msgHashAnchoredRef.current = hasDeepLink;
@@ -1037,7 +1110,7 @@ export function useThreadScrollPagination({
       findActiveRef.current = false;
       holdDetachedCheckRef.current = null;
       locatingHashTargetRef.current = hasDeepLink;
-      lastScrollTopRef.current = 0;
+      scrollBaselineRef.current = EMPTY_BASELINE;
       upwardScrollTravelRef.current = 0;
       smoothScrollingToBottomRef.current = false;
       anchoredMessagesRef.current = null;
@@ -1071,6 +1144,7 @@ export function useThreadScrollPagination({
       clearProgrammaticScrollRaf,
       hasTargetingMsgHash,
       isChatTabActiveRef,
+      postSendPin,
       setScrollTopProgrammatically,
     ],
   );
@@ -1110,7 +1184,10 @@ export function useThreadScrollPagination({
     const shouldStickToBottom =
       smoothScrollingToBottomRef.current ||
       (anchor.wasNearBottom &&
-        (anchor.snapshot.prevScrollHeight <= el.clientHeight || anchor.prevDistanceFromBottom <= 2));
+        (anchor.snapshot.prevScrollHeight <= el.clientHeight ||
+          anchor.prevDistanceFromBottom <= 2 ||
+          holdBottomAfterSend() ||
+          (isLiveTailActive() && !anchor.scrolledUp && !isTouchingRef.current)));
     if (shouldStickToBottom) {
       nextTop = Math.max(0, el.scrollHeight - el.clientHeight);
       nearBottomRef.current = true;
@@ -1152,7 +1229,9 @@ export function useThreadScrollPagination({
   }, [
     activeThread.id,
     captureLiveReadAnchor,
+    holdBottomAfterSend,
     isChatTabActiveRef,
+    isLiveTailActive,
     messages,
     setScrollTopProgrammatically,
     shouldReattachThreadNonOverflowing,
@@ -1235,13 +1314,14 @@ export function useThreadScrollPagination({
       prevWidth = nextWidth;
       prevContentHeight = nextContentHeight;
       if (!isChatTabActive || locatingHashTargetRef.current || el.clientHeight <= 0) return;
+      if (viewportChanged && isTranscriptNonOverflowing(el)) maybeTriggerLoadOlder('auto');
       if (nearBottomRef.current) {
-        if (viewportChanged || isLiveTailActiveRef.current) {
+        if (viewportChanged || isLiveTailActive() || postSendPin.isActive()) {
           if (followBottomIfAllowed(el)) {
             setShowScrollToBottom(false);
           }
         } else {
-          const upwardDelta = detectPendingUpwardScrollDelta(el, lastScrollTopRef.current);
+          const upwardDelta = pendingUpwardDelta(el);
           if (upwardDelta > 0) {
             detachFromBottom(el, upwardDelta);
           } else if (
@@ -1273,6 +1353,10 @@ export function useThreadScrollPagination({
     detachFromBottom,
     followBottomIfAllowed,
     isChatTabActive,
+    isLiveTailActive,
+    maybeTriggerLoadOlder,
+    pendingUpwardDelta,
+    postSendPin,
     reattachAtBottom,
     restoreReadingAnchor,
     shouldReattachThreadNonOverflowing,
@@ -1388,6 +1472,7 @@ export function useThreadScrollPagination({
       setScrollTopProgrammatically,
       followBottomIfAllowed,
       scrollToBottom,
+      pinBottomAfterSend,
       holdReadingPosition,
       captureScrollAnchor,
       triggerManualLoadOlder,
@@ -1413,6 +1498,7 @@ export function useThreadScrollPagination({
       setScrollTopProgrammatically,
       followBottomIfAllowed,
       scrollToBottom,
+      pinBottomAfterSend,
       holdReadingPosition,
       captureScrollAnchor,
       triggerManualLoadOlder,

@@ -242,6 +242,82 @@ describe('responsive helpers', () => {
     ).toEqual({ nearBottom: true, scrolledUp: false, atBottom: true, upwardTravelPx: 0 });
   });
 
+  it('keeps follow-bottom through viewport resizes and growth but still detaches on a real scroll up', () => {
+    const keyboardClosing = {
+      prevNearBottom: true,
+      prevScrollTop: 581,
+      prevClientHeight: 307,
+      prevScrollHeight: 888,
+      clientHeight: 701,
+    };
+    // Clamped 581 -> 187 while the keyboard closed, then content grew before the scroll event.
+    expect(
+      resolveNextNearBottom({ ...keyboardClosing, scrollTop: 187, scrollHeight: 1_100 }),
+    ).toEqual({
+      nearBottom: true,
+      scrolledUp: false,
+      atBottom: false,
+      upwardTravelPx: 0,
+      viewportClamped: true,
+    });
+    // Below the clamp the reader moved it.
+    expect(
+      resolveNextNearBottom({ ...keyboardClosing, scrollTop: 150, scrollHeight: 1_100 }),
+    ).toMatchObject({ nearBottom: false, scrolledUp: true });
+    // iOS jump to the top is not a clamp either.
+    expect(
+      resolveNextNearBottom({ ...keyboardClosing, scrollTop: 0, scrollHeight: 1_100 }).nearBottom,
+    ).toBe(false);
+    // Keyboard opening: `scrollTop` stays put while the viewport shrinks by 394px.
+    expect(
+      resolveNextNearBottom({
+        prevNearBottom: true,
+        prevScrollTop: 187,
+        prevClientHeight: 701,
+        prevScrollHeight: 888,
+        scrollTop: 187,
+        clientHeight: 307,
+        scrollHeight: 888,
+      }),
+    ).toMatchObject({ nearBottom: true, viewportClamped: true });
+    // 34px safe-area restore after the keyboard has closed.
+    expect(
+      resolveNextNearBottom({
+        prevNearBottom: true,
+        prevScrollTop: 187,
+        prevClientHeight: 701,
+        prevScrollHeight: 888,
+        scrollTop: 187,
+        clientHeight: 667,
+        scrollHeight: 1_010,
+      }),
+    ).toMatchObject({ nearBottom: true, viewportClamped: true });
+    // A detached reader is never re-attached by a resize.
+    expect(
+      resolveNextNearBottom({
+        ...keyboardClosing,
+        prevNearBottom: false,
+        scrollTop: 187,
+        scrollHeight: 1_100,
+      }).nearBottom,
+    ).toBe(false);
+
+    const sameViewport = {
+      prevNearBottom: true,
+      prevScrollTop: 600,
+      prevClientHeight: 400,
+      prevScrollHeight: 1_000,
+      clientHeight: 400,
+    };
+    // More than 80px added in one frame below an unmoved reader.
+    expect(
+      resolveNextNearBottom({ ...sameViewport, scrollTop: 600, scrollHeight: 1_200 }),
+    ).toMatchObject({ nearBottom: true, scrolledUp: false });
+    expect(
+      resolveNextNearBottom({ ...sameViewport, scrollTop: 597, scrollHeight: 1_200 }),
+    ).toMatchObject({ nearBottom: false, scrolledUp: true });
+  });
+
   // Regression: tool-heavy threads with >200 raw messages that collapse into a short DOM height
   // must not trim into the older-load trigger zone (which caused a trim <-> reload flicker loop),
   // while tall threads with sufficient retained-tail height remain eligible to trim.

@@ -96,6 +96,7 @@ function StoreBackedThreadView({
           pendingInteractions={snap.pendingInteractions}
           inputProjection={snap.inputProjection}
           inTurn={snap.inTurn}
+          awaitingTurnStart={snap.awaitingTurnStart}
           loadingMessages={false}
           historyFresh={historyFresh}
           hasMoreOlder={hasMoreOlder}
@@ -2320,5 +2321,195 @@ describe('ThreadView scroll stability during updates', () => {
     geom.fireColumnResize();
     expect(geom.getScrollTop()).toBe(geom.getScrollHeight() - 240);
     expect(container.querySelector('.nara-scroll-bottom-btn')).toBeNull();
+  });
+
+  describe('sending from a mobile keyboard', () => {
+    const KEYBOARD_ATTR = 'data-nara-mobile-keyboard';
+    const OPEN = 307;
+    const CLOSED = 701;
+    let growth: number;
+
+    const mountPinned = async (props: Partial<Parameters<typeof StoreBackedThreadView>[0]> = {}) => {
+      const store = new ThreadSessionStore(true);
+      store.setThreadId(THREAD.id);
+      store.setMessages(makeHistory(12));
+      growth = 0;
+      await act(async () => {
+        root.render(<StoreBackedThreadView store={store} {...props} />);
+      });
+      const scrollEl = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
+      const geom = installGeometry(scrollEl, {
+        clientHeight: OPEN,
+        getRowHeight: (key) => (key === 'm-12' ? 120 + growth : 120),
+      });
+      geom.fireViewportResize();
+      const scroll = () => act(() => void scrollEl.dispatchEvent(new Event('scroll')));
+      geom.setScrollTop(geom.getScrollHeight());
+      scroll();
+      const gap = () => geom.getScrollHeight() - geom.getClientHeight() - geom.getScrollTop();
+      const button = () => container.querySelector('.nara-scroll-bottom-btn');
+      expect(gap()).toBe(0);
+      return { store, scrollEl, geom, scroll, gap, button };
+    };
+
+    const send = async () => {
+      const editor = (
+        container.querySelector('.ProseMirror') as HTMLElement & {
+          editor: { commands: { insertContent: (content: string) => boolean } };
+        }
+      ).editor;
+      await act(async () => {
+        editor.commands.insertContent('hello');
+      });
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('.nara-send-circle')!.click();
+      });
+    };
+
+    const useSteppedFrames = () => {
+      vi.useFakeTimers();
+      vi.mocked(window.requestAnimationFrame).mockImplementation(
+        (cb) => setTimeout(() => cb(16), 16) as unknown as number,
+      );
+      vi.mocked(window.cancelAnimationFrame).mockImplementation((id) => clearTimeout(id));
+    };
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+
+    beforeEach(() => localStorage.clear());
+    afterEach(() => {
+      document.documentElement.removeAttribute(KEYBOARD_ATTR);
+      vi.useRealTimers();
+    });
+
+    it.each(['scroll first', 'ResizeObserver first'])(
+      'follows the bottom when the keyboard closes while content grows (%s)',
+      async (order) => {
+        const onLoadOlder = vi.fn(async () => ({ loadedCount: 0, hasMoreOlder: true }));
+        const { geom, scroll, gap, button } = await mountPinned({ hasMoreOlder: true, onLoadOlder });
+        onLoadOlder.mockClear();
+
+        geom.setClientHeight(CLOSED);
+        growth = 200;
+        expect(gap()).toBe(200);
+        if (order === 'scroll first') scroll();
+        else geom.fireViewportResize();
+        expect(gap()).toBe(0);
+        expect(button()).toBeNull();
+
+        geom.setClientHeight(CLOSED - 34);
+        growth = 300;
+        scroll();
+        geom.fireViewportResize();
+        scroll();
+        expect(gap()).toBe(0);
+        expect(button()).toBeNull();
+        expect(onLoadOlder).not.toHaveBeenCalled();
+
+        geom.setScrollTop(geom.getScrollTop() - 3);
+        scroll();
+        growth = 400;
+        geom.fireColumnResize();
+        expect(gap()).toBeGreaterThan(80);
+      },
+    );
+
+    it('does not load older messages when closing the keyboard clamps into the load zone', async () => {
+      const onLoadOlder = vi.fn(async () => ({ loadedCount: 0, hasMoreOlder: true }));
+      const { geom, scroll, gap } = await mountPinned({ hasMoreOlder: true, onLoadOlder });
+      onLoadOlder.mockClear();
+      geom.setClientHeight(1_200);
+      scroll();
+      expect(geom.getScrollTop()).toBe(240);
+      expect(gap()).toBe(0);
+      expect(onLoadOlder).not.toHaveBeenCalled();
+    });
+
+    it('loads older messages when the taller viewport is no longer filled', async () => {
+      const onLoadOlder = vi.fn(async () => ({ loadedCount: 0, hasMoreOlder: true }));
+      const { geom, scroll } = await mountPinned({ hasMoreOlder: true, onLoadOlder });
+      onLoadOlder.mockClear();
+      geom.setClientHeight(1_500);
+      scroll();
+      geom.fireViewportResize();
+      expect(onLoadOlder).toHaveBeenCalledTimes(1);
+    });
+
+    it('follows growth over 120px while waiting for the turn to start', async () => {
+      const { store, geom, gap, button } = await mountPinned();
+      act(() => store.patch({ awaitingTurnStart: true }));
+      growth = 260;
+      geom.fireColumnResize();
+      expect(gap()).toBe(0);
+      expect(button()).toBeNull();
+    });
+
+    it('follows growth over 120px while a sent message is still pending', async () => {
+      const { geom, gap, button } = await mountPinned({ onSend: () => new Promise(() => undefined) });
+      await send();
+      growth = 260;
+      geom.fireColumnResize();
+      expect(gap()).toBe(0);
+      expect(button()).toBeNull();
+    });
+
+    it('undoes non-gesture jumps to the top after a send', async () => {
+      const onLoadOlder = vi.fn(async () => ({ loadedCount: 0, hasMoreOlder: true }));
+      const { geom, scroll, gap, button } = await mountPinned({ hasMoreOlder: true, onLoadOlder });
+      useSteppedFrames();
+      document.documentElement.setAttribute(KEYBOARD_ATTR, 'open');
+      await send();
+      onLoadOlder.mockClear();
+
+      geom.setScrollTop(0);
+      scroll();
+      expect(gap()).toBe(0);
+      geom.setClientHeight(CLOSED);
+      document.documentElement.setAttribute(KEYBOARD_ATTR, 'closed');
+      await advance(200);
+      geom.setScrollTop(0);
+      await advance(20);
+      expect(gap()).toBe(0);
+      expect(button()).toBeNull();
+      expect(onLoadOlder).not.toHaveBeenCalled();
+
+      await advance(1_000);
+      geom.setScrollTop(geom.getScrollTop() - 50);
+      scroll();
+      await advance(50);
+      expect(gap()).toBe(50);
+    });
+
+    it.each(['touchstart', 'pointerdown', 'wheel'])(
+      'hands the scroll back to the reader on %s',
+      async (type) => {
+        const { scrollEl, geom, scroll, gap } = await mountPinned();
+        useSteppedFrames();
+        document.documentElement.setAttribute(KEYBOARD_ATTR, 'open');
+        await send();
+        await advance(40);
+        const gesture = Object.assign(new Event(type, { bubbles: true }), {
+          touches: [{ clientY: 100 }],
+        });
+        act(() => void scrollEl.dispatchEvent(gesture));
+        geom.setScrollTop(geom.getScrollTop() - 3);
+        scroll();
+        await advance(200);
+        expect(gap()).toBe(3);
+      },
+    );
+
+    it('does not hold the bottom after a desktop send', async () => {
+      const { geom, scroll, gap } = await mountPinned();
+      useSteppedFrames();
+      await send();
+      await advance(40);
+      geom.setScrollTop(geom.getScrollTop() - 3);
+      scroll();
+      await advance(200);
+      expect(gap()).toBe(3);
+    });
   });
 });

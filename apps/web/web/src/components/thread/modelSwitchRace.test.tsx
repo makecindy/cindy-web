@@ -639,6 +639,7 @@ describe('MU-1 model-switch race hardening (queue, submit, retry, commands, work
         scroll: {
           nearBottomRef: { current: true },
           scrollToBottom: vi.fn(),
+          pinBottomAfterSend: vi.fn(),
         } as unknown as ReturnType<typeof import('./useThreadScrollPagination').useThreadScrollPagination>,
         modelQueue: modelQueueStub,
         draftBridge: draftBridgeStub,
