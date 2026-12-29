@@ -389,9 +389,9 @@ export function BotGroupChatView({
     const top = el.scrollTop;
     visit.autoScroll = null;
     visit.placedTop = top;
-    if (maxTop - top > 1 && isNearBottomRef.current) {
-      // Focus and viewport changes can cut a smooth scroll short. Scrolling up would have detached
-      // already, so the reader still wants the end.
+    const stoppedByReader = scrollIntent.isUserScroll() && !scrollIntent.isEditing();
+    if (maxTop - top > 1 && isNearBottomRef.current && !stoppedByReader) {
+      // Focus and viewport changes can cut a smooth scroll short; the reader still wants the end.
       if (!isPaused()) scrollToBottomRef.current(true);
       return;
     }
@@ -400,7 +400,7 @@ export function BotGroupChatView({
       visit.holdId = null;
     }
     syncNearBottomRef.current();
-  }, [clearAutoScrollTimer, isPaused]);
+  }, [clearAutoScrollTimer, isPaused, scrollIntent]);
 
   const scheduleAutoScrollSettle = useCallback(() => {
     clearAutoScrollTimer();

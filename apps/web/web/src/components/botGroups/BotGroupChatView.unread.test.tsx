@@ -1432,6 +1432,26 @@ describe('opening a group with unread messages', () => {
       field.remove();
     });
 
+    it('leaves the group where the reader stopped a smooth scroll with the scrollbar', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        const { top = 0, behavior } = options as ScrollToOptions;
+        this.scrollTop = behavior === 'smooth' ? this.scrollTop + 10 : top;
+      } as typeof Element.prototype.scrollTo;
+      act(() => void scroller().dispatchEvent(new Event('pointerdown', { bubbles: true })));
+      extraTail = 300;
+      served.g1 = unreadGroup({
+        messages: range(1, 31),
+        readSequence: '30',
+        serverUnread: { count: 1, mentioned: false },
+      });
+      await refresh();
+      await settle(1_500);
+      expect(gap()).toBeGreaterThan(200);
+      expect(jumpPill()).not.toBeNull();
+    });
+
     it('still catches up after a field inside the group interrupts a smooth scroll', async () => {
       await openAtEnd();
       await settle(1_500);

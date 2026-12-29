@@ -218,7 +218,11 @@ export function createScrollIntent(): ScrollIntent {
     isLayoutShift: () => !isUserScroll() && Date.now() - shiftAt < LAYOUT_SHIFT_MS,
     mayHaveOpened: () => Date.now() - openedAt < USER_SCROLL_MS,
     isEditing: () => edited !== null && edited.isConnected,
-    keepEditedInView: () => edited?.scrollIntoView?.({ block: 'nearest' }),
+    keepEditedInView: () => {
+      if (edited && edited === edited.ownerDocument.activeElement) {
+        edited.scrollIntoView?.({ block: 'nearest' });
+      }
+    },
     noteLayoutShift,
     noteUserScroll,
     noteSend: () => {
