@@ -121,10 +121,14 @@ describe('ThreadView scroll stability during updates', () => {
   let container: HTMLDivElement;
   let root: Root;
   let resizeCallbacks: Map<Element, Set<() => void>>;
+  let origGetBoundingClientRect: typeof HTMLElement.prototype.getBoundingClientRect;
+  let geometryCleanups: Array<() => void>;
 
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     HTMLElement.prototype.scrollIntoView = () => {};
+    origGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+    geometryCleanups = [];
     resizeCallbacks = new Map();
     vi.stubGlobal(
       'ResizeObserver',
@@ -174,6 +178,8 @@ describe('ThreadView scroll stability during updates', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    for (const dispose of geometryCleanups.splice(0)) dispose();
     act(() => root.unmount());
     container.remove();
     vi.restoreAllMocks();
@@ -198,6 +204,27 @@ describe('ThreadView scroll stability during updates', () => {
     sessionStore.applyRemotePush(push, callbacks);
   }
 
+  function collectLeafTranscriptRows(root: Element, out: HTMLElement[]): boolean {
+    let found = false;
+    for (let child = root.firstElementChild; child; child = child.nextElementSibling) {
+      if (
+        child.classList.contains('nara-fold-section') &&
+        child.getAttribute('data-open') === 'false'
+      ) {
+        continue;
+      }
+      const hasKey = child.hasAttribute('data-transcript-key');
+      const hasDescendantKey = collectLeafTranscriptRows(child, out);
+      if (hasKey && !hasDescendantKey) {
+        out.push(child as HTMLElement);
+      }
+      if (hasKey || hasDescendantKey) {
+        found = true;
+      }
+    }
+    return found;
+  }
+
   function installGeometry(
     scrollEl: HTMLDivElement,
     opts: {
@@ -209,24 +236,63 @@ describe('ThreadView scroll stability during updates', () => {
     const getRowHeight = opts.getRowHeight ?? (() => 120);
     let scrollTop = 0;
 
-    const getRows = () =>
-      [...scrollEl.querySelectorAll<HTMLElement>('[data-transcript-key]')]
-        .filter((node) => !node.closest('.nara-fold-section[data-open="false"]'))
-        .filter((node, i, arr) => !(i + 1 < arr.length && node.contains(arr[i + 1]!)));
+    // Cache the leaf transcript row list and invalidate synchronously via takeRecords() so
+    // layout queries on 200+ row histories avoid O(N^2) jsdom querySelectorAll/closest scans.
+    let cachedLayout: {
+      rows: HTMLElement[];
+      keys: string[];
+      indexByNode: Map<HTMLElement, number>;
+    } | null = null;
+    const observer =
+      typeof MutationObserver === 'function'
+        ? new MutationObserver(() => {
+            cachedLayout = null;
+          })
+        : null;
+    if (observer) {
+      observer.observe(scrollEl, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-transcript-key', 'data-open', 'class'],
+      });
+      geometryCleanups.push(() => observer.disconnect());
+    }
+
+    const getRowLayout = () => {
+      if (cachedLayout && observer && observer.takeRecords().length > 0) {
+        cachedLayout = null;
+      }
+      if (!cachedLayout) {
+        const rows: HTMLElement[] = [];
+        collectLeafTranscriptRows(scrollEl, rows);
+        const keys = rows.map((node) => node.getAttribute('data-transcript-key') ?? '');
+        const indexByNode = new Map<HTMLElement, number>();
+        for (let i = 0; i < rows.length; i += 1) {
+          indexByNode.set(rows[i]!, i);
+        }
+        const layout = { rows, keys, indexByNode };
+        if (observer) cachedLayout = layout;
+        return layout;
+      }
+      return cachedLayout;
+    };
 
     const getScrollHeight = () => {
-      const rows = getRows();
-      return Math.max(
-        clientHeight,
-        rows.reduce((sum, node) => sum + getRowHeight(node.dataset.transcriptKey ?? ''), 0),
-      );
+      const { keys } = getRowLayout();
+      let sum = 0;
+      for (let i = 0; i < keys.length; i += 1) {
+        sum += getRowHeight(keys[i]!);
+      }
+      return Math.max(clientHeight, sum);
     };
 
     const getRowContentTop = (target: HTMLElement) => {
+      const { keys, indexByNode } = getRowLayout();
+      const limit = indexByNode.get(target) ?? keys.length;
       let y = 0;
-      for (const node of getRows()) {
-        if (node === target) return y;
-        y += getRowHeight(node.dataset.transcriptKey ?? '');
+      for (let i = 0; i < limit; i += 1) {
+        y += getRowHeight(keys[i]!);
       }
       return y;
     };
@@ -253,7 +319,6 @@ describe('ThreadView scroll stability during updates', () => {
     });
 
     const col = scrollEl.querySelector<HTMLElement>('.nara-thread-column')!;
-    const origGetRect = HTMLElement.prototype.getBoundingClientRect;
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
     ) {
@@ -284,22 +349,44 @@ describe('ThreadView scroll stability during updates', () => {
           toJSON: () => ({}),
         } as DOMRect;
       }
-      if (this.hasAttribute('data-transcript-key') && scrollEl.contains(this)) {
-        const h = getRowHeight(this.dataset.transcriptKey ?? '');
-        const top = getRowContentTop(this) - scrollTop;
-        return {
-          top,
-          bottom: top + h,
-          left: 0,
-          right: 800,
-          width: 800,
-          height: h,
-          x: 0,
-          y: top,
-          toJSON: () => ({}),
-        } as DOMRect;
+      if (this.hasAttribute('data-transcript-key')) {
+        const layout = getRowLayout();
+        const leafIndex = layout.indexByNode.get(this);
+        if (leafIndex !== undefined) {
+          const h = getRowHeight(layout.keys[leafIndex]!);
+          let top = -scrollTop;
+          for (let i = 0; i < leafIndex; i += 1) {
+            top += getRowHeight(layout.keys[i]!);
+          }
+          return {
+            top,
+            bottom: top + h,
+            left: 0,
+            right: 800,
+            width: 800,
+            height: h,
+            x: 0,
+            y: top,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
+        if (scrollEl.contains(this)) {
+          const h = getRowHeight(this.getAttribute('data-transcript-key') ?? '');
+          const top = getRowContentTop(this) - scrollTop;
+          return {
+            top,
+            bottom: top + h,
+            left: 0,
+            right: 800,
+            width: 800,
+            height: h,
+            x: 0,
+            y: top,
+            toJSON: () => ({}),
+          } as DOMRect;
+        }
       }
-      return origGetRect.call(this);
+      return origGetBoundingClientRect.call(this);
     });
 
     return {
@@ -2368,10 +2455,14 @@ describe('ThreadView scroll stability during updates', () => {
       );
       vi.mocked(window.cancelAnimationFrame).mockImplementation((id) => clearTimeout(id));
     };
-    const advance = (ms: number) =>
-      act(async () => {
-        await vi.advanceTimersByTimeAsync(ms);
+    // Advance fake timers synchronously inside act(): awaiting advanceTimersByTimeAsync inside
+    // async act() spans real macrotasks, so a Vitest test timeout can leave React's actScopeDepth
+    // open and prevent subsequent tests' act() calls from flushing root.render().
+    const advance = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
       });
+    };
 
     beforeEach(() => {
       localStorage.clear();
@@ -2479,11 +2570,11 @@ describe('ThreadView scroll stability during updates', () => {
       geom.setScrollTop(0);
       scroll();
       expect(gap()).toBe(0);
-      await advance(600);
+      advance(600);
       // The keyboard finishes closing late, and WebKit rolls the scroll position back.
       geom.setClientHeight(CLOSED);
       geom.fireViewportResize();
-      await advance(600);
+      advance(600);
       geom.setScrollTop(0);
       scroll();
       expect(gap()).toBe(0);
@@ -2491,7 +2582,7 @@ describe('ThreadView scroll stability during updates', () => {
       expect(onLoadOlder).not.toHaveBeenCalled();
 
       wheelUp(scrollEl, 50);
-      await advance(50);
+      advance(50);
       expect(gap()).toBe(50);
     });
 
@@ -2512,7 +2603,7 @@ describe('ThreadView scroll stability during updates', () => {
     it('holds the end while a touch composer loses focus before the send', async () => {
       const { geom, scroll, gap } = await mountPinned();
       useSteppedFrames();
-      await advance(2_000);
+      advance(2_000);
       const editor = container.querySelector<HTMLElement>('.ProseMirror')!;
       act(() => void editor.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
       geom.setScrollTop(200);
@@ -2523,7 +2614,7 @@ describe('ThreadView scroll stability during updates', () => {
     it('still lets assistive tech and native find scroll a settled transcript', async () => {
       const { geom, scroll, gap, button } = await mountPinned();
       useSteppedFrames();
-      await advance(2_000);
+      advance(2_000);
       geom.setScrollTop(300);
       scroll();
       expect(geom.getScrollTop()).toBe(300);
@@ -2536,7 +2627,7 @@ describe('ThreadView scroll stability during updates', () => {
       const { store, geom, gap } = await mountPinned({ onTrimToRecentWindow: trim });
       useSteppedFrames();
       act(() => store.setMessages(makeHistory(260)));
-      await advance(2_000);
+      advance(2_000);
       trim.mockClear();
       act(() => store.setMessages(makeHistory(261)));
       expect(trim).toHaveBeenCalledTimes(1);
@@ -2547,7 +2638,7 @@ describe('ThreadView scroll stability during updates', () => {
       geom.fireColumnResize();
       expect(trim).not.toHaveBeenCalled();
       expect(gap()).toBe(0);
-      await advance(2_000);
+      advance(2_000);
       expect(trim).toHaveBeenCalledTimes(1);
       expect(gap()).toBe(0);
     });
@@ -2559,31 +2650,31 @@ describe('ThreadView scroll stability during updates', () => {
       vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
       wheelUp(scrollEl, 400);
       act(() => store.setMessages(makeHistory(260)));
-      await advance(2_000);
+      advance(2_000);
       expect(trim).not.toHaveBeenCalled();
       geom.setClientHeight(CLOSED);
       geom.fireViewportResize();
       act(() => (button() as HTMLButtonElement).click());
       expect(trim).not.toHaveBeenCalled();
-      await advance(2_500);
+      advance(2_500);
       expect(trim).toHaveBeenCalledTimes(1);
     });
 
     it('stays put while the reader types inside the transcript, then follows again', async () => {
       const { scrollEl, geom, gap } = await mountPinned();
       useSteppedFrames();
-      await advance(2_000);
+      advance(2_000);
       const editor = document.createElement('textarea');
       scrollEl.querySelector('[data-transcript-key="m-12"]')!.appendChild(editor);
       act(() => editor.focus());
-      await advance(2_000);
+      advance(2_000);
       const top = geom.getScrollTop();
       growth = 60;
       geom.fireColumnResize();
       expect(geom.getScrollTop()).toBe(top);
       act(() => editor.blur());
       expect(geom.getScrollTop()).toBe(top);
-      await advance(600);
+      advance(600);
       expect(gap()).toBe(0);
       editor.remove();
     });
@@ -2591,12 +2682,12 @@ describe('ThreadView scroll stability during updates', () => {
     it('keeps what the reader opens straight from a field inside the transcript in view', async () => {
       const { scrollEl, geom, button } = await mountPinned();
       useSteppedFrames();
-      await advance(2_000);
+      advance(2_000);
       const field = document.createElement('input');
       const row = scrollEl.querySelector('[data-transcript-key="m-12"]')!;
       row.appendChild(field);
       act(() => field.focus());
-      await advance(1_000);
+      advance(1_000);
       const top = geom.getScrollTop();
       act(() => {
         field.blur();
@@ -2604,7 +2695,7 @@ describe('ThreadView scroll stability during updates', () => {
       });
       growth = 400;
       geom.fireColumnResize();
-      await advance(2_000);
+      advance(2_000);
       expect(geom.getScrollTop()).toBe(top);
       expect(button()).not.toBeNull();
       field.remove();
@@ -2620,23 +2711,23 @@ describe('ThreadView scroll stability during updates', () => {
       expect(gap()).toBe(0);
       geom.setScrollTop(300);
       scroll();
-      await advance(1_500);
+      advance(1_500);
       expect(geom.getScrollTop()).toBe(300);
     });
 
     it('keeps following when commits shorten and restore the transcript during typing inside', async () => {
       const { store, scrollEl, gap } = await mountPinned();
       useSteppedFrames();
-      await advance(2_000);
+      advance(2_000);
       const field = document.createElement('input');
       scrollEl.querySelector('.nara-thread-column')!.appendChild(field);
       act(() => field.focus());
-      await advance(1_500);
+      advance(1_500);
       const history = makeHistory(12);
       act(() => store.setMessages(history.slice(0, 9)));
       act(() => store.setMessages(history));
       act(() => field.blur());
-      await advance(1_000);
+      advance(1_000);
       expect(gap()).toBe(0);
       field.remove();
     });
@@ -2661,7 +2752,7 @@ describe('ThreadView scroll stability during updates', () => {
     it('stays at the end when a sent row is swapped for its history row in two commits', async () => {
       const { store, geom, gap, button } = await mountPinned();
       useSteppedFrames();
-      await advance(2_000);
+      advance(2_000);
       const history = makeHistory(12);
       act(() => store.setMessages(history.slice(0, 9)));
       act(() => store.setMessages(history));
@@ -2705,12 +2796,12 @@ describe('ThreadView scroll stability during updates', () => {
       const { scrollEl, geom, scroll, gap } = await mountPinned();
       useSteppedFrames();
       await send();
-      await advance(40);
+      advance(40);
       Object.assign(gesture, { touches: [{ clientY: 100 }] });
       act(() => void scrollEl.dispatchEvent(gesture));
       geom.setScrollTop(geom.getScrollTop() - 3);
       scroll();
-      await advance(200);
+      advance(200);
       expect(gap()).toBe(3);
     });
   });
