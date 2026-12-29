@@ -1,0 +1,151 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  LAYOUT_SHIFT_MS,
+  USER_SCROLL_MS,
+  createScrollIntent,
+  onTouchRelease,
+  revealForReader,
+  type ScrollIntent,
+} from './scrollIntent';
+
+describe('createScrollIntent', () => {
+  let el: HTMLDivElement;
+  let composer: HTMLTextAreaElement;
+  let intent: ScrollIntent;
+  let detach: () => void;
+
+  const setTouchPoints = (value: number) =>
+    Object.defineProperty(navigator, 'maxTouchPoints', { value, configurable: true });
+  const touch = (type: string, clientY: number) =>
+    el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: [{ clientY }] }));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    el = document.createElement('div');
+    composer = document.createElement('textarea');
+    document.body.append(el, composer);
+    intent = createScrollIntent();
+    detach = intent.attach(el);
+  });
+
+  afterEach(() => {
+    detach();
+    el.remove();
+    composer.remove();
+    delete (navigator as { maxTouchPoints?: number }).maxTouchPoints;
+    vi.useRealTimers();
+  });
+
+  it('claims nothing until something happens', () => {
+    expect(intent.isUserScroll()).toBe(false);
+    expect(intent.isLayoutShift()).toBe(false);
+    expect(intent.wasPressed()).toBe(false);
+  });
+
+  it('counts wheel, touch drags, held mouse buttons, scroll keys and tabbing as the reader', () => {
+    const expectUser = (act: () => void) => {
+      vi.advanceTimersByTime(USER_SCROLL_MS);
+      expect(intent.isUserScroll()).toBe(false);
+      act();
+      expect(intent.isUserScroll()).toBe(true);
+    };
+    expectUser(() => el.dispatchEvent(new WheelEvent('wheel', { deltaY: -4 })));
+    expectUser(() => {
+      touch('touchstart', 100);
+      touch('touchmove', 110);
+    });
+    expectUser(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageUp', bubbles: true })));
+    const link = document.createElement('button');
+    el.append(link);
+    expectUser(() => link.focus());
+
+    vi.advanceTimersByTime(USER_SCROLL_MS);
+    el.dispatchEvent(new Event('pointerdown'));
+    vi.advanceTimersByTime(10_000);
+    expect(intent.isUserScroll()).toBe(true);
+    window.dispatchEvent(new Event('pointerup'));
+    vi.advanceTimersByTime(USER_SCROLL_MS);
+    expect(intent.isUserScroll()).toBe(false);
+  });
+
+  it('does not count zooming, tapping, or typing in the composer as scrolling', () => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -4, ctrlKey: true }));
+    touch('touchstart', 100);
+    touch('touchmove', 101);
+    el.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerType: 'touch' }));
+    el.dispatchEvent(new MouseEvent('click'));
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    expect(intent.isUserScroll()).toBe(false);
+    expect(intent.wasPressed()).toBe(true);
+  });
+
+  it('blames the layout for a while after a send or resize, unless the reader takes over', () => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -4 }));
+    intent.noteSend();
+    expect(intent.isUserScroll()).toBe(false);
+    expect(intent.isLayoutShift()).toBe(true);
+    vi.advanceTimersByTime(LAYOUT_SHIFT_MS - 1);
+    expect(intent.isLayoutShift()).toBe(true);
+    window.dispatchEvent(new Event('resize'));
+    vi.advanceTimersByTime(LAYOUT_SHIFT_MS - 1);
+    expect(intent.isLayoutShift()).toBe(true);
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -4 }));
+    expect(intent.isLayoutShift()).toBe(false);
+    vi.advanceTimersByTime(LAYOUT_SHIFT_MS);
+    expect(intent.isLayoutShift()).toBe(false);
+  });
+
+  it('treats composer focus changes as a layout shift only where there is a software keyboard', () => {
+    composer.focus();
+    composer.blur();
+    expect(intent.isLayoutShift()).toBe(false);
+    setTouchPoints(5);
+    composer.focus();
+    expect(intent.isLayoutShift()).toBe(true);
+    vi.advanceTimersByTime(LAYOUT_SHIFT_MS);
+    composer.blur();
+    expect(intent.isLayoutShift()).toBe(true);
+  });
+
+  it('leaves a form inside the transcript to the browser until it is sent', () => {
+    const input = document.createElement('input');
+    el.append(input);
+    input.focus();
+    vi.advanceTimersByTime(USER_SCROLL_MS);
+    window.dispatchEvent(new Event('resize'));
+    expect(intent.isLayoutShift()).toBe(false);
+    intent.noteSend();
+    expect(intent.isLayoutShift()).toBe(true);
+  });
+
+  it('counts revealing something the reader asked for as the reader', () => {
+    const row = document.createElement('div');
+    row.scrollIntoView = vi.fn();
+    el.append(row);
+    intent.noteLayoutShift();
+    revealForReader(row, { block: 'center' });
+    expect(row.scrollIntoView).toHaveBeenCalledWith({ block: 'center' });
+    expect(intent.isUserScroll()).toBe(true);
+    expect(intent.isLayoutShift()).toBe(false);
+  });
+
+  it('stops listening once detached', () => {
+    detach();
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -4 }));
+    window.dispatchEvent(new Event('resize'));
+    expect(intent.isUserScroll()).toBe(false);
+    expect(intent.isLayoutShift()).toBe(false);
+  });
+
+  it.each(['touchend', 'touchcancel'])('hears %s on a node that has left the page', (type) => {
+    const node = document.createElement('span');
+    el.append(node);
+    const release = vi.fn();
+    onTouchRelease(node, release);
+    node.remove();
+    node.dispatchEvent(new Event(type));
+    node.dispatchEvent(new Event(type));
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,0 +1,186 @@
+import { COARSE_TOUCH_MEDIA_QUERY, isEditableElement } from './responsive';
+
+/** How long a gesture explains the scroll events that follow it (wheel, key and drag easing). */
+export const USER_SCROLL_MS = 500;
+/** How long a viewport, focus or send change explains scroll events nobody asked for. */
+export const LAYOUT_SHIFT_MS = 1_000;
+
+export const SCROLL_KEYS: ReadonlySet<string> = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+  ' ',
+]);
+
+const TOUCH_SLOP_PX = 2;
+const REVEAL_EVENT = 'nara:reveal';
+
+/** Scrolls something the reader asked to see into view, letting a followed transcript go there. */
+export function revealForReader(target: HTMLElement, options: ScrollIntoViewOptions): void {
+  target.dispatchEvent(new Event(REVEAL_EVENT, { bubbles: true }));
+  target.scrollIntoView?.(options);
+}
+
+/**
+ * Tells a reader moving a transcript apart from the browser moving it.
+ *
+ * `scroll` events carry no cause, and mobile browsers emit them while the software keyboard
+ * opens or closes, focus moves, or the viewport is resized. A transcript that follows its end
+ * may only stop following when the reader asked for it.
+ */
+export interface ScrollIntent {
+  /** Listens for gestures on `el` and for viewport and focus changes around it. */
+  attach: (el: HTMLElement) => () => void;
+  /** The reader is moving the transcript, or did a moment ago. */
+  isUserScroll: () => boolean;
+  /** Something other than the reader is moving the layout; never true during `isUserScroll`. */
+  isLayoutShift: () => boolean;
+  /** The reader pressed something inside the transcript a moment ago, which may expand it. */
+  wasPressed: () => boolean;
+  noteLayoutShift: () => void;
+  /** A scroll that code performs because the reader asked to go somewhere else. */
+  noteUserScroll: () => void;
+  /** Sending asks for the latest message, which overrides any gesture before it. */
+  noteSend: () => void;
+}
+
+export function createScrollIntent(): ScrollIntent {
+  let userAt = Number.NEGATIVE_INFINITY;
+  let shiftAt = Number.NEGATIVE_INFINITY;
+  let pressedAt = Number.NEGATIVE_INFINITY;
+  let mouseHeld = false;
+  let editingInside = false;
+
+  const noteUserScroll = () => {
+    userAt = Date.now();
+  };
+  const noteLayoutShift = () => {
+    shiftAt = Date.now();
+  };
+  const isUserScroll = () => mouseHeld || Date.now() - userAt < USER_SCROLL_MS;
+
+  const attach = (el: HTMLElement): (() => void) => {
+    const doc = el.ownerDocument;
+    const win = doc.defaultView ?? window;
+    const vv = win.visualViewport;
+    let touchStartY: number | null = null;
+
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY && !event.ctrlKey && !event.metaKey) noteUserScroll();
+    };
+    // Covers dragging the scrollbar and selecting text past the edge. Touch reports `touchmove`.
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') mouseHeld = true;
+    };
+    const onPointerEnd = () => {
+      if (!mouseHeld) return;
+      mouseHeld = false;
+      noteUserScroll();
+    };
+    const onTouchStart = (event: TouchEvent) => {
+      touchStartY = event.touches[0]?.clientY ?? null;
+    };
+    const onTouchMove = (event: TouchEvent) => {
+      const y = event.touches[0]?.clientY;
+      if (y === undefined || touchStartY === null) return;
+      if (Math.abs(y - touchStartY) > TOUCH_SLOP_PX) noteUserScroll();
+    };
+    const onClick = () => {
+      pressedAt = Date.now();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (SCROLL_KEYS.has(event.key) && !isEditableElement(event.target as Element | null)) {
+        noteUserScroll();
+      }
+    };
+    const onFocusChange = (event: FocusEvent) => {
+      const target = event.target as Element | null;
+      if (el.contains(target)) {
+        // The browser scrolls a control into view when the reader tabs to it.
+        if (event.type === 'focusin') noteUserScroll();
+        // A form inside the transcript: the browser moves it clear of the keyboard, so let it.
+        editingInside = event.type === 'focusin' && isEditableElement(target);
+        return;
+      }
+      // Only touch devices answer focus with a software keyboard. Elsewhere a blur may be the
+      // browser's own find bar, whose jumps belong to the reader.
+      const hasTouch =
+        win.navigator.maxTouchPoints > 0 ||
+        Boolean(win.matchMedia?.(COARSE_TOUCH_MEDIA_QUERY)?.matches);
+      if (!hasTouch || !isEditableElement(target)) return;
+      userAt = Number.NEGATIVE_INFINITY;
+      noteLayoutShift();
+    };
+
+    const passive = { capture: true, passive: true } as const;
+    el.addEventListener('wheel', onWheel, passive);
+    el.addEventListener('pointerdown', onPointerDown, passive);
+    el.addEventListener('touchstart', onTouchStart, passive);
+    el.addEventListener('touchmove', onTouchMove, passive);
+    el.addEventListener('click', onClick, true);
+    el.addEventListener(REVEAL_EVENT, noteUserScroll);
+    win.addEventListener('pointerup', onPointerEnd, true);
+    win.addEventListener('pointercancel', onPointerEnd, true);
+    win.addEventListener('blur', onPointerEnd);
+    win.addEventListener('resize', noteLayoutShift);
+    win.addEventListener('scroll', noteLayoutShift, { passive: true });
+    vv?.addEventListener('resize', noteLayoutShift);
+    vv?.addEventListener('scroll', noteLayoutShift);
+    doc.addEventListener('keydown', onKeyDown, true);
+    doc.addEventListener('focusin', onFocusChange, true);
+    doc.addEventListener('focusout', onFocusChange, true);
+    return () => {
+      mouseHeld = false;
+      editingInside = false;
+      el.removeEventListener('wheel', onWheel, true);
+      el.removeEventListener('pointerdown', onPointerDown, true);
+      el.removeEventListener('touchstart', onTouchStart, true);
+      el.removeEventListener('touchmove', onTouchMove, true);
+      el.removeEventListener('click', onClick, true);
+      el.removeEventListener(REVEAL_EVENT, noteUserScroll);
+      win.removeEventListener('pointerup', onPointerEnd, true);
+      win.removeEventListener('pointercancel', onPointerEnd, true);
+      win.removeEventListener('blur', onPointerEnd);
+      win.removeEventListener('resize', noteLayoutShift);
+      win.removeEventListener('scroll', noteLayoutShift);
+      vv?.removeEventListener('resize', noteLayoutShift);
+      vv?.removeEventListener('scroll', noteLayoutShift);
+      doc.removeEventListener('keydown', onKeyDown, true);
+      doc.removeEventListener('focusin', onFocusChange, true);
+      doc.removeEventListener('focusout', onFocusChange, true);
+    };
+  };
+
+  return {
+    attach,
+    isUserScroll,
+    isLayoutShift: () =>
+      !editingInside && !isUserScroll() && Date.now() - shiftAt < LAYOUT_SHIFT_MS,
+    wasPressed: () => Date.now() - pressedAt < USER_SCROLL_MS,
+    noteLayoutShift,
+    noteUserScroll,
+    noteSend: () => {
+      mouseHeld = false;
+      editingInside = false;
+      userAt = Number.NEGATIVE_INFINITY;
+      noteLayoutShift();
+    },
+  };
+}
+
+/**
+ * Runs `release` when the touch that began on `target` ends. Touch events keep going to the node
+ * they began on, so once React replaces that node no ancestor hears about the end.
+ */
+export function onTouchRelease(target: EventTarget, release: () => void): void {
+  const end = () => {
+    target.removeEventListener('touchend', end);
+    target.removeEventListener('touchcancel', end);
+    release();
+  };
+  target.addEventListener('touchend', end);
+  target.addEventListener('touchcancel', end);
+}

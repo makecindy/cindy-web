@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { revealForReader } from '../scrollIntent';
 import { prefersReducedMotion } from '../frameClock';
 import { ChevronRight, FileText, Image as ImageIcon } from 'lucide-react';
 import { Spinner } from './Spinner';
@@ -1465,7 +1466,7 @@ export function ActivityGroup({
       const failed = root.querySelector<HTMLElement>('[data-step-state="error"] > .nara-activity-row');
       const target = failed ?? root.querySelector<HTMLElement>('.nara-activity-header') ?? root;
       const calm = prefersReducedMotion();
-      target.scrollIntoView?.({ block: failed ? 'center' : 'start', behavior: calm ? 'auto' : 'smooth' });
+      revealForReader(target, { block: failed ? 'center' : 'start', behavior: calm ? 'auto' : 'smooth' });
       target.setAttribute('data-located', '');
       // The tint outlives this effect: it fades on its own clock wherever the group goes next.
       window.setTimeout(() => target.removeAttribute('data-located'), LOCATED_MS);

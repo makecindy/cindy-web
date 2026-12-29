@@ -54,7 +54,13 @@ export function useMessageDeepLink({
   scroll,
   onLoadMessageAroundClientId,
 }: UseMessageDeepLinkParams) {
-  const { scrollRef, nearBottomRef, locatingHashTargetRef, hasScrolledThreadRef } = scroll;
+  const {
+    scrollRef,
+    nearBottomRef,
+    locatingHashTargetRef,
+    hasScrolledThreadRef,
+    bottomRequestsRef,
+  } = scroll;
   const hashOpenedFoldRef = useRef<string | null>(null);
   const [urlHash, setUrlHash] = useState(() =>
     typeof window !== 'undefined' &&
@@ -70,6 +76,7 @@ export function useMessageDeepLink({
   );
   const [hashJumpSeq, setHashJumpSeq] = useState(0);
   const lastAnchoredHashRef = useRef<string | null>(null);
+  const locateStartRef = useRef<{ anchorKey: string; bottomRequests: number } | null>(null);
   const fetchedAnchorHashRef = useRef<string | null>(null);
   const anchorFetchInFlightRef = useRef<string | null>(null);
   const anchorContinuationTimerRef = useRef<number | null>(null);
@@ -78,6 +85,19 @@ export function useMessageDeepLink({
   const [anchorBatchSeq, setAnchorBatchSeq] = useState(0);
   const onLoadMessageAroundClientIdRef = useRef(onLoadMessageAroundClientId);
   onLoadMessageAroundClientIdRef.current = onLoadMessageAroundClientId;
+
+  /** Sending, or asking for the latest message, ends a search for the linked one. */
+  const isLocateSuperseded = useCallback(
+    (anchorKey: string): boolean => {
+      const start = locateStartRef.current;
+      if (start?.anchorKey === anchorKey) {
+        return start.bottomRequests !== bottomRequestsRef.current;
+      }
+      locateStartRef.current = { anchorKey, bottomRequests: bottomRequestsRef.current };
+      return false;
+    },
+    [bottomRequestsRef],
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -92,10 +112,15 @@ export function useMessageDeepLink({
       const next = targeted ? window.location.hash : '';
       const nextKey = `${activeThread.id}::${next}`;
       if (forceJump && next.startsWith('#msg=')) {
+        locateStartRef.current = null;
         lastAnchoredHashRef.current = null;
         fetchedAnchorHashRef.current = null;
       }
-      if (next.startsWith('#msg=') && lastAnchoredHashRef.current !== nextKey) {
+      if (
+        next.startsWith('#msg=') &&
+        lastAnchoredHashRef.current !== nextKey &&
+        !isLocateSuperseded(nextKey)
+      ) {
         locatingHashTargetRef.current = true;
         nearBottomRef.current = false;
       } else {
@@ -126,6 +151,7 @@ export function useMessageDeepLink({
     activeThread.orcaRemoteLead?.leadSessionId,
     embedded,
     isChatTabActive,
+    isLocateSuperseded,
     locatingHashTargetRef,
     nearBottomRef,
     urlAnchorContext,
@@ -150,6 +176,7 @@ export function useMessageDeepLink({
     if (!urlHash.startsWith('#msg=')) {
       activeAnchorKeyRef.current = null;
       locatingHashTargetRef.current = false;
+      locateStartRef.current = null;
       lastAnchoredHashRef.current = null;
       fetchedAnchorHashRef.current = null;
       if (anchorContinuationTimerRef.current !== null) {
@@ -162,6 +189,11 @@ export function useMessageDeepLink({
     const anchorKey = `${activeThread.id}::${urlHash}`;
     activeAnchorKeyRef.current = anchorKey;
     if (lastAnchoredHashRef.current === anchorKey) {
+      locatingHashTargetRef.current = false;
+      return;
+    }
+    if (isLocateSuperseded(anchorKey)) {
+      lastAnchoredHashRef.current = anchorKey;
       locatingHashTargetRef.current = false;
       return;
     }
@@ -196,6 +228,7 @@ export function useMessageDeepLink({
         }
         const reveal = () => {
           if (!node.isConnected || activeAnchorKeyRef.current !== anchorKey) return;
+          if (isLocateSuperseded(anchorKey)) return;
           if (hashHighlightTimerRef.current) {
             window.clearTimeout(hashHighlightTimerRef.current.timer);
             hashHighlightTimerRef.current.node.classList.remove('is-hash-target');
@@ -308,6 +341,7 @@ export function useMessageDeepLink({
     hashJumpSeq,
     hasScrolledThreadRef,
     isChatTabActive,
+    isLocateSuperseded,
     loadingMessages,
     locatingHashTargetRef,
     nearBottomRef,

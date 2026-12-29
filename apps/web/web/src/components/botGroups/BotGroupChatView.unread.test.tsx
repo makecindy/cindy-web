@@ -860,6 +860,7 @@ describe('opening a group with unread messages', () => {
     });
     const interruptedTop = scroller().scrollTop;
     act(() => {
+      scroller().dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true }));
       vi.advanceTimersByTime(200);
     });
     expect(jumpPill()).not.toBeNull();
@@ -1240,9 +1241,6 @@ describe('opening a group with unread messages', () => {
   });
 
   describe('sending from a mobile keyboard', () => {
-    const KEYBOARD_ATTR = 'data-nara-mobile-keyboard';
-    const setKeyboard = (state: 'open' | 'closed') =>
-      document.documentElement.setAttribute(KEYBOARD_ATTR, state);
     const gap = () => maxTop() - scroller().scrollTop;
     const fireScroll = () => act(() => void scroller().dispatchEvent(new Event('scroll')));
     const resizeView = (next: number) => {
@@ -1275,8 +1273,6 @@ describe('opening a group with unread messages', () => {
         );
       });
     };
-
-    afterEach(() => document.documentElement.removeAttribute(KEYBOARD_ATTR));
 
     it.each([
       ['untouched', false],
@@ -1339,14 +1335,12 @@ describe('opening a group with unread messages', () => {
 
     it('undoes jumps to the top after a send until the reader touches the transcript', async () => {
       await openAtEnd();
-      setKeyboard('open');
       await type('hello');
       await settle(50);
       act(() => void (scroller().scrollTop = 0));
       await settle(50);
       expect(gap()).toBe(0);
       resizeView(700);
-      setKeyboard('closed');
       await settle(100);
       act(() => void (scroller().scrollTop = 0));
       await settle(50);
@@ -1358,6 +1352,40 @@ describe('opening a group with unread messages', () => {
       await settle(50);
       expect(gap()).toBe(3);
       expect(jumpPill()).not.toBeNull();
+    });
+
+    it('goes back to the end when a focus change cuts a smooth scroll short', async () => {
+      await openAtEnd();
+      const jumps: number[] = [];
+      Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        const { top = 0, behavior } = options as ScrollToOptions;
+        jumps.push(top);
+        this.scrollTop = behavior === 'smooth' ? this.scrollTop + 10 : top;
+      } as typeof Element.prototype.scrollTo;
+      await settle(1_500);
+      extraTail = 300;
+      served.g1 = unreadGroup({
+        messages: range(1, 31),
+        readSequence: '30',
+        serverUnread: { count: 1, mentioned: false },
+      });
+      await refresh();
+      await settle();
+      expect(jumps.length).toBeGreaterThan(1);
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+    });
+
+    it('sends from the middle of the history straight to the end', async () => {
+      await openAtEnd();
+      act(() => {
+        scroller().dispatchEvent(new WheelEvent('wheel', { deltaY: -900, bubbles: true }));
+      });
+      scrollBy(maxTop() - 900);
+      expect(jumpPill()).not.toBeNull();
+      await type('hello');
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
     });
   });
 });

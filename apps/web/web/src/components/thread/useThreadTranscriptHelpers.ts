@@ -284,7 +284,7 @@ export function useThreadTranscriptHelpers({
   t,
   tRef,
 }: UseThreadTranscriptHelpersParams) {
-  const { nearBottomRef, scrollToBottom } = scroll;
+  const { followSentMessage, scrollToBottom } = scroll;
   const {
     inFlightModelSwitchThreadsRef,
     queuedModelSwitchesRef,
@@ -467,7 +467,7 @@ export function useThreadTranscriptHelpers({
     if (!stillSignedIn()) return false;
     releaseRichAnswerSendId(receiptKey);
     if (mountedRef.current && activeThreadIdRef.current === threadId) {
-      nearBottomRef.current = true;
+      followSentMessage();
       scrollToBottom('auto');
     }
     return true;

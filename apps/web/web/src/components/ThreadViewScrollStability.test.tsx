@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useSyncExternalStore } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
@@ -482,6 +482,8 @@ describe('ThreadView scroll stability during updates', () => {
 
     // Scroll up into middle of transcript so m-6 is near the top of the viewport.
     act(() => {
+      geom.setScrollTop(geom.getScrollHeight());
+      scrollEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
       geom.setScrollTop(620);
       scrollEl.dispatchEvent(new Event('scroll'));
     });
@@ -873,6 +875,7 @@ describe('ThreadView scroll stability during updates', () => {
       scrollEl.dispatchEvent(new Event('scroll'));
     });
     act(() => {
+      scrollEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
       geom.setScrollTop(0);
       scrollEl.dispatchEvent(new Event('scroll'));
     });
@@ -897,6 +900,7 @@ describe('ThreadView scroll stability during updates', () => {
 
     // Case 2: Detach again while overflowing, then shrink to 0 < maxTop <= 2 (602 vs 600).
     act(() => {
+      scrollEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -40, bubbles: true }));
       geom.setScrollTop(100);
       scrollEl.dispatchEvent(new Event('scroll'));
     });
@@ -924,57 +928,46 @@ describe('ThreadView scroll stability during updates', () => {
     expect(geom.getScrollTop()).toBe(geom.getScrollHeight() - 600);
   });
 
-  it('detaches cleanly instead of tearing state when idle content grows >120px in ResizeObserver', () => {
-    const liveStore = new ThreadLiveStateStore();
+  it('follows idle content that grows late, but keeps something the reader just opened in view', () => {
     const sessionStore = new ThreadSessionStore(true);
     sessionStore.setThreadId(THREAD.id);
     sessionStore.setMessages(makeHistory(12));
-    const callbacks = makePushCallbacks();
-
     act(() => {
       root.render(<StoreBackedThreadView store={sessionStore} />);
     });
     const scrollEl = container.querySelector<HTMLDivElement>('.nara-thread-scroll')!;
-    let m2Height = 120;
-    let m12Height = 120;
-    const geom = installGeometry(scrollEl, {
-      getRowHeight: (key) => (key === 'm-2' ? m2Height : key === 'm-12' ? m12Height : 120),
-    });
-
-    // Pin to bottom in an idle (finished) turn and baseline the ResizeObserver viewport dimensions.
+    const heights: Record<string, number> = {};
+    const geom = installGeometry(scrollEl, { getRowHeight: (key) => heights[key] ?? 120 });
+    const button = () => container.querySelector('.nara-scroll-bottom-btn');
     geom.fireColumnResize();
     act(() => {
       geom.setScrollTop(geom.getScrollHeight());
       scrollEl.dispatchEvent(new Event('scroll'));
     });
-    const pinnedTop = geom.getScrollTop();
-    expect(container.querySelector('.nara-scroll-bottom-btn')).toBeNull();
 
-    // Async image/card in the finished turn grows m-12 by +260px (> 120px) without viewport change.
-    m12Height = 380;
+    // An image in a finished turn loads: the reader never moved, so the end stays in view.
+    heights['m-12'] = 380;
     geom.fireColumnResize();
-    expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
-    expect(geom.getScrollTop()).toBe(pinnedTop);
+    expect(geom.getScrollTop()).toBe(geom.getScrollHeight() - 600);
+    expect(button()).toBeNull();
 
-    // State must NOT be torn:
-    // 1) Above-viewport layout change must keep the visible reading anchor (m-8) pinned.
-    const m8Before = geom.offsetOf('m-8');
-    expect(m8Before).not.toBeNull();
-    m2Height = 300;
-    geom.fireColumnResize();
-    expect(geom.offsetOf('m-8')).toBe(m8Before);
-    const anchoredTop = geom.getScrollTop();
-
-    // 2) Starting a new streaming turn must NOT yank the reader to the bottom while the button is shown.
+    // The same growth right after pressing a control is the reader opening it.
+    const openedAt = geom.getScrollTop();
     act(() => {
-      pushThroughRuntime(liveStore, sessionStore, callbacks, 'maker:event', {
-        sessionId: THREAD.sessionId,
-        persistId: 'after-idle-growth-1',
-        event: { type: 'text', data: { text: 'New turn reply', isFinal: false } },
-      });
+      scrollEl
+        .querySelector('[data-transcript-key="m-12"]')!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(geom.getScrollTop()).toBe(anchoredTop);
-    expect(container.querySelector('.nara-scroll-bottom-btn')).not.toBeNull();
+    heights['m-12'] = 700;
+    geom.fireColumnResize();
+    expect(geom.getScrollTop()).toBe(openedAt);
+    expect(button()).not.toBeNull();
+
+    // And from then on the visible rows stay put.
+    const before = geom.offsetOf('m-12');
+    heights['m-2'] = 300;
+    geom.fireColumnResize();
+    expect(geom.offsetOf('m-12')).toBe(before);
   });
 
   it('does not trigger transcript anchor layout scans on composer keystrokes while detached', async () => {
@@ -2324,7 +2317,6 @@ describe('ThreadView scroll stability during updates', () => {
   });
 
   describe('sending from a mobile keyboard', () => {
-    const KEYBOARD_ATTR = 'data-nara-mobile-keyboard';
     const OPEN = 307;
     const CLOSED = 701;
     let growth: number;
@@ -2380,7 +2372,6 @@ describe('ThreadView scroll stability during updates', () => {
 
     beforeEach(() => localStorage.clear());
     afterEach(() => {
-      document.documentElement.removeAttribute(KEYBOARD_ATTR);
       vi.useRealTimers();
     });
 
@@ -2388,7 +2379,10 @@ describe('ThreadView scroll stability during updates', () => {
       'follows the bottom when the keyboard closes while content grows (%s)',
       async (order) => {
         const onLoadOlder = vi.fn(async () => ({ loadedCount: 0, hasMoreOlder: true }));
-        const { geom, scroll, gap, button } = await mountPinned({ hasMoreOlder: true, onLoadOlder });
+        const { scrollEl, geom, scroll, gap, button } = await mountPinned({
+          hasMoreOlder: true,
+          onLoadOlder,
+        });
         onLoadOlder.mockClear();
 
         geom.setClientHeight(CLOSED);
@@ -2408,6 +2402,9 @@ describe('ThreadView scroll stability during updates', () => {
         expect(button()).toBeNull();
         expect(onLoadOlder).not.toHaveBeenCalled();
 
+        act(() => {
+          scrollEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -3, bubbles: true }));
+        });
         geom.setScrollTop(geom.getScrollTop() - 3);
         scroll();
         growth = 400;
@@ -2455,57 +2452,147 @@ describe('ThreadView scroll stability during updates', () => {
       expect(button()).toBeNull();
     });
 
-    it('undoes non-gesture jumps to the top after a send', async () => {
+    const wheelUp = (scrollEl: HTMLElement, px: number) =>
+      act(() => {
+        scrollEl.dispatchEvent(new WheelEvent('wheel', { deltaY: -px, bubbles: true }));
+        scrollEl.scrollTop -= px;
+        scrollEl.dispatchEvent(new Event('scroll'));
+      });
+
+    it('undoes jumps nobody asked for after a send, on every device', async () => {
       const onLoadOlder = vi.fn(async () => ({ loadedCount: 0, hasMoreOlder: true }));
-      const { geom, scroll, gap, button } = await mountPinned({ hasMoreOlder: true, onLoadOlder });
+      const { scrollEl, geom, scroll, gap, button } = await mountPinned({
+        hasMoreOlder: true,
+        onLoadOlder,
+      });
       useSteppedFrames();
-      document.documentElement.setAttribute(KEYBOARD_ATTR, 'open');
       await send();
       onLoadOlder.mockClear();
 
       geom.setScrollTop(0);
       scroll();
       expect(gap()).toBe(0);
+      await advance(600);
+      // The keyboard finishes closing late, and WebKit rolls the scroll position back.
       geom.setClientHeight(CLOSED);
-      document.documentElement.setAttribute(KEYBOARD_ATTR, 'closed');
-      await advance(200);
+      geom.fireViewportResize();
+      await advance(600);
       geom.setScrollTop(0);
-      await advance(20);
+      scroll();
       expect(gap()).toBe(0);
       expect(button()).toBeNull();
       expect(onLoadOlder).not.toHaveBeenCalled();
 
-      await advance(1_000);
-      geom.setScrollTop(geom.getScrollTop() - 50);
-      scroll();
+      wheelUp(scrollEl, 50);
       await advance(50);
       expect(gap()).toBe(50);
     });
 
-    it.each(['touchstart', 'pointerdown', 'wheel'])(
-      'hands the scroll back to the reader on %s',
-      async (type) => {
-        const { scrollEl, geom, scroll, gap } = await mountPinned();
-        useSteppedFrames();
-        document.documentElement.setAttribute(KEYBOARD_ATTR, 'open');
-        await send();
-        await advance(40);
-        const gesture = Object.assign(new Event(type, { bubbles: true }), {
-          touches: [{ clientY: 100 }],
-        });
-        act(() => void scrollEl.dispatchEvent(gesture));
-        geom.setScrollTop(geom.getScrollTop() - 3);
-        scroll();
-        await advance(200);
-        expect(gap()).toBe(3);
-      },
-    );
+    it('stays at the end when ResizeObserver runs before a rolled-back scroll event', async () => {
+      const { geom, scroll, gap, button } = await mountPinned();
+      useSteppedFrames();
+      geom.setClientHeight(CLOSED);
+      geom.fireViewportResize();
+      geom.setScrollTop(40);
+      scroll();
+      expect(gap()).toBe(0);
+      growth = 500;
+      geom.fireColumnResize();
+      expect(gap()).toBe(0);
+      expect(button()).toBeNull();
+    });
 
-    it('does not hold the bottom after a desktop send', async () => {
+    it('holds the end while a touch composer loses focus before the send', async () => {
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+      onTestFinished(() => void delete (navigator as { maxTouchPoints?: number }).maxTouchPoints);
       const { geom, scroll, gap } = await mountPinned();
+      useSteppedFrames();
+      await advance(2_000);
+      const editor = container.querySelector<HTMLElement>('.ProseMirror')!;
+      act(() => void editor.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+      geom.setScrollTop(200);
+      scroll();
+      expect(gap()).toBe(0);
+    });
+
+    it('still lets assistive tech and native find scroll a settled transcript', async () => {
+      const { geom, scroll, gap, button } = await mountPinned();
+      useSteppedFrames();
+      await advance(2_000);
+      geom.setScrollTop(300);
+      scroll();
+      expect(geom.getScrollTop()).toBe(300);
+      expect(gap()).toBeGreaterThan(120);
+      expect(button()).not.toBeNull();
+    });
+
+    it('ignores an anchor captured before the send', async () => {
+      let capture: (() => void) | null = null;
+      const { store, scrollEl, geom, gap } = await mountPinned({
+        onRegisterScrollAnchorCapture: (fn) => {
+          capture = fn;
+        },
+      });
+      wheelUp(scrollEl, 400);
+      expect(gap()).toBe(400);
+      capture!();
+      await send();
+      growth = 300;
+      act(() => store.setMessages([...makeHistory(12), { ...makeHistory(1)[0]!, id: 'ack', clientId: 'ack' }]));
+      geom.fireColumnResize();
+      expect(gap()).toBe(0);
+    });
+
+    it('stays at the end when a sent row is swapped for its history row in two commits', async () => {
+      const { store, geom, gap, button } = await mountPinned();
+      useSteppedFrames();
+      await advance(2_000);
+      const history = makeHistory(12);
+      act(() => store.setMessages(history.slice(0, 9)));
+      act(() => store.setMessages(history));
+      expect(gap()).toBe(0);
+      growth = 200;
+      geom.fireColumnResize();
+      expect(gap()).toBe(0);
+      expect(button()).toBeNull();
+    });
+
+    it('keeps following after the row under the finger is replaced mid-touch', async () => {
+      const { scrollEl, geom, gap } = await mountPinned();
+      const row = scrollEl.querySelector<HTMLElement>('[data-transcript-key="m-12"]')!;
+      const inner = document.createElement('span');
+      row.appendChild(inner);
+      act(
+        () =>
+          void inner.dispatchEvent(
+            Object.assign(new Event('touchstart', { bubbles: true }), {
+              touches: [{ clientY: 100 }],
+            }),
+          ),
+      );
+      inner.remove();
+      act(
+        () =>
+          void inner.dispatchEvent(
+            Object.assign(new Event('touchend', { bubbles: true }), { touches: [] }),
+          ),
+      );
+      growth = 300;
+      geom.fireColumnResize();
+      expect(gap()).toBe(0);
+    });
+
+    it.each([
+      ['touchstart', new Event('touchstart', { bubbles: true })],
+      ['pointerdown', new Event('pointerdown', { bubbles: true })],
+      ['wheel', new WheelEvent('wheel', { deltaY: -3, bubbles: true })],
+    ])('hands the scroll back to the reader on %s', async (_type, gesture) => {
+      const { scrollEl, geom, scroll, gap } = await mountPinned();
       useSteppedFrames();
       await send();
       await advance(40);
+      Object.assign(gesture, { touches: [{ clientY: 100 }] });
+      act(() => void scrollEl.dispatchEvent(gesture));
       geom.setScrollTop(geom.getScrollTop() - 3);
       scroll();
       await advance(200);

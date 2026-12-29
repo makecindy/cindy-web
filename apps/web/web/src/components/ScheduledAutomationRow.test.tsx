@@ -44,6 +44,7 @@ function DeepLinkHarness({ items }: { items: readonly UserTranscriptItem[] }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(false);
   const locatingHashTargetRef = useRef(false);
+  const bottomRequestsRef = useRef(0);
   const hasScrolledThreadRef = useRef<string | null>(null);
   const transcriptRowsRef = useRef([]);
   const displayRowsRef = useRef([]);
@@ -64,6 +65,7 @@ function DeepLinkHarness({ items }: { items: readonly UserTranscriptItem[] }) {
       scrollRef,
       nearBottomRef,
       locatingHashTargetRef,
+      bottomRequestsRef,
       hasScrolledThreadRef,
     } as ReturnType<typeof import('./thread/useThreadScrollPagination').useThreadScrollPagination>,
   });
