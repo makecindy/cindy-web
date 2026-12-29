@@ -1,6 +1,6 @@
 name: sync
 
-# Refreshes vendor/cindy, tests the result in full, then moves main forward and releases it.
+# Refreshes vendor/cindy, tests the result in full, then fast-forwards main so release.yml deploys it.
 # This organization does not let Actions open pull requests, so the candidate waits on `sync/next`.
 
 on:
@@ -52,11 +52,14 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.candidate }}
 
+  # Pushing with SYNC_DEPLOY_KEY bypasses main's PR requirement and triggers release.yml.
+  # Forks without that secret fall back to GITHUB_TOKEN over HTTPS.
   land:
     needs: [prepare, verify]
     if: needs.prepare.outputs.candidate != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment: sync
     permissions:
       contents: write
     outputs:
@@ -66,6 +69,7 @@ jobs:
         with:
           ref: ${{ needs.prepare.outputs.candidate }}
           fetch-depth: 2
+          ssh-key: ${{ secrets.SYNC_DEPLOY_KEY }}
       - id: push
         name: Fast-forward main to the tested commit
         env:
@@ -79,17 +83,8 @@ jobs:
           git push origin "$CANDIDATE:refs/heads/main"
           echo "landed=true" >> "$GITHUB_OUTPUT"
 
-  # A push made with the workflow token does not start release.yml, so release from here.
-  deploy:
-    needs: [prepare, land]
-    if: needs.land.outputs.landed == 'true'
-    uses: ./.github/workflows/deploy.yml
-    with:
-      ref: ${{ needs.prepare.outputs.candidate }}
-    secrets: inherit
-
   report:
-    needs: [prepare, verify, land, deploy]
+    needs: [prepare, verify, land]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 5

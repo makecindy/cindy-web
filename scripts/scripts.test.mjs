@@ -143,9 +143,9 @@ test('raises one alert on failure or silence and clears it only on recovery', ()
   const failedBeforeLand = evalDecision({ runResult: 'failure' });
   assert.equal(failedBeforeLand.action, 'open');
   assert.match(failedBeforeLand.body, /main was not changed/);
-  const failedOnDeploy = evalDecision({ runResult: 'failure', landed: true });
-  assert.equal(failedOnDeploy.action, 'open');
-  assert.match(failedOnDeploy.body, /updated main, but deployment failed/);
+  const failedAfterLand = evalDecision({ runResult: 'failure', landed: true });
+  assert.equal(failedAfterLand.action, 'open');
+  assert.match(failedAfterLand.body, /updated main, but a later step failed/);
   assert.equal(evalDecision({ runResult: 'failure', openIssue: '7' }).action, 'none');
   assert.equal(evalDecision({ runResult: 'cancelled' }).action, 'none');
   assert.equal(evalDecision({ runResult: 'cancelled', openIssue: '7' }).action, 'none');
