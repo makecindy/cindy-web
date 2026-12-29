@@ -38,8 +38,8 @@ export interface ScrollIntent {
   isUserScroll: () => boolean;
   /** Something other than the reader is moving the layout; never true during `isUserScroll`. */
   isLayoutShift: () => boolean;
-  /** The reader pressed something inside the transcript a moment ago, which may expand it. */
-  wasPressed: () => boolean;
+  /** A press, or a find match, inside the transcript may have just expanded something. */
+  mayHaveOpened: () => boolean;
   noteLayoutShift: () => void;
   /** A scroll that code performs because the reader asked to go somewhere else. */
   noteUserScroll: () => void;
@@ -50,7 +50,7 @@ export interface ScrollIntent {
 export function createScrollIntent(): ScrollIntent {
   let userAt = Number.NEGATIVE_INFINITY;
   let shiftAt = Number.NEGATIVE_INFINITY;
-  let pressedAt = Number.NEGATIVE_INFINITY;
+  let openedAt = Number.NEGATIVE_INFINITY;
   let mouseHeld = false;
   let editingInside = false;
 
@@ -89,7 +89,12 @@ export function createScrollIntent(): ScrollIntent {
       if (Math.abs(y - touchStartY) > TOUCH_SLOP_PX) noteUserScroll();
     };
     const onClick = () => {
-      pressedAt = Date.now();
+      openedAt = Date.now();
+    };
+    // The browser's find bar opens a collapsed message to show a match in it.
+    const onBeforeMatch = () => {
+      openedAt = Date.now();
+      noteUserScroll();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (SCROLL_KEYS.has(event.key) && !isEditableElement(event.target as Element | null)) {
@@ -121,6 +126,7 @@ export function createScrollIntent(): ScrollIntent {
     el.addEventListener('touchstart', onTouchStart, passive);
     el.addEventListener('touchmove', onTouchMove, passive);
     el.addEventListener('click', onClick, true);
+    el.addEventListener('beforematch', onBeforeMatch, true);
     el.addEventListener(REVEAL_EVENT, noteUserScroll);
     win.addEventListener('pointerup', onPointerEnd, true);
     win.addEventListener('pointercancel', onPointerEnd, true);
@@ -140,6 +146,7 @@ export function createScrollIntent(): ScrollIntent {
       el.removeEventListener('touchstart', onTouchStart, true);
       el.removeEventListener('touchmove', onTouchMove, true);
       el.removeEventListener('click', onClick, true);
+      el.removeEventListener('beforematch', onBeforeMatch, true);
       el.removeEventListener(REVEAL_EVENT, noteUserScroll);
       win.removeEventListener('pointerup', onPointerEnd, true);
       win.removeEventListener('pointercancel', onPointerEnd, true);
@@ -159,7 +166,7 @@ export function createScrollIntent(): ScrollIntent {
     isUserScroll,
     isLayoutShift: () =>
       !editingInside && !isUserScroll() && Date.now() - shiftAt < LAYOUT_SHIFT_MS,
-    wasPressed: () => Date.now() - pressedAt < USER_SCROLL_MS,
+    mayHaveOpened: () => Date.now() - openedAt < USER_SCROLL_MS,
     noteLayoutShift,
     noteUserScroll,
     noteSend: () => {

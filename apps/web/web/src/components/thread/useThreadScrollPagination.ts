@@ -27,7 +27,7 @@ import {
   doesUrlTargetThread,
   type ThreadUrlAnchorContext,
 } from '../../router';
-import { createScrollIntent, onTouchRelease } from '../../scrollIntent';
+import { LAYOUT_SHIFT_MS, createScrollIntent, onTouchRelease } from '../../scrollIntent';
 import type { StreamingState } from '../../streamingReconcile';
 import {
   capturePinnedElementScrollSnapshot,
@@ -1355,14 +1355,14 @@ export function useThreadScrollPagination({
       if (!isChatTabActive || locatingHashTargetRef.current || el.clientHeight <= 0) return;
       if (viewportChanged && isTranscriptNonOverflowing(el)) maybeTriggerLoadOlder('auto');
       if (nearBottomRef.current) {
-        const openedByPress =
-          scrollIntent.wasPressed() &&
+        const openedByReader =
+          scrollIntent.mayHaveOpened() &&
           !viewportChanged &&
           !isLiveTailActive() &&
           !smoothScrollingToBottomRef.current &&
           !isTouchingRef.current &&
           el.scrollHeight - el.scrollTop - el.clientHeight > 120;
-        if (openedByPress) detachFromBottom(el);
+        if (openedByReader) detachFromBottom(el);
         else if (followBottomIfAllowed(el)) setShowScrollToBottom(false);
         return;
       }
@@ -1454,13 +1454,21 @@ export function useThreadScrollPagination({
       anchoredMessagesRef.current = null;
       return;
     }
-    if (!isChatTabActiveRef.current || locatingHashTargetRef.current) return;
-    const el = scrollRef.current;
-    if (!el || !nearBottomRef.current) return;
-    if (lastFollowTrimCheckedMessagesRef.current !== messages && !scrollIntent.isLayoutShift()) {
+    if (lastFollowTrimCheckedMessagesRef.current === messages) return;
+    let retry: number | undefined;
+    const check = () => {
+      if (!isChatTabActiveRef.current || locatingHashTargetRef.current) return;
+      const el = scrollRef.current;
+      if (!el || !nearBottomRef.current) return;
+      if (scrollIntent.isLayoutShift()) {
+        retry = window.setTimeout(check, LAYOUT_SHIFT_MS);
+        return;
+      }
       lastFollowTrimCheckedMessagesRef.current = messages;
       maybeTrimToRecentWindow(el, { nearBottom: true, scrolledUp: false });
-    }
+    };
+    check();
+    return () => window.clearTimeout(retry);
   }, [
     activeThread.id,
     isChatTabActiveRef,

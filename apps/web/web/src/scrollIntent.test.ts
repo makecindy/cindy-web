@@ -40,7 +40,7 @@ describe('createScrollIntent', () => {
   it('claims nothing until something happens', () => {
     expect(intent.isUserScroll()).toBe(false);
     expect(intent.isLayoutShift()).toBe(false);
-    expect(intent.wasPressed()).toBe(false);
+    expect(intent.mayHaveOpened()).toBe(false);
   });
 
   it('counts wheel, touch drags, held mouse buttons, scroll keys and tabbing as the reader', () => {
@@ -77,7 +77,7 @@ describe('createScrollIntent', () => {
     el.dispatchEvent(new MouseEvent('click'));
     composer.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
     expect(intent.isUserScroll()).toBe(false);
-    expect(intent.wasPressed()).toBe(true);
+    expect(intent.mayHaveOpened()).toBe(true);
   });
 
   it('blames the layout for a while after a send or resize, unless the reader takes over', () => {
@@ -117,6 +117,15 @@ describe('createScrollIntent', () => {
     expect(intent.isLayoutShift()).toBe(false);
     intent.noteSend();
     expect(intent.isLayoutShift()).toBe(true);
+  });
+
+  it('counts a find match opening a collapsed message as the reader', () => {
+    const box = document.createElement('div');
+    el.append(box);
+    intent.noteLayoutShift();
+    box.dispatchEvent(new Event('beforematch', { bubbles: true }));
+    expect(intent.mayHaveOpened()).toBe(true);
+    expect(intent.isLayoutShift()).toBe(false);
   });
 
   it('counts revealing something the reader asked for as the reader', () => {

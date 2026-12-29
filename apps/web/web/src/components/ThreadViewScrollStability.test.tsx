@@ -71,6 +71,7 @@ function StoreBackedThreadView({
   onRegisterScrollAnchorCapture,
   hasMoreOlder = false,
   onLoadOlder,
+  onTrimToRecentWindow,
 }: {
   store: ThreadSessionStore;
   thread?: UnifiedThread;
@@ -82,6 +83,7 @@ function StoreBackedThreadView({
   onRegisterScrollAnchorCapture?: Parameters<typeof ThreadView>[0]['onRegisterScrollAnchorCapture'];
   hasMoreOlder?: boolean;
   onLoadOlder?: Parameters<typeof ThreadView>[0]['onLoadOlder'];
+  onTrimToRecentWindow?: () => void;
 }) {
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot);
   return (
@@ -101,6 +103,7 @@ function StoreBackedThreadView({
           historyFresh={historyFresh}
           hasMoreOlder={hasMoreOlder}
           onLoadOlder={onLoadOlder}
+          onTrimToRecentWindow={onTrimToRecentWindow}
           shortcuts={{ sendMessage: 'Enter', closeTab: 'Mod+W' }}
           shortcutBindings={{ findInThread: 'Mod+F' } as Parameters<typeof ThreadView>[0]['shortcutBindings']}
           onSelectTab={() => undefined}
@@ -2524,6 +2527,27 @@ describe('ThreadView scroll stability during updates', () => {
       expect(geom.getScrollTop()).toBe(300);
       expect(gap()).toBeGreaterThan(120);
       expect(button()).not.toBeNull();
+    });
+
+    it('trims a long history once the send has settled, not in the middle of it', async () => {
+      const trim = vi.fn();
+      const { store, geom, gap } = await mountPinned({ onTrimToRecentWindow: trim });
+      useSteppedFrames();
+      act(() => store.setMessages(makeHistory(260)));
+      await advance(2_000);
+      trim.mockClear();
+      act(() => store.setMessages(makeHistory(261)));
+      expect(trim).toHaveBeenCalledTimes(1);
+      trim.mockClear();
+
+      await send();
+      act(() => store.setMessages(makeHistory(262)));
+      geom.fireColumnResize();
+      expect(trim).not.toHaveBeenCalled();
+      expect(gap()).toBe(0);
+      await advance(2_000);
+      expect(trim).toHaveBeenCalledTimes(1);
+      expect(gap()).toBe(0);
     });
 
     it('ignores an anchor captured before the send', async () => {
