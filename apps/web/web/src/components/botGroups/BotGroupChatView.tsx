@@ -296,6 +296,7 @@ export function BotGroupChatView({
   const [scrollIntent] = useState(createScrollIntent);
   const upwardScrollTravelRef = useRef(0);
   const commitTopRef = useRef(0);
+  const clampedByCommitRef = useRef(false);
   const readAnchorRef = useRef<TranscriptScrollSnapshot | null>(null);
   const [programmaticScroll] = useState(createProgrammaticScrollGuard);
   const isTouchingRef = useRef(false);
@@ -961,11 +962,19 @@ export function BotGroupChatView({
       const el = scrollRef.current;
       if (!el || visitRef.current.holdId !== null) return;
       if (isNearBottomRef.current) {
-        // The commit shortened the transcript and the browser clamped `scrollTop`. Record it, or a
-        // commit that grows it back makes the clamp look like the reader scrolling up.
         if (el.scrollTop < commitTopRef.current) {
+          // The commit shortened the transcript and the browser clamped `scrollTop`. Record it, or
+          // a commit that grows it back makes the clamp look like the reader scrolling up.
+          clampedByCommitRef.current = true;
           scrollBaselineRef.current = readScrollBaseline(el);
           visitRef.current.placedTop = el.scrollTop;
+        } else if (
+          clampedByCommitRef.current &&
+          !isTouchingRef.current &&
+          el.scrollHeight - el.clientHeight - el.scrollTop > 1
+        ) {
+          clampedByCommitRef.current = false;
+          scrollToBottom(true);
         }
         return;
       }
@@ -980,7 +989,7 @@ export function BotGroupChatView({
         reportReadRef.current();
       }
     },
-    [restoreAnchor],
+    [restoreAnchor, scrollToBottom],
   );
 
   useEffect(
@@ -1012,6 +1021,7 @@ export function BotGroupChatView({
       height = next;
       viewportWidth = nextVW;
       viewportHeight = nextVH;
+      clampedByCommitRef.current = false;
       const smooth = tailScrollRef.current;
       tailScrollRef.current = false;
       const held = visitRef.current.holdId !== null;

@@ -54,6 +54,11 @@ export function createScrollIntent(): ScrollIntent {
   let mouseHeld = false;
   let editingInside = false;
 
+  const reset = () => {
+    userAt = shiftAt = openedAt = Number.NEGATIVE_INFINITY;
+    mouseHeld = false;
+    editingInside = false;
+  };
   const noteUserScroll = () => {
     userAt = Date.now();
   };
@@ -139,8 +144,8 @@ export function createScrollIntent(): ScrollIntent {
     doc.addEventListener('focusin', onFocusChange, true);
     doc.addEventListener('focusout', onFocusChange, true);
     return () => {
-      mouseHeld = false;
-      editingInside = false;
+      // The next conversation starts from a clean slate.
+      reset();
       el.removeEventListener('wheel', onWheel, true);
       el.removeEventListener('pointerdown', onPointerDown, true);
       el.removeEventListener('touchstart', onTouchStart, true);
@@ -170,9 +175,7 @@ export function createScrollIntent(): ScrollIntent {
     noteLayoutShift,
     noteUserScroll,
     noteSend: () => {
-      mouseHeld = false;
-      editingInside = false;
-      userAt = Number.NEGATIVE_INFINITY;
+      reset();
       noteLayoutShift();
     },
   };

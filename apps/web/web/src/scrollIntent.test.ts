@@ -139,8 +139,12 @@ describe('createScrollIntent', () => {
     expect(intent.isLayoutShift()).toBe(false);
   });
 
-  it('stops listening once detached', () => {
+  it('stops listening and forgets everything once detached', () => {
+    el.dispatchEvent(new MouseEvent('click'));
+    intent.noteLayoutShift();
     detach();
+    expect(intent.mayHaveOpened()).toBe(false);
+    expect(intent.isLayoutShift()).toBe(false);
     el.dispatchEvent(new WheelEvent('wheel', { deltaY: -4 }));
     window.dispatchEvent(new Event('resize'));
     expect(intent.isUserScroll()).toBe(false);

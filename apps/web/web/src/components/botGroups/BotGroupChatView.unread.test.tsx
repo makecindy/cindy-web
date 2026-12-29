@@ -1376,6 +1376,22 @@ describe('opening a group with unread messages', () => {
       expect(jumpPill()).toBeNull();
     });
 
+    it('returns to the end when two refreshes shorten the group and grow it back', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      const full = served.g1!;
+      served.g1 = unreadGroup({
+        messages: range(1, 30).filter(({ id }) => !['m20', 'm21', 'm22', 'm23'].includes(id)),
+        readSequence: '30',
+        serverUnread: { count: 0, mentioned: false },
+      });
+      await refresh();
+      served.g1 = full;
+      await refresh();
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+    });
+
     it('sends from the middle of the history straight to the end', async () => {
       await openAtEnd();
       act(() => {

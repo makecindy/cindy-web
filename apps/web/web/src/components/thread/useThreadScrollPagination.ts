@@ -511,6 +511,10 @@ export function useThreadScrollPagination({
     [messagesRef, visibleMessagesRef],
   );
 
+  const trimRetryTimerRef = useRef<number | undefined>(undefined);
+  const maybeTrimRef = useRef<
+    (el: HTMLDivElement, opts: { nearBottom: boolean; scrolledUp: boolean }) => void
+  >(() => undefined);
   const maybeTrimToRecentWindow = useCallback(
     (el: HTMLDivElement, opts: { nearBottom: boolean; scrolledUp: boolean }) => {
       if (
@@ -518,10 +522,18 @@ export function useThreadScrollPagination({
         opts.scrolledUp ||
         olderLoadInFlightRef.current ||
         locatingHashTargetRef.current ||
-        // Dropping rows can wait until the keyboard and viewport have settled.
-        scrollIntent.isLayoutShift() ||
         messagesLengthRef.current <= TRANSCRIPT_TRIM_MIN_MESSAGES
       ) {
+        return;
+      }
+      window.clearTimeout(trimRetryTimerRef.current);
+      if (scrollIntent.isLayoutShift()) {
+        // Dropping rows can wait until the keyboard and viewport have settled.
+        trimRetryTimerRef.current = window.setTimeout(() => {
+          if (scrollRef.current && canPinToBottom()) {
+            maybeTrimRef.current(scrollRef.current, { nearBottom: true, scrolledUp: false });
+          }
+        }, LAYOUT_SHIFT_MS);
         return;
       }
       const minSafeScrollTop =
@@ -547,8 +559,10 @@ export function useThreadScrollPagination({
       captureScrollAnchor(activeThreadIdRef.current, 'revalidate');
       onTrimToRecentWindowRef.current?.();
     },
-    [activeThreadIdRef, captureScrollAnchor, measureRetainedTailHeight, scrollIntent],
+    [activeThreadIdRef, canPinToBottom, captureScrollAnchor, measureRetainedTailHeight, scrollIntent],
   );
+  maybeTrimRef.current = maybeTrimToRecentWindow;
+  useEffect(() => () => window.clearTimeout(trimRetryTimerRef.current), [activeThread.id]);
 
   const scrollToBottom = useCallback(
     (behavior: ScrollBehavior = 'auto') => {
@@ -1454,29 +1468,14 @@ export function useThreadScrollPagination({
       anchoredMessagesRef.current = null;
       return;
     }
-    if (lastFollowTrimCheckedMessagesRef.current === messages) return;
-    let retry: number | undefined;
-    const check = () => {
-      if (!isChatTabActiveRef.current || locatingHashTargetRef.current) return;
-      const el = scrollRef.current;
-      if (!el || !nearBottomRef.current) return;
-      if (scrollIntent.isLayoutShift()) {
-        retry = window.setTimeout(check, LAYOUT_SHIFT_MS);
-        return;
-      }
+    if (!isChatTabActiveRef.current || locatingHashTargetRef.current) return;
+    const el = scrollRef.current;
+    if (!el || !nearBottomRef.current) return;
+    if (lastFollowTrimCheckedMessagesRef.current !== messages) {
       lastFollowTrimCheckedMessagesRef.current = messages;
       maybeTrimToRecentWindow(el, { nearBottom: true, scrolledUp: false });
-    };
-    check();
-    return () => window.clearTimeout(retry);
-  }, [
-    activeThread.id,
-    isChatTabActiveRef,
-    messages,
-    maybeTrimToRecentWindow,
-    scrollIntent,
-    unsentLayoutKey,
-  ]);
+    }
+  }, [activeThread.id, isChatTabActiveRef, messages, maybeTrimToRecentWindow, unsentLayoutKey]);
 
   useEffect(() => {
     if (

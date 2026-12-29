@@ -2550,6 +2550,23 @@ describe('ThreadView scroll stability during updates', () => {
       expect(gap()).toBe(0);
     });
 
+    it('still trims after returning to the end while the viewport is settling', async () => {
+      const trim = vi.fn();
+      const { store, scrollEl, geom, button } = await mountPinned({ onTrimToRecentWindow: trim });
+      useSteppedFrames();
+      vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+      wheelUp(scrollEl, 400);
+      act(() => store.setMessages(makeHistory(260)));
+      await advance(2_000);
+      expect(trim).not.toHaveBeenCalled();
+      geom.setClientHeight(CLOSED);
+      geom.fireViewportResize();
+      act(() => (button() as HTMLButtonElement).click());
+      expect(trim).not.toHaveBeenCalled();
+      await advance(2_500);
+      expect(trim).toHaveBeenCalledTimes(1);
+    });
+
     it('ignores an anchor captured before the send', async () => {
       let capture: (() => void) | null = null;
       const { store, scrollEl, geom, gap } = await mountPinned({
