@@ -36,14 +36,30 @@ jobs:
           pnpm check
           pnpm notices --check
           pnpm test:scripts
-      - run: pnpm typecheck
-      - run: pnpm build
+      - name: Typecheck and build web bundle
+        run: |
+          typecheck_log="$(mktemp)"
+          trap 'rm -f "$typecheck_log"' EXIT
+          pnpm typecheck >"$typecheck_log" 2>&1 &
+          typecheck_pid=$!
+          pnpm build &
+          build_pid=$!
+          typecheck_status=0
+          wait "$typecheck_pid" || typecheck_status=$?
+          cat "$typecheck_log"
+          if [ "$typecheck_status" -ne 0 ]; then
+            kill "$build_pid" 2>/dev/null || true
+            wait "$build_pid" 2>/dev/null || true
+            exit "$typecheck_status"
+          fi
+          wait "$build_pid"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-dist
           path: apps/web/dist/web
           if-no-files-found: error
           retention-days: 7
+      - uses: ./.github/actions/wrangler-cache
       - name: Bundle the Worker without deploying
         run: pnpm cf:dry-run
 
