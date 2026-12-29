@@ -93,6 +93,8 @@ describe('opening a group with unread messages', () => {
   let resizers: Map<Element, () => void>;
   let extraAbove: number;
   let extraTail: number;
+  /** Like in a browser, a clamped offset stays clamped once the content grows back. */
+  let clampsStick: boolean;
   let view: number;
   let listeners: Set<Parameters<typeof api.subscribeEvents>[0]>;
   let reads: Record<string, unknown>[];
@@ -227,6 +229,7 @@ describe('opening a group with unread messages', () => {
     hidden = false;
     extraAbove = 0;
     extraTail = 0;
+    clampsStick = false;
     view = VIEW;
     reads = [];
     resizers = new Map();
@@ -248,7 +251,9 @@ describe('opening a group with unread messages', () => {
     );
     const tops = new WeakMap<Element, number>();
     vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function (this: Element) {
-      return Math.min(tops.get(this) ?? 0, this.matches('.nara-bg-scroll') ? maxTop() : 0);
+      const top = Math.min(tops.get(this) ?? 0, this.matches('.nara-bg-scroll') ? maxTop() : 0);
+      if (clampsStick) tops.set(this, top);
+      return top;
     });
     vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function (
       this: Element,
@@ -1379,6 +1384,7 @@ describe('opening a group with unread messages', () => {
     it('returns to the end when two refreshes shorten the group and grow it back', async () => {
       await openAtEnd();
       await settle(1_500);
+      clampsStick = true;
       const full = served.g1!;
       served.g1 = unreadGroup({
         messages: range(1, 30).filter(({ id }) => !['m20', 'm21', 'm22', 'm23'].includes(id)),

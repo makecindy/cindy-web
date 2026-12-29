@@ -108,15 +108,34 @@ describe('createScrollIntent', () => {
     expect(intent.isLayoutShift()).toBe(true);
   });
 
-  it('leaves a form inside the transcript to the browser until it is sent', () => {
+  it('reports typing inside the transcript until it is left, removed, or sent', () => {
     const input = document.createElement('input');
+    input.scrollIntoView = vi.fn();
     el.append(input);
+    expect(intent.isEditing()).toBe(false);
     input.focus();
-    vi.advanceTimersByTime(USER_SCROLL_MS);
-    window.dispatchEvent(new Event('resize'));
-    expect(intent.isLayoutShift()).toBe(false);
+    expect(intent.isEditing()).toBe(true);
+    intent.keepEditedInView();
+    expect(input.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+    input.blur();
+    expect(intent.isEditing()).toBe(false);
+    input.focus();
     intent.noteSend();
-    expect(intent.isLayoutShift()).toBe(true);
+    expect(intent.isEditing()).toBe(false);
+    composer.focus();
+    expect(intent.isEditing()).toBe(false);
+  });
+
+  it('drops a reveal asked for before the last send', () => {
+    const row = document.createElement('div');
+    row.scrollIntoView = vi.fn();
+    el.append(row);
+    const askedAt = Date.now();
+    vi.advanceTimersByTime(100);
+    intent.noteSend();
+    revealForReader(row, { block: 'center' }, askedAt);
+    expect(row.scrollIntoView).not.toHaveBeenCalled();
+    expect(intent.isUserScroll()).toBe(false);
   });
 
   it('counts a find match opening a collapsed message as the reader', () => {

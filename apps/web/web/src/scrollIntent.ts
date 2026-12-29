@@ -18,10 +18,21 @@ export const SCROLL_KEYS: ReadonlySet<string> = new Set([
 const TOUCH_SLOP_PX = 2;
 const REVEAL_EVENT = 'nara:reveal';
 
-/** Scrolls something the reader asked to see into view, letting a followed transcript go there. */
-export function revealForReader(target: HTMLElement, options: ScrollIntoViewOptions): void {
-  target.dispatchEvent(new Event(REVEAL_EVENT, { bubbles: true }));
-  target.scrollIntoView?.(options);
+/**
+ * Scrolls something the reader asked to see into view, letting a followed transcript go there.
+ * Does nothing when they have sent a message since `requestedAt`.
+ */
+export function revealForReader(
+  target: HTMLElement,
+  options: ScrollIntoViewOptions,
+  requestedAt = Date.now(),
+): void {
+  const request = new CustomEvent(REVEAL_EVENT, {
+    bubbles: true,
+    cancelable: true,
+    detail: requestedAt,
+  });
+  if (target.dispatchEvent(request)) target.scrollIntoView?.(options);
 }
 
 /**
@@ -40,6 +51,10 @@ export interface ScrollIntent {
   isLayoutShift: () => boolean;
   /** A press, or a find match, inside the transcript may have just expanded something. */
   mayHaveOpened: () => boolean;
+  /** The reader is typing in something inside the transcript, so it must not move by itself. */
+  isEditing: () => boolean;
+  /** Keeps what the reader is typing in visible after the viewport shrank around it. */
+  keepEditedInView: () => void;
   noteLayoutShift: () => void;
   /** A scroll that code performs because the reader asked to go somewhere else. */
   noteUserScroll: () => void;
@@ -52,12 +67,13 @@ export function createScrollIntent(): ScrollIntent {
   let shiftAt = Number.NEGATIVE_INFINITY;
   let openedAt = Number.NEGATIVE_INFINITY;
   let mouseHeld = false;
-  let editingInside = false;
+  let edited: HTMLElement | null = null;
+  let sentAt = Number.NEGATIVE_INFINITY;
 
   const reset = () => {
     userAt = shiftAt = openedAt = Number.NEGATIVE_INFINITY;
     mouseHeld = false;
-    editingInside = false;
+    edited = null;
   };
   const noteUserScroll = () => {
     userAt = Date.now();
@@ -101,6 +117,10 @@ export function createScrollIntent(): ScrollIntent {
       openedAt = Date.now();
       noteUserScroll();
     };
+    const onReveal = (event: Event) => {
+      if ((event as CustomEvent<number>).detail < sentAt) event.preventDefault();
+      else noteUserScroll();
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (SCROLL_KEYS.has(event.key) && !isEditableElement(event.target as Element | null)) {
         noteUserScroll();
@@ -111,8 +131,8 @@ export function createScrollIntent(): ScrollIntent {
       if (el.contains(target)) {
         // The browser scrolls a control into view when the reader tabs to it.
         if (event.type === 'focusin') noteUserScroll();
-        // A form inside the transcript: the browser moves it clear of the keyboard, so let it.
-        editingInside = event.type === 'focusin' && isEditableElement(target);
+        edited =
+          event.type === 'focusin' && isEditableElement(target) ? (target as HTMLElement) : null;
         return;
       }
       // Only touch devices answer focus with a software keyboard. Elsewhere a blur may be the
@@ -132,7 +152,7 @@ export function createScrollIntent(): ScrollIntent {
     el.addEventListener('touchmove', onTouchMove, passive);
     el.addEventListener('click', onClick, true);
     el.addEventListener('beforematch', onBeforeMatch, true);
-    el.addEventListener(REVEAL_EVENT, noteUserScroll);
+    el.addEventListener(REVEAL_EVENT, onReveal);
     win.addEventListener('pointerup', onPointerEnd, true);
     win.addEventListener('pointercancel', onPointerEnd, true);
     win.addEventListener('blur', onPointerEnd);
@@ -152,7 +172,7 @@ export function createScrollIntent(): ScrollIntent {
       el.removeEventListener('touchmove', onTouchMove, true);
       el.removeEventListener('click', onClick, true);
       el.removeEventListener('beforematch', onBeforeMatch, true);
-      el.removeEventListener(REVEAL_EVENT, noteUserScroll);
+      el.removeEventListener(REVEAL_EVENT, onReveal);
       win.removeEventListener('pointerup', onPointerEnd, true);
       win.removeEventListener('pointercancel', onPointerEnd, true);
       win.removeEventListener('blur', onPointerEnd);
@@ -169,13 +189,15 @@ export function createScrollIntent(): ScrollIntent {
   return {
     attach,
     isUserScroll,
-    isLayoutShift: () =>
-      !editingInside && !isUserScroll() && Date.now() - shiftAt < LAYOUT_SHIFT_MS,
+    isLayoutShift: () => !isUserScroll() && Date.now() - shiftAt < LAYOUT_SHIFT_MS,
     mayHaveOpened: () => Date.now() - openedAt < USER_SCROLL_MS,
+    isEditing: () => edited !== null && edited.isConnected,
+    keepEditedInView: () => edited?.scrollIntoView?.({ block: 'nearest' }),
     noteLayoutShift,
     noteUserScroll,
     noteSend: () => {
       reset();
+      sentAt = Date.now();
       noteLayoutShift();
     },
   };

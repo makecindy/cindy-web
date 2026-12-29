@@ -1456,6 +1456,10 @@ export function ActivityGroup({
   // A reveal waits for the steps it may have to read, then lands on the failed one.
   const revealWaiting =
     revealNonce !== undefined && expanded && canLoadDeferred && !hasCurrentLoadedDetails && !detailsError;
+  const revealRequestedAtRef = useRef(0);
+  useEffect(() => {
+    if (revealNonce !== undefined) revealRequestedAtRef.current = Date.now();
+  }, [revealNonce]);
   useEffect(() => {
     if (revealNonce === undefined || revealWaiting) return;
     const timer = window.setTimeout(() => {
@@ -1466,7 +1470,11 @@ export function ActivityGroup({
       const failed = root.querySelector<HTMLElement>('[data-step-state="error"] > .nara-activity-row');
       const target = failed ?? root.querySelector<HTMLElement>('.nara-activity-header') ?? root;
       const calm = prefersReducedMotion();
-      revealForReader(target, { block: failed ? 'center' : 'start', behavior: calm ? 'auto' : 'smooth' });
+      revealForReader(
+        target,
+        { block: failed ? 'center' : 'start', behavior: calm ? 'auto' : 'smooth' },
+        revealRequestedAtRef.current,
+      );
       target.setAttribute('data-located', '');
       // The tint outlives this effect: it fades on its own clock wherever the group goes next.
       window.setTimeout(() => target.removeAttribute('data-located'), LOCATED_MS);

@@ -370,6 +370,12 @@ export function BotGroupChatView({
     };
   }, []);
 
+  /** A finger resting on the transcript, or typing inside it, holds it still without detaching. */
+  const isPaused = useCallback(
+    (): boolean => isTouchingRef.current || scrollIntent.isEditing(),
+    [scrollIntent],
+  );
+
   const syncNearBottomRef = useRef<() => void>(() => undefined);
   const scrollToBottomRef = useRef<(instant: boolean) => void>(() => undefined);
 
@@ -386,7 +392,7 @@ export function BotGroupChatView({
     if (
       maxTop - top > 1 &&
       isNearBottomRef.current &&
-      !isTouchingRef.current &&
+      !isPaused() &&
       !scrollIntent.isUserScroll()
     ) {
       // Focus and viewport changes can cut a smooth scroll short; the reader still wants the end.
@@ -398,7 +404,7 @@ export function BotGroupChatView({
       visit.holdId = null;
     }
     syncNearBottomRef.current();
-  }, [clearAutoScrollTimer, scrollIntent]);
+  }, [clearAutoScrollTimer, isPaused, scrollIntent]);
 
   const scheduleAutoScrollSettle = useCallback(() => {
     clearAutoScrollTimer();
@@ -501,13 +507,13 @@ export function BotGroupChatView({
   const holdBottomThroughShift = useCallback(
     (el: HTMLElement): boolean => {
       const visit = visitRef.current;
-      if (!isNearBottomRef.current || visit.holdId !== null || isTouchingRef.current) return false;
+      if (!isNearBottomRef.current || visit.holdId !== null || isPaused()) return false;
       if (!scrollIntent.isLayoutShift()) return false;
       if (visit.autoScroll && el.scrollTop >= visit.autoScroll.last - 0.5) return false;
       if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) scrollToBottom(true);
       return true;
     },
-    [scrollIntent, scrollToBottom],
+    [isPaused, scrollIntent, scrollToBottom],
   );
 
   const readNearBottom = useCallback(
@@ -574,7 +580,7 @@ export function BotGroupChatView({
         if (
           visitRef.current === visit &&
           visit.holdId === null &&
-          (force || (isNearBottomRef.current && !isTouchingRef.current))
+          (force || (isNearBottomRef.current && !isPaused()))
         ) {
           scrollToBottom(instant);
         }
@@ -614,7 +620,7 @@ export function BotGroupChatView({
       lastTailKeyRef.current = latestTailKey;
       if (sent || (isNearBottomRef.current && (visit.holdId === null || visit.read))) {
         visit.holdId = null;
-        if (scrollIntent.isLayoutShift() && (sent || !isTouchingRef.current)) {
+        if (scrollIntent.isLayoutShift() && (sent || !isPaused())) {
           // Right after a send, do not paint a frame with the new message below the fold.
           scrollToBottom(true);
         } else {
@@ -634,6 +640,7 @@ export function BotGroupChatView({
   }, [
     activeEntry,
     group,
+    isPaused,
     landingId,
     latestTailKey,
     pendingSends,
@@ -847,7 +854,7 @@ export function BotGroupChatView({
     ) {
       upwardScrollTravelRef.current = 0;
       if (!pinned && maxTop - top > 1.5) {
-        if (!isTouchingRef.current) {
+        if (!isPaused()) {
           scrollToBottom(true);
           return;
         }
@@ -940,6 +947,7 @@ export function BotGroupChatView({
     captureLiveAnchor,
     clearAutoScrollTimer,
     holdBottomThroughShift,
+    isPaused,
     placeAtUnread,
     programmaticScroll,
     queueRead,
@@ -970,7 +978,7 @@ export function BotGroupChatView({
           visitRef.current.placedTop = el.scrollTop;
         } else if (
           clampedByCommitRef.current &&
-          !isTouchingRef.current &&
+          !isPaused() &&
           el.scrollHeight - el.clientHeight - el.scrollTop > 1
         ) {
           clampedByCommitRef.current = false;
@@ -989,7 +997,7 @@ export function BotGroupChatView({
         reportReadRef.current();
       }
     },
-    [restoreAnchor, scrollToBottom],
+    [isPaused, restoreAnchor, scrollToBottom],
   );
 
   useEffect(
@@ -1030,7 +1038,10 @@ export function BotGroupChatView({
         return;
       }
       if (!scrollEl || scrollEl.clientHeight <= 0) return;
-      if (viewportChanged) scrollIntent.noteLayoutShift();
+      if (viewportChanged) {
+        scrollIntent.noteLayoutShift();
+        if (isNearBottomRef.current) scrollIntent.keepEditedInView();
+      }
       if (holdBottomThroughShift(scrollEl)) {
         scrollBaselineRef.current = readScrollBaseline(scrollEl);
         return;
@@ -1045,7 +1056,7 @@ export function BotGroupChatView({
           detachFromBottom(scrollEl, upwardDelta);
           return;
         }
-        if ((grew || viewportChanged) && !isTouchingRef.current) {
+        if ((grew || viewportChanged) && !isPaused()) {
           scrollToBottom(!smooth);
         } else if (shrunk) {
           if (visitRef.current.placedTop > maxTop) {
@@ -1082,6 +1093,7 @@ export function BotGroupChatView({
     detachFromBottom,
     groupId,
     holdBottomThroughShift,
+    isPaused,
     placeAtUnread,
     restoreAnchor,
     scrollIntent,

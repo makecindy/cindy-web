@@ -241,13 +241,19 @@ export function useThreadScrollPagination({
     [scrollIntent],
   );
 
+  /** A finger resting on the transcript, or typing inside it, holds it still without detaching. */
+  const isPaused = useCallback(
+    (): boolean => isTouchingRef.current || scrollIntent.isEditing(),
+    [scrollIntent],
+  );
+
   const canPinToBottom = useCallback(
     (): boolean =>
       nearBottomRef.current &&
       isChatTabActiveRef.current &&
       !locatingHashTargetRef.current &&
-      !isTouchingRef.current,
-    [isChatTabActiveRef],
+      !isPaused(),
+    [isChatTabActiveRef, isPaused],
   );
 
   /** Undoes a move the browser made on its own while the transcript follows its end. */
@@ -520,6 +526,7 @@ export function useThreadScrollPagination({
       if (
         !opts.nearBottom ||
         opts.scrolledUp ||
+        !isChatTabActiveRef.current ||
         olderLoadInFlightRef.current ||
         locatingHashTargetRef.current ||
         messagesLengthRef.current <= TRANSCRIPT_TRIM_MIN_MESSAGES
@@ -527,12 +534,14 @@ export function useThreadScrollPagination({
         return;
       }
       window.clearTimeout(trimRetryTimerRef.current);
-      if (scrollIntent.isLayoutShift()) {
-        // Dropping rows can wait until the keyboard and viewport have settled.
+      if (scrollIntent.isLayoutShift() || isPaused()) {
+        // Dropping rows can wait until the keyboard, viewport and reader have settled.
         trimRetryTimerRef.current = window.setTimeout(() => {
-          if (scrollRef.current && canPinToBottom()) {
-            maybeTrimRef.current(scrollRef.current, { nearBottom: true, scrolledUp: false });
-          }
+          if (!scrollRef.current) return;
+          maybeTrimRef.current(scrollRef.current, {
+            nearBottom: nearBottomRef.current,
+            scrolledUp: false,
+          });
         }, LAYOUT_SHIFT_MS);
         return;
       }
@@ -559,7 +568,14 @@ export function useThreadScrollPagination({
       captureScrollAnchor(activeThreadIdRef.current, 'revalidate');
       onTrimToRecentWindowRef.current?.();
     },
-    [activeThreadIdRef, canPinToBottom, captureScrollAnchor, measureRetainedTailHeight, scrollIntent],
+    [
+      activeThreadIdRef,
+      captureScrollAnchor,
+      isChatTabActiveRef,
+      isPaused,
+      measureRetainedTailHeight,
+      scrollIntent,
+    ],
   );
   maybeTrimRef.current = maybeTrimToRecentWindow;
   useEffect(() => () => window.clearTimeout(trimRetryTimerRef.current), [activeThread.id]);
@@ -1029,7 +1045,7 @@ export function useThreadScrollPagination({
       }
     }
     if (viewportClamped) {
-      if (!isTouchingRef.current && el.scrollHeight - el.clientHeight - el.scrollTop > 1.5) {
+      if (!isPaused() && el.scrollHeight - el.clientHeight - el.scrollTop > 1.5) {
         setScrollTopProgrammatically(el, el.scrollHeight);
       }
       setShowScrollToBottom(false);
@@ -1058,6 +1074,7 @@ export function useThreadScrollPagination({
     clearSmoothScrollTimer,
     hasActiveMsgHash,
     holdBottomThroughShift,
+    isPaused,
     maybeTriggerLoadOlder,
     maybeTrimToRecentWindow,
     programmaticScroll,
@@ -1239,7 +1256,7 @@ export function useThreadScrollPagination({
       anchor.prevDistanceFromBottom > 2 && el.scrollHeight === anchor.snapshot.prevScrollHeight;
     const shouldStickToBottom =
       smoothScrollingToBottomRef.current ||
-      (stillFollowing && !isTouchingRef.current && !restingShortOfEnd);
+      (stillFollowing && !isPaused() && !restingShortOfEnd);
     if (shouldStickToBottom) {
       nextTop = Math.max(0, el.scrollHeight - el.clientHeight);
       nearBottomRef.current = true;
@@ -1279,6 +1296,7 @@ export function useThreadScrollPagination({
     activeThread.id,
     captureLiveReadAnchor,
     isChatTabActiveRef,
+    isPaused,
     messages,
     setScrollTopProgrammatically,
     shouldReattachThreadNonOverflowing,
@@ -1374,10 +1392,11 @@ export function useThreadScrollPagination({
           !viewportChanged &&
           !isLiveTailActive() &&
           !smoothScrollingToBottomRef.current &&
-          !isTouchingRef.current &&
+          !isPaused() &&
           el.scrollHeight - el.scrollTop - el.clientHeight > 120;
         if (openedByReader) detachFromBottom(el);
         else if (followBottomIfAllowed(el)) setShowScrollToBottom(false);
+        else if (viewportChanged) scrollIntent.keepEditedInView();
         return;
       }
       const anchor = readAnchorRef.current;
@@ -1398,6 +1417,7 @@ export function useThreadScrollPagination({
     followBottomIfAllowed,
     isChatTabActive,
     isLiveTailActive,
+    isPaused,
     maybeTriggerLoadOlder,
     reattachAtBottom,
     restoreReadingAnchor,
