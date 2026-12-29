@@ -660,6 +660,9 @@
   .nara-unsent-row > .nara-msg-user-row {
     max-width: 88%;
   }
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) {
+    --nara-own-max: 88%;
+  }
   .nara-icard {
     padding: 13px 14px;
     border-radius: 13px;
