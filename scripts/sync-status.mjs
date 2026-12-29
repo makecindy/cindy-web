@@ -18,7 +18,7 @@ export function decide({ runResult, landed = false, lastSuccessAt, now, openIssu
     const cause =
       runResult === 'failure'
         ? landed
-          ? 'The latest sync updated main, but deployment failed.'
+          ? 'The latest sync updated main, but a later step failed.'
           : 'The latest sync failed, so main was not changed.'
         : `No sync has succeeded for ${MAX_AGE_HOURS} hours.`;
     return { action: openIssue ? 'none' : 'open', body: `${cause} ${age}` };
