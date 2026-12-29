@@ -4437,135 +4437,141 @@ describe('BrowserNaraRuntime & review regressions', () => {
     it('reads a request’s details as one GitHub read per kind and keeps the kinds that answered', async () => {
       const sharedIdb = createSharedInMemoryIdb();
       const rt = stubAuthedRuntime(sharedIdb, { userId: 'user-a', region: 'cn' });
-      await rt.bootstrap();
+      try {
+        await rt.bootstrap();
 
-      const invokeCalls: Array<{ deviceId: string; channel: string; args: unknown[] }> = [];
-      vi.spyOn(rt.controller, 'invoke').mockImplementation(async (deviceId, channel, args = []) => {
-        invokeCalls.push({ deviceId, channel, args });
-        const kind = (args[0] as { args: { kind: string } }).args.kind;
-        if (kind === 'checks') throw new Error('[IPC_ERROR] GITHUB_READ_UNSUPPORTED');
-        return {
+        const invokeCalls: Array<{ deviceId: string; channel: string; args: unknown[] }> = [];
+        vi.spyOn(rt.controller, 'invoke').mockImplementation(async (deviceId, channel, args = []) => {
+          invokeCalls.push({ deviceId, channel, args });
+          const kind = (args[0] as { args: { kind: string } }).args.kind;
+          if (kind === 'checks') throw new Error('[IPC_ERROR] GITHUB_READ_UNSUPPORTED');
+          return {
+            ok: true,
+            kind,
+            // A push since the card's status: of no account to who has reviewed.
+            head_sha: 'newer',
+            items: [{ id: 'r1', state: 'APPROVED', submittedAt: '2026-12-04T10:00:00Z', author: { login: 'mia' } }],
+          };
+        });
+
+        const ref = { provider: 'github' as const, host: 'github.com', owner: 'acme', repo: 'app', prNumber: 7 };
+        expect(await rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'], true, 'abc')).toEqual({
+          checks: null,
+          reviewers: [{ login: 'mia', verdict: 'approved' }],
+        });
+        expect(invokeCalls).toEqual(
+          ['checks', 'reviews'].map((kind) => ({
+            deviceId: 'dev-1',
+            channel: 'git-context:github-read',
+            args: [
+              {
+                method: 'get_pr_details',
+                args: { pr: { repo: 'acme/app', number: 7 }, kind, limit: 100, view: 'panel', freshness: 'refresh' },
+              },
+            ],
+          })),
+        );
+
+        invokeCalls.length = 0;
+        await rt.getPrDetails('dev-1::s1', ref, ['reviews']);
+        expect((invokeCalls[0]!.args[0] as { args: object }).args).toEqual({
+          pr: { repo: 'acme/app', number: 7 },
+          kind: 'reviews',
+          limit: 100,
+          view: 'panel',
+        });
+
+        // More reviews than one answer holds: the rest is asked for by cursor, and a later verdict
+        // on the second page is the one that counts.
+        invokeCalls.length = 0;
+        vi.mocked(rt.controller.invoke).mockImplementation(async (deviceId, channel, args = []) => {
+          invokeCalls.push({ deviceId, channel, args });
+          const review = (id: string, state: string, at: string) => ({ id, state, submittedAt: at, author: { login: 'mia' } });
+          return (args[0] as { args: { after?: string } }).args.after
+            ? { ok: true, items: [review('r2', 'CHANGES_REQUESTED', '2026-12-04T11:00:00Z')], has_more: false, next_cursor: 'c2' }
+            : { ok: true, items: [review('r1', 'APPROVED', '2026-12-04T10:00:00Z')], has_more: true, next_cursor: 'c1' };
+        });
+        expect(await rt.getPrDetails('dev-1::s1', ref, ['reviews'], true)).toEqual({
+          checks: null,
+          reviewers: [{ login: 'mia', verdict: 'changesRequested' }],
+        });
+        expect(invokeCalls.map((call) => (call.args[0] as { args: object }).args)).toEqual([
+          { pr: { repo: 'acme/app', number: 7 }, kind: 'reviews', limit: 100, view: 'panel', freshness: 'refresh' },
+          { pr: { repo: 'acme/app', number: 7 }, kind: 'reviews', limit: 100, view: 'panel', after: 'c1' },
+        ]);
+
+        // Checks the computer read of a newer commit than the card shows are not this commit's.
+        vi.mocked(rt.controller.invoke).mockResolvedValue({
           ok: true,
-          kind,
-          // A push since the card's status: of no account to who has reviewed.
           head_sha: 'newer',
-          items: [{ id: 'r1', state: 'APPROVED', submittedAt: '2026-12-04T10:00:00Z', author: { login: 'mia' } }],
-        };
-      });
+          items: [{ __typename: 'CheckRun', id: 'c1', name: 'unit', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+        });
+        expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'abc')).checks).toBeNull();
+        expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'newer')).checks).toHaveLength(1);
 
-      const ref = { provider: 'github' as const, host: 'github.com', owner: 'acme', repo: 'app', prNumber: 7 };
-      expect(await rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'], true, 'abc')).toEqual({
-        checks: null,
-        reviewers: [{ login: 'mia', verdict: 'approved' }],
-      });
-      expect(invokeCalls).toEqual(
-        ['checks', 'reviews'].map((kind) => ({
-          deviceId: 'dev-1',
-          channel: 'git-context:github-read',
-          args: [
-            {
-              method: 'get_pr_details',
-              args: { pr: { repo: 'acme/app', number: 7 }, kind, limit: 100, view: 'panel', freshness: 'refresh' },
-            },
-          ],
-        })),
-      );
+        const attempt = (databaseId: number, suiteId: number, conclusion: string) => ({
+          __typename: 'CheckRun',
+          id: `run-${databaseId}`,
+          databaseId,
+          name: 'unit',
+          status: 'COMPLETED',
+          conclusion,
+          checkSuite: {
+            databaseId: suiteId,
+            app: { slug: 'github-actions' },
+            workflowRun: { event: 'pull_request', workflow: { databaseId: 9, name: 'CI' } },
+          },
+        });
+        vi.mocked(rt.controller.invoke).mockResolvedValue({
+          ok: true,
+          head_sha: 'abc',
+          items: [attempt(1, 10, 'FAILURE'), attempt(2, 11, 'SUCCESS')],
+        });
+        expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'abc')).checks).toEqual([
+          expect.objectContaining({ id: 'run-2', name: 'CI / unit', state: 'passed' }),
+        ]);
 
-      invokeCalls.length = 0;
-      await rt.getPrDetails('dev-1::s1', ref, ['reviews']);
-      expect((invokeCalls[0]!.args[0] as { args: object }).args).toEqual({
-        pr: { repo: 'acme/app', number: 7 },
-        kind: 'reviews',
-        limit: 100,
-        view: 'panel',
-      });
+        invokeCalls.length = 0;
+        vi.mocked(rt.controller.invoke).mockImplementation(async (deviceId, channel, args = []) => {
+          invokeCalls.push({ deviceId, channel, args });
+          return { ok: true, items: [] };
+        });
+        expect(
+          await rt.getPrDetails('dev-1::s1', { ...ref, provider: 'gitlab', host: 'gitlab.com' }, ['checks', 'reviews']),
+        ).toEqual({ checks: null, reviewers: null });
+        expect(invokeCalls).toEqual([]);
 
-      // More reviews than one answer holds: the rest is asked for by cursor, and a later verdict
-      // on the second page is the one that counts.
-      invokeCalls.length = 0;
-      vi.mocked(rt.controller.invoke).mockImplementation(async (deviceId, channel, args = []) => {
-        invokeCalls.push({ deviceId, channel, args });
-        const review = (id: string, state: string, at: string) => ({ id, state, submittedAt: at, author: { login: 'mia' } });
-        return (args[0] as { args: { after?: string } }).args.after
-          ? { ok: true, items: [review('r2', 'CHANGES_REQUESTED', '2026-12-04T11:00:00Z')], has_more: false, next_cursor: 'c2' }
-          : { ok: true, items: [review('r1', 'APPROVED', '2026-12-04T10:00:00Z')], has_more: true, next_cursor: 'c1' };
-      });
-      expect(await rt.getPrDetails('dev-1::s1', ref, ['reviews'], true)).toEqual({
-        checks: null,
-        reviewers: [{ login: 'mia', verdict: 'changesRequested' }],
-      });
-      expect(invokeCalls.map((call) => (call.args[0] as { args: object }).args)).toEqual([
-        { pr: { repo: 'acme/app', number: 7 }, kind: 'reviews', limit: 100, view: 'panel', freshness: 'refresh' },
-        { pr: { repo: 'acme/app', number: 7 }, kind: 'reviews', limit: 100, view: 'panel', after: 'c1' },
-      ]);
+        vi.mocked(rt.controller.invoke).mockRejectedValue(
+          new Error('[IPC_ERROR] GITHUB_READ_UNSUPPORTED: update the target computer to use GitHub queries'),
+        );
+        await expect(rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'])).resolves.toEqual({
+          checks: null,
+          reviewers: null,
+        });
 
-      // Checks the computer read of a newer commit than the card shows are not this commit's.
-      vi.mocked(rt.controller.invoke).mockResolvedValue({
-        ok: true,
-        head_sha: 'newer',
-        items: [{ __typename: 'CheckRun', id: 'c1', name: 'unit', status: 'COMPLETED', conclusion: 'SUCCESS' }],
-      });
-      expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'abc')).checks).toBeNull();
-      expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'newer')).checks).toHaveLength(1);
-
-      const attempt = (databaseId: number, suiteId: number, conclusion: string) => ({
-        __typename: 'CheckRun',
-        id: `run-${databaseId}`,
-        databaseId,
-        name: 'unit',
-        status: 'COMPLETED',
-        conclusion,
-        checkSuite: { databaseId: suiteId, app: { slug: 'github-actions' }, workflowRun: { workflow: { databaseId: 9, name: 'CI' } } },
-      });
-      vi.mocked(rt.controller.invoke).mockResolvedValue({
-        ok: true,
-        head_sha: 'abc',
-        items: [attempt(1, 10, 'FAILURE'), attempt(2, 11, 'SUCCESS')],
-      });
-      expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'abc')).checks).toEqual([
-        expect.objectContaining({ id: 'run-2', name: 'CI / unit', state: 'passed' }),
-      ]);
-
-      invokeCalls.length = 0;
-      vi.mocked(rt.controller.invoke).mockImplementation(async (deviceId, channel, args = []) => {
-        invokeCalls.push({ deviceId, channel, args });
-        return { ok: true, items: [] };
-      });
-      expect(
-        await rt.getPrDetails('dev-1::s1', { ...ref, provider: 'gitlab', host: 'gitlab.com' }, ['checks', 'reviews']),
-      ).toEqual({ checks: null, reviewers: null });
-      expect(invokeCalls).toEqual([]);
-
-      vi.mocked(rt.controller.invoke).mockRejectedValue(
-        new Error('[IPC_ERROR] GITHUB_READ_UNSUPPORTED: update the target computer to use GitHub queries'),
-      );
-      await expect(rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'])).resolves.toEqual({
-        checks: null,
-        reviewers: null,
-      });
-
-      vi.mocked(rt.controller.invoke).mockRejectedValue({
-        code: 'CHANNEL_NOT_ALLOWED',
-        message: "channel 'git-context:github-read' not allowed remotely",
-      });
-      await expect(rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'])).rejects.toMatchObject({
-        code: 'CHANNEL_NOT_ALLOWED',
-      });
-      const emitCtrlEvent = (rt.controller.state as unknown as { emit: (ev: unknown) => void }).emit.bind(rt.controller);
-      emitCtrlEvent({
-        type: 'link-accept',
-        data: { deviceId: 'dev-1', appVersion: '0.2.0', allowlistHash: 'h-next', capabilities: [] },
-      });
-      vi.mocked(rt.controller.invoke).mockResolvedValue({
-        ok: true,
-        items: [{ id: 'r2', state: 'APPROVED', submittedAt: '2026-12-04T12:00:00Z', author: { login: 'mia' } }],
-      });
-      await expect(rt.getPrDetails('dev-1::s1', ref, ['reviews'])).resolves.toEqual({
-        checks: null,
-        reviewers: [{ login: 'mia', verdict: 'approved' }],
-      });
-
-      rt.dispose();
+        vi.mocked(rt.controller.invoke).mockRejectedValue({
+          code: 'CHANNEL_NOT_ALLOWED',
+          message: "channel 'git-context:github-read' not allowed remotely",
+        });
+        await expect(rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'])).rejects.toMatchObject({
+          code: 'CHANNEL_NOT_ALLOWED',
+        });
+        const emitCtrlEvent = (rt.controller.state as unknown as { emit: (ev: unknown) => void }).emit.bind(rt.controller);
+        emitCtrlEvent({
+          type: 'link-accept',
+          data: { deviceId: 'dev-1', appVersion: '0.2.0', allowlistHash: 'h-next', capabilities: [] },
+        });
+        vi.mocked(rt.controller.invoke).mockResolvedValue({
+          ok: true,
+          items: [{ id: 'r2', state: 'APPROVED', submittedAt: '2026-12-04T12:00:00Z', author: { login: 'mia' } }],
+        });
+        await expect(rt.getPrDetails('dev-1::s1', ref, ['reviews'])).resolves.toEqual({
+          checks: null,
+          reviewers: [{ login: 'mia', verdict: 'approved' }],
+        });
+      } finally {
+        rt.dispose();
+      }
     });
 
     // Basis: protocol-compatibility. Desktop's `maker:create-session` opens `workingDir` exactly as
