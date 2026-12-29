@@ -22,5 +22,5 @@ jobs:
           persist-credentials: false
       - env:
           GH_TOKEN: ${{ github.token }}
-          SYNC_ALERT_ASSIGNEE: xdanger
+          SYNC_ALERT_ASSIGNEE: ${{ vars.SYNC_ALERT_ASSIGNEE }}
         run: node scripts/sync-status.mjs
