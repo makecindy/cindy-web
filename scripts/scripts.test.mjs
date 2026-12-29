@@ -10,7 +10,7 @@ import {
 } from './mirror.mjs';
 import { isAllowedLicense } from './notices.mjs';
 import { describeSync } from './sync-message.mjs';
-import { decide } from './sync-status.mjs';
+import { buildCreateIssueArgs, decide } from './sync-status.mjs';
 import { listPatches, renderWorkspaceFile, selectUsedPatches } from './workspace.mjs';
 
 test('follows workspace dependencies through other packages and rejects unknown ones', () => {
@@ -153,4 +153,17 @@ test('raises one alert on failure or silence and clears it only on recovery', ()
   assert.equal(evalDecision({ runResult: 'success', lastSuccessAt: old, openIssue: '7' }).action, 'close');
   assert.equal(evalDecision({ runResult: 'success', openIssue: null }).action, 'none');
   assert.equal(evalDecision({ lastSuccessAt: old, openIssue: '7' }).action, 'none');
+});
+
+test('passes --assignee only when SYNC_ALERT_ASSIGNEE is non-empty after trimming', () => {
+  assert.deepEqual(
+    buildCreateIssueArgs({ title: 'Alert', assignee: '  octocat  ', body: 'Details' }),
+    ['issue', 'create', '--title', 'Alert', '--assignee', 'octocat', '--body', 'Details'],
+  );
+  for (const assignee of [undefined, '', '   \t\n  ']) {
+    assert.deepEqual(
+      buildCreateIssueArgs({ title: 'Alert', assignee, body: 'Details' }),
+      ['issue', 'create', '--title', 'Alert', '--body', 'Details'],
+    );
+  }
 });
