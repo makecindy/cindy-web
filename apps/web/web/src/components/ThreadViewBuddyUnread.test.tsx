@@ -435,10 +435,59 @@ describe('opening a buddy chat', () => {
     expect(topOf('r7')).not.toBe(FIRST_UNREAD_CONTEXT_PX);
   });
 
+  it('lets writing in the composer win over a late history page', async () => {
+    await render({ messages: replies(1, 6), readAt: readThrough(6), historyFresh: false });
+    act(() => {
+      container
+        .querySelector('.ProseMirror')!
+        .dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    });
+    await render({ messages: replies(1, 12), readAt: readThrough(6), historyFresh: true });
+    expect(fromBottom()).toBe(0);
+  });
+
+  it('keeps landing on the first unread reply while the reader types elsewhere', async () => {
+    await render({ messages: replies(1, 6), readAt: readThrough(6), historyFresh: false });
+    const elsewhere = document.createElement('input');
+    document.body.appendChild(elsewhere);
+    act(() => void elsewhere.dispatchEvent(new Event('input', { bubbles: true })));
+    elsewhere.remove();
+    await render({ messages: replies(1, 12), readAt: readThrough(6), historyFresh: true });
+    expect(topOf('r7')).toBe(FIRST_UNREAD_CONTEXT_PX);
+  });
+
   it('stays put when the read position arrives after the opening window', async () => {
     await render({ messages: replies(1, 12) });
     await act(() => vi.advanceTimersByTimeAsync(FIRST_UNREAD_DEADLINE_MS));
     await render({ messages: replies(1, 12), readAt: readThrough(6) });
+    expect(fromBottom()).toBe(0);
+  });
+
+  it('gives up on a message link once the reader sends', async () => {
+    const url = formatNaraUrl({ kind: 'buddy', buddyId: 'dev-1::clara', threadId: CLARA.id }, '');
+    window.history.replaceState(null, '', `${url}#msg=older`);
+    onTestFinished(() => localStorage.clear());
+    let resolveLocate: (status: 'found') => void = () => undefined;
+    const props: Props = {
+      hasMoreOlder: true,
+      onLoadMessageAroundClientId: () => new Promise((resolve) => (resolveLocate = resolve)),
+    };
+    await render({ ...props, messages: replies(1, 12) });
+    const { editor } = container.querySelector('.ProseMirror') as HTMLElement & {
+      editor: { commands: { insertContent: (content: string) => boolean } };
+    };
+    await act(async () => void editor.commands.insertContent('hello'));
+    await act(async () => container.querySelector<HTMLButtonElement>('.nara-send-circle')!.click());
+    expect(fromBottom()).toBe(0);
+
+    // The linked message turns up late, together with the reply.
+    await act(async () => resolveLocate('found'));
+    await render({
+      ...props,
+      messages: [{ ...replies(1, 1)[0]!, id: 'older', clientId: 'older' }, ...replies(1, 13)],
+    });
+    expect(fromBottom()).toBe(0);
+    await render({ ...props, messages: replies(1, 15) });
     expect(fromBottom()).toBe(0);
   });
 

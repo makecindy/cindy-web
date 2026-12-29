@@ -9,6 +9,7 @@ import { READ_RECEIPT_DWELL_MS } from '../../readReceipt';
 import { asRecord } from '../../record';
 import type { DisplayRow } from '../../relayFold';
 import { doesUrlTargetThread, type ThreadUrlAnchorContext } from '../../router';
+import { SCROLL_KEYS } from '../../scrollIntent';
 import {
   isUnattendedSwapPending,
   onUserInteractionAfterUnattendedSwap,
@@ -21,8 +22,6 @@ import type { useThreadScrollPagination } from './useThreadScrollPagination';
 export const FIRST_UNREAD_CONTEXT_PX = 64;
 export const FIRST_UNREAD_MAX_OLDER_PAGES = 4;
 export const FIRST_UNREAD_DEADLINE_MS = 8_000;
-
-const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
 interface BuddyVisit {
   id: number;
@@ -387,11 +386,20 @@ export function useBuddyConversationRead(view: {
       if (target?.closest?.('input, textarea, [contenteditable="true"]')) return;
       settle(visit);
     };
+    // Writing here means the reader has moved on; a late history page must not pull them back up.
+    const takeOverByWriting = (event: Event) => {
+      const panel = scrollRef.current?.closest('.nara-chat-panel');
+      if (panel?.contains(event.target as Node | null)) settle(visit);
+    };
+    window.addEventListener('input', takeOverByWriting, true);
+    window.addEventListener('compositionstart', takeOverByWriting, true);
     window.addEventListener('pointerdown', takeOver, { capture: true, passive: true });
     window.addEventListener('click', takeOver, true);
     window.addEventListener('wheel', takeOver, { capture: true, passive: true });
     window.addEventListener('keydown', takeOverByKey, true);
     return () => {
+      window.removeEventListener('input', takeOverByWriting, true);
+      window.removeEventListener('compositionstart', takeOverByWriting, true);
       window.removeEventListener('pointerdown', takeOver, true);
       window.removeEventListener('click', takeOver, true);
       window.removeEventListener('wheel', takeOver, true);

@@ -29,7 +29,7 @@ export interface UseThreadSubmitParams {
   mountedRef: MutableRefObject<boolean>;
   scroll: Pick<
     ReturnType<typeof useThreadScrollPagination>,
-    'nearBottomRef' | 'pinBottomAfterSend' | 'scrollToBottom'
+    'followSentMessage' | 'scrollToBottom'
   >;
   modelQueue: ReturnType<typeof useThreadModelSwitchQueue>;
   draftBridge: ReturnType<typeof useThreadDraftBridge>;
@@ -248,14 +248,13 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     if (!saved) return;
     pendingSend.clear();
     setSendError(null);
-    scroll.nearBottomRef.current = true;
+    scroll.followSentMessage();
     attachments.releaseUploads();
     draftBridge.restoreTopStashedOrClear(threadId, activeThread.executorId, true, {
       scope: accountScope,
     });
     kickOutbox(outboxScope, threadId);
     scroll.scrollToBottom('auto');
-    scroll.pinBottomAfterSend();
   };
 
   const queueText = async ({ clientId, text }: { clientId: string; text: string }) => {

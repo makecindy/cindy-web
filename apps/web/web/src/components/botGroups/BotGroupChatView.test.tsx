@@ -1554,8 +1554,11 @@ describe('BuddyStrip and BotGroupChatView', () => {
     expect(scrollTo).not.toHaveBeenCalled();
     expect(jump()).toBeNull();
 
-    scroller.scrollTop = 100;
-    act(() => void scroller.dispatchEvent(new Event('scroll')));
+    act(() => {
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -600, bubbles: true }));
+      scroller.scrollTop = 100;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
     resizeTo(1_300);
     expect(scrollTo).not.toHaveBeenCalled();
     expect(jump()).not.toBeNull();

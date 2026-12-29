@@ -292,8 +292,8 @@ export function isViewportResizeClamp(
  * Disengages immediately when the user scrolls upward away from the bottom (including
  * consecutive <=1px trackpad steps via `upwardTravelPx`) so streaming updates do not snap
  * them back down, while ignoring bottom rubber-band bounce settling back at `maxScrollTop`.
- * With the previous heights supplied, a viewport resize (`viewportClamped`) or content growing
- * below an unmoved reader never disengages.
+ * Content growing below an unmoved reader never disengages, nor, with the previous heights
+ * supplied, does a viewport resize (`viewportClamped`).
  */
 export function resolveNextNearBottom(input: {
   prevNearBottom: boolean;
@@ -353,18 +353,16 @@ export function resolveNextNearBottom(input: {
   if (scrolledUp) {
     return { nearBottom: false, scrolledUp: true, atBottom: false, upwardTravelPx };
   }
-  const near = isNearScrollBottom(
-    input.scrollTop,
-    input.clientHeight,
-    input.prevNearBottom && input.prevClientHeight && input.prevScrollHeight
-      ? Math.min(input.scrollHeight, input.prevScrollHeight)
-      : input.scrollHeight,
-    input.threshold,
-  );
   if (!input.prevNearBottom) {
     // Stay detached unless the user explicitly scrolled downward — layout shrinkage or
     // viewport growth clamping `scrollTop` to `maxScrollTop` must not silently re-attach.
     const movedDown = input.scrollTop > input.prevScrollTop + 0.5;
+    const near = isNearScrollBottom(
+      input.scrollTop,
+      input.clientHeight,
+      input.scrollHeight,
+      input.threshold,
+    );
     return {
       nearBottom: (atBottom && movedDown) || (scrolledDown && near),
       scrolledUp: false,
@@ -372,7 +370,7 @@ export function resolveNextNearBottom(input: {
       upwardTravelPx,
     };
   }
-  return { nearBottom: near, scrolledUp: false, atBottom, upwardTravelPx };
+  return { nearBottom: true, scrolledUp: false, atBottom, upwardTravelPx };
 }
 
 /**
@@ -546,9 +544,6 @@ export interface MobileViewportLockDocument {
 const SHELL_TOP_VAR = '--nara-shell-top';
 const SHELL_HEIGHT_VAR = '--nara-shell-height';
 const MOBILE_KEYBOARD_ATTR = 'data-nara-mobile-keyboard';
-const RECENT_KEYBOARD_MS = 400;
-
-let keyboardLeftAt = Number.NEGATIVE_INFINITY;
 
 function isPinchZoomed(vv: { scale?: number } | null | undefined): boolean {
   const scale = vv?.scale;
@@ -561,28 +556,6 @@ function visualViewportHeightLoss(win: Pick<MobileViewportLockWindow, 'innerHeig
     return 0;
   }
   return Math.max(0, Math.round(win.innerHeight) - Math.round(vv.height));
-}
-
-export function isMobileKeyboardOpen(): boolean {
-  if (document.documentElement.getAttribute(MOBILE_KEYBOARD_ATTR) === 'open') return true;
-  return (
-    Boolean(window.matchMedia?.(COARSE_TOUCH_MEDIA_QUERY)?.matches) &&
-    !isPinchZoomed(window.visualViewport) &&
-    visualViewportHeightLoss(window) > MOBILE_KEYBOARD_THRESHOLD_PX
-  );
-}
-
-/**
- * Whether a message is being sent from the software keyboard: it is open, a touch device has the
- * composer focused, or either was true moments ago, before a blur let the IME commit.
- */
-export function isMobileKeyboardSend(): boolean {
-  if (isMobileKeyboardOpen()) return true;
-  if (Date.now() - keyboardLeftAt < RECENT_KEYBOARD_MS) return true;
-  return (
-    Boolean(window.matchMedia?.(COARSE_TOUCH_MEDIA_QUERY)?.matches) &&
-    isEditableElement(document.activeElement)
-  );
 }
 
 /**
@@ -663,7 +636,6 @@ export function installMobileViewportLock(
     const nextKb = metrics.keyboardOpen || holdKeyboardOpen ? 'open' : 'closed';
     const currentKb = root.getAttribute(MOBILE_KEYBOARD_ATTR);
     if (currentKb !== nextKb) {
-      if (currentKb === 'open') keyboardLeftAt = Date.now();
       root.setAttribute(MOBILE_KEYBOARD_ATTR, nextKb);
     }
   };
@@ -689,10 +661,7 @@ export function installMobileViewportLock(
     scheduleSync();
   };
 
-  const onFocusOut = (event?: Event) => {
-    if (isCoarseTouch() && isEditableElement(event?.target as Element | null | undefined)) {
-      keyboardLeftAt = Date.now();
-    }
+  const onFocusOut = () => {
     // On mobile WebKit, tapping a button outside the focused composer fires `focusout` while the
     // software keyboard is still on screen and before synthetic `click` completes. Hold the open
     // safe-area state briefly until `visualViewport` actually grows back or the timer expires so
