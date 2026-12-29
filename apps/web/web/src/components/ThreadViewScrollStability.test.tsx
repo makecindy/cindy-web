@@ -2586,6 +2586,28 @@ describe('ThreadView scroll stability during updates', () => {
       editor.remove();
     });
 
+    it('keeps what the reader opens straight from a field inside the transcript in view', async () => {
+      const { scrollEl, geom, button } = await mountPinned();
+      useSteppedFrames();
+      await advance(2_000);
+      const field = document.createElement('input');
+      const row = scrollEl.querySelector('[data-transcript-key="m-12"]')!;
+      row.appendChild(field);
+      act(() => field.focus());
+      await advance(1_000);
+      const top = geom.getScrollTop();
+      act(() => {
+        field.blur();
+        row.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      growth = 400;
+      geom.fireColumnResize();
+      await advance(2_000);
+      expect(geom.getScrollTop()).toBe(top);
+      expect(button()).not.toBeNull();
+      field.remove();
+    });
+
     it('ignores an anchor captured before the send', async () => {
       let capture: (() => void) | null = null;
       const { store, scrollEl, geom, gap } = await mountPinned({

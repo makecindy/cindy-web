@@ -1398,7 +1398,7 @@ export function useThreadScrollPagination({
           !viewportChanged &&
           !isLiveTailActive() &&
           !smoothScrollingToBottomRef.current &&
-          !isPaused() &&
+          !isTouchingRef.current &&
           el.scrollHeight - el.scrollTop - el.clientHeight > 120;
         if (openedByReader) detachFromBottom(el);
         else if (followBottomIfAllowed(el)) setShowScrollToBottom(false);
@@ -1423,7 +1423,6 @@ export function useThreadScrollPagination({
     followBottomIfAllowed,
     isChatTabActive,
     isLiveTailActive,
-    isPaused,
     maybeTriggerLoadOlder,
     reattachAtBottom,
     restoreReadingAnchor,

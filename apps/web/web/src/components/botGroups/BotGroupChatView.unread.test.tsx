@@ -1425,6 +1425,31 @@ describe('opening a group with unread messages', () => {
       field.remove();
     });
 
+    it('still catches up after a field inside the group interrupts a smooth scroll', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        const { top = 0, behavior } = options as ScrollToOptions;
+        this.scrollTop = behavior === 'smooth' ? this.scrollTop + 10 : top;
+      } as typeof Element.prototype.scrollTo;
+      const field = document.createElement('input');
+      container.querySelector('.nara-bg-column')!.appendChild(field);
+      extraTail = 300;
+      served.g1 = unreadGroup({
+        messages: range(1, 31),
+        readSequence: '30',
+        serverUnread: { count: 1, mentioned: false },
+      });
+      await refresh();
+      act(() => field.focus());
+      await settle(1_500);
+      act(() => field.blur());
+      await settle(600);
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+      field.remove();
+    });
+
     it('sends from the middle of the history straight to the end', async () => {
       await openAtEnd();
       act(() => {
