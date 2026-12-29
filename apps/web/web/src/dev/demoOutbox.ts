@@ -1,4 +1,5 @@
 import type { OutboxEntry } from '../outbox';
+import { DEMO_ATTACHMENTS_SESSION_ID, shot } from './demoAttachments';
 
 const SEEDED_KEY = 'nara_demo_outbox_seeded_v1';
 
@@ -27,5 +28,36 @@ export async function seedDemoOutbox(scope: string, now: number): Promise<void> 
     state: 'failed',
     text: 'Add a short summary at the top.',
     reason: 'Device busy',
+  });
+  seed(`runner-studio::${DEMO_ATTACHMENTS_SESSION_ID}`, {
+    clientId: 'demo-outbox-attachments',
+    state: 'failed',
+    text: '再补一张截图和对应的日志。',
+    reason: 'Device busy',
+    attachments: [
+      {
+        id: 'demo-outbox-image',
+        name: 'retry.svg',
+        originalName: 'retry.svg',
+        path: '/workspace/cindy/retry.svg',
+        url: shot(1440, 900, true, '#7c6cf0'),
+        ext: '.svg',
+        size: 4_096,
+        sha256: '',
+        category: 'image',
+        mimeType: 'image/svg+xml',
+      },
+      {
+        id: 'demo-outbox-file',
+        name: 'retry.log',
+        originalName: 'retry.log',
+        path: '/workspace/cindy/retry.log',
+        ext: '.log',
+        size: 18_432,
+        sha256: '',
+        category: 'text',
+        mimeType: 'text/plain',
+      },
+    ],
   });
 }

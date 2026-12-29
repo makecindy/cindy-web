@@ -1,19 +1,4 @@
 /* ─── Transcript User Message Attachments & Lightbox ─────────────────────── */
-/* A bubble that carries attachments frames them: the inset equals the gap between tiles, and the
-   tile radius is the bubble's minus that inset, so the corners stay concentric. */
-.nara-msg-user-bubble.has-attachments {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  --nara-media-radius: 6px;
-  --nara-media-ink: var(--nara-fg);
-}
-
-.nara-msg-user-bubble.has-attachments > .nara-msg-user-text {
-  padding: 2px 8px 4px;
-}
-
 .nara-msg-user-text {
   min-width: 0;
   word-break: break-word;
@@ -94,8 +79,23 @@
   min-width: 0;
 }
 
-.nara-msg-user-bubble .nara-msg-attachments {
-  --nara-media-ink: var(--nara-fg);
+/* What you send sits on the page above its text bubble, along the same right edge. */
+.nara-msg-user-row > .nara-msg-attachments {
+  --nara-media-radius: 10px;
+  align-items: flex-end;
+  max-width: 78%;
+}
+
+.nara-msg-user-row > .nara-msg-attachments > * {
+  max-width: 100%;
+}
+
+.nara-msg-user-row > .nara-msg-attachments > .nara-msg-files-row {
+  justify-content: flex-end;
+}
+
+.nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble {
+  margin-top: 8px;
 }
 
 .nara-msg-images-grid {
@@ -211,7 +211,7 @@
   cursor: zoom-in;
 }
 
-/* A hairline over the image separates it from the bubble whether the screenshot is light or dark. */
+/* A hairline over the image separates it from its background whether the screenshot is light or dark. */
 .nara-msg-image-btn::after {
   content: '';
   position: absolute;

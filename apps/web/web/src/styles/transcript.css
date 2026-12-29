@@ -258,17 +258,24 @@
 }
 
 .nara-msg-user-bubble,
+.nara-msg-user-row > .nara-msg-attachments,
+.nara-bg-self-attachments,
 .nara-input-queue-item-body {
   transition: opacity 280ms ease-out;
 }
 
 .nara-msg-user-bubble {
   position: relative;
+}
+
+.nara-msg-user-row {
   --nara-pending-opacity: 0.78;
 }
 
 .nara-pending-send-row:not(.is-acked) .nara-msg-user-bubble,
+.nara-pending-send-row:not(.is-acked) .nara-msg-user-row > .nara-msg-attachments,
 .nara-bg-msg.is-pending:not(.is-acked) .nara-bg-self-bubble,
+.nara-bg-msg.is-pending:not(.is-acked) .nara-bg-self-attachments,
 .nara-input-queue-item.is-pending:not(.is-acked) .nara-input-queue-item-body {
   opacity: var(--nara-pending-opacity, 0.78);
 }
@@ -310,8 +317,17 @@
   max-width: 78%;
 }
 
-.nara-unsent-row > .nara-msg-user-row > .nara-msg-user-bubble {
+.nara-unsent-row > .nara-msg-user-row > :is(.nara-msg-user-bubble, .nara-msg-attachments) {
   max-width: 100%;
+}
+
+/* With attachments above the text, the marker lines up with the last line of the text bubble. */
+.nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) {
+  align-items: flex-end;
+}
+
+.nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-outbox-marker {
+  margin-bottom: calc(0.775 * var(--nara-content-body));
 }
 
 .nara-outbox-marker {

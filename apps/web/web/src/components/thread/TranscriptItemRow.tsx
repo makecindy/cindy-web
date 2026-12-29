@@ -932,14 +932,12 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         {fallbackNotice}
         {item.ghostDirective && <GhostSummonCard directive={item.ghostDirective} />}
         <EditableUserMessage clientId={clientId} text={item.text}>
-          {(item.text || hasAttachments) && (
-            <div className={`nara-msg-user-bubble ${hasAttachments ? 'has-attachments' : ''}`}>
-              {attachments}
-              {item.text && (
-                <div className="nara-msg-user-text">
-                  <UserMessageMarkdown text={item.text} />
-                </div>
-              )}
+          {attachments}
+          {item.text.trim() && (
+            <div className="nara-msg-user-bubble">
+              <div className="nara-msg-user-text">
+                <UserMessageMarkdown text={item.text} />
+              </div>
             </div>
           )}
           {actionBar}
