@@ -1070,7 +1070,8 @@ export function BotGroupChatView({
             visitRef.current.placedTop = maxTop;
           }
           scrollBaselineRef.current = readScrollBaseline(scrollEl);
-          syncNearBottomRef.current();
+          if (!isPaused() && maxTop - scrollEl.scrollTop > 1) scrollToBottom(true);
+          else reportReadRef.current();
         }
         return;
       }

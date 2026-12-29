@@ -1416,6 +1416,9 @@ describe('opening a group with unread messages', () => {
       touch('touchstart', [{ clientY: 100 }]);
       touch('touchend', []);
       expect(gap()).toBe(300);
+      extraTail = 280;
+      resize();
+      expect(gap()).toBe(280);
       act(() => field.blur());
       await settle(600);
       expect(gap()).toBe(0);

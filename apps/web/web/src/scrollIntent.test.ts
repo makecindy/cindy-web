@@ -118,6 +118,9 @@ describe('createScrollIntent', () => {
     intent.keepEditedInView();
     expect(input.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
     input.blur();
+    // Still paused: the blur may belong to a press on a button next to the field.
+    expect(intent.isEditing()).toBe(true);
+    vi.advanceTimersByTime(USER_SCROLL_MS);
     expect(intent.isEditing()).toBe(false);
     input.focus();
     intent.noteSend();

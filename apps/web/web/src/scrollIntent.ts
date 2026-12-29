@@ -97,9 +97,9 @@ export function createScrollIntent(): ScrollIntent {
     const scheduleEditingEnd = () => {
       win.clearTimeout(editingEndTimer);
       editingEndTimer = win.setTimeout(() => {
-        if (edited) return;
-        if (mouseHeld) scheduleEditingEnd();
-        else onEditingEnd?.();
+        if (mouseHeld) return scheduleEditingEnd();
+        edited = null;
+        onEditingEnd?.();
       }, USER_SCROLL_MS);
     };
 
@@ -145,9 +145,12 @@ export function createScrollIntent(): ScrollIntent {
       if (el.contains(target)) {
         // The browser scrolls a control into view when the reader tabs to it.
         if (event.type === 'focusin') noteUserScroll();
-        if (event.type === 'focusout' && edited) scheduleEditingEnd();
-        edited =
-          event.type === 'focusin' && isEditableElement(target) ? (target as HTMLElement) : null;
+        if (event.type === 'focusout') {
+          if (edited) scheduleEditingEnd();
+        } else if (isEditableElement(target)) {
+          win.clearTimeout(editingEndTimer);
+          edited = target as HTMLElement;
+        }
         return;
       }
       // Only touch devices answer focus with a software keyboard. Elsewhere a blur may be the
