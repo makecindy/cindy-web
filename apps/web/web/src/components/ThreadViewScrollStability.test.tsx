@@ -2580,8 +2580,8 @@ describe('ThreadView scroll stability during updates', () => {
       geom.fireColumnResize();
       expect(geom.getScrollTop()).toBe(top);
       act(() => editor.blur());
-      growth = 90;
-      geom.fireColumnResize();
+      expect(geom.getScrollTop()).toBe(top);
+      await advance(600);
       expect(gap()).toBe(0);
       editor.remove();
     });

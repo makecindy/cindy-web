@@ -126,6 +126,25 @@ describe('createScrollIntent', () => {
     expect(intent.isEditing()).toBe(false);
   });
 
+  it('announces the end of typing once focus has left every field and the press is over', () => {
+    detach();
+    const onEditingEnd = vi.fn();
+    detach = intent.attach(el, onEditingEnd);
+    const [first, second] = [document.createElement('input'), document.createElement('input')];
+    el.append(first, second);
+    first.focus();
+    second.focus();
+    vi.advanceTimersByTime(USER_SCROLL_MS);
+    expect(onEditingEnd).not.toHaveBeenCalled();
+    el.dispatchEvent(new Event('pointerdown'));
+    second.blur();
+    vi.advanceTimersByTime(USER_SCROLL_MS * 3);
+    expect(onEditingEnd).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('pointerup'));
+    vi.advanceTimersByTime(USER_SCROLL_MS);
+    expect(onEditingEnd).toHaveBeenCalledTimes(1);
+  });
+
   it('drops a reveal asked for before the last send', () => {
     const row = document.createElement('div');
     row.scrollIntoView = vi.fn();

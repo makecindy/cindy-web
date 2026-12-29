@@ -1398,6 +1398,30 @@ describe('opening a group with unread messages', () => {
       expect(jumpPill()).toBeNull();
     });
 
+    it('stays with a field inside the group through a tap, then catches up', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      const field = document.createElement('input');
+      container.querySelector('.nara-bg-column')!.appendChild(field);
+      act(() => field.focus());
+      extraTail = 300;
+      resize();
+      const touch = (type: string, touches: unknown[]) =>
+        act(
+          () =>
+            void field.dispatchEvent(
+              Object.assign(new Event(type, { bubbles: true }), { touches }),
+            ),
+        );
+      touch('touchstart', [{ clientY: 100 }]);
+      touch('touchend', []);
+      expect(gap()).toBe(300);
+      act(() => field.blur());
+      await settle(600);
+      expect(gap()).toBe(0);
+      field.remove();
+    });
+
     it('sends from the middle of the history straight to the end', async () => {
       await openAtEnd();
       act(() => {

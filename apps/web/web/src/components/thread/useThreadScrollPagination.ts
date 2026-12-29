@@ -919,15 +919,20 @@ export function useThreadScrollPagination({
     [detachFromBottom],
   );
 
-  const handleTranscriptTouchEnd = useCallback(() => {
-    isTouchingRef.current = false;
-    touchPullStartYRef.current = null;
-    touchGestureStartYRef.current = null;
+  /** Catches up with what arrived while the transcript was paused. */
+  const resumeFollowing = useCallback(() => {
     const el = scrollRef.current;
     if (el && canPinToBottom() && el.scrollHeight - el.scrollTop - el.clientHeight > 2) {
       followBottomIfAllowed(el);
     }
   }, [canPinToBottom, followBottomIfAllowed]);
+
+  const handleTranscriptTouchEnd = useCallback(() => {
+    isTouchingRef.current = false;
+    touchPullStartYRef.current = null;
+    touchGestureStartYRef.current = null;
+    resumeFollowing();
+  }, [resumeFollowing]);
 
   const handleTranscriptTouchStart = useCallback(
     (e: ReactTouchEvent<HTMLDivElement>) => {
@@ -1351,8 +1356,9 @@ export function useThreadScrollPagination({
   }, [hasTargetingMsgHash, isUrlTargetingThisThread, reattachIfNonOverflowingUnlocked]);
 
   useEffect(
-    () => (scrollRef.current ? scrollIntent.attach(scrollRef.current) : undefined),
-    [activeThread.id, scrollIntent],
+    () =>
+      scrollRef.current ? scrollIntent.attach(scrollRef.current, resumeFollowing) : undefined,
+    [activeThread.id, resumeFollowing, scrollIntent],
   );
 
   useEffect(() => {

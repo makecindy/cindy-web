@@ -43,8 +43,11 @@ export function revealForReader(
  * may only stop following when the reader asked for it.
  */
 export interface ScrollIntent {
-  /** Listens for gestures on `el` and for viewport and focus changes around it. */
-  attach: (el: HTMLElement) => () => void;
+  /**
+   * Listens for gestures on `el` and for viewport and focus changes around it. Calls
+   * `onEditingEnd` once the reader has left a field inside `el` and any press is over.
+   */
+  attach: (el: HTMLElement, onEditingEnd?: () => void) => () => void;
   /** The reader is moving the transcript, or did a moment ago. */
   isUserScroll: () => boolean;
   /** Something other than the reader is moving the layout; never true during `isUserScroll`. */
@@ -83,11 +86,22 @@ export function createScrollIntent(): ScrollIntent {
   };
   const isUserScroll = () => mouseHeld || Date.now() - userAt < USER_SCROLL_MS;
 
-  const attach = (el: HTMLElement): (() => void) => {
+  const attach = (el: HTMLElement, onEditingEnd?: () => void): (() => void) => {
     const doc = el.ownerDocument;
     const win = doc.defaultView ?? window;
     const vv = win.visualViewport;
     let touchStartY: number | null = null;
+    let editingEndTimer: number | undefined;
+
+    // Leaving a field is often the first half of pressing a button next to it, so wait for that.
+    const scheduleEditingEnd = () => {
+      win.clearTimeout(editingEndTimer);
+      editingEndTimer = win.setTimeout(() => {
+        if (edited) return;
+        if (mouseHeld) scheduleEditingEnd();
+        else onEditingEnd?.();
+      }, USER_SCROLL_MS);
+    };
 
     const onWheel = (event: WheelEvent) => {
       if (event.deltaY && !event.ctrlKey && !event.metaKey) noteUserScroll();
@@ -131,6 +145,7 @@ export function createScrollIntent(): ScrollIntent {
       if (el.contains(target)) {
         // The browser scrolls a control into view when the reader tabs to it.
         if (event.type === 'focusin') noteUserScroll();
+        if (event.type === 'focusout' && edited) scheduleEditingEnd();
         edited =
           event.type === 'focusin' && isEditableElement(target) ? (target as HTMLElement) : null;
         return;
@@ -166,6 +181,7 @@ export function createScrollIntent(): ScrollIntent {
     return () => {
       // The next conversation starts from a clean slate.
       reset();
+      win.clearTimeout(editingEndTimer);
       el.removeEventListener('wheel', onWheel, true);
       el.removeEventListener('pointerdown', onPointerDown, true);
       el.removeEventListener('touchstart', onTouchStart, true);

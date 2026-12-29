@@ -766,19 +766,25 @@ export function BotGroupChatView({
     [detachFromBottom],
   );
 
-  const handleTouchEnd = useCallback(() => {
-    isTouchingRef.current = false;
-    touchStartYRef.current = null;
+  /** Catches up with what arrived while the transcript was paused. */
+  const resumeFollowing = useCallback(() => {
     const el = scrollRef.current;
     if (
       el &&
+      !isPaused() &&
       isNearBottomRef.current &&
       visitRef.current.holdId === null &&
       el.scrollHeight - el.scrollTop - el.clientHeight > 2
     ) {
       scrollToBottom(true);
     }
-  }, [scrollToBottom]);
+  }, [isPaused, scrollToBottom]);
+
+  const handleTouchEnd = useCallback(() => {
+    isTouchingRef.current = false;
+    touchStartYRef.current = null;
+    resumeFollowing();
+  }, [resumeFollowing]);
 
   const handleTouchStart = useCallback((e: ReactTouchEvent<HTMLDivElement>) => {
     const el = scrollRef.current;
@@ -1001,8 +1007,9 @@ export function BotGroupChatView({
   );
 
   useEffect(
-    () => (scrollRef.current ? scrollIntent.attach(scrollRef.current) : undefined),
-    [accountScope, groupId, scrollIntent],
+    () =>
+      scrollRef.current ? scrollIntent.attach(scrollRef.current, resumeFollowing) : undefined,
+    [accountScope, groupId, resumeFollowing, scrollIntent],
   );
 
   useEffect(() => {
