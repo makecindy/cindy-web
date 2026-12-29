@@ -318,6 +318,10 @@ describe('BuddyStrip and BotGroupChatView', () => {
     const pending = container.querySelector('.nara-bg-msg.is-pending.is-acked');
     expect(pending?.querySelector('.nara-bg-quote-block')).toBeTruthy();
     expect(pending?.querySelector('.nara-bg-attachments')?.textContent).toContain('coffee.txt');
+    expect(pending?.querySelector('.nara-bg-self-bubble .nara-bg-attachments')).toBeNull();
+    expect(
+      pending?.querySelector('.nara-bg-self-attachments + .nara-bg-self-bubble-wrap .nara-bg-self-bubble'),
+    ).toBeTruthy();
     expect(pending?.querySelector('.nara-bg-mention-token')?.textContent).toContain('Cindy');
     await act(async () => { releaseRefresh?.(); });
     await flushUi(2);
@@ -2575,4 +2579,30 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
     }),
   ).toBe('```cindy-ui {} ```');
   expect(renderQuote(optimisticLiteralUiQuote, { failed: true })).toBe('```cindy-ui {} ```');
+
+  // Your own attachments sit above the text bubble; without text there is no bubble at all.
+  const file = { id: 'att', name: 'plan.pdf', category: 'pdf', mimeType: '', size: 1, url: null, path: null };
+  const own = (fields: Record<string, unknown>) =>
+    ({
+      ...evictedDraftWithLiteralUi,
+      authorKind: 'user',
+      isSelf: true,
+      content: '',
+      attachments: [file],
+      ...fields,
+    }) as unknown as BotGroupMessageView;
+  const above = '.nara-bg-self-attachments + .nara-bg-self-bubble-wrap > .nara-bg-self-bubble';
+
+  renderQuote(own({ content: 'The plan' }));
+  expect(container.querySelector(above)?.textContent).toBe('The plan');
+  renderQuote(own({ title: 'Trip' }));
+  expect(container.querySelector(above)?.textContent).toBe('Trip');
+  renderQuote(own({ quote: humanQuoted.quote }));
+  expect(container.querySelector(`${above} > .nara-bg-quote-block`)).not.toBeNull();
+  renderQuote(own({}), { failed: true });
+  expect(container.querySelector('.nara-bg-self-bubble')).toBeNull();
+  expect(container.querySelector('.nara-bg-self-attachments')?.textContent).toContain('plan.pdf');
+  renderQuote(own({ content: 'gone', deleted: true }));
+  expect(container.querySelector('.nara-bg-self-attachments')).toBeNull();
+  expect(container.querySelector('.nara-bg-self-bubble .nara-bg-deleted-text')).not.toBeNull();
 });

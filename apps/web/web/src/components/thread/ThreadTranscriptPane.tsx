@@ -352,10 +352,13 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
       if (entry.acked || tailPendingSends.some((next) => next.clientId === entry.clientId)) continue;
       const rows = scrollRef.current?.querySelectorAll<HTMLElement>('.nara-msg-user-row[data-message-client-id]');
       const row = rows && Array.from(rows).find((node) => node.dataset.messageClientId === entry.clientId);
-      row?.querySelector('.nara-msg-user-bubble')?.animate?.(
-        [{ opacity: 'var(--nara-pending-opacity)' }, { opacity: 1 }],
-        { duration: 280, easing: 'ease-out' },
-      );
+      const parts = row?.querySelectorAll(':scope > :is(.nara-msg-attachments, .nara-msg-user-bubble)');
+      for (const part of parts ?? []) {
+        part.animate?.([{ opacity: 'var(--nara-pending-opacity)' }, { opacity: 1 }], {
+          duration: 280,
+          easing: 'ease-out',
+        });
+      }
     }
   }, [tailPendingSends, scrollRef]);
   const messageOrigin = typeof window !== 'undefined' ? window.location.origin : '';

@@ -126,7 +126,28 @@ function buildTripGroup(now: number, members: BotGroupMemberView[]): BotGroupDet
               path: null,
             },
           ]
-        : [],
+        : content === 'Agreed. Walking distance to a train station would be nice too.'
+          ? [
+              {
+                id: 'trip-att-2',
+                name: 'station-area.png',
+                category: 'image',
+                mimeType: 'image/png',
+                size: 48_120,
+                url: DEMO_MAIL_BANNER_URL,
+                path: null,
+              },
+              {
+                id: 'trip-att-3',
+                name: 'timetable.pdf',
+                category: 'pdf',
+                mimeType: 'application/pdf',
+                size: 182_400,
+                url: null,
+                path: null,
+              },
+            ]
+          : [],
     createdAt: createdAt(index),
   }));
   const last = messages.at(-1)!;

@@ -657,6 +657,19 @@ export function BotGroupMessageRow({
   );
 
   if (isSelf) {
+    const attachments =
+      !message.deleted && !shareNode && message.attachments.length > 0 ? (
+        <div className="nara-bg-self-attachments">
+          <GroupMessageAttachments
+            attachments={message.attachments}
+            executorId={executorId}
+            hostOnline={hostOnline}
+            onOpenLightbox={onOpenLightbox}
+            onOpenFile={onOpenFile}
+          />
+        </div>
+      ) : null;
+    const hasBubble = !attachments || Boolean(quoteNode || message.title || message.content.trim());
     return (
       <div
         aria-busy={pending && !pending.acked || undefined}
@@ -666,6 +679,7 @@ export function BotGroupMessageRow({
         <div className="nara-msg-user-row nara-bg-self-row">
           <div className="nara-bg-self-stack">
             {!continued && <div className="nara-bg-self-meta">{timeLabel}</div>}
+            {hasBubble && attachments}
             <div className="nara-bg-self-bubble-wrap">
               {marker}
               {quotable && (
@@ -681,28 +695,25 @@ export function BotGroupMessageRow({
                   </button>
                 </div>
               )}
-              <div className="nara-msg-user-bubble nara-bg-self-bubble">
-                {quoteNode}
-                {message.deleted ? (
-                  <span className="nara-bg-deleted-text">{t('botGroup.timeline.deleted')}</span>
-                ) : (
-                  shareNode ?? <>
-                    {message.title && <h3 className="nara-bg-topic-title">{message.title}</h3>}
-                    <HumanMessageText
-                      content={message.content}
-                      authorName={message.authorName || selfName}
-                      mentionLabels={mentionLabels}
-                    />
-                    <GroupMessageAttachments
-                      attachments={message.attachments}
-                      executorId={executorId}
-                      hostOnline={hostOnline}
-                      onOpenLightbox={onOpenLightbox}
-                      onOpenFile={onOpenFile}
-                    />
-                  </>
-                )}
-              </div>
+              {hasBubble ? (
+                <div className="nara-msg-user-bubble nara-bg-self-bubble">
+                  {quoteNode}
+                  {message.deleted ? (
+                    <span className="nara-bg-deleted-text">{t('botGroup.timeline.deleted')}</span>
+                  ) : (
+                    shareNode ?? <>
+                      {message.title && <h3 className="nara-bg-topic-title">{message.title}</h3>}
+                      <HumanMessageText
+                        content={message.content}
+                        authorName={message.authorName || selfName}
+                        mentionLabels={mentionLabels}
+                      />
+                    </>
+                  )}
+                </div>
+              ) : (
+                attachments
+              )}
             </div>
             {threadNode}
           </div>

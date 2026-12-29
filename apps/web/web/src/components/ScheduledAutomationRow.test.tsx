@@ -473,4 +473,18 @@ describe('Scheduled automation trigger row', () => {
     expect(container.querySelector('.nara-msg-automation')).toBeNull();
     expect(container.querySelector('.nara-msg-user-row .nara-msg-user-bubble')).not.toBeNull();
   });
+
+  it('puts sent attachments above the text bubble and renders no bubble without text', () => {
+    const files = [{ name: 'report.pdf', path: '/work/report.pdf', size: 64 }];
+    renderItem({ kind: 'user', key: 'c-files', clientId: 'c-files', text: 'See the report.', files });
+    const bubble = container.querySelector('.nara-msg-user-row > .nara-msg-user-bubble');
+    expect(bubble?.textContent).toBe('See the report.');
+    expect(bubble?.previousElementSibling?.matches('.nara-msg-attachments')).toBe(true);
+
+    renderItem({ kind: 'user', key: 'c-files', clientId: 'c-files', text: '', files });
+    expect(container.querySelector('.nara-msg-user-bubble')).toBeNull();
+    expect(container.querySelector('.nara-msg-user-row > .nara-msg-attachments')?.textContent).toContain(
+      'report.pdf',
+    );
+  });
 });

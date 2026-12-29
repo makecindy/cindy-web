@@ -258,17 +258,24 @@
 }
 
 .nara-msg-user-bubble,
+.nara-msg-user-row > .nara-msg-attachments,
+.nara-bg-self-attachments,
 .nara-input-queue-item-body {
   transition: opacity 280ms ease-out;
 }
 
 .nara-msg-user-bubble {
   position: relative;
+}
+
+.nara-msg-user-row {
   --nara-pending-opacity: 0.78;
 }
 
 .nara-pending-send-row:not(.is-acked) .nara-msg-user-bubble,
+.nara-pending-send-row:not(.is-acked) .nara-msg-user-row > .nara-msg-attachments,
 .nara-bg-msg.is-pending:not(.is-acked) .nara-bg-self-bubble,
+.nara-bg-msg.is-pending:not(.is-acked) .nara-bg-self-attachments,
 .nara-input-queue-item.is-pending:not(.is-acked) .nara-input-queue-item-body {
   opacity: var(--nara-pending-opacity, 0.78);
 }
@@ -310,8 +317,48 @@
   max-width: 78%;
 }
 
-.nara-unsent-row > .nara-msg-user-row > .nara-msg-user-bubble {
+.nara-unsent-row > .nara-msg-user-row > :is(.nara-msg-user-bubble, .nara-msg-attachments) {
   max-width: 100%;
+}
+
+/* With attachments above the text, the marker sits beside the text bubble, on its last line. */
+.nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) {
+  --nara-own-max: 78%;
+  align-items: flex-end;
+}
+
+.nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-outbox-marker {
+  margin-bottom: calc(0.775 * var(--nara-content-body));
+}
+
+/* The attachments are often wider than the text, so the marker shares a grid with the bubble. */
+@supports (grid-template-columns: subgrid) {
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto fit-content(var(--nara-own-max));
+  }
+
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-outbox-marker {
+    grid-area: 1 / 2;
+  }
+
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-msg-user-row {
+    display: grid;
+    grid-area: 1 / 1 / auto / -1;
+    grid-template-columns: subgrid;
+    justify-items: end;
+    max-width: 100%;
+  }
+
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-msg-user-row > * {
+    grid-column: 1 / -1;
+    max-width: var(--nara-own-max);
+  }
+
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-msg-user-row > .nara-msg-user-bubble {
+    grid-column: 3;
+    max-width: 100%;
+  }
 }
 
 .nara-outbox-marker {

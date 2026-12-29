@@ -7,7 +7,7 @@ import type { RawMessage } from '../types';
 export const DEMO_ATTACHMENTS_SESSION_ID = 'sess-attachments';
 
 /** A drawn stand-in for a screenshot, so the demo carries no binary assets. */
-function shot(width: number, height: number, dark: boolean, accent: string): string {
+export function shot(width: number, height: number, dark: boolean, accent: string): string {
   const bg = dark ? '#15171c' : '#f7f7f9';
   const panel = dark ? '#1f232b' : '#ffffff';
   const line = dark ? '#343a46' : '#dcdfe6';

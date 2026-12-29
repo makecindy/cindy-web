@@ -406,6 +406,9 @@ describe('ThreadView optimistic send', () => {
     renderView({ onSend });
     await flushMicrotasks();
     expect(container.querySelector('.nara-unsent-row')!.textContent).toContain('see photo');
+    const failedBubble = container.querySelector('.nara-unsent-row .nara-msg-user-bubble')!;
+    expect(failedBubble.textContent).toBe('see photo');
+    expect(failedBubble.previousElementSibling!.matches('.nara-msg-attachments')).toBe(true);
     await choose('Resend');
     expect(onSend.mock.calls[0]![2]).toEqual([expect.objectContaining({ path: '/uploads/photo.png' })]);
     expect(sentIds(onSend)).toEqual(['c-photo']);
