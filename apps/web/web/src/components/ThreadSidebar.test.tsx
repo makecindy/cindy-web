@@ -334,6 +334,10 @@ describe('Thread list keyboard navigation', () => {
 
     act(() => setThreadPreviewsShown(true));
     expect(previews()).toBe(1);
+    renderThreadSidebar({ threads, renamingThreadId: 't-1' });
+    expect(container.querySelector('.nara-inline-rename-input')).not.toBeNull();
+    expect(previews()).toBe(1);
+    renderThreadSidebar({ threads });
     act(() => setThreadPreviewsShown(false));
     expect(previews()).toBe(0);
 

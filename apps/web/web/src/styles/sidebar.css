@@ -1006,7 +1006,7 @@ a.nara-thread-row {
 }
 
 .nara-thread-title {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   line-height: 1.25rem;
   font-weight: 400;
   color: var(--nara-fg);
@@ -1090,7 +1090,7 @@ a.nara-thread-row {
 }
 
 .nara-thread-preview {
-  font-size: 0.71875rem;
+  font-size: 0.75rem;
   line-height: 1rem;
   color: var(--nara-fg-muted);
   overflow: hidden;
