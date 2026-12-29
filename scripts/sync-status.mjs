@@ -26,6 +26,19 @@ export function decide({ runResult, landed = false, lastSuccessAt, now, openIssu
   return { action: 'none' };
 }
 
+export function buildCreateIssueArgs({ title = TITLE, assignee, body }) {
+  const trimmedAssignee = assignee?.trim();
+  return [
+    'issue',
+    'create',
+    '--title',
+    title,
+    ...(trimmedAssignee ? ['--assignee', trimmedAssignee] : []),
+    '--body',
+    body,
+  ];
+}
+
 function gh(...args) {
   return execFileSync('gh', args, { encoding: 'utf8' }).trim();
 }
@@ -41,7 +54,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { action, body } = decide({ runResult, landed, lastSuccessAt, now: Date.now(), openIssue });
   const runs = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/workflows/sync.yml`;
   if (action === 'open') {
-    gh('issue', 'create', '--title', TITLE, '--assignee', process.env.SYNC_ALERT_ASSIGNEE, '--body', `${body}\n\nRuns: ${runs}`);
+    gh(...buildCreateIssueArgs({ title: TITLE, assignee: process.env.SYNC_ALERT_ASSIGNEE, body: `${body}\n\nRuns: ${runs}` }));
   } else if (action === 'close') {
     gh('issue', 'close', openIssue, '--comment', 'Syncing works again.');
   }
