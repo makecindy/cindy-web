@@ -1279,6 +1279,13 @@ describe('opening a group with unread messages', () => {
       });
     };
 
+    beforeEach(() => {
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    });
+    afterEach(() => {
+      delete (navigator as { maxTouchPoints?: number }).maxTouchPoints;
+    });
+
     it.each([
       ['untouched', false],
       ['under a resting finger', true],

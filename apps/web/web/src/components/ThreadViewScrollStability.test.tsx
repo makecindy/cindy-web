@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useSyncExternalStore } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
@@ -2373,8 +2373,12 @@ describe('ThreadView scroll stability during updates', () => {
         await vi.advanceTimersByTimeAsync(ms);
       });
 
-    beforeEach(() => localStorage.clear());
+    beforeEach(() => {
+      localStorage.clear();
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    });
     afterEach(() => {
+      delete (navigator as { maxTouchPoints?: number }).maxTouchPoints;
       vi.useRealTimers();
     });
 
@@ -2506,8 +2510,6 @@ describe('ThreadView scroll stability during updates', () => {
     });
 
     it('holds the end while a touch composer loses focus before the send', async () => {
-      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
-      onTestFinished(() => void delete (navigator as { maxTouchPoints?: number }).maxTouchPoints);
       const { geom, scroll, gap } = await mountPinned();
       useSteppedFrames();
       await advance(2_000);
@@ -2605,6 +2607,37 @@ describe('ThreadView scroll stability during updates', () => {
       await advance(2_000);
       expect(geom.getScrollTop()).toBe(top);
       expect(button()).not.toBeNull();
+      field.remove();
+    });
+
+    it('lets a desktop find bar that resizes the page jump to a match right away', async () => {
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 0, configurable: true });
+      const { geom, scroll, gap } = await mountPinned();
+      useSteppedFrames();
+      geom.setClientHeight(OPEN - 40);
+      geom.fireViewportResize();
+      scroll();
+      expect(gap()).toBe(0);
+      geom.setScrollTop(300);
+      scroll();
+      await advance(1_500);
+      expect(geom.getScrollTop()).toBe(300);
+    });
+
+    it('keeps following when commits shorten and restore the transcript during typing inside', async () => {
+      const { store, scrollEl, gap } = await mountPinned();
+      useSteppedFrames();
+      await advance(2_000);
+      const field = document.createElement('input');
+      scrollEl.querySelector('.nara-thread-column')!.appendChild(field);
+      act(() => field.focus());
+      await advance(1_500);
+      const history = makeHistory(12);
+      act(() => store.setMessages(history.slice(0, 9)));
+      act(() => store.setMessages(history));
+      act(() => field.blur());
+      await advance(1_000);
+      expect(gap()).toBe(0);
       field.remove();
     });
 

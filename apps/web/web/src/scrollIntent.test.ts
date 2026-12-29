@@ -22,6 +22,7 @@ describe('createScrollIntent', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+    setTouchPoints(5);
     el = document.createElement('div');
     composer = document.createElement('textarea');
     document.body.append(el, composer);
@@ -96,9 +97,12 @@ describe('createScrollIntent', () => {
     expect(intent.isLayoutShift()).toBe(false);
   });
 
-  it('treats composer focus changes as a layout shift only where there is a software keyboard', () => {
+  it('treats focus and viewport changes as a layout shift only where there is a software keyboard', () => {
+    setTouchPoints(0);
     composer.focus();
     composer.blur();
+    window.dispatchEvent(new Event('resize'));
+    intent.noteLayoutShift();
     expect(intent.isLayoutShift()).toBe(false);
     setTouchPoints(5);
     composer.focus();

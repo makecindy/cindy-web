@@ -50,7 +50,10 @@ export interface ScrollIntent {
   attach: (el: HTMLElement, onEditingEnd?: () => void) => () => void;
   /** The reader is moving the transcript, or did a moment ago. */
   isUserScroll: () => boolean;
-  /** Something other than the reader is moving the layout; never true during `isUserScroll`. */
+  /**
+   * A send, or a software keyboard coming or going, is moving the layout. Never true during
+   * `isUserScroll`.
+   */
   isLayoutShift: () => boolean;
   /** A press, or a find match, inside the transcript may have just expanded something. */
   mayHaveOpened: () => boolean;
@@ -63,6 +66,13 @@ export interface ScrollIntent {
   noteUserScroll: () => void;
   /** Sending asks for the latest message, which overrides any gesture before it. */
   noteSend: () => void;
+}
+
+function hasTouch(): boolean {
+  return (
+    navigator.maxTouchPoints > 0 ||
+    Boolean(window.matchMedia?.(COARSE_TOUCH_MEDIA_QUERY)?.matches)
+  );
 }
 
 export function createScrollIntent(): ScrollIntent {
@@ -81,8 +91,10 @@ export function createScrollIntent(): ScrollIntent {
   const noteUserScroll = () => {
     userAt = Date.now();
   };
+  // Only a software keyboard makes browsers roll the scroll position back. Elsewhere a jump right
+  // after a resize may come from the browser's own find bar opening, and belongs to the reader.
   const noteLayoutShift = () => {
-    shiftAt = Date.now();
+    if (hasTouch()) shiftAt = Date.now();
   };
   const isUserScroll = () => mouseHeld || Date.now() - userAt < USER_SCROLL_MS;
 
@@ -153,12 +165,7 @@ export function createScrollIntent(): ScrollIntent {
         }
         return;
       }
-      // Only touch devices answer focus with a software keyboard. Elsewhere a blur may be the
-      // browser's own find bar, whose jumps belong to the reader.
-      const hasTouch =
-        win.navigator.maxTouchPoints > 0 ||
-        Boolean(win.matchMedia?.(COARSE_TOUCH_MEDIA_QUERY)?.matches);
-      if (!hasTouch || !isEditableElement(target)) return;
+      if (!hasTouch() || !isEditableElement(target)) return;
       userAt = Number.NEGATIVE_INFINITY;
       noteLayoutShift();
     };
@@ -216,8 +223,7 @@ export function createScrollIntent(): ScrollIntent {
     noteUserScroll,
     noteSend: () => {
       reset();
-      sentAt = Date.now();
-      noteLayoutShift();
+      sentAt = shiftAt = Date.now();
     },
   };
 }

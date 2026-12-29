@@ -1150,14 +1150,16 @@ export function useThreadScrollPagination({
       const before = commitBaselineRef.current;
       commitBaselineRef.current = null;
       const following = scrollRef.current;
-      if (before && following && canPinToBottom() && !smoothScrollingToBottomRef.current) {
+      if (before && following && nearBottomRef.current && !smoothScrollingToBottomRef.current) {
         // A commit that briefly shortens the transcript (a sent row handing over to history) makes
-        // the browser clamp `scrollTop`. Pin now, or the next one reads that as scrolling up.
+        // the browser clamp `scrollTop`. Pin now, or at least record it while paused, or the next
+        // commit reads that as scrolling up.
         if (
           following.scrollTop !== before.scrollTop ||
           following.scrollHeight !== before.scrollHeight
         ) {
-          setScrollTopProgrammatically(following, following.scrollHeight);
+          if (canPinToBottom()) setScrollTopProgrammatically(following, following.scrollHeight);
+          else scrollBaselineRef.current = readScrollBaseline(following);
         }
         return;
       }
