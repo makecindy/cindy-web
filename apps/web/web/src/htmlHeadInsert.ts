@@ -86,6 +86,10 @@ const HEAD_PROBE_INITIAL_STEP = 4_096;
 const HEAD_PROBE_MAX_STEP = 262_144;
 const KEEP_PRUNED_TAGS = new Set(['html', 'head', 'body', 'frameset']);
 
+function isRetainedHtmlContainer(node: DefaultTreeAdapterTypes.Element): boolean {
+  return node.namespaceURI === HTML_NAMESPACE && KEEP_PRUNED_TAGS.has(node.tagName);
+}
+
 class ProbeTokenizer extends Tokenizer {
   isPaused(): boolean {
     return this.paused;
@@ -272,7 +276,12 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   override onItemPop(node: DefaultTreeAdapterTypes.ParentNode, isTop: boolean): void {
     super.onItemPop(node, isTop);
     if (!('tagName' in node)) return;
-    if (node.tagName === 'template' && 'content' in node && node.content) {
+    if (
+      node.namespaceURI === HTML_NAMESPACE &&
+      node.tagName === 'template' &&
+      'content' in node &&
+      node.content
+    ) {
       node.content.childNodes.length = 0;
       this.pendingTemplatePrune.length = 0;
       // When parse5 pops `<template>`, its own mode is still on
@@ -283,7 +292,7 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
       }
       return;
     }
-    if (this.tmplInsertionModeStack.length === 0 || KEEP_PRUNED_TAGS.has(node.tagName)) {
+    if (this.tmplInsertionModeStack.length === 0 || isRetainedHtmlContainer(node)) {
       return;
     }
     if (this.activeFormattingElements.getElementEntry(node)) {
@@ -302,7 +311,7 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
       if (
         appended &&
         this.openElements.current !== appended &&
-        !KEEP_PRUNED_TAGS.has(appended.tagName) &&
+        !isRetainedHtmlContainer(appended) &&
         !this.activeFormattingElements.getElementEntry(appended)
       ) {
         this.pruneTemplateElement(appended);
@@ -1198,12 +1207,17 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
     if (this.finalized || !('tagName' in node)) return;
     this.recordElement(node, false);
-    if (node.tagName === 'template' && 'content' in node && node.content) {
+    if (
+      node.namespaceURI === HTML_NAMESPACE &&
+      node.tagName === 'template' &&
+      'content' in node &&
+      node.content
+    ) {
       node.content.childNodes.length = 0;
       this.pruneElement(node);
       return;
     }
-    if (KEEP_PRUNED_TAGS.has(node.tagName)) {
+    if (isRetainedHtmlContainer(node)) {
       return;
     }
     if (this.activeFormattingElements.getElementEntry(node)) {
@@ -1228,7 +1242,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     if (
       appended &&
       this.openElements.current !== appended &&
-      !KEEP_PRUNED_TAGS.has(appended.tagName) &&
+      !isRetainedHtmlContainer(appended) &&
       !this.activeFormattingElements.getElementEntry(appended)
     ) {
       if (

@@ -6,6 +6,7 @@ import {
 } from '@cindy/maker-shared/mail-text-edit';
 import {
   decodeHtmlEntities,
+  findHtmlCommentEnd,
   findHtmlStartTagEnd,
 } from '../../htmlPrimitives';
 import { restoreMailPreviewPaint } from './mailPreviewAppearance';
@@ -19,9 +20,7 @@ export function collectTrustedSourceCids(safeSource: string): Map<string, string
     const lt = safeSource.indexOf('<', pos);
     if (lt < 0) break;
     if (safeSource.startsWith('<!--', lt)) {
-      const end = safeSource.indexOf('-->', lt + 4);
-      if (end < 0) break;
-      pos = end + 3;
+      pos = findHtmlCommentEnd(safeSource, lt);
       continue;
     }
     if (safeSource.startsWith('<!', lt) || safeSource.startsWith('<?', lt)) {

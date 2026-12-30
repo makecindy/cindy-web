@@ -847,6 +847,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<svg><textArea/></svg><img src="./logo.svg">',
       '<svg><title><img src="./logo.svg"></title></svg>',
       '<svg><title><![CDATA[<script>]]></title></svg><img src="./logo.svg">',
+      '<svg><title><!-- note --!>Title</title></svg><img src="./logo.svg">',
       '<!--><img src="./logo.svg">',
       '<svg><script href="lib.js"></svg><img src="./logo.svg">',
       '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
@@ -899,6 +900,42 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     });
     expect(bundledTextareaEntities.html).toContain('placeholder="Type&hellip;"');
     expect(bundledTextareaEntities.html).not.toContain('placeholder="Type&amp;hellip;"');
+
+    // Already entity-decoded `foreignText` from parse5 must not be entity-decoded a second time
+    // when resolving CSS `url(...)` or JS module specifiers in comment-bearing SVG tags.
+    const fetchedPaths: string[] = [];
+    const entityFetcher: HtmlSiteFileFetcher = async ({ relPath }) => {
+      fetchedPaths.push(relPath);
+      if (relPath === 'a&amp;b.png') return new Uint8Array([1, 2, 3]);
+      if (relPath === 'a&amp;b.js') return new TextEncoder().encode('export const ok = 1;');
+      return null;
+    };
+    const svgEntityCss =
+      '<svg><style><!-- note -->.x{background:url(a&amp;amp;b.png)}</style></svg>';
+    const bundledEntityCss = await bundleHtmlSiteForPreview({
+      html: svgEntityCss,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledEntityCss.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.png']);
+    expect(bundledEntityCss.html).toContain('data:image/png;base64,');
+
+    fetchedPaths.length = 0;
+    const svgEntityJs =
+      '<svg><script type="module"><!-- note -->import "./a&amp;amp;b.js";</script></svg>';
+    const bundledEntityJs = await bundleHtmlSiteForPreview({
+      html: svgEntityJs,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledEntityJs.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.js']);
+    expect(bundledEntityJs.html).toContain('data:text/javascript;base64,');
 
     // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
     // span cached during the discovery pass when the rewrite pass runs.

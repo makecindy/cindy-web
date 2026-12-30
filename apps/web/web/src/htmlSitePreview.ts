@@ -14,6 +14,7 @@ import {
 } from './htmlHeadInsert';
 import {
   decodeHtmlEntities,
+  findHtmlCommentEnd,
   findHtmlStartTagEnd,
 } from './htmlPrimitives';
 import {
@@ -102,8 +103,11 @@ function sanitizeInlineStyleText(cssText: string): string {
 export function resolveSiteRelativeAssetPath(
   fromRelPath: string,
   rawRef: string,
+  options?: { decodeEntities?: boolean },
 ): ResolvedSiteAsset | null {
-  const trimmed = decodeHtmlEntities(rawRef).trim();
+  const trimmed = (
+    options?.decodeEntities === false ? rawRef : decodeHtmlEntities(rawRef)
+  ).trim();
   if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return null;
   if (trimmed.startsWith('#') || trimmed.startsWith('//')) return null;
   if (trimmed.startsWith('/') || trimmed.startsWith('\\')) return null;
@@ -444,6 +448,7 @@ function collectCssRefs(
   cssText: string,
   fromRelPath: string,
   stopOnFirst = false,
+  decodeEntities = true,
 ): { imports: ResolvedSiteAsset[]; assets: ResolvedSiteAsset[] } {
   const imports: ResolvedSiteAsset[] = [];
   const assets: ResolvedSiteAsset[] = [];
@@ -509,7 +514,7 @@ function collectCssRefs(
       }
       const semi = findCssStatementEnd(cssText, pos);
       if (rawRef && semi >= 0) {
-        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef);
+        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
         if (resolved && resolved.mimeType === 'text/css' && !seenImports.has(resolved.relPath)) {
           seenImports.add(resolved.relPath);
           imports.push(resolved);
@@ -548,7 +553,7 @@ function collectCssRefs(
         }
       }
       if (rawRef && closePos >= 0) {
-        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef);
+        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
         if (resolved && !seenAssets.has(resolved.relPath)) {
           seenAssets.add(resolved.relPath);
           assets.push(resolved);
@@ -592,13 +597,14 @@ function collectJsModuleRefs(
   jsSource: string,
   fromRelPath: string,
   stopOnFirst = false,
+  decodeEntities = true,
 ): ResolvedSiteAsset[] {
   if (!mayContainLocalJsImports(jsSource)) return [];
   const refs: ResolvedSiteAsset[] = [];
   const seen = new Set<string>();
   rewriteEsModuleSpecifiers(jsSource, (specifier) => {
     if (stopOnFirst && refs.length > 0) return null;
-    const resolved = resolveSiteRelativeAssetPath(fromRelPath, specifier);
+    const resolved = resolveSiteRelativeAssetPath(fromRelPath, specifier, { decodeEntities });
     if (resolved && resolved.mimeType === 'text/javascript' && !seen.has(resolved.relPath)) {
       seen.add(resolved.relPath);
       refs.push(resolved);
@@ -965,8 +971,7 @@ function collectHtmlRootRefs(
     const lt = html.indexOf('<', i);
     if (lt < 0) break;
     if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 2);
-      i = end >= 0 ? end + 3 : len;
+      i = findHtmlCommentEnd(html, lt);
       continue;
     }
     if (html.startsWith('<![CDATA[', lt)) {
@@ -1009,7 +1014,12 @@ function collectHtmlRootRefs(
       const closeTag = resolveSiteStyleOrScriptClose(html, 'style', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
       const activeBody = closeTag?.foreignText ?? html.slice(bodyStart, bodyEnd);
-      const { imports, assets } = collectCssRefs(activeBody, '', stopOnFirst);
+      const { imports, assets } = collectCssRefs(
+        activeBody,
+        '',
+        stopOnFirst,
+        closeTag?.foreignText === undefined,
+      );
       appendMany(imports);
       appendMany(assets);
       i = closeTag ? closeTag.end : len;
@@ -1026,7 +1036,9 @@ function collectHtmlRootRefs(
       const bodyEnd = closeTag ? closeTag.start : len;
       if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
         const activeBody = closeTag?.foreignText ?? html.slice(bodyStart, bodyEnd);
-        appendMany(collectJsModuleRefs(activeBody, '', stopOnFirst));
+        appendMany(
+          collectJsModuleRefs(activeBody, '', stopOnFirst, closeTag?.foreignText === undefined),
+        );
       }
       i = closeTag ? closeTag.end : len;
       continue;
@@ -1376,6 +1388,7 @@ export async function bundleHtmlSiteForPreview(params: {
     budget: CssBudget,
     cssDepth = 0,
     measureLength: (text: string) => number = utf16Length,
+    decodeEntities = true,
   ): string => {
     let out = '';
     let i = 0;
@@ -1443,7 +1456,7 @@ export async function bundleHtmlSiteForPreview(params: {
         const semi = findCssStatementEnd(cssText, pos);
         if (rawRef && semi >= 0) {
           const modifiers = parseCssImportModifiers(cssText.slice(pos, semi));
-          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef);
+          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
           if (
             modifiers &&
             resolved &&
@@ -1520,7 +1533,7 @@ export async function bundleHtmlSiteForPreview(params: {
           }
         }
         if (rawRef && closePos >= 0) {
-          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef);
+          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
           const entry = resolved ? loadedFiles.get(resolved.relPath) : null;
           if (entry) {
             const originalLen = measureLength(cssText.slice(i, closePos + 1));
@@ -1663,8 +1676,7 @@ export async function bundleHtmlSiteForPreview(params: {
     }
     out += html.slice(i, lt);
     if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 2);
-      const nextPos = end >= 0 ? end + 3 : len;
+      const nextPos = findHtmlCommentEnd(html, lt);
       out += html.slice(lt, nextPos);
       i = nextPos;
       continue;
@@ -1784,7 +1796,7 @@ export async function bundleHtmlSiteForPreview(params: {
       const bodyBudget = createSubBudget(Math.max(0, maxAddedChars - emittedAddedChars));
       const rewrittenActive =
         foreignText !== undefined
-          ? rewriteCss(activeBody, '', new Set(), bodyBudget)
+          ? rewriteCss(activeBody, '', new Set(), bodyBudget, 0, utf16Length, false)
           : sanitizeInlineStyleText(rewriteCss(activeBody, '', new Set(), bodyBudget));
       const rewrittenBody =
         foreignText !== undefined ? escapeForeignHtmlText(rewrittenActive) : rewrittenActive;
@@ -1864,7 +1876,9 @@ export async function bundleHtmlSiteForPreview(params: {
         let bodyAdded = 0;
         const bodyDeps = new Set<string>();
         const rewrittenActive = rewriteEsModuleSpecifiers(activeBody, (specifier) => {
-          const resolved = resolveSiteRelativeAssetPath('', specifier);
+          const resolved = resolveSiteRelativeAssetPath('', specifier, {
+            decodeEntities: foreignText === undefined,
+          });
           if (!resolved || resolved.mimeType !== 'text/javascript') return null;
           const modEntry = resolveModuleEntry(
             resolved.relPath,

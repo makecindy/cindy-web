@@ -14,6 +14,7 @@ import {
 } from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
+  findHtmlCommentEnd,
   findHtmlStartTagEnd,
   isAsciiLetterCode,
   safeJsonForScript,
@@ -1204,8 +1205,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     i = lt;
 
     if (rawHtml.startsWith('<!--', i)) {
-      const end = rawHtml.indexOf('-->', i + 2);
-      const nextPos = end >= 0 ? end + 3 : len;
+      const nextPos = findHtmlCommentEnd(rawHtml, i);
       out += rawHtml.slice(i, nextPos);
       i = nextPos;
       continue;

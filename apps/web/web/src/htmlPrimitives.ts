@@ -136,3 +136,44 @@ export function findHtmlStartTagEnd(html: string, from: number): number {
   }
   return -1;
 }
+
+/**
+ * Returns the exclusive end offset of an HTML5 comment starting at `commentStart`
+ * (where `html.startsWith('<!--', commentStart)`), matching WHATWG HTML5 §13.2.5.42–51:
+ * abrupt closes (`<!-->`, `<!--->`), standard `-->`, bang closes (`--!>`), or
+ * `html.length` when unclosed at EOF.
+ */
+export function findHtmlCommentEnd(html: string, commentStart: number): number {
+  const len = html.length;
+  const bodyStart = commentStart + 4;
+  if (bodyStart >= len) return len;
+  if (html.charCodeAt(bodyStart) === 62 /* '>' */) {
+    return bodyStart + 1;
+  }
+  if (
+    html.charCodeAt(bodyStart) === 45 /* '-' */ &&
+    bodyStart + 1 < len &&
+    html.charCodeAt(bodyStart + 1) === 62 /* '>' */
+  ) {
+    return bodyStart + 2;
+  }
+  let pos = bodyStart;
+  while (pos < len) {
+    const dashDash = html.indexOf('--', pos);
+    if (dashDash < 0) return len;
+    let end = dashDash + 2;
+    while (end < len && html.charCodeAt(end) === 45 /* '-' */) {
+      end += 1;
+    }
+    if (end >= len) return len;
+    const ch = html.charCodeAt(end);
+    if (ch === 62 /* '>' */) {
+      return end + 1;
+    }
+    if (ch === 33 /* '!' */ && end + 1 < len && html.charCodeAt(end + 1) === 62 /* '>' */) {
+      return end + 2;
+    }
+    pos = end;
+  }
+  return len;
+}

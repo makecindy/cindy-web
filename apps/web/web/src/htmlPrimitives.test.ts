@@ -10,6 +10,7 @@ import {
 } from './htmlHeadInsert';
 import {
   decodeHtmlEntities,
+  findHtmlCommentEnd,
   findHtmlStartTagEnd,
   isValidEntityCodePoint,
   safeJsonForScript,
@@ -658,5 +659,24 @@ describe('htmlPrimitives', () => {
     }
     expect(adjCount).toBe(1_000);
     expect(getLastHtmlParseStatsForTest().maxProtectedBufferChars).toBeLessThan(16_384);
+
+    // Foreign elements sharing HTML document container tag names (`<svg><html/>`) must still
+    // be pruned so sibling traversal never degrades quadratically.
+    const foreignHtmlTags = `<svg>${'<html/><path/>'.repeat(5_000)}<text><![CDATA[x]]></text></svg>`;
+    resetLastHtmlParseStatsForTest();
+    const foreignHtmlSpans = collectProtectedHtmlSpans(foreignHtmlTags);
+    expect(foreignHtmlSpans?.cdataEnds.size).toBe(1);
+    expect(getLastHtmlParseStatsForTest().maxProtectedRetainedChildren).toBeLessThanOrEqual(4);
+
+    // `findHtmlCommentEnd` matches WHATWG HTML5 comment termination rules.
+    expect(findHtmlCommentEnd('<!-->rest', 0)).toBe(5);
+    expect(findHtmlCommentEnd('<!--->rest', 0)).toBe(6);
+    expect(findHtmlCommentEnd('<!--!>rest', 0)).toBe(10);
+    expect(findHtmlCommentEnd('<!---!>rest', 0)).toBe(11);
+    expect(findHtmlCommentEnd('<!----!>rest', 0)).toBe(8);
+    expect(findHtmlCommentEnd('<!-- note --!>rest', 0)).toBe(14);
+    expect(findHtmlCommentEnd('<!--a--!-->rest', 0)).toBe(11);
+    expect(findHtmlCommentEnd('<!--a--!--!>rest', 0)).toBe(12);
+    expect(findHtmlCommentEnd('<!--a--!->rest', 0)).toBe(14);
   });
 });
