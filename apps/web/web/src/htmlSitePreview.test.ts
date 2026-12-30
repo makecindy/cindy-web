@@ -750,5 +750,19 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(bundled.html).toContain('src="data:image/svg+xml;base64,');
     expect(bundled.html).not.toContain('./site.css');
     expect(bundled.html).not.toContain('./logo.svg');
+
+    const scriptSnippet = '<script>const s="<!--<script></script><!--><img src=logo.svg>-->";</script>';
+    const scriptOnlyHtml = `<!doctype html><html><body>${scriptSnippet}</body></html>`;
+    expect(hasHtmlLocalAssetRefs(scriptOnlyHtml, '/workspace/site')).toBe(false);
+    const bundledScript = await bundleHtmlSiteForPreview({
+      html: `${scriptOnlyHtml}<img src="./logo.svg">`,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledScript.bundledCount).toBe(1);
+    expect(bundledScript.html).toContain(scriptSnippet);
+    expect(bundledScript.html).toContain('<img src="data:image/svg+xml;base64,');
   });
 });

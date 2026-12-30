@@ -212,14 +212,19 @@ const enum ScriptScanState {
   DoubleEscapedDashDash = 6,
 }
 
+export interface HtmlTagRange {
+  start: number;
+  end: number;
+}
+
 /**
- * Finds the index immediately after the closing `</script...>` tag following
+ * Finds the `{ start, end }` range of the closing `</script...>` tag following
  * HTML5 §13.2.5 script-data, script-data-escaped (`<!--` -> escaped-dash-dash,
  * so `<!-->` / `<!--->` return to normal immediately), and
  * script-data-double-escaped (`<!--<script>`) states in strict O(n) time.
- * Returns -1 if unclosed.
+ * Returns null if unclosed.
  */
-export function findHtmlScriptCloseEnd(html: string, from: number): number {
+export function findHtmlScriptCloseRange(html: string, from: number): HtmlTagRange | null {
   const len = html.length;
   let state = ScriptScanState.Normal;
   let i = from;
@@ -227,7 +232,7 @@ export function findHtmlScriptCloseEnd(html: string, from: number): number {
   while (i < len) {
     if (state === ScriptScanState.Normal) {
       const lt = html.indexOf('<', i);
-      if (lt < 0) return -1;
+      if (lt < 0) return null;
       if (html.startsWith('<!--', lt)) {
         state = ScriptScanState.EscapedDashDash;
         i = lt + 4;
@@ -238,7 +243,7 @@ export function findHtmlScriptCloseEnd(html: string, from: number): number {
         isHtmlTagNameBoundary(html[lt + 8])
       ) {
         const gt = findHtmlStartTagEnd(html, lt + 8);
-        return gt >= 0 ? gt + 1 : -1;
+        return gt >= 0 ? { start: lt, end: gt + 1 } : null;
       }
       i = lt + 1;
       continue;
@@ -252,7 +257,7 @@ export function findHtmlScriptCloseEnd(html: string, from: number): number {
           isHtmlTagNameBoundary(html[i + 8])
         ) {
           const gt = findHtmlStartTagEnd(html, i + 8);
-          return gt >= 0 ? gt + 1 : -1;
+          return gt >= 0 ? { start: i, end: gt + 1 } : null;
         }
         if (
           startsWithAsciiIgnoreCase(html, i, '<script') &&
@@ -306,44 +311,51 @@ export function findHtmlScriptCloseEnd(html: string, from: number): number {
     i += 1;
   }
 
-  return -1;
+  return null;
+}
+
+export function findHtmlScriptCloseEnd(html: string, from: number): number {
+  return findHtmlScriptCloseRange(html, from)?.end ?? -1;
 }
 
 /**
- * Finds the index immediately after the closing tag of an HTML5 RAWTEXT or
+ * Finds the `{ start, end }` range of the closing tag of an HTML5 RAWTEXT or
  * RCDATA element (`</tagName...>`), scanning linearly without lowercasing the
- * full document. Returns -1 if unclosed.
+ * full document. Returns null if unclosed.
  */
-export function findHtmlRawTextCloseEnd(
+export function findHtmlRawTextCloseRange(
   html: string,
   lowerTagName: string,
   from: number,
-): number {
+): HtmlTagRange | null {
   const needle = `</${lowerTagName}`;
   let search = from;
   while (search < html.length) {
     const idx = html.indexOf('<', search);
-    if (idx < 0) return -1;
+    if (idx < 0) return null;
     if (
       startsWithAsciiIgnoreCase(html, idx, needle) &&
       isHtmlTagNameBoundary(html[idx + needle.length])
     ) {
       const gt = findHtmlStartTagEnd(html, idx + needle.length);
-      return gt >= 0 ? gt + 1 : -1;
+      return gt >= 0 ? { start: idx, end: gt + 1 } : null;
     }
     search = idx + 1;
   }
-  return -1;
+  return null;
 }
 
-const HEAD_RAWTEXT_OR_RCDATA_TAGS = ['script', 'style', 'title', 'noscript'] as const;
-const TEMPLATE_EXTRA_RAWTEXT_OR_RCDATA_TAGS = [
-  'textarea',
-  'iframe',
-  'xmp',
-  'noembed',
-  'noframes',
-] as const;
+export function findHtmlRawTextCloseEnd(
+  html: string,
+  lowerTagName: string,
+  from: number,
+): number {
+  return findHtmlRawTextCloseRange(html, lowerTagName, from)?.end ?? -1;
+}
+
+const HEAD_RAWTEXT_OR_RCDATA_TAGS = ['script', 'style', 'title', 'noscript', 'noframes'] as const;
+const HEAD_VOID_TAGS = ['base', 'basefont', 'bgsound', 'link', 'meta'] as const;
+const TEMPLATE_EXTRA_RAWTEXT_OR_RCDATA_TAGS = ['textarea', 'iframe', 'xmp', 'noembed'] as const;
 
 function matchHtmlOpenTag(content: string, lt: number, lowerTag: string): number {
   const afterName = lt + 1 + lowerTag.length;
@@ -474,6 +486,9 @@ export function scanHtmlHeadLandmarks(
     if (skippedRawTag) continue;
 
     if (templateDepth > 0) {
+      if (matchHtmlOpenTag(content, lt, 'plaintext') >= 0) {
+        break;
+      }
       for (const rawTag of TEMPLATE_EXTRA_RAWTEXT_OR_RCDATA_TAGS) {
         const afterName = matchHtmlOpenTag(content, lt, rawTag);
         if (afterName >= 0) {
@@ -499,15 +514,6 @@ export function scanHtmlHeadLandmarks(
     }
 
     if (templateDepth === 0) {
-      const afterBody = matchHtmlOpenTag(content, lt, 'body');
-      if (afterBody >= 0) {
-        const gt = findHtmlStartTagEnd(content, afterBody);
-        if (gt >= 0) {
-          bodyOpenAt = lt;
-        }
-        break;
-      }
-
       const afterHead = matchHtmlOpenTag(content, lt, 'head');
       if (afterHead >= 0) {
         const gt = findHtmlStartTagEnd(content, afterHead);
@@ -528,6 +534,28 @@ export function scanHtmlHeadLandmarks(
         cursor = gt + 1;
         continue;
       }
+
+      let matchedHeadVoidTag = false;
+      for (const voidTag of HEAD_VOID_TAGS) {
+        const afterVoid = matchHtmlOpenTag(content, lt, voidTag);
+        if (afterVoid >= 0) {
+          const gt = findHtmlStartTagEnd(content, afterVoid);
+          if (gt < 0) return { headCloseAt, bodyOpenAt, headOpenEnd, htmlOpenEnd, doctypeEnd };
+          cursor = gt + 1;
+          matchedHeadVoidTag = true;
+          break;
+        }
+      }
+      if (matchedHeadVoidTag) continue;
+
+      // Per HTML5 §13.2.6.4.4/6, any start tag outside the <head> metadata set
+      // (including <body>, <textarea>, <div>, <p>, etc.) implicitly closes
+      // <head> and opens <body>; later <head> / </head> tags are ignored.
+      const gt = findHtmlStartTagEnd(content, lt + 2);
+      if (gt >= 0) {
+        bodyOpenAt = lt;
+      }
+      break;
     }
 
     const gt = findHtmlStartTagEnd(content, lt + 2);

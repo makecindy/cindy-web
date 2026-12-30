@@ -9,6 +9,8 @@ import {
 import {
   decodeHtmlEntities,
   findHtmlCommentEnd,
+  findHtmlRawTextCloseRange,
+  findHtmlScriptCloseRange,
   findHtmlStartTagEnd,
   insertAtHtmlHeadStart,
   isAsciiLetterCode,
@@ -1249,13 +1251,10 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     }
 
     if (lowerTag === 'script') {
-      const closeTagRe = /<\/script(?:[\t\n\f\r /][^>]*)?>/i;
-      closeTagRe.lastIndex = 0;
       const bodyStart = closeIdx + 1;
-      const tail = rawHtml.slice(bodyStart);
-      const closeMatch = closeTagRe.exec(tail);
-      const bodyEnd = closeMatch ? bodyStart + closeMatch.index : len;
-      const afterScript = closeMatch ? bodyEnd + closeMatch[0].length : len;
+      const closeTag = findHtmlScriptCloseRange(rawHtml, bodyStart);
+      const bodyEnd = closeTag ? closeTag.start : len;
+      const afterScript = closeTag ? closeTag.end : len;
       const body = rawHtml.slice(bodyStart, bodyEnd);
 
       const typeAttr = attrs.find((a) => a.lowerName === 'type');
@@ -1399,12 +1398,10 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     }
 
     if (lowerTag === 'style') {
-      const closeTagRe = /<\/style(?:[\t\n\f\r /][^>]*)?>/i;
       const bodyStart = closeIdx + 1;
-      const tail = rawHtml.slice(bodyStart);
-      const closeMatch = closeTagRe.exec(tail);
-      const bodyEnd = closeMatch ? bodyStart + closeMatch.index : len;
-      const afterStyle = closeMatch ? bodyEnd + closeMatch[0].length : len;
+      const closeTag = findHtmlRawTextCloseRange(rawHtml, 'style', bodyStart);
+      const bodyEnd = closeTag ? closeTag.start : len;
+      const afterStyle = closeTag ? closeTag.end : len;
       const body = rawHtml.slice(bodyStart, bodyEnd);
       const rewrittenCss = sanitizeInlineStyleText(rewriteCssText(body, entryPath, ctx, new Set()));
       out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;

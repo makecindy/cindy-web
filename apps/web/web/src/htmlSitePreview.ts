@@ -9,6 +9,8 @@ import {
 import {
   decodeHtmlEntities,
   findHtmlCommentEnd,
+  findHtmlRawTextCloseRange,
+  findHtmlScriptCloseRange,
   findHtmlStartTagEnd,
 } from './htmlPrimitives';
 import {
@@ -248,14 +250,6 @@ function minSerializedTagLength(
 
 function dataUrlLength(entry: { mimeType: string; bytes: Uint8Array }): number {
   return 13 + entry.mimeType.length + Math.ceil(entry.bytes.byteLength / 3) * 4;
-}
-
-function findCloseTag(html: string, tagName: string, from: number): { start: number; end: number } | null {
-  const re = new RegExp(`</${tagName}(?=[\\s/>])[^>]*>`, 'gi');
-  re.lastIndex = from;
-  const match = re.exec(html);
-  if (!match) return null;
-  return { start: match.index, end: match.index + match[0].length };
 }
 
 function decodeCssString(raw: string): string {
@@ -668,7 +662,7 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
     }
 
     if (tagName === 'style') {
-      const closeTag = findCloseTag(html, 'style', closeIdx + 1);
+      const closeTag = findHtmlRawTextCloseRange(html, 'style', closeIdx + 1);
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(closeIdx + 1, bodyEnd);
       const { imports, assets } = collectCssRefs(body, '', stopOnFirst);
@@ -682,7 +676,7 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
       const src = attrVal('src');
       const isExecutableJs = isExecutableJsScriptType(attrVal('type'));
       if (src) push(src, 'text/javascript');
-      const closeTag = findCloseTag(html, 'script', closeIdx + 1);
+      const closeTag = findHtmlScriptCloseRange(html, closeIdx + 1);
       const bodyEnd = closeTag ? closeTag.start : len;
       if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
         appendMany(collectJsModuleRefs(html.slice(closeIdx + 1, bodyEnd), '', stopOnFirst));
@@ -692,7 +686,7 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
     }
 
     if (tagName === 'textarea' || tagName === 'title') {
-      const closeTag = findCloseTag(html, tagName, closeIdx + 1);
+      const closeTag = findHtmlRawTextCloseRange(html, tagName, closeIdx + 1);
       i = closeTag ? closeTag.end : len;
       continue;
     }
@@ -1414,7 +1408,7 @@ export async function bundleHtmlSiteForPreview(params: {
     }
 
     if (tagName === 'style') {
-      const closeTag = findCloseTag(html, 'style', closeIdx + 1);
+      const closeTag = findHtmlRawTextCloseRange(html, 'style', closeIdx + 1);
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(closeIdx + 1, bodyEnd);
       out += emitOpenTag();
@@ -1442,7 +1436,7 @@ export async function bundleHtmlSiteForPreview(params: {
       const isExecutableJs = isExecutableJsScriptType(
         workingAttrs.find((a) => a.lowerName === 'type')?.value ?? null,
       );
-      const closeTag = findCloseTag(html, 'script', closeIdx + 1);
+      const closeTag = findHtmlScriptCloseRange(html, closeIdx + 1);
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(closeIdx + 1, bodyEnd);
       if (srcIdx >= 0 && workingAttrs[srcIdx]!.value !== null) {
@@ -1529,7 +1523,7 @@ export async function bundleHtmlSiteForPreview(params: {
     }
 
     if (tagName === 'textarea' || tagName === 'title') {
-      const closeTag = findCloseTag(html, tagName, closeIdx + 1);
+      const closeTag = findHtmlRawTextCloseRange(html, tagName, closeIdx + 1);
       const endPos = closeTag ? closeTag.end : len;
       out += html.slice(lt, endPos);
       i = endPos;

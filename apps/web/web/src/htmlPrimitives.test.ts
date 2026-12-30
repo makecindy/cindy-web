@@ -252,12 +252,25 @@ describe('htmlPrimitives', () => {
     expect(insertAtHtmlHeadStart(headWithQuotedGt, marker)).toBe(
       `<!doctype html><html><head data-x=">">${marker}<title>T</title></head></html>`,
     );
+
+    const omittedBodyTextarea = '<!doctype html><title>Editor</title><textarea><!--><head></head>--></textarea>';
+    const textareaHeadStart = insertAtHtmlHeadStart(omittedBodyTextarea, marker);
+    expect(textareaHeadStart).toBe(
+      `<!doctype html>${marker}<title>Editor</title><textarea><!--><head></head>--></textarea>`,
+    );
+    expect(new DOMParser().parseFromString(textareaHeadStart, 'text/html').querySelector('head > script[data-test]')).not.toBeNull();
+
+    const textareaHeadEnd = insertAtHtmlHeadEnd(omittedBodyTextarea, marker);
+    expect(textareaHeadEnd).toBe(
+      `<!doctype html><title>Editor</title>${marker}<textarea><!--><head></head>--></textarea>`,
+    );
+    expect(new DOMParser().parseFromString(textareaHeadEnd, 'text/html').querySelector('head > script[data-test]')).not.toBeNull();
   });
 
   it('stays linear on large adversarial inputs without quadratic backtracking', () => {
     const adversarial =
       '<!doctype html><html><head>' +
-      '<div data-x="ok">'.repeat(2_000) +
+      '<meta data-x="ok">'.repeat(2_000) +
       '<script>' +
       '</script a="'.repeat(2_000);
     const start = performance.now();

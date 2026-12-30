@@ -713,4 +713,29 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     const parsed = new DOMParser().parseFromString(prepared.html, 'text/html');
     expect(parsed.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
   });
+
+  it('preserves double-escaped inline scripts without rewriting image tags inside JS strings', () => {
+    const encoder = new TextEncoder();
+    const scriptSnippet = '<script>const s="<!--<script></script><!--><img src=logo.svg>-->";</script>';
+    const doc: McpAppDocument = {
+      viewId: 'v-pkg-double-escaped-script',
+      html: '',
+      csp: "default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      prefersBorder: false,
+    };
+    const prepared = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: `<!doctype html><html><head></head><body>${scriptSnippet}<img src="./logo.svg"></body></html>`,
+        files: new Map<string, Uint8Array>([
+          ['logo.svg', encoder.encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')],
+        ]),
+        size: 256,
+      },
+      { theme: 'light' },
+    );
+    expect(prepared.html).toContain(scriptSnippet);
+    expect(prepared.html).toContain('<img src="data:image/svg+xml;base64,');
+  });
 });
