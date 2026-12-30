@@ -346,6 +346,12 @@ describe('htmlPrimitives', () => {
       true,
     );
 
+    // Long whitespace run crossing probe boundaries must not produce an empty CHARACTER token
+    // that prematurely closes <head> before subsequent <meta> / </head>.
+    const longHeadWhitespace = `<head>${' '.repeat(90_000)}<meta name="color-scheme" content="light dark"></head><body>ok</body>`;
+    const outLongWs = insertAtHtmlHeadEnd(longHeadWhitespace, '<script data-end></script>');
+    expect(outLongWs.indexOf('<script data-end></script>')).toBe(longHeadWhitespace.indexOf('</head>'));
+
     const leadingLargeTemplate = `<template>${'<span>x</span>'.repeat(10_000)}</template><body><p>ok</p></body>`;
     const tLeadingTpl = performance.now();
     const leadingTplWithStart = insertAtHtmlHeadStart(leadingLargeTemplate, '<script data-start></script>');
@@ -463,5 +469,14 @@ describe('htmlPrimitives', () => {
     expect(
       [...(truncSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) => truncatedTextarea.slice(s, e)),
     ).toEqual(['<![CDATA[']);
+
+    // Large table preceding a protected textarea still parses cleanly and resolves the textarea span.
+    const tableBeforeTextarea = `<table>${'<tr><td>1</td><td>val</td></tr>'.repeat(40_000)}</table><textarea><img src=a.png></textarea>`;
+    const tableBeforeSpans = collectProtectedHtmlSpans(tableBeforeTextarea);
+    expect(
+      [...(tableBeforeSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) =>
+        tableBeforeTextarea.slice(s, e),
+      ),
+    ).toEqual(['<img src=a.png>']);
   });
 });

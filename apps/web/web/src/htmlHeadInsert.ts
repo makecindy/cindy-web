@@ -163,6 +163,7 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   override onCharacter(token: Parameters<Parser<DefaultTreeAdapterMap>['onCharacter']>[0]): void {
+    if (token.chars.length === 0) return;
     super.onCharacter(token);
     this.maybePause();
   }
@@ -170,6 +171,7 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   override onNullCharacter(
     token: Parameters<Parser<DefaultTreeAdapterMap>['onNullCharacter']>[0],
   ): void {
+    if (token.chars.length === 0) return;
     super.onNullCharacter(token);
     this.maybePause();
   }
@@ -177,6 +179,7 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   override onWhitespaceCharacter(
     token: Parameters<Parser<DefaultTreeAdapterMap>['onWhitespaceCharacter']>[0],
   ): void {
+    if (token.chars.length === 0) return;
     super.onWhitespaceCharacter(token);
     this.maybePause();
   }
@@ -466,7 +469,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     this.recordElement(node);
     if (
       KEEP_PRUNED_TAGS.has(node.tagName) ||
-      this.activeFormattingElements.getElementEntry(node) !== null
+      Boolean(this.activeFormattingElements.getElementEntry(node))
     ) {
       return;
     }
