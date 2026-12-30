@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   collectProtectedHtmlSpans,
+  createIncrementalProtectedSpanResolver,
   getLastHtmlParseStatsForTest,
   insertAtHtmlHeadEnd,
   insertAtHtmlHeadStart,
@@ -587,5 +588,26 @@ describe('htmlPrimitives', () => {
     expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
     expect(svgTailSpans?.cdataEnds.size).toBe(1);
     expect(svgTailSpans?.scriptCloseRanges.size).toBe(1);
+
+    // Incremental resolver settles pending character references before `<![CDATA[` and keeps
+    // preprocessor buffering bounded across thousands of adjacent SVG CDATA sections.
+    const ampCdata = `<svg><text>AT&T<![CDATA[<img alt=Bob's src="a.png">]]></text></svg>`;
+    const ampResolver = createIncrementalProtectedSpanResolver(ampCdata);
+    const ampStart = ampCdata.indexOf('<![CDATA[');
+    expect(ampResolver.resolveCdataAt(ampStart)).toBe(ampCdata.indexOf('</text>'));
+
+    const adjacentCdata = `<svg><text>${`<![CDATA[${'x'.repeat(180)}]]>`.repeat(1_000)}</text></svg>`;
+    resetLastHtmlParseStatsForTest();
+    const adjResolver = createIncrementalProtectedSpanResolver(adjacentCdata);
+    let adjPos = 0;
+    let adjCount = 0;
+    while ((adjPos = adjacentCdata.indexOf('<![CDATA[', adjPos)) >= 0) {
+      const end = adjResolver.resolveCdataAt(adjPos);
+      expect(end).toBeGreaterThan(adjPos);
+      adjCount += 1;
+      adjPos = end!;
+    }
+    expect(adjCount).toBe(1_000);
+    expect(getLastHtmlParseStatsForTest().maxProtectedBufferChars).toBeLessThan(16_384);
   });
 });

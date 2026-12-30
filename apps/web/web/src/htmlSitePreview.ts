@@ -7,8 +7,8 @@ import {
   isFilePreviewOversizeRefusal,
 } from './filePreview';
 import {
+  createForeignBreakoutTagRegex,
   createIncrementalProtectedSpanResolver,
-  mayBreakOutOfForeignScriptOrStyle,
   type IncrementalProtectedSpanResolver,
 } from './htmlHeadInsert';
 import {
@@ -617,16 +617,120 @@ function isExecutableJsScriptType(typeAttr: string | null | undefined): boolean 
   );
 }
 
+interface MonotonicIndexCache {
+  from: number;
+  found: number;
+}
+
 interface SiteScanState {
   spans: IncrementalProtectedSpanResolver;
-  closeCache: Record<'style' | 'script', { from: number; match: { start: number; end: number } | null } | null>;
+  closeCache: Record<
+    'style' | 'script',
+    { from: number; match: { start: number; end: number } | null } | null
+  >;
+  cdataCache: MonotonicIndexCache | null;
+  commentCache: MonotonicIndexCache | null;
+  commentEndCache: MonotonicIndexCache | null;
+  scriptOpenCache: MonotonicIndexCache | null;
+  styleOpenCache: MonotonicIndexCache | null;
+  endTagCache: MonotonicIndexCache | null;
+  breakoutCache: MonotonicIndexCache | null;
+  breakoutRe: RegExp;
 }
+
+const SITE_SCRIPT_OPEN_RE = /<script(?=[\t\n\f\r />])/gi;
+const SITE_STYLE_OPEN_RE = /<style(?=[\t\n\f\r />])/gi;
+const SITE_END_TAG_RE = /<\/[a-zA-Z]/g;
 
 function createSiteScanState(html: string): SiteScanState {
   return {
     spans: createIncrementalProtectedSpanResolver(html),
     closeCache: { style: null, script: null },
+    cdataCache: null,
+    commentCache: null,
+    commentEndCache: null,
+    scriptOpenCache: null,
+    styleOpenCache: null,
+    endTagCache: null,
+    breakoutCache: null,
+    breakoutRe: createForeignBreakoutTagRegex(),
   };
+}
+
+function nextIndexOfCached(
+  html: string,
+  needle: string,
+  from: number,
+  get: () => MonotonicIndexCache | null,
+  set: (v: MonotonicIndexCache) => void,
+): number {
+  const cached = get();
+  if (cached && from >= cached.from && from <= cached.found) {
+    return cached.found;
+  }
+  const idx = html.indexOf(needle, from);
+  const found = idx >= 0 ? idx : html.length;
+  set({ from, found });
+  return found;
+}
+
+function nextRegexCached(
+  html: string,
+  re: RegExp,
+  from: number,
+  get: () => MonotonicIndexCache | null,
+  set: (v: MonotonicIndexCache) => void,
+): number {
+  const cached = get();
+  if (cached && from >= cached.from && from <= cached.found) {
+    return cached.found;
+  }
+  re.lastIndex = from;
+  const match = re.exec(html);
+  const found = match ? match.index : html.length;
+  set({ from, found });
+  return found;
+}
+
+function hasUnclosedCommentBefore(
+  html: string,
+  from: number,
+  limit: number,
+  scanState: SiteScanState,
+): boolean {
+  let cPos = nextIndexOfCached(
+    html,
+    '<!--',
+    from,
+    () => scanState.commentCache,
+    (v) => {
+      scanState.commentCache = v;
+    },
+  );
+  while (cPos < limit) {
+    const endPos = nextIndexOfCached(
+      html,
+      '-->',
+      cPos + 2,
+      () => scanState.commentEndCache,
+      (v) => {
+        scanState.commentEndCache = v;
+      },
+    );
+    if (endPos >= limit) {
+      return true;
+    }
+    cPos = nextIndexOfCached(
+      html,
+      '<!--',
+      endPos + 3,
+      () => scanState.commentCache,
+      (v) => {
+        scanState.commentCache = v;
+      },
+    );
+  }
+  return false;
 }
 
 function findCachedCloseTag(
@@ -678,35 +782,104 @@ function resolveSiteStyleOrScriptClose(
     const root = protectedSpans.firstForeignRoot();
     return root >= 0 && closeIdx > root;
   };
-  // Check parsed foreign self-closing ranges before running a tail scan so
-  // repeated self-closing `<svg><script/>`/`<style/>` elements stay linear O(n).
-  if (html[closeIdx - 1] === '/') {
-    return isAfterForeignRoot()
-      ? resolveWithSpans(bodyStart)
-      : findCachedCloseTag(html, tagName, bodyStart, scanState);
+  // Only foreign `<script/>`/`<style/>` can self-close; HTML tags ending in `/`
+  // (e.g. `<script data-dir=assets/>`) still fall through to double-escape checks.
+  if (html[closeIdx - 1] === '/' && isAfterForeignRoot()) {
+    return resolveWithSpans(bodyStart);
   }
   const simpleClose = findCachedCloseTag(html, tagName, bodyStart, scanState);
   if (!simpleClose) {
     return isAfterForeignRoot() ? resolveWithSpans(undefined, null) : null;
   }
-  const simpleBody = html.slice(bodyStart, simpleClose.start);
-  const commentPos = simpleBody.indexOf('<!--');
-  const mayDoubleEscape =
-    tagName === 'script' &&
-    commentPos >= 0 &&
-    /<script(?=[\t\n\f\r />])/i.test(simpleBody.slice(commentPos + 4));
-  if (mayDoubleEscape) {
-    return resolveWithSpans(simpleClose.end, simpleClose);
+  const limit = simpleClose.start;
+  const commentPos = nextIndexOfCached(
+    html,
+    '<!--',
+    bodyStart,
+    () => scanState.commentCache,
+    (v) => {
+      scanState.commentCache = v;
+    },
+  );
+  if (tagName === 'script' && commentPos < limit) {
+    const nestedAfterComment = nextRegexCached(
+      html,
+      SITE_SCRIPT_OPEN_RE,
+      commentPos + 4,
+      () => scanState.scriptOpenCache,
+      (v) => {
+        scanState.scriptOpenCache = v;
+      },
+    );
+    if (nestedAfterComment < limit) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
   }
-  const hasUnclosedComment =
-    commentPos >= 0 && simpleBody.indexOf('-->', simpleBody.lastIndexOf('<!--') + 2) < 0;
-  if (
-    (simpleBody.includes('<![CDATA[') ||
-      hasUnclosedComment ||
-      mayBreakOutOfForeignScriptOrStyle(simpleBody, tagName)) &&
-    isAfterForeignRoot()
-  ) {
-    return resolveWithSpans(simpleClose.end, simpleClose);
+  if (isAfterForeignRoot()) {
+    const cdataPos = nextIndexOfCached(
+      html,
+      '<![CDATA[',
+      bodyStart,
+      () => scanState.cdataCache,
+      (v) => {
+        scanState.cdataCache = v;
+      },
+    );
+    if (cdataPos < limit) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+    const endTagPos = nextRegexCached(
+      html,
+      SITE_END_TAG_RE,
+      bodyStart,
+      () => scanState.endTagCache,
+      (v) => {
+        scanState.endTagCache = v;
+      },
+    );
+    if (endTagPos < limit) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+    const breakoutPos = nextRegexCached(
+      html,
+      scanState.breakoutRe,
+      bodyStart,
+      () => scanState.breakoutCache,
+      (v) => {
+        scanState.breakoutCache = v;
+      },
+    );
+    if (breakoutPos < limit) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+    const nestedSamePos =
+      tagName === 'script'
+        ? nextRegexCached(
+            html,
+            SITE_SCRIPT_OPEN_RE,
+            bodyStart,
+            () => scanState.scriptOpenCache,
+            (v) => {
+              scanState.scriptOpenCache = v;
+            },
+          )
+        : nextRegexCached(
+            html,
+            SITE_STYLE_OPEN_RE,
+            bodyStart,
+            () => scanState.styleOpenCache,
+            (v) => {
+              scanState.styleOpenCache = v;
+            },
+          );
+    if (nestedSamePos < limit) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+    // Only reaches here when no nested same-tag opener exists before `limit`,
+    // so comment scanning stays strictly linear across disjoint tag bodies.
+    if (commentPos < limit && hasUnclosedCommentBefore(html, commentPos, limit, scanState)) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
   }
   return simpleClose;
 }

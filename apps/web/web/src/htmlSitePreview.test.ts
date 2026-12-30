@@ -762,8 +762,10 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
   it('ignores apparent asset tags inside SVG CDATA, SVG script CDATA, and double-escaped scripts', async () => {
     const cases = [
       `<svg><text><![CDATA[<img alt=Bob's src=a.png>]]></text></svg>`,
+      `<svg><text>AT&T<![CDATA[<img alt=Bob's src="a.png">]]></text></svg>`,
       `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg>`,
       `<script>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
+      `<script data-dir=assets/>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
     ];
     const { fetcher } = makeMemoryFetcher({
       'a.png': 'PNG',
@@ -896,5 +898,9 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
 
     const manyImplicitSvgScripts = '<svg><script><![CDATA[let x=1;]]></svg>'.repeat(8_000);
     expect(hasHtmlLocalAssetRefs(manyImplicitSvgScripts, '/workspace/site')).toBe(false);
+
+    // Implicitly closed foreign scripts ahead of a distant explicit `</script>` do not rescan overlapping bodies.
+    const overlappingForeignScripts = `${'<svg><script></svg>'.repeat(8_000)}<script></script>`;
+    expect(hasHtmlLocalAssetRefs(overlappingForeignScripts, '/workspace/site')).toBe(false);
   });
 });

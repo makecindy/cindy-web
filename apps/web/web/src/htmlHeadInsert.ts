@@ -24,12 +24,14 @@ import { findHtmlStartTagEnd, isHtmlWhitespaceCode } from './htmlPrimitives';
 export interface HtmlParseStats {
   headCharsConsumed: number;
   protectedCharsConsumed: number;
+  maxProtectedBufferChars: number;
   protectedRan: boolean;
 }
 
 const lastParseStats: HtmlParseStats = {
   headCharsConsumed: 0,
   protectedCharsConsumed: 0,
+  maxProtectedBufferChars: 0,
   protectedRan: false,
 };
 
@@ -42,6 +44,7 @@ export function getLastHtmlParseStatsForTest(): Readonly<HtmlParseStats> {
 export function resetLastHtmlParseStatsForTest(): void {
   lastParseStats.headCharsConsumed = 0;
   lastParseStats.protectedCharsConsumed = 0;
+  lastParseStats.maxProtectedBufferChars = 0;
   lastParseStats.protectedRan = false;
 }
 
@@ -89,12 +92,30 @@ class ProbeTokenizer extends Tokenizer {
     return this.state === TokenizerMode.DATA && !this.currentToken;
   }
 
-  isForeignCdataEntry(): boolean {
-    return this.inForeignNode && this.state === TokenizerMode.DATA && !this.currentToken;
+  isInCdataSection(): boolean {
+    return this.state === TokenizerMode.CDATA_SECTION;
   }
 
   canSafelyFlushText(): boolean {
     return !this.inForeignNode;
+  }
+
+  flushAndDropInDataState(): boolean {
+    if (
+      this.paused ||
+      this.active ||
+      this.state !== TokenizerMode.DATA ||
+      this.currentToken ||
+      !this.preprocessor.willDropParsedChunk()
+    ) {
+      return false;
+    }
+    if (this.currentCharacterToken) {
+      this.flushCurrentCharacterToken();
+      return true;
+    }
+    this.preprocessor.dropParsedChunk(0);
+    return true;
   }
 
   getPendingCharacterStartOffset(): number {
@@ -478,16 +499,8 @@ export function findFirstForeignRootOffset(html: string): number {
   return match ? match.index : -1;
 }
 
-export function mayBreakOutOfForeignScriptOrStyle(
-  body: string,
-  tagName: 'script' | 'style',
-): boolean {
-  if (/<\/[a-zA-Z]/.test(body) || FOREIGN_BREAKOUT_TAG_RE.test(body)) {
-    return true;
-  }
-  return tagName === 'script'
-    ? /<script(?=[\t\n\f\r />])/i.test(body)
-    : /<style(?=[\t\n\f\r />])/i.test(body);
+export function createForeignBreakoutTagRegex(): RegExp {
+  return new RegExp(FOREIGN_BREAKOUT_TAG_RE.source, 'gi');
 }
 
 export interface ScriptCloseRange {
@@ -889,12 +902,15 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
   }
 
-  flushOpenForeignTexts(): void {
+  flushOpenForeignTexts(clearChildren = false): void {
     if (!this.trackCdata) return;
     for (let i = 0; i <= this.openElements.stackTop; i += 1) {
       const el = this.openElements.items[i];
       if (el && 'tagName' in el && el.namespaceURI !== HTML_NAMESPACE) {
         this.recordForeignTexts(el);
+        if (clearChildren) {
+          el.childNodes.length = 0;
+        }
       }
     }
   }
@@ -1230,6 +1246,9 @@ export function createIncrementalProtectedSpanResolver(
       lastParseStats.protectedRan = true;
       const hasForeign = firstForeignRoot() >= 0;
       parser = new ProtectedSpanParser(html, 0, hasForeign, false, true, hasForeign);
+      // Keep incremental preprocessor buffer bounded (8 KiB) across many small
+      // adjacent CDATA / foreign-element probes instead of retaining megabytes.
+      parser.probeTokenizer.preprocessor.bufferWaterline = 8_192;
     }
     return parser;
   };
@@ -1262,8 +1281,12 @@ export function createIncrementalProtectedSpanResolver(
       const ceiling =
         hardMaxCursor !== undefined ? Math.min(html.length, hardMaxCursor) : html.length;
       let nextEnd: number;
-      if (preferredLimit !== undefined && cursor < preferredLimit) {
-        nextEnd = Math.min(ceiling, preferredLimit, cursor + HEAD_PROBE_MAX_STEP);
+      if (
+        preferredLimit !== undefined &&
+        cursor < preferredLimit &&
+        preferredLimit - cursor <= HEAD_PROBE_INITIAL_STEP
+      ) {
+        nextEnd = Math.min(ceiling, preferredLimit);
       } else if (hardMaxCursor !== undefined) {
         nextEnd = Math.min(ceiling, cursor + HEAD_PROBE_MAX_STEP);
       } else {
@@ -1273,9 +1296,17 @@ export function createIncrementalProtectedSpanResolver(
       const isLast = nextEnd >= html.length;
       if (isLast) eofFed = true;
       p.probeTokenizer.write(html.slice(cursor, nextEnd), isLast);
+      lastParseStats.maxProtectedBufferChars = Math.max(
+        lastParseStats.maxProtectedBufferChars,
+        p.probeTokenizer.preprocessor.html.length,
+      );
       cursor = nextEnd;
-      if (!isLast && p.probeTokenizer.canSafelyFlushText()) {
-        p.probeTokenizer.flushCurrentCharacterToken();
+      if (!isLast) {
+        if (p.probeTokenizer.canSafelyFlushText()) {
+          p.probeTokenizer.flushCurrentCharacterToken();
+        } else if (p.probeTokenizer.flushAndDropInDataState()) {
+          p.flushOpenForeignTexts(true);
+        }
       }
       if (isLast && !p.probeTokenizer.isPaused()) {
         finished = true;
@@ -1307,18 +1338,28 @@ export function createIncrementalProtectedSpanResolver(
         return parser.cdataEnds.get(cdataStart);
       }
       const p = ensureParser();
+      const cdataOpenEnd = Math.min(html.length, cdataStart + 9);
       const consumedBefore = p.probeTokenizer.getCharsConsumed();
-      if (consumedBefore > cdataStart) {
+      if (consumedBefore > cdataOpenEnd) {
         p.flushOpenForeignTexts();
         p.recordPendingForeignText();
         return p.cdataEnds.get(cdataStart);
       }
+      // First advance to `cdataStart` so completed preceding foreign CDATA text
+      // can flush and drop from the preprocessor buffer in clean DATA state
+      // before entering the next CDATA section.
       if (consumedBefore < cdataStart) {
         advanceUntil(cdataStart, cdataStart);
       }
+      // Then feed the 9-char `<![CDATA[` opener so any pending character
+      // reference (e.g. `AT&T<![CDATA[...`) settles and parse5 enters
+      // `CDATA_SECTION` state iff this opener is truly foreign CDATA.
+      if (p.probeTokenizer.getCharsConsumed() < cdataOpenEnd) {
+        advanceUntil(cdataOpenEnd, cdataOpenEnd);
+      }
       const consumedNow = p.probeTokenizer.getCharsConsumed();
-      if (consumedNow === cdataStart) {
-        if (!p.probeTokenizer.isForeignCdataEntry()) return undefined;
+      if (consumedNow === cdataOpenEnd) {
+        if (!p.probeTokenizer.isInCdataSection()) return undefined;
         const close = html.indexOf(']]>', cdataStart + 9);
         const end = close >= 0 ? close + 3 : html.length;
         p.cdataEnds.set(cdataStart, end);
