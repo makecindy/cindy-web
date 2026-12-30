@@ -16,6 +16,7 @@ import {
   type DefaultTreeAdapterMap,
   type DefaultTreeAdapterTypes,
 } from 'parse5';
+import { findHtmlStartTagEnd, isHtmlWhitespaceCode } from './htmlPrimitives';
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const HEAD_CONTAINERS = new Set([
@@ -226,23 +227,61 @@ export function insertAtHtmlHeadEnd(rawHtml: string, marker: string): string {
 }
 
 const FOREIGN_ROOT_RE = /<(?:svg|math)(?=[\t\n\f\r />])/i;
+const TEXTAREA_TAG_RE = /<textarea(?=[\t\n\f\r />])/i;
+
+export interface ProtectedHtmlSpans {
+  /** Maps `<![CDATA[` start offset -> exclusive end offset for real SVG/MathML CDATA sections. */
+  cdataEnds: ReadonlyMap<number, number>;
+  /** Maps body start offset (immediately after `<textarea ...>` / `<title ...>`) -> exclusive body end offset. */
+  rcdataBodyEnds: ReadonlyMap<number, number>;
+}
+
+function hasTitleWithInnerMarkup(html: string): boolean {
+  const titleRe = /<title(?=[\t\n\f\r />])/gi;
+  let match: RegExpExecArray | null;
+  while ((match = titleRe.exec(html)) !== null) {
+    const openEnd = findHtmlStartTagEnd(html, match.index + 6);
+    if (openEnd < 0) return false;
+    const nextLt = html.indexOf('<', openEnd + 1);
+    if (nextLt < 0) return false;
+    const nextCloseDelim = html.charCodeAt(nextLt + 7);
+    const isImmediateTitleClose =
+      html.slice(nextLt, nextLt + 7).toLowerCase() === '</title' &&
+      (nextLt + 7 >= html.length ||
+        isHtmlWhitespaceCode(nextCloseDelim) ||
+        nextCloseDelim === 62 /* '>' */ ||
+        nextCloseDelim === 47 /* '/' */);
+    if (!isImmediateTitleClose) return true;
+    titleRe.lastIndex = nextLt + 7;
+  }
+  return false;
+}
 
 /**
- * Returns a map from `<![CDATA[` start offset to exclusive end offset for real
- * foreign-content (SVG/MathML) CDATA sections in `html`, or `null` when the
- * document cannot contain one. Uses `parse5` (`scriptingEnabled: true`) so
- * `<![CDATA[` inside HTML RCDATA/RAWTEXT/script or HTML integration points
- * (`foreignObject`, SVG `title`/`desc`, MathML `mtext`/`annotation-xml`) is
- * never misclassified as CDATA, and lookup during linear scanning stays O(1).
+ * Extracts exact source ranges in `html` that asset rewriters must copy verbatim:
+ * 1. Foreign-content (SVG/MathML) CDATA sections (`<![CDATA[...]]>`), bounded to
+ *    each foreign `#text` node's slice so scans remain strictly linear O(n).
+ * 2. HTML `<textarea>` and `<title>` RCDATA bodies (after their opening tag, so
+ *    opening-tag attributes like `style="background-image:url(...)"` are still
+ *    rewritten).
+ *
+ * Returns `null` via a fast pre-filter when `html` has no foreign CDATA,
+ * `<textarea>`, or `<title>` containing `<`, avoiding `parse5` on ordinary pages.
  */
-export function collectForeignCdataEnds(html: string): ReadonlyMap<number, number> | null {
-  if (!html.includes('<![CDATA[') || !FOREIGN_ROOT_RE.test(html)) return null;
+export function collectProtectedHtmlSpans(html: string): ProtectedHtmlSpans | null {
+  const mayHaveForeignCdata = html.includes('<![CDATA[') && FOREIGN_ROOT_RE.test(html);
+  const mayHaveRcdata = TEXTAREA_TAG_RE.test(html) || hasTitleWithInnerMarkup(html);
+  if (!mayHaveForeignCdata && !mayHaveRcdata) return null;
+
   const doc = parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: true });
   const cdataEnds = new Map<number, number>();
+  const rcdataBodyEnds = new Map<number, number>();
   const stack: DefaultTreeAdapterTypes.Node[] = [doc];
+
   while (stack.length > 0) {
     const node = stack.pop()!;
     if (
+      mayHaveForeignCdata &&
       node.nodeName === '#text' &&
       node.sourceCodeLocation &&
       node.parentNode &&
@@ -250,12 +289,29 @@ export function collectForeignCdataEnds(html: string): ReadonlyMap<number, numbe
       node.parentNode.namespaceURI !== HTML_NAMESPACE
     ) {
       const { startOffset, endOffset } = node.sourceCodeLocation;
-      let cursor = html.indexOf('<![CDATA[', startOffset);
-      while (cursor >= 0 && cursor < endOffset) {
-        const close = html.indexOf(']]>', cursor + 9);
-        const end = close >= 0 && close + 3 <= endOffset ? close + 3 : endOffset;
-        cdataEnds.set(cursor, end);
-        cursor = html.indexOf('<![CDATA[', end);
+      const slice = html.slice(startOffset, endOffset);
+      let local = slice.indexOf('<![CDATA[');
+      while (local >= 0) {
+        const close = slice.indexOf(']]>', local + 9);
+        const end = close >= 0 ? close + 3 : slice.length;
+        cdataEnds.set(startOffset + local, startOffset + end);
+        local = slice.indexOf('<![CDATA[', end);
+      }
+      continue;
+    }
+    if (
+      mayHaveRcdata &&
+      'tagName' in node &&
+      node.namespaceURI === HTML_NAMESPACE &&
+      (node.tagName === 'textarea' || node.tagName === 'title') &&
+      node.sourceCodeLocation?.startTag
+    ) {
+      const bodyStart = node.sourceCodeLocation.startTag.endOffset;
+      const bodyEnd = node.sourceCodeLocation.endTag
+        ? node.sourceCodeLocation.endTag.startOffset
+        : html.length;
+      if (bodyEnd > bodyStart) {
+        rcdataBodyEnds.set(bodyStart, bodyEnd);
       }
       continue;
     }
@@ -266,5 +322,6 @@ export function collectForeignCdataEnds(html: string): ReadonlyMap<number, numbe
       stack.push(node.content);
     }
   }
-  return cdataEnds.size > 0 ? cdataEnds : null;
+
+  return cdataEnds.size > 0 || rcdataBodyEnds.size > 0 ? { cdataEnds, rcdataBodyEnds } : null;
 }

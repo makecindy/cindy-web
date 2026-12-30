@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { insertAtHtmlHeadEnd, insertAtHtmlHeadStart } from './htmlHeadInsert';
+import {
+  collectProtectedHtmlSpans,
+  insertAtHtmlHeadEnd,
+  insertAtHtmlHeadStart,
+} from './htmlHeadInsert';
 import {
   decodeHtmlEntities,
   findHtmlStartTagEnd,
@@ -312,5 +316,33 @@ describe('htmlPrimitives', () => {
     const out = insertAtHtmlHeadEnd(adversarial, '<script data-test></script>');
     expect(performance.now() - start).toBeLessThan(500);
     expect(out.includes('<script data-test></script><script>')).toBe(true);
+  });
+
+  it('collectProtectedHtmlSpans bounds CDATA scans to each foreign text node and skips ordinary pages', () => {
+    expect(
+      collectProtectedHtmlSpans('<!doctype html><html><head><title>Plain Title</title></head><body><p>ok</p></body></html>'),
+    ).toBeNull();
+
+    const manyPathsSvg =
+      '<svg><style><![CDATA[.p {fill:red}]]></style>\n' +
+      '<path class="p" d="M0 0L1 1"/>\n'.repeat(16_000) +
+      '</svg>';
+    const t0 = performance.now();
+    const spans = collectProtectedHtmlSpans(manyPathsSvg);
+    expect(performance.now() - t0).toBeLessThan(500);
+    expect(spans?.cdataEnds.size).toBe(1);
+    expect(spans?.rcdataBodyEnds.size).toBe(0);
+
+    const mixed =
+      '<head><title><img src=a.svg></title></head>' +
+      '<noscript><textarea></noscript>' +
+      '<svg><textArea/><title><img src=b.svg></title></svg>' +
+      '<textarea>unterminated <img src=c.svg>';
+    const mixedSpans = collectProtectedHtmlSpans(mixed);
+    expect(mixedSpans?.cdataEnds.size).toBe(0);
+    const bodySlices = [...(mixedSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) => mixed.slice(s, e));
+    expect(bodySlices).toContain('<img src=a.svg>');
+    expect(bodySlices).toContain('unterminated <img src=c.svg>');
+    expect(bodySlices).toHaveLength(2);
   });
 });

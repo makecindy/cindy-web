@@ -6,7 +6,7 @@ import {
   HOST_APP_SDK_PATH,
   pluginAssetType,
 } from '@cindy/maker-shared/mcp-apps';
-import { collectForeignCdataEnds, insertAtHtmlHeadStart } from '../htmlHeadInsert';
+import { collectProtectedHtmlSpans, insertAtHtmlHeadStart } from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
   findHtmlStartTagEnd,
@@ -1176,7 +1176,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
   }
 
   const rawHtml = bundle.html;
-  const foreignCdataEnds = collectForeignCdataEnds(rawHtml);
+  const protectedSpans = collectProtectedHtmlSpans(rawHtml);
   const entryPath = bundle.entry;
   let mergedImportMap = false;
   let out = '';
@@ -1184,6 +1184,12 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
   const len = rawHtml.length;
 
   while (i < len) {
+    const rcdataBodyEnd = protectedSpans?.rcdataBodyEnds.get(i);
+    if (rcdataBodyEnd !== undefined) {
+      out += rawHtml.slice(i, rcdataBodyEnd);
+      i = rcdataBodyEnd;
+      continue;
+    }
     const lt = rawHtml.indexOf('<', i);
     if (lt < 0) {
       out += rawHtml.slice(i);
@@ -1200,7 +1206,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       continue;
     }
 
-    const foreignCdataEnd = foreignCdataEnds?.get(i);
+    const foreignCdataEnd = protectedSpans?.cdataEnds.get(i);
     if (foreignCdataEnd !== undefined) {
       out += rawHtml.slice(i, foreignCdataEnd);
       i = foreignCdataEnd;

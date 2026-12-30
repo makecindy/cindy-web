@@ -779,14 +779,22 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     ]);
 
     const mixedHtml =
-      '<textarea><![CDATA[</textarea><img src="./logo.svg"><svg><text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>';
+      '<head><title><img src="./logo.svg"></title></head>' +
+      '<textarea><![CDATA[const html = "<div><img src=./logo.svg></div>";]]></textarea>' +
+      '<textarea><![CDATA[</textarea><img src="./logo.svg">' +
+      '<svg><title><img src="./logo.svg"></title><text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>';
     const mixed = prepareMcpAppPackageSrcdocRender(
       doc,
       { entry: 'index.html', html: mixedHtml, files, size: 128 },
       { theme: 'light' },
     );
+    expect(mixed.html).toContain('<title><img src="./logo.svg"></title>');
+    expect(mixed.html).toContain(
+      '<textarea><![CDATA[const html = "<div><img src=./logo.svg></div>";]]></textarea>',
+    );
     expect(mixed.html).toContain('</textarea><img src="data:image/svg+xml;base64,');
-    expect(mixed.html).toContain('<svg><text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>');
+    expect(mixed.html).toContain('<svg><title><img src="data:image/svg+xml;base64,');
+    expect(mixed.html).toContain('<text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>');
 
     const repeatedNoSvg = `${'<textarea><![CDATA[</textarea>'.repeat(8_000)}<img src="./logo.svg">`;
     const t0 = performance.now();
