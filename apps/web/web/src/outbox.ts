@@ -145,6 +145,9 @@ const withdrawing = new Set<string>();
 const snapshots = new Map<string, readonly OutboxEntry[]>();
 const staleSnapshots = new Set<string>();
 const changeListeners = new Set<() => void>();
+const removalListeners = new Set<
+  (scope: string, id: string, clientIds: ReadonlySet<string>) => void
+>();
 let revision = 0;
 let storageBound = false;
 let failedSendsMoved = false;
@@ -329,6 +332,13 @@ export function updateOutboxEntry(
   return next;
 }
 
+export function onOutboxEntriesRemoved(
+  listener: (scope: string, id: string, clientIds: ReadonlySet<string>) => void,
+): () => void {
+  removalListeners.add(listener);
+  return () => void removalListeners.delete(listener);
+}
+
 export function removeOutboxEntries(
   scope: string,
   id: string,
@@ -337,6 +347,9 @@ export function removeOutboxEntries(
   for (const clientId of clientIds) {
     uploadedFiles.delete(clientId);
     erase(scope, id, clientId);
+  }
+  if (clientIds.size > 0) {
+    for (const listener of [...removalListeners]) listener(scope, id, clientIds);
   }
   emitChange();
 }
