@@ -692,8 +692,13 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       prefersBorder: false,
     };
     const svgScript = '<svg><script><![CDATA[const prefix = "<!--<script>";]]></script></svg>';
+    const svgSelfClosingScript = '<svg><script/></svg>';
     const svgCdataText = '<svg><text><![CDATA["a > <img src=logo.svg>"]]></text></svg>';
     const svgSelfClosingTextArea = '<svg><textArea/></svg>';
+    const svgForeignObjectTextarea =
+      '<svg><foreignObject><textarea><![CDATA[</textarea></foreignObject></svg>';
+    const doubleEscapedTextareaScript =
+      '<script>const s="<!--<script></script><textarea>-->";</script>';
     const customTitleWidget = '<title_card-widget><img src="./logo.svg"></title_card-widget>';
     const textareaBlock =
       '<textarea style="background-image:url(./logo.svg)"><!--><img src=logo.svg>--></textarea>';
@@ -706,8 +711,11 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
           '<!doctype html "unclosed>',
           "<html data-owner=Bob's><head></head><body>",
           svgScript,
+          svgSelfClosingScript,
           svgCdataText,
           svgSelfClosingTextArea,
+          svgForeignObjectTextarea,
+          doubleEscapedTextareaScript,
           customTitleWidget,
           textareaBlock,
           textareaCdataBlock,
@@ -724,8 +732,11 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(prepared.html).toContain('src="data:image/svg+xml;base64,');
     expect(prepared.html).not.toContain('src="./logo.svg"');
     expect(prepared.html).toContain(svgScript);
+    expect(prepared.html).toContain(svgSelfClosingScript);
     expect(prepared.html).toContain(svgCdataText);
     expect(prepared.html).toContain(svgSelfClosingTextArea);
+    expect(prepared.html).toContain(svgForeignObjectTextarea);
+    expect(prepared.html).toContain(doubleEscapedTextareaScript);
     expect(prepared.html).toContain('<title_card-widget><img src="data:image/svg+xml;base64,');
     expect(prepared.html).toContain('background-image:url(&quot;data:image/svg+xml;base64,');
     expect(prepared.html).toContain('><!--><img src=logo.svg>--></textarea>');

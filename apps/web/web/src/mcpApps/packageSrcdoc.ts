@@ -1113,34 +1113,186 @@ const DEFAULT_SDK_FLAGS: PackageSdkFlags = {
   hasComposer: false,
 };
 
+function startsWithAsciiIgnoreCase(text: string, pos: number, lowerNeedle: string): boolean {
+  if (pos + lowerNeedle.length > text.length) return false;
+  for (let k = 0; k < lowerNeedle.length; k += 1) {
+    let code = text.charCodeAt(pos + k);
+    if (code >= 65 && code <= 90) code += 32;
+    if (code !== lowerNeedle.charCodeAt(k)) return false;
+  }
+  return true;
+}
+
+function isHtmlTagNameBoundaryCode(code: number): boolean {
+  return code === 62 /* '>' */ || code === 47 /* '/' */ || isHtmlWhitespaceCode(code);
+}
+
+const enum ScriptCloseState {
+  Normal = 0,
+  Escaped = 1,
+  EscapedDash = 2,
+  EscapedDashDash = 3,
+  DoubleEscaped = 4,
+  DoubleEscapedDash = 5,
+  DoubleEscapedDashDash = 6,
+}
+
+function findHtmlScriptCloseRange(
+  html: string,
+  from: number,
+): { start: number; end: number } | null {
+  const len = html.length;
+  let state = ScriptCloseState.Normal;
+  let i = from;
+
+  while (i < len) {
+    if (state === ScriptCloseState.Normal) {
+      const lt = html.indexOf('<', i);
+      if (lt < 0) return null;
+      if (html.startsWith('<!--', lt)) {
+        state = ScriptCloseState.EscapedDashDash;
+        i = lt + 4;
+        continue;
+      }
+      if (
+        startsWithAsciiIgnoreCase(html, lt, '</script') &&
+        isHtmlTagNameBoundaryCode(html.charCodeAt(lt + 8))
+      ) {
+        const gt = findHtmlStartTagEnd(html, lt + 8);
+        return gt >= 0 ? { start: lt, end: gt + 1 } : null;
+      }
+      i = lt + 1;
+      continue;
+    }
+
+    const code = html.charCodeAt(i);
+    if (code === 60 /* '<' */) {
+      if (state <= ScriptCloseState.EscapedDashDash) {
+        if (
+          startsWithAsciiIgnoreCase(html, i, '</script') &&
+          isHtmlTagNameBoundaryCode(html.charCodeAt(i + 8))
+        ) {
+          const gt = findHtmlStartTagEnd(html, i + 8);
+          return gt >= 0 ? { start: i, end: gt + 1 } : null;
+        }
+        if (
+          startsWithAsciiIgnoreCase(html, i, '<script') &&
+          isHtmlTagNameBoundaryCode(html.charCodeAt(i + 7))
+        ) {
+          state = ScriptCloseState.DoubleEscaped;
+          i += 8;
+          continue;
+        }
+        state = ScriptCloseState.Escaped;
+      } else {
+        if (
+          startsWithAsciiIgnoreCase(html, i, '</script') &&
+          isHtmlTagNameBoundaryCode(html.charCodeAt(i + 8))
+        ) {
+          state = ScriptCloseState.Escaped;
+          i += 9;
+          continue;
+        }
+        state = ScriptCloseState.DoubleEscaped;
+      }
+      i += 1;
+      continue;
+    }
+
+    switch (state) {
+      case ScriptCloseState.Escaped:
+        if (code === 45 /* '-' */) state = ScriptCloseState.EscapedDash;
+        break;
+      case ScriptCloseState.EscapedDash:
+        state =
+          code === 45 /* '-' */ ? ScriptCloseState.EscapedDashDash : ScriptCloseState.Escaped;
+        break;
+      case ScriptCloseState.EscapedDashDash:
+        if (code === 62 /* '>' */) state = ScriptCloseState.Normal;
+        else if (code !== 45 /* '-' */) state = ScriptCloseState.Escaped;
+        break;
+      case ScriptCloseState.DoubleEscaped:
+        if (code === 45 /* '-' */) state = ScriptCloseState.DoubleEscapedDash;
+        break;
+      case ScriptCloseState.DoubleEscapedDash:
+        state =
+          code === 45 /* '-' */
+            ? ScriptCloseState.DoubleEscapedDashDash
+            : ScriptCloseState.DoubleEscaped;
+        break;
+      case ScriptCloseState.DoubleEscapedDashDash:
+        if (code === 62 /* '>' */) state = ScriptCloseState.Normal;
+        else if (code !== 45 /* '-' */) state = ScriptCloseState.DoubleEscaped;
+        break;
+    }
+    i += 1;
+  }
+
+  return null;
+}
+
+function findForeignCloseRange(
+  html: string,
+  lowerTag: 'script' | 'style',
+  from: number,
+): { start: number; end: number } | null {
+  const needle = `</${lowerTag}`;
+  let search = from;
+  while (search < html.length) {
+    const idx = html.indexOf('<', search);
+    if (idx < 0) return null;
+    if (html.startsWith('<![CDATA[', idx)) {
+      const cdataEnd = html.indexOf(']]>', idx + 9);
+      if (cdataEnd < 0) return null;
+      search = cdataEnd + 3;
+      continue;
+    }
+    if (html.startsWith('<!--', idx)) {
+      if (html.charCodeAt(idx + 4) === 62 /* '>' */) {
+        search = idx + 5;
+        continue;
+      }
+      if (html.charCodeAt(idx + 4) === 45 /* '-' */ && html.charCodeAt(idx + 5) === 62 /* '>' */) {
+        search = idx + 6;
+        continue;
+      }
+      const commentEnd = html.indexOf('-->', idx + 4);
+      if (commentEnd < 0) return null;
+      search = commentEnd + 3;
+      continue;
+    }
+    if (
+      startsWithAsciiIgnoreCase(html, idx, needle) &&
+      isHtmlTagNameBoundaryCode(html.charCodeAt(idx + needle.length))
+    ) {
+      const gt = findHtmlStartTagEnd(html, idx + needle.length);
+      return gt >= 0 ? { start: idx, end: gt + 1 } : null;
+    }
+    search = idx + 1;
+  }
+  return null;
+}
+
 function findRcdataCloseEnd(html: string, lowerTag: 'textarea' | 'title', from: number): number {
   const needle = `</${lowerTag}`;
   let search = from;
   while (search < html.length) {
     const idx = html.indexOf('<', search);
     if (idx < 0) return -1;
-    let matched = idx + needle.length <= html.length;
-    if (matched) {
-      for (let k = 0; k < needle.length; k += 1) {
-        let code = html.charCodeAt(idx + k);
-        if (code >= 65 && code <= 90) code += 32;
-        if (code !== needle.charCodeAt(k)) {
-          matched = false;
-          break;
-        }
-      }
-    }
-    if (matched) {
-      const boundary = html.charCodeAt(idx + needle.length);
-      if (boundary === 62 /* '>' */ || boundary === 47 /* '/' */ || isHtmlWhitespaceCode(boundary)) {
-        const gt = findHtmlStartTagEnd(html, idx + needle.length);
-        return gt >= 0 ? gt + 1 : -1;
-      }
+    if (
+      startsWithAsciiIgnoreCase(html, idx, needle) &&
+      isHtmlTagNameBoundaryCode(html.charCodeAt(idx + needle.length))
+    ) {
+      const gt = findHtmlStartTagEnd(html, idx + needle.length);
+      return gt >= 0 ? gt + 1 : -1;
     }
     search = idx + 1;
   }
   return -1;
 }
+
+const SVG_HTML_INTEGRATION_TAGS = new Set(['foreignobject', 'desc', 'title']);
+const MATH_HTML_INTEGRATION_TAGS = new Set(['mi', 'mo', 'mn', 'ms', 'mtext']);
 
 export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): RewrittenPackageEntry {
   const sdkFlags = bundle.sdkFlags ?? DEFAULT_SDK_FLAGS;
@@ -1208,7 +1360,9 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
   const rawHtml = bundle.html;
   const entryPath = bundle.entry;
   let mergedImportMap = false;
-  let foreignDepth = 0;
+  const namespaceStack: Array<{ tag: string; ns: 'html' | 'svg' | 'math' }> = [];
+  const currentNamespace = (): 'html' | 'svg' | 'math' =>
+    namespaceStack.length > 0 ? namespaceStack[namespaceStack.length - 1]!.ns : 'html';
   let out = '';
   let i = 0;
   const len = rawHtml.length;
@@ -1230,7 +1384,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       continue;
     }
 
-    if (foreignDepth > 0 && rawHtml.startsWith('<![CDATA[', i)) {
+    if (currentNamespace() !== 'html' && rawHtml.startsWith('<![CDATA[', i)) {
       const end = rawHtml.indexOf(']]>', i + 9);
       const nextPos = end >= 0 ? end + 3 : len;
       out += rawHtml.slice(i, nextPos);
@@ -1253,8 +1407,13 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
           : rawHtml.indexOf('>', i + 2);
       const nextPos = close >= 0 ? close + 1 : len;
       const endName = /^<\/([a-zA-Z][^\t\n\f\r />]*)/.exec(rawHtml.slice(i, i + 32))?.[1]?.toLowerCase();
-      if ((endName === 'svg' || endName === 'math') && foreignDepth > 0) {
-        foreignDepth -= 1;
+      if (endName) {
+        for (let idx = namespaceStack.length - 1; idx >= 0; idx -= 1) {
+          if (namespaceStack[idx]!.tag === endName) {
+            namespaceStack.length = idx;
+            break;
+          }
+        }
       }
       out += rawHtml.slice(i, nextPos);
       i = nextPos;
@@ -1270,11 +1429,9 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     const tagName = nameMatch[1]!;
     const lowerTag = tagName.toLowerCase();
-    const afterNameCode = rawHtml.charCodeAt(i + nameMatch[0].length);
-    const hasTagNameBoundary =
-      afterNameCode === 62 /* '>' */ ||
-      afterNameCode === 47 /* '/' */ ||
-      isHtmlWhitespaceCode(afterNameCode);
+    const hasTagNameBoundary = isHtmlTagNameBoundaryCode(
+      rawHtml.charCodeAt(i + nameMatch[0].length),
+    );
     const closeIdx = findHtmlStartTagEnd(rawHtml, i + nameMatch[0].length);
     if (closeIdx < 0) {
       out += rawHtml.slice(i);
@@ -1283,9 +1440,22 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     const attrSlice = rawHtml.slice(i + nameMatch[0].length, closeIdx);
     const { attrs, selfClosing } = parseHtmlTagAttributes(attrSlice);
+    const activeNs = currentNamespace();
 
-    if (hasTagNameBoundary && (lowerTag === 'svg' || lowerTag === 'math') && !selfClosing) {
-      foreignDepth += 1;
+    if (hasTagNameBoundary && !selfClosing) {
+      if (lowerTag === 'svg' || lowerTag === 'math') {
+        namespaceStack.push({ tag: lowerTag, ns: lowerTag });
+      } else if (
+        (activeNs === 'svg' && SVG_HTML_INTEGRATION_TAGS.has(lowerTag)) ||
+        (activeNs === 'math' &&
+          (MATH_HTML_INTEGRATION_TAGS.has(lowerTag) ||
+            (lowerTag === 'annotation-xml' &&
+              /^(?:text\/html|application\/xhtml\+xml)$/i.test(
+                (attrs.find((a) => a.lowerName === 'encoding')?.value ?? '').trim(),
+              ))))
+      ) {
+        namespaceStack.push({ tag: lowerTag, ns: 'html' });
+      }
     }
 
     if (bundle.stripUnsafeHeadTags) {
@@ -1299,14 +1469,19 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       }
     }
 
-    if (lowerTag === 'script') {
-      const closeTagRe = /<\/script(?:[\t\n\f\r /][^>]*)?>/i;
-      closeTagRe.lastIndex = 0;
+    if (hasTagNameBoundary && lowerTag === 'script') {
+      if (activeNs !== 'html' && selfClosing) {
+        out += rawHtml.slice(i, closeIdx + 1);
+        i = closeIdx + 1;
+        continue;
+      }
       const bodyStart = closeIdx + 1;
-      const tail = rawHtml.slice(bodyStart);
-      const closeMatch = closeTagRe.exec(tail);
-      const bodyEnd = closeMatch ? bodyStart + closeMatch.index : len;
-      const afterScript = closeMatch ? bodyEnd + closeMatch[0].length : len;
+      const closeTag =
+        activeNs === 'html'
+          ? findHtmlScriptCloseRange(rawHtml, bodyStart)
+          : findForeignCloseRange(rawHtml, 'script', bodyStart);
+      const bodyEnd = closeTag ? closeTag.start : len;
+      const afterScript = closeTag ? closeTag.end : len;
       const body = rawHtml.slice(bodyStart, bodyEnd);
 
       const typeAttr = attrs.find((a) => a.lowerName === 'type');
@@ -1449,13 +1624,25 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       continue;
     }
 
-    if (lowerTag === 'style') {
-      const closeTagRe = /<\/style(?:[\t\n\f\r /][^>]*)?>/i;
+    if (hasTagNameBoundary && lowerTag === 'style') {
+      if (activeNs !== 'html' && selfClosing) {
+        out += rawHtml.slice(i, closeIdx + 1);
+        i = closeIdx + 1;
+        continue;
+      }
       const bodyStart = closeIdx + 1;
-      const tail = rawHtml.slice(bodyStart);
-      const closeMatch = closeTagRe.exec(tail);
-      const bodyEnd = closeMatch ? bodyStart + closeMatch.index : len;
-      const afterStyle = closeMatch ? bodyEnd + closeMatch[0].length : len;
+      const closeTag =
+        activeNs === 'html'
+          ? (() => {
+              const closeTagRe = /<\/style(?:[\t\n\f\r /][^>]*)?>/i;
+              const match = closeTagRe.exec(rawHtml.slice(bodyStart));
+              return match
+                ? { start: bodyStart + match.index, end: bodyStart + match.index + match[0].length }
+                : null;
+            })()
+          : findForeignCloseRange(rawHtml, 'style', bodyStart);
+      const bodyEnd = closeTag ? closeTag.start : len;
+      const afterStyle = closeTag ? closeTag.end : len;
       const body = rawHtml.slice(bodyStart, bodyEnd);
       const rewrittenCss = sanitizeInlineStyleText(rewriteCssText(body, entryPath, ctx, new Set()));
       out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;
@@ -1577,7 +1764,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     out += tagModified ? serializeHtmlTag(tagName, updatedAttrs, selfClosing) : rawHtml.slice(i, closeIdx + 1);
     if (
       hasTagNameBoundary &&
-      foreignDepth === 0 &&
+      activeNs === 'html' &&
       (lowerTag === 'textarea' || lowerTag === 'title')
     ) {
       const closeEnd = findRcdataCloseEnd(rawHtml, lowerTag, closeIdx + 1);

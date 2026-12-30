@@ -269,6 +269,12 @@ describe('htmlPrimitives', () => {
     expect(performance.now() - tTable).toBeLessThan(100);
     expect(tableWithEnd.startsWith('<script data-end></script><body><table>')).toBe(true);
 
+    const omittedHeadLargeImg = `<title>T</title><img src="data:image/png;base64,${'A'.repeat(2_000_000)}">`;
+    const tOmittedHead = performance.now();
+    const omittedHeadWithStart = insertAtHtmlHeadStart(omittedHeadLargeImg, '<script data-start></script>');
+    expect(performance.now() - tOmittedHead).toBeLessThan(50);
+    expect(omittedHeadWithStart.startsWith('<script data-start></script><title>T</title>')).toBe(true);
+
     const bigImportMap = `<!doctype html><html><head><script type="importmap">{"imports":{"a":"${'A'.repeat(2_000_000)}"}}</script></head><body><p>ok</p></body></html>`;
     const tMap = performance.now();
     const mapWithEnd = insertAtHtmlHeadEnd(bigImportMap, '<script data-end></script>');
