@@ -897,6 +897,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private readonly dirtyForeignElements: Set<DefaultTreeAdapterTypes.Element>;
   private readonly recordedCdataEndByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, number>();
   private readonly foreignTextChunksByNode: WeakMap<DefaultTreeAdapterTypes.ParentNode, string[]>;
+  private readonly hasForeignChildElement: WeakSet<DefaultTreeAdapterTypes.ParentNode>;
   private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
   private openProtected = 0;
   private finalized = false;
@@ -914,6 +915,17 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     let parserRef: ProtectedSpanParser | null = null;
     const dirtyForeignElements = new Set<DefaultTreeAdapterTypes.Element>();
     const foreignTextChunksByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, string[]>();
+    const hasForeignChildElement = new WeakSet<DefaultTreeAdapterTypes.ParentNode>();
+    const markForeignChildElement = (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
+      if (
+        trackForeignScriptStyle &&
+        'tagName' in parentNode &&
+        parentNode.namespaceURI !== HTML_NAMESPACE &&
+        (parentNode.tagName === 'script' || parentNode.tagName === 'style')
+      ) {
+        hasForeignChildElement.add(parentNode);
+      }
+    };
     const markForeignText = (parentNode: DefaultTreeAdapterTypes.ParentNode, text: string) => {
       if (!('tagName' in parentNode) || parentNode.namespaceURI === HTML_NAMESPACE) return;
       if (trackCdata) {
@@ -960,6 +972,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         trackParentLength(parentNode);
         if ('tagName' in newNode) {
           lastAppended = newNode as DefaultTreeAdapterTypes.Element;
+          markForeignChildElement(parentNode);
         }
       },
       insertBefore(parentNode, newNode, referenceNode) {
@@ -968,6 +981,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         trackParentLength(parentNode);
         if ('tagName' in newNode) {
           lastAppended = newNode as DefaultTreeAdapterTypes.Element;
+          markForeignChildElement(parentNode);
         }
       },
       insertText(parentNode, text) {
@@ -991,6 +1005,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     this.trackForeignScriptStyle = trackForeignScriptStyle;
     this.dirtyForeignElements = dirtyForeignElements;
     this.foreignTextChunksByNode = foreignTextChunksByNode;
+    this.hasForeignChildElement = hasForeignChildElement;
     this.takeLastAppended = () => {
       const node = lastAppended;
       lastAppended = null;
@@ -1136,12 +1151,13 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         }
         const foreignTextChunks = this.foreignTextChunksByNode.get(node);
         this.foreignTextChunksByNode.delete(node);
+        const hasChildElement = this.hasForeignChildElement.delete(node);
         const isForeign = node.namespaceURI !== HTML_NAMESPACE;
         this.scriptCloseRanges.set(bodyStart, {
           bodyEnd,
           afterTag,
           foreign: isForeign,
-          ...(isForeign && bodyEnd > bodyStart
+          ...(isForeign && bodyEnd > bodyStart && !hasChildElement
             ? { foreignText: foreignTextChunks?.join('') ?? '' }
             : {}),
         });

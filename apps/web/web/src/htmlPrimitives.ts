@@ -138,6 +138,26 @@ export function findHtmlStartTagEnd(html: string, from: number): number {
 }
 
 /**
+ * Given `start` at the first character after `<` (or `</`), returns the
+ * exclusive end offset of the HTML5 tag name (stopping at HTML whitespace,
+ * `/`, or `>`), or `-1` if `html[start]` is not an ASCII letter.
+ */
+export function findHtmlTagNameEnd(html: string, start: number): number {
+  if (start >= html.length || !isAsciiLetterCode(html.charCodeAt(start))) {
+    return -1;
+  }
+  let pos = start + 1;
+  while (pos < html.length) {
+    const code = html.charCodeAt(pos);
+    if (isHtmlWhitespaceCode(code) || code === 47 /* '/' */ || code === 62 /* '>' */) {
+      break;
+    }
+    pos += 1;
+  }
+  return pos;
+}
+
+/**
  * Returns the exclusive end offset of an HTML5 comment starting at `commentStart`
  * (where `html.startsWith('<!--', commentStart)`), matching WHATWG HTML5 §13.2.5.42–51:
  * abrupt closes (`<!-->`, `<!--->`), standard `-->`, bang closes (`--!>`), or

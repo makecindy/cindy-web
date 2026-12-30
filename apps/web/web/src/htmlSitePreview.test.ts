@@ -853,6 +853,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<svg><title><iframe><script></iframe></title></svg><img src="./logo.svg">',
       '<svg><noscript/><img src="./logo.svg"></svg>',
       '<svg><plaintext/><img src="./logo.svg"></svg>',
+      '<app-test_box data-contents="<iframe>"></app-test_box><img src="./logo.svg">',
       '<!--><img src="./logo.svg">',
       '<svg><script href="lib.js"></svg><img src="./logo.svg">',
       '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
@@ -920,7 +921,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     // Already entity-decoded `foreignText` from parse5 must not be entity-decoded a second time
     // when resolving CSS `url(...)` or JS module specifiers in comment-bearing SVG tags.
     const fetchedPaths: string[] = [];
-    const entityFetcher: HtmlSiteFileFetcher = async ({ relPath }) => {
+    const entityFetcher: SiteFileFetcher = async ({ relPath }) => {
       fetchedPaths.push(relPath);
       if (relPath === 'a&amp;b.png') return new Uint8Array([1, 2, 3]);
       if (relPath === 'a&amp;b.js') return new TextEncoder().encode('export const ok = 1;');
@@ -994,6 +995,21 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(parsedCdataEntityJs.querySelector('svg > script')?.textContent).toContain(
       '/* </script> */ import "data:text/javascript;base64,',
     );
+
+    // Foreign `<style>` containing child SVG markup (`<desc>`) preserves that child element
+    // instead of flattening the style body when an asset URL is bundled.
+    const svgStyleWithDesc =
+      '<svg><style>.x{background:url(./logo.svg)}<desc id="source">Origin</desc></style></svg>';
+    const bundledStyleWithDesc = await bundleHtmlSiteForPreview({
+      html: svgStyleWithDesc,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledStyleWithDesc.bundledCount).toBe(1);
+    expect(bundledStyleWithDesc.html).toContain('data:image/svg+xml;base64,');
+    expect(bundledStyleWithDesc.html).toContain('<desc id="source">Origin</desc>');
 
     // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
     // span cached during the discovery pass when the rewrite pass runs.

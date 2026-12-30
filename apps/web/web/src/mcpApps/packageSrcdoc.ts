@@ -16,6 +16,7 @@ import {
   decodeHtmlEntities,
   findHtmlCommentEnd,
   findHtmlStartTagEnd,
+  findHtmlTagNameEnd,
   isAsciiLetterCode,
   safeJsonForScript,
 } from '../htmlPrimitives';
@@ -1237,22 +1238,22 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       continue;
     }
 
-    const nameMatch = /^<([a-zA-Z][a-zA-Z0-9:-]*)/.exec(rawHtml.slice(i));
-    if (!nameMatch) {
+    const nameEnd = findHtmlTagNameEnd(rawHtml, i + 1);
+    if (nameEnd < 0) {
       out += '<';
       i += 1;
       continue;
     }
 
-    const tagName = nameMatch[1]!;
+    const tagName = rawHtml.slice(i + 1, nameEnd);
     const lowerTag = tagName.toLowerCase();
-    const closeIdx = findHtmlStartTagEnd(rawHtml, i + nameMatch[0].length);
+    const closeIdx = findHtmlStartTagEnd(rawHtml, nameEnd);
     if (closeIdx < 0) {
       out += rawHtml.slice(i);
       break;
     }
 
-    const attrSlice = rawHtml.slice(i + nameMatch[0].length, closeIdx);
+    const attrSlice = rawHtml.slice(nameEnd, closeIdx);
     const { attrs, selfClosing } = parseHtmlTagAttributes(attrSlice);
 
     if (bundle.stripUnsafeHeadTags) {

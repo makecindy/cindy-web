@@ -17,6 +17,8 @@ import {
   decodeHtmlEntities,
   findHtmlCommentEnd,
   findHtmlStartTagEnd,
+  findHtmlTagNameEnd,
+  isAsciiLetterCode,
 } from './htmlPrimitives';
 import {
   encodeBytesBase64,
@@ -1007,18 +1009,26 @@ function collectHtmlRootRefs(
       i = gt >= 0 ? gt + 1 : len;
       continue;
     }
-    const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
-    if (!openMatch) {
+    if (html.startsWith('</', lt)) {
+      const close =
+        lt + 2 < len && isAsciiLetterCode(html.charCodeAt(lt + 2))
+          ? findHtmlStartTagEnd(html, lt + 2)
+          : html.indexOf('>', lt + 2);
+      i = close >= 0 ? close + 1 : len;
+      continue;
+    }
+    const nameEnd = findHtmlTagNameEnd(html, lt + 1);
+    if (nameEnd < 0) {
       i = lt + 1;
       continue;
     }
-    const tagName = openMatch[1]!.toLowerCase();
+    const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
     if (tagName === 'svg' || tagName === 'math') {
       scanState.sawForeignRoot = true;
     }
-    const closeIdx = findHtmlStartTagEnd(html, lt + openMatch[0].length);
+    const closeIdx = findHtmlStartTagEnd(html, nameEnd);
     if (closeIdx < 0) break;
-    const { attrs } = parseTagAttrs(html.slice(lt + openMatch[0].length, closeIdx));
+    const { attrs } = parseTagAttrs(html.slice(nameEnd, closeIdx));
     const attrVal = (name: string) => attrs.find((a) => a.lowerName === name)?.value;
 
     const styleAttr = attrVal('style');
@@ -1717,24 +1727,34 @@ export async function bundleHtmlSiteForPreview(params: {
       i = nextPos;
       continue;
     }
-    const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
-    if (!openMatch) {
+    if (html.startsWith('</', lt)) {
+      const close =
+        lt + 2 < len && isAsciiLetterCode(html.charCodeAt(lt + 2))
+          ? findHtmlStartTagEnd(html, lt + 2)
+          : html.indexOf('>', lt + 2);
+      const nextPos = close >= 0 ? close + 1 : len;
+      out += html.slice(lt, nextPos);
+      i = nextPos;
+      continue;
+    }
+    const nameEnd = findHtmlTagNameEnd(html, lt + 1);
+    if (nameEnd < 0) {
       out += '<';
       i = lt + 1;
       continue;
     }
-    const rawTagName = openMatch[1]!;
+    const rawTagName = html.slice(lt + 1, nameEnd);
     const tagName = rawTagName.toLowerCase();
     if (tagName === 'svg' || tagName === 'math') {
       scanState.sawForeignRoot = true;
     }
-    const closeIdx = findHtmlStartTagEnd(html, lt + openMatch[0].length);
+    const closeIdx = findHtmlStartTagEnd(html, nameEnd);
     if (closeIdx < 0) {
       out += html.slice(lt);
       break;
     }
     const rawOpenTag = html.slice(lt, closeIdx + 1);
-    const { attrs, selfClosing } = parseTagAttrs(html.slice(lt + openMatch[0].length, closeIdx));
+    const { attrs, selfClosing } = parseTagAttrs(html.slice(nameEnd, closeIdx));
     let workingAttrs = attrs.map((a) => ({ ...a }));
     let committedTagDelta = 0;
     let committedSerializedTag: string | null = null;
