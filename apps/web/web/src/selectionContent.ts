@@ -250,28 +250,78 @@ function wrapMark(inner: string, marker: string): string {
   return `${match[1]}${marker}${match[2]}${marker}${match[3]}`;
 }
 
-function inlineCode(text: string): string {
+function escapeTableCodePipes(text: string): string {
+  let out = '';
+  let backslashes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === '\\') {
+      backslashes += 1;
+      out += ch;
+    } else if (ch === '|') {
+      // GFM table cells treat an even backslash run before `|` as a cell boundary and strip one
+      // backslash from an odd run. Adding one backslash round-trips even runs (`a|b`, `a\\|b`);
+      // odd runs need two backslashes so the pipe stays inside the cell instead of splitting it.
+      out += backslashes % 2 === 1 ? '\\\\|' : '\\|';
+      backslashes = 0;
+    } else {
+      backslashes = 0;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function escapeTableTextPipes(text: string): string {
+  let out = '';
+  let backslashes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === '\\') {
+      backslashes += 1;
+      out += ch;
+    } else if (ch === '|') {
+      if (backslashes > 0) out += '\\'.repeat(backslashes);
+      out += '\\|';
+      backslashes = 0;
+    } else {
+      backslashes = 0;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function inlineCode(text: string, inTableCell = false): string {
   if (!text) return '';
-  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const body = inTableCell ? escapeTableCodePipes(text) : text;
+  const longestRun = Math.max(0, ...(body.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longestRun + 1);
-  const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
-  return `${fence}${pad}${text}${pad}${fence}`;
+  const pad = body.startsWith('`') || body.endsWith('`') ? ' ' : '';
+  return `${fence}${pad}${body}${pad}${fence}`;
 }
 
 function isWebUrl(url: string): boolean {
   return /^(?:https?:|mailto:|tel:)/i.test(url);
 }
 
-function escapeMarkdownLinkText(text: string): string {
-  return text.replace(/[\\[\]]/g, '\\$&');
+function escapeMarkdownLinkText(text: string, inTableCell = false): string {
+  return inTableCell ? text.replace(/[\\[\]|]/g, '\\$&') : text.replace(/[\\[\]]/g, '\\$&');
 }
 
-function inlineMarkdown(node: Node, escapeLinkText = false): string {
-  if (isText(node)) return escapeLinkText ? escapeMarkdownLinkText(node.data) : node.data;
+function escapeMarkdownUrlForTable(url: string, inTableCell: boolean): string {
+  return inTableCell ? url.replace(/\|/g, '%7C') : url;
+}
+
+function inlineMarkdown(node: Node, escapeLinkText = false, inTableCell = false): string {
+  if (isText(node)) {
+    if (escapeLinkText) return escapeMarkdownLinkText(node.data, inTableCell);
+    return inTableCell ? escapeTableTextPipes(node.data) : node.data;
+  }
   if (!isElement(node)) return '';
   const children = (escape = escapeLinkText) =>
     Array.from(node.childNodes)
-      .map((child) => inlineMarkdown(child, escape))
+      .map((child) => inlineMarkdown(child, escape, inTableCell))
       .join('');
   switch (node.tagName) {
     case 'BR':
@@ -286,20 +336,23 @@ function inlineMarkdown(node: Node, escapeLinkText = false): string {
     case 'S':
       return wrapMark(children(), '~~');
     case 'CODE':
-      return inlineCode(node.textContent ?? '');
+      return inlineCode(node.textContent ?? '', inTableCell);
     case 'A': {
       const label = children(false);
       const href = node.getAttribute('href') ?? '';
       if (!label.trim() || !isWebUrl(href)) return label;
       const bare = label.trim();
       if (bare === href || `${bare}/` === href) return label;
-      return `[${children(true).trim()}](${href})`;
+      return `[${children(true).trim()}](${escapeMarkdownUrlForTable(href, inTableCell)})`;
     }
     case 'IMG': {
       const alt = node.getAttribute('alt') ?? '';
       const src = node.getAttribute('src') ?? '';
-      if (/^https?:/i.test(src)) return `![${escapeMarkdownLinkText(alt)}](${src})`;
-      return escapeLinkText ? escapeMarkdownLinkText(alt) : alt;
+      if (/^https?:/i.test(src)) {
+        return `![${escapeMarkdownLinkText(alt, inTableCell)}](${escapeMarkdownUrlForTable(src, inTableCell)})`;
+      }
+      if (escapeLinkText) return escapeMarkdownLinkText(alt, inTableCell);
+      return inTableCell ? escapeTableTextPipes(alt) : alt;
     }
     case 'INPUT':
       if (node.getAttribute('type') !== 'checkbox') return '';
@@ -348,33 +401,13 @@ function listItemLines(item: Element, marker: string): string[] {
   return lines.map((line, index) => (index === 0 ? `${marker}${line}` : line ? `${indent}${line}` : ''));
 }
 
-function escapeTablePipes(text: string): string {
-  let out = '';
-  let backslashes = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i]!;
-    if (ch === '\\') {
-      backslashes += 1;
-      out += ch;
-    } else if (ch === '|') {
-      if (backslashes > 0) out += '\\'.repeat(backslashes);
-      out += '\\|';
-      backslashes = 0;
-    } else {
-      backslashes = 0;
-      out += ch;
-    }
-  }
-  return out;
-}
-
 function tableMarkdown(table: Element): string {
   const rows = Array.from(table.querySelectorAll('tr')).filter((row) => row.closest('table') === table);
   if (rows.length === 0) return '';
   const cellsOf = (row: Element) =>
     Array.from(row.children).filter((cell) => cell.tagName === 'TD' || cell.tagName === 'TH');
   const cellText = (cell: Element) =>
-    escapeTablePipes(inlineMarkdown(cell).trim().replace(/\s*\n\s*/g, ' '));
+    inlineMarkdown(cell, false, true).trim().replace(/\s*\n\s*/g, ' ');
   const width = Math.max(...rows.map((row) => cellsOf(row).length));
   if (width === 0) return '';
   const line = (cells: string[]) =>
