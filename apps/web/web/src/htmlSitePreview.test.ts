@@ -836,10 +836,15 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(bundledSelfClosing.bundledCount).toBe(1);
     expect(bundledSelfClosing.html).toContain('</svg><img src="data:image/svg+xml;base64,');
 
-    // Repeated self-closing SVG `<script/>` elements ahead of CDATA stay linear O(n).
+    // Repeated self-closing SVG `<script/>` and implicitly closed SVG `<script>` elements stay linear O(n).
     const manySelfClosingSvgScripts = `<svg>${'<script/>'.repeat(8_000)}<text><![CDATA[ok]]></text></svg>`;
     const tSelfClosing = performance.now();
     expect(hasHtmlLocalAssetRefs(manySelfClosingSvgScripts, '/workspace/site')).toBe(false);
     expect(performance.now() - tSelfClosing).toBeLessThan(150);
+
+    const manyImplicitSvgScripts = '<svg><script><![CDATA[let x=1;]]></svg>'.repeat(8_000);
+    const tImplicitSvg = performance.now();
+    expect(hasHtmlLocalAssetRefs(manyImplicitSvgScripts, '/workspace/site')).toBe(false);
+    expect(performance.now() - tImplicitSvg).toBeLessThan(250);
   });
 });
