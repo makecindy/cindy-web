@@ -6,7 +6,11 @@ import {
   isFilePreviewGoneRefusal,
   isFilePreviewOversizeRefusal,
 } from './filePreview';
-import { collectProtectedHtmlSpans, findCloseTagOutsideCdata } from './htmlHeadInsert';
+import {
+  collectProtectedHtmlSpans,
+  findCloseTagOutsideCdata,
+  type ProtectedHtmlSpans,
+} from './htmlHeadInsert';
 import {
   decodeHtmlEntities,
   findHtmlStartTagEnd,
@@ -613,7 +617,23 @@ function isExecutableJsScriptType(typeAttr: string | null | undefined): boolean 
   );
 }
 
-function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAsset[] {
+function createLazySiteProtectedSpans(html: string): () => ProtectedHtmlSpans | null {
+  let computed = false;
+  let cached: ProtectedHtmlSpans | null = null;
+  return () => {
+    if (!computed) {
+      computed = true;
+      cached = collectProtectedHtmlSpans(html, { includeRcdata: false });
+    }
+    return cached;
+  };
+}
+
+function collectHtmlRootRefs(
+  html: string,
+  stopOnFirst = false,
+  getProtectedSpans: () => ProtectedHtmlSpans | null = createLazySiteProtectedSpans(html),
+): ResolvedSiteAsset[] {
   const refs: ResolvedSiteAsset[] = [];
   const seen = new Set<string>();
   const appendResolved = (resolved: ResolvedSiteAsset) => {
@@ -635,7 +655,6 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
     appendResolved(resolved);
   };
 
-  const protectedSpans = collectProtectedHtmlSpans(html);
   let i = 0;
   const len = html.length;
   while (i < len && (!stopOnFirst || refs.length === 0)) {
@@ -646,10 +665,12 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
       i = end >= 0 ? end + 3 : len;
       continue;
     }
-    const foreignCdataEnd = protectedSpans?.cdataEnds.get(lt);
-    if (foreignCdataEnd !== undefined) {
-      i = foreignCdataEnd;
-      continue;
+    if (html.startsWith('<![CDATA[', lt)) {
+      const foreignCdataEnd = getProtectedSpans()?.cdataEnds.get(lt);
+      if (foreignCdataEnd !== undefined) {
+        i = foreignCdataEnd;
+        continue;
+      }
     }
     const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
     if (!openMatch) {
@@ -673,7 +694,7 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
         html,
         closeIdx + 1,
         /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
-        protectedSpans?.cdataRanges,
+        getProtectedSpans()?.cdataRanges,
       );
       const bodyEnd = closeTag.bodyEnd;
       const body = html.slice(closeIdx + 1, bodyEnd);
@@ -688,13 +709,14 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
       const src = attrVal('src');
       const isExecutableJs = isExecutableJsScriptType(attrVal('type'));
       if (src) push(src, 'text/javascript');
+      const spans = getProtectedSpans();
       const closeTag =
-        protectedSpans?.scriptCloseRanges.get(closeIdx + 1) ??
+        spans?.scriptCloseRanges.get(closeIdx + 1) ??
         findCloseTagOutsideCdata(
           html,
           closeIdx + 1,
           /<\/script(?=[ \t\n\f\r/>])[^>]*>/gi,
-          protectedSpans?.cdataRanges,
+          spans?.cdataRanges,
         );
       const bodyEnd = closeTag.bodyEnd;
       if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
@@ -814,7 +836,8 @@ export async function bundleHtmlSiteForPreview(params: {
     };
   }
 
-  const rootRefs = collectHtmlRootRefs(html);
+  const getProtectedSpans = createLazySiteProtectedSpans(html);
+  const rootRefs = collectHtmlRootRefs(html, false, getProtectedSpans);
   if (!baseDir || !normalizeAbsolutePath(baseDir) || rootRefs.length === 0) {
     return { html, bundledCount: 0, failedCount: 0, transientFailedCount: 0, skippedCount: 0 };
   }
@@ -1317,7 +1340,6 @@ export async function bundleHtmlSiteForPreview(params: {
     return { value: parts.join(', '), deps };
   };
 
-  const protectedSpans = collectProtectedHtmlSpans(html);
   let out = '';
   let i = 0;
   const len = html.length;
@@ -1336,11 +1358,13 @@ export async function bundleHtmlSiteForPreview(params: {
       i = nextPos;
       continue;
     }
-    const foreignCdataEnd = protectedSpans?.cdataEnds.get(lt);
-    if (foreignCdataEnd !== undefined) {
-      out += html.slice(lt, foreignCdataEnd);
-      i = foreignCdataEnd;
-      continue;
+    if (html.startsWith('<![CDATA[', lt)) {
+      const foreignCdataEnd = getProtectedSpans()?.cdataEnds.get(lt);
+      if (foreignCdataEnd !== undefined) {
+        out += html.slice(lt, foreignCdataEnd);
+        i = foreignCdataEnd;
+        continue;
+      }
     }
     const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
     if (!openMatch) {
@@ -1431,7 +1455,7 @@ export async function bundleHtmlSiteForPreview(params: {
         html,
         closeIdx + 1,
         /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
-        protectedSpans?.cdataRanges,
+        getProtectedSpans()?.cdataRanges,
       );
       const closeTag = closeInfo.found
         ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }
@@ -1463,17 +1487,16 @@ export async function bundleHtmlSiteForPreview(params: {
       const isExecutableJs = isExecutableJsScriptType(
         workingAttrs.find((a) => a.lowerName === 'type')?.value ?? null,
       );
-      const parsedClose = protectedSpans?.scriptCloseRanges.get(closeIdx + 1);
+      const spans = getProtectedSpans();
+      const parsedClose = spans?.scriptCloseRanges.get(closeIdx + 1);
       const closeTag = parsedClose
-        ? parsedClose.afterTag > parsedClose.bodyEnd
-          ? { start: parsedClose.bodyEnd, end: parsedClose.afterTag }
-          : null
+        ? { start: parsedClose.bodyEnd, end: parsedClose.afterTag }
         : (() => {
             const closeInfo = findCloseTagOutsideCdata(
               html,
               closeIdx + 1,
               /<\/script(?=[ \t\n\f\r/>])[^>]*>/gi,
-              protectedSpans?.cdataRanges,
+              spans?.cdataRanges,
             );
             return closeInfo.found
               ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }

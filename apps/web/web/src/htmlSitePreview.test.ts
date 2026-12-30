@@ -777,5 +777,28 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       expect(bundled.bundledCount).toBe(0);
       expect(bundled.html).toBe(sample);
     }
+
+    // Implicitly closed foreign SVG `<script>` (broken out by `<br>`) must not consume trailing assets.
+    const implicitCloseHtml =
+      '<svg><script><![CDATA[let x=1;]]><br></script></svg><img src="./logo.svg">';
+    expect(hasHtmlLocalAssetRefs(implicitCloseHtml, '/workspace/site')).toBe(true);
+    const bundledImplicit = await bundleHtmlSiteForPreview({
+      html: implicitCloseHtml,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledImplicit.bundledCount).toBe(1);
+    expect(bundledImplicit.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
+    // `hasHtmlLocalAssetRefs` short-circuits on the first asset without parsing trailing RCDATA/tables.
+    const hugeTableTrailingTextarea =
+      '<link rel="stylesheet" href="./a.css"><table>' +
+      '<tr><td>1</td><td>val</td></tr>'.repeat(60_000) +
+      '</table><textarea>1 < 2</textarea>';
+    const t0 = performance.now();
+    expect(hasHtmlLocalAssetRefs(hugeTableTrailingTextarea, '/workspace/site')).toBe(true);
+    expect(performance.now() - t0).toBeLessThan(50);
   });
 });

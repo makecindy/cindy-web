@@ -567,7 +567,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
   }
 
-  private recordElement(node: DefaultTreeAdapterTypes.ParentNode): void {
+  private recordElement(node: DefaultTreeAdapterTypes.ParentNode, atEof: boolean): void {
     if (!('tagName' in node)) return;
     if (
       (this.trackScripts || this.trackCdata) &&
@@ -575,12 +575,20 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       node.sourceCodeLocation?.startTag
     ) {
       const bodyStart = node.sourceCodeLocation.startTag.endOffset;
-      const bodyEnd = node.sourceCodeLocation.endTag
-        ? node.sourceCodeLocation.endTag.startOffset
-        : this.rawHtml.length;
-      const afterTag = node.sourceCodeLocation.endTag
-        ? node.sourceCodeLocation.endTag.endOffset
-        : this.rawHtml.length;
+      let bodyEnd: number;
+      let afterTag: number;
+      if (node.sourceCodeLocation.endTag) {
+        bodyEnd = node.sourceCodeLocation.endTag.startOffset;
+        afterTag = node.sourceCodeLocation.endTag.endOffset;
+      } else if (!atEof && node.namespaceURI !== HTML_NAMESPACE) {
+        // Foreign `<script>` implicitly closed before EOF (e.g. by `<br>` breaking out of `<svg>`).
+        const closeAt = Math.max(bodyStart, node.sourceCodeLocation.endOffset);
+        bodyEnd = closeAt;
+        afterTag = closeAt;
+      } else {
+        bodyEnd = this.rawHtml.length;
+        afterTag = this.rawHtml.length;
+      }
       this.scriptCloseRanges.set(bodyStart, { bodyEnd, afterTag });
     }
     if (
@@ -620,7 +628,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       this.openProtected -= 1;
     }
     if (this.finalized || !('tagName' in node)) return;
-    this.recordElement(node);
+    this.recordElement(node, false);
     if (
       KEEP_PRUNED_TAGS.has(node.tagName) ||
       Boolean(this.activeFormattingElements.getElementEntry(node))
@@ -686,7 +694,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   override onEof(token: Parameters<Parser<DefaultTreeAdapterMap>['onEof']>[0]): void {
     for (let i = this.openElements.stackTop; i >= 0; i -= 1) {
       const el = this.openElements.items[i];
-      if (el) this.recordElement(el);
+      if (el) this.recordElement(el, true);
     }
     this.finalized = true;
     super.onEof(token);
@@ -707,11 +715,15 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
  * as soon as the last candidate's context closes so trailing tables/bodies are
  * never parsed or retained.
  */
-export function collectProtectedHtmlSpans(html: string): ProtectedHtmlSpans | null {
+export function collectProtectedHtmlSpans(
+  html: string,
+  options?: { includeRcdata?: boolean },
+): ProtectedHtmlSpans | null {
   const lastCdataStart =
     html.includes('<![CDATA[') && FOREIGN_ROOT_RE.test(html) ? html.lastIndexOf('<![CDATA[') : -1;
   const mayHaveForeignCdata = lastCdataStart >= 0;
-  const lastRcdataStart = findLastRcdataCandidateStart(html);
+  const includeRcdata = options?.includeRcdata ?? true;
+  const lastRcdataStart = includeRcdata ? findLastRcdataCandidateStart(html) : -1;
   const mayHaveRcdata = lastRcdataStart >= 0;
   const lastScriptStart = findLastDoubleEscapedScriptStart(html);
   const mayHaveDoubleEscapedScript = lastScriptStart >= 0;
