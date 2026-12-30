@@ -1112,6 +1112,43 @@ const DEFAULT_SDK_FLAGS: PackageSdkFlags = {
   hasComposer: false,
 };
 
+function findCloseTagOutsideCdata(
+  rawHtml: string,
+  bodyStart: number,
+  closeTagRe: RegExp,
+  cdataRanges: ReadonlyArray<readonly [number, number]> | undefined,
+): { bodyEnd: number; afterTag: number } {
+  closeTagRe.lastIndex = bodyStart;
+  let match: RegExpExecArray | null;
+  while ((match = closeTagRe.exec(rawHtml)) !== null) {
+    const idx = match.index;
+    let enclosingEnd = -1;
+    if (cdataRanges && cdataRanges.length > 0) {
+      let lo = 0;
+      let hi = cdataRanges.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        const range = cdataRanges[mid]!;
+        if (range[0] <= idx) {
+          if (idx < range[1]) {
+            enclosingEnd = range[1];
+            break;
+          }
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+    }
+    if (enclosingEnd >= 0) {
+      closeTagRe.lastIndex = enclosingEnd;
+      continue;
+    }
+    return { bodyEnd: idx, afterTag: idx + match[0].length };
+  }
+  return { bodyEnd: rawHtml.length, afterTag: rawHtml.length };
+}
+
 export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): RewrittenPackageEntry {
   const sdkFlags = bundle.sdkFlags ?? DEFAULT_SDK_FLAGS;
   const availableFiles = new Set(bundle.files.keys());
@@ -1262,13 +1299,13 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     }
 
     if (lowerTag === 'script') {
-      const closeTagRe = /<\/script(?:[\t\n\f\r /][^>]*)?>/i;
-      closeTagRe.lastIndex = 0;
       const bodyStart = closeIdx + 1;
-      const tail = rawHtml.slice(bodyStart);
-      const closeMatch = closeTagRe.exec(tail);
-      const bodyEnd = closeMatch ? bodyStart + closeMatch.index : len;
-      const afterScript = closeMatch ? bodyEnd + closeMatch[0].length : len;
+      const { bodyEnd, afterTag: afterScript } = findCloseTagOutsideCdata(
+        rawHtml,
+        bodyStart,
+        /<\/script(?:[\t\n\f\r /][^>]*)?>/gi,
+        protectedSpans?.cdataRanges,
+      );
       const body = rawHtml.slice(bodyStart, bodyEnd);
 
       const typeAttr = attrs.find((a) => a.lowerName === 'type');
@@ -1412,12 +1449,13 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     }
 
     if (lowerTag === 'style') {
-      const closeTagRe = /<\/style(?:[\t\n\f\r /][^>]*)?>/i;
       const bodyStart = closeIdx + 1;
-      const tail = rawHtml.slice(bodyStart);
-      const closeMatch = closeTagRe.exec(tail);
-      const bodyEnd = closeMatch ? bodyStart + closeMatch.index : len;
-      const afterStyle = closeMatch ? bodyEnd + closeMatch[0].length : len;
+      const { bodyEnd, afterTag: afterStyle } = findCloseTagOutsideCdata(
+        rawHtml,
+        bodyStart,
+        /<\/style(?:[\t\n\f\r /][^>]*)?>/gi,
+        protectedSpans?.cdataRanges,
+      );
       const body = rawHtml.slice(bodyStart, bodyEnd);
       const rewrittenCss = sanitizeInlineStyleText(rewriteCssText(body, entryPath, ctx, new Set()));
       out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;

@@ -826,5 +826,17 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       { theme: 'light' },
     );
     expect(resSecondTextarea.html).toContain('</textarea><img src="data:image/svg+xml;base64,');
+
+    const svgScriptWithCloseInCdata =
+      `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg><img src="./logo.svg">`;
+    const resSvgScriptCdata = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: svgScriptWithCloseInCdata, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resSvgScriptCdata.html).toContain(
+      `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg>`,
+    );
+    expect(resSvgScriptCdata.html).toContain('</svg><img src="data:image/svg+xml;base64,');
   });
 });

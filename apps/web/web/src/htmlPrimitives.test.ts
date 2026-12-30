@@ -461,8 +461,8 @@ describe('htmlPrimitives', () => {
     expect(performance.now() - tNestedTextarea).toBeLessThan(200);
     expect(nestedTextareaSpans?.rcdataBodyEnds.size).toBe(1);
 
-    // Truncating at a CDATA close inside a later plain textarea must not treat
-    // that artificial EOF as an unclosed textarea spanning the rest of the doc.
+    // Second plain textarea containing `]]>` after an earlier `<textarea><![CDATA[</textarea>`
+    // stops right after the first textarea closes so the trailing `<img>` is never suppressed.
     const truncatedTextarea =
       '<svg></svg><textarea><![CDATA[</textarea><textarea>]]></textarea><img src=x.png>';
     const truncSpans = collectProtectedHtmlSpans(truncatedTextarea);
@@ -478,5 +478,25 @@ describe('htmlPrimitives', () => {
         tableBeforeTextarea.slice(s, e),
       ),
     ).toEqual(['<img src=a.png>']);
+
+    // Unmatched RCDATA lookalike in a script string or self-closing SVG `<textArea/>` ahead of a
+    // large table stops as soon as the lookalike's context closes without parsing the table.
+    const fakeTextareaBeforeTable = `<script>let s="<textarea>";</script><table>${'<tr><td>1</td></tr>'.repeat(50_000)}</table>`;
+    const tFakeTa = performance.now();
+    expect(collectProtectedHtmlSpans(fakeTextareaBeforeTable)).toBeNull();
+    expect(performance.now() - tFakeTa).toBeLessThan(50);
+
+    const svgTextAreaBeforeTable = `<svg><textArea/></svg><table>${'<tr><td>1</td></tr>'.repeat(50_000)}</table>`;
+    const tSvgTa = performance.now();
+    expect(collectProtectedHtmlSpans(svgTextAreaBeforeTable)).toBeNull();
+    expect(performance.now() - tSvgTa).toBeLessThan(50);
+
+    // Self-closing foreign elements inside `<svg>` do not retain unbounded childNodes or split CDATA.
+    const splitCdata = '<svg><text><![CDATA[a]]><g/><![CDATA[b]]></text></svg>';
+    const splitSpans = collectProtectedHtmlSpans(splitCdata);
+    expect(splitSpans?.cdataRanges.map(([s, e]) => splitCdata.slice(s, e))).toEqual([
+      '<![CDATA[a]]>',
+      '<![CDATA[b]]>',
+    ]);
   });
 });

@@ -347,25 +347,31 @@ const RCDATA_TAG_RE = /<(title|textarea)(?=[\t\n\f\r />])/gi;
 export interface ProtectedHtmlSpans {
   /** Maps `<![CDATA[` start offset -> exclusive end offset for real SVG/MathML CDATA sections. */
   cdataEnds: ReadonlyMap<number, number>;
+  /** Sorted `[start, end)` ranges of real SVG/MathML CDATA sections for fast range lookups. */
+  cdataRanges: ReadonlyArray<readonly [number, number]>;
   /** Maps body start offset (immediately after `<textarea ...>` / `<title ...>`) -> exclusive body end offset. */
   rcdataBodyEnds: ReadonlyMap<number, number>;
 }
 
-function findRcdataStopOffset(html: string): number {
-  let stopAt = -1;
-  let cachedTitleClose: { idx: number; end: number } | null = null;
-  let cachedTextareaClose: { idx: number; end: number } | null = null;
-  const titleCloseRe = /<\/title(?=[\t\n\f\r />])/gi;
-  const textareaCloseRe = /<\/textarea(?=[\t\n\f\r />])/gi;
+function findLastRcdataCandidateStart(html: string): number {
+  let lastCandidate = -1;
   RCDATA_TAG_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = RCDATA_TAG_RE.exec(html)) !== null) {
     const tagName = match[1]!.toLowerCase();
     const afterName = match.index + 1 + tagName.length;
     const openEnd = findHtmlStartTagEnd(html, afterName);
-    if (openEnd < 0) return html.length;
+    if (openEnd < 0) {
+      lastCandidate = Math.max(lastCandidate, match.index);
+      RCDATA_TAG_RE.lastIndex = afterName;
+      continue;
+    }
     const skippedLt = html.indexOf('<', afterName);
-    if (skippedLt >= 0 && skippedLt < openEnd) return html.length;
+    if (skippedLt >= 0 && skippedLt < openEnd) {
+      lastCandidate = Math.max(lastCandidate, match.index);
+      RCDATA_TAG_RE.lastIndex = afterName;
+      continue;
+    }
     const nextLt = html.indexOf('<', openEnd + 1);
     if (nextLt < 0) break;
     const closePrefix = `</${tagName}`;
@@ -381,48 +387,70 @@ function findRcdataStopOffset(html: string): number {
       RCDATA_TAG_RE.lastIndex = afterCloseName;
       continue;
     }
-    let cached: { idx: number; end: number } | null =
-      tagName === 'title' ? cachedTitleClose : cachedTextareaClose;
-    if (!cached || cached.idx < openEnd + 1) {
-      const closeRe = tagName === 'title' ? titleCloseRe : textareaCloseRe;
-      closeRe.lastIndex = openEnd + 1;
-      const closeMatch = closeRe.exec(html);
-      if (!closeMatch) return html.length;
-      const end = findHtmlStartTagEnd(html, closeMatch.index + closePrefix.length);
-      if (end < 0) return html.length;
-      cached = { idx: closeMatch.index, end };
-      if (tagName === 'title') cachedTitleClose = cached;
-      else cachedTextareaClose = cached;
-    }
-    stopAt = Math.max(stopAt, cached.end + 1);
+    lastCandidate = Math.max(lastCandidate, match.index);
     RCDATA_TAG_RE.lastIndex = openEnd + 1;
   }
-  return stopAt;
+  return lastCandidate;
 }
 
 class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   readonly cdataEnds = new Map<number, number>();
   readonly rcdataBodyEnds = new Map<number, number>();
   private readonly rawHtml: string;
-  private readonly fullLength: number;
-  private readonly isTruncated: boolean;
+  private readonly lastCandidateStart: number;
   private readonly trackCdata: boolean;
   private readonly trackRcdata: boolean;
+  private readonly takeLastAppended: () => DefaultTreeAdapterTypes.Element | null;
+  private openProtected = 0;
   private finalized = false;
 
-  constructor(
-    rawHtml: string,
-    fullLength: number,
-    isTruncated: boolean,
-    trackCdata: boolean,
-    trackRcdata: boolean,
-  ) {
-    super({ sourceCodeLocationInfo: true, scriptingEnabled: true });
+  constructor(rawHtml: string, lastCandidateStart: number, trackCdata: boolean, trackRcdata: boolean) {
+    let lastAppended: DefaultTreeAdapterTypes.Element | null = null;
+    const treeAdapter: typeof defaultTreeAdapter = {
+      ...defaultTreeAdapter,
+      appendChild(parentNode, newNode) {
+        defaultTreeAdapter.appendChild(parentNode, newNode);
+        if ('tagName' in newNode) {
+          lastAppended = newNode as DefaultTreeAdapterTypes.Element;
+        }
+      },
+    };
+    super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
     this.rawHtml = rawHtml;
-    this.fullLength = fullLength;
-    this.isTruncated = isTruncated;
+    this.lastCandidateStart = lastCandidateStart;
     this.trackCdata = trackCdata;
     this.trackRcdata = trackRcdata;
+    this.takeLastAppended = () => {
+      const node = lastAppended;
+      lastAppended = null;
+      return node;
+    };
+  }
+
+  private isProtectedElement(node: DefaultTreeAdapterTypes.ParentNode): boolean {
+    if (!('tagName' in node)) return false;
+    if (this.trackCdata && node.namespaceURI !== HTML_NAMESPACE) return true;
+    return (
+      this.trackRcdata &&
+      node.namespaceURI === HTML_NAMESPACE &&
+      (node.tagName === 'textarea' || node.tagName === 'title')
+    );
+  }
+
+  private recordForeignTexts(node: DefaultTreeAdapterTypes.ParentNode): void {
+    if (!this.trackCdata || !('tagName' in node) || node.namespaceURI === HTML_NAMESPACE) return;
+    for (const child of node.childNodes) {
+      if (child.nodeName !== '#text' || !child.sourceCodeLocation) continue;
+      const { startOffset, endOffset } = child.sourceCodeLocation;
+      const slice = this.rawHtml.slice(startOffset, endOffset);
+      let local = slice.indexOf('<![CDATA[');
+      while (local >= 0) {
+        const close = slice.indexOf(']]>', local + 9);
+        const end = close >= 0 ? close + 3 : slice.length;
+        this.cdataEnds.set(startOffset + local, startOffset + end);
+        local = slice.indexOf('<![CDATA[', end);
+      }
+    }
   }
 
   private recordElement(node: DefaultTreeAdapterTypes.ParentNode): void {
@@ -433,38 +461,36 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       (node.tagName === 'textarea' || node.tagName === 'title') &&
       node.sourceCodeLocation?.startTag
     ) {
-      if (!node.sourceCodeLocation.endTag && this.isTruncated) {
-        // Cut mid-element by the CDATA truncation boundary; findRcdataStopOffset
-        // already verified this element has no inner `<` requiring protection.
-        return;
-      }
       const bodyStart = node.sourceCodeLocation.startTag.endOffset;
       const bodyEnd = node.sourceCodeLocation.endTag
         ? node.sourceCodeLocation.endTag.startOffset
-        : this.fullLength;
+        : this.rawHtml.length;
       if (bodyEnd > bodyStart) {
         this.rcdataBodyEnds.set(bodyStart, bodyEnd);
       }
       return;
     }
-    if (this.trackCdata && node.namespaceURI !== HTML_NAMESPACE && node.childNodes.length > 0) {
-      for (const child of node.childNodes) {
-        if (child.nodeName !== '#text' || !child.sourceCodeLocation) continue;
-        const { startOffset, endOffset } = child.sourceCodeLocation;
-        const slice = this.rawHtml.slice(startOffset, endOffset);
-        let local = slice.indexOf('<![CDATA[');
-        while (local >= 0) {
-          const close = slice.indexOf(']]>', local + 9);
-          const end = close >= 0 ? close + 3 : slice.length;
-          this.cdataEnds.set(startOffset + local, startOffset + end);
-          local = slice.indexOf('<![CDATA[', end);
-        }
-      }
+    this.recordForeignTexts(node);
+  }
+
+  private maybePause(offset: number): void {
+    if (offset > this.lastCandidateStart && this.openProtected === 0) {
+      this.tokenizer.pause();
+    }
+  }
+
+  override onItemPush(node: DefaultTreeAdapterTypes.ParentNode, tid: number, isTop: boolean): void {
+    super.onItemPush(node, tid, isTop);
+    if (this.isProtectedElement(node)) {
+      this.openProtected += 1;
     }
   }
 
   override onItemPop(node: DefaultTreeAdapterTypes.ParentNode, isTop: boolean): void {
     super.onItemPop(node, isTop);
+    if (this.isProtectedElement(node)) {
+      this.openProtected -= 1;
+    }
     if (this.finalized || !('tagName' in node)) return;
     this.recordElement(node);
     if (
@@ -483,6 +509,49 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       parent.childNodes[parent.childNodes.length - 1] === node
     ) {
       parent.childNodes.pop();
+    }
+  }
+
+  override onStartTag(token: Parameters<Parser<DefaultTreeAdapterMap>['onStartTag']>[0]): void {
+    this.takeLastAppended();
+    super.onStartTag(token);
+    // Release self-closing foreign elements (e.g. `<path/>`) and HTML void
+    // elements (`<img>`, `<br>`) that are appended without being pushed onto
+    // `openElements`, recording any preceding foreign `#text` first so
+    // subsequent text nodes never merge across the dropped element.
+    const appended = this.takeLastAppended();
+    if (
+      appended &&
+      this.openElements.current !== appended &&
+      !KEEP_PRUNED_TAGS.has(appended.tagName) &&
+      !this.activeFormattingElements.getElementEntry(appended)
+    ) {
+      const parent = appended.parentNode;
+      if (parent && 'tagName' in parent) {
+        if (parent.namespaceURI !== HTML_NAMESPACE) {
+          this.recordForeignTexts(parent);
+          parent.childNodes.length = 0;
+        } else if (parent.childNodes[parent.childNodes.length - 1] === appended) {
+          parent.childNodes.pop();
+        }
+      }
+    }
+    if (token.location) {
+      this.maybePause(token.location.startOffset);
+    }
+  }
+
+  override onEndTag(token: Parameters<Parser<DefaultTreeAdapterMap>['onEndTag']>[0]): void {
+    super.onEndTag(token);
+    if (token.location) {
+      this.maybePause(token.location.startOffset);
+    }
+  }
+
+  override onComment(token: Parameters<Parser<DefaultTreeAdapterMap>['onComment']>[0]): void {
+    super.onComment(token);
+    if (token.location) {
+      this.maybePause(token.location.endOffset);
     }
   }
 
@@ -505,36 +574,36 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
  *    rewritten).
  *
  * Returns `null` via a fast pre-filter when `html` has no foreign CDATA and no
- * `<textarea>`/`<title>` containing `<`. When candidates exist, slices input at
- * the last candidate's end and prunes completed HTML subtrees during streaming
- * parsing so large unrelated tables/bodies do not consume CPU or heap.
+ * `<textarea>`/`<title>` containing `<`. When candidates exist, `ProtectedSpanParser`
+ * prunes completed/self-closing/void subtrees during streaming parsing and pauses
+ * as soon as the last candidate's context closes so trailing tables/bodies are
+ * never parsed or retained.
  */
 export function collectProtectedHtmlSpans(html: string): ProtectedHtmlSpans | null {
-  const mayHaveForeignCdata = html.includes('<![CDATA[') && FOREIGN_ROOT_RE.test(html);
-  const rcdataStopAt = findRcdataStopOffset(html);
-  const mayHaveRcdata = rcdataStopAt >= 0;
+  const lastCdataStart =
+    html.includes('<![CDATA[') && FOREIGN_ROOT_RE.test(html) ? html.lastIndexOf('<![CDATA[') : -1;
+  const mayHaveForeignCdata = lastCdataStart >= 0;
+  const lastRcdataStart = findLastRcdataCandidateStart(html);
+  const mayHaveRcdata = lastRcdataStart >= 0;
   if (!mayHaveForeignCdata && !mayHaveRcdata) return null;
 
-  let stopAfterOffset = rcdataStopAt;
-  if (mayHaveForeignCdata) {
-    const lastCdata = html.lastIndexOf('<![CDATA[');
-    const lastCdataClose = html.indexOf(']]>', lastCdata + 9);
-    const cdataStopAt = lastCdataClose >= 0 ? lastCdataClose + 3 : html.length;
-    stopAfterOffset = Math.max(stopAfterOffset, cdataStopAt);
-  }
-
-  const isTruncated = stopAfterOffset < html.length;
-  const parseSlice = isTruncated ? html.slice(0, stopAfterOffset) : html;
+  const lastCandidateStart = Math.max(lastCdataStart, lastRcdataStart);
   const parser = new ProtectedSpanParser(
-    parseSlice,
-    html.length,
-    isTruncated,
+    html,
+    lastCandidateStart,
     mayHaveForeignCdata,
     mayHaveRcdata,
   );
-  parser.tokenizer.write(parseSlice, true);
+  parser.tokenizer.write(html, true);
 
-  return parser.cdataEnds.size > 0 || parser.rcdataBodyEnds.size > 0
-    ? { cdataEnds: parser.cdataEnds, rcdataBodyEnds: parser.rcdataBodyEnds }
-    : null;
+  if (parser.cdataEnds.size === 0 && parser.rcdataBodyEnds.size === 0) return null;
+  const cdataRanges =
+    parser.cdataEnds.size > 0
+      ? [...parser.cdataEnds.entries()].sort((a, b) => a[0] - b[0])
+      : [];
+  return {
+    cdataEnds: parser.cdataEnds,
+    cdataRanges,
+    rcdataBodyEnds: parser.rcdataBodyEnds,
+  };
 }
