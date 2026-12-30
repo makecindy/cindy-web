@@ -10,9 +10,11 @@ import {
   createIncrementalProtectedSpanResolver,
   forEachForeignChildGap,
   getForeignActiveTextSegments,
+  getForeignContextRoot,
   hasForeignChildGaps,
   HTML_OPAQUE_TEXT_TAGS,
   isForeignIntegrationPointTag,
+  isMathMlForeignChildInIntegrationPoint,
   joinForeignActiveTextSegments,
   planForeignSegmentPieces,
   type ForeignSegmentPiece,
@@ -669,8 +671,7 @@ function createSiteScanState(html: string): SiteScanState {
 }
 
 function getTopForeignRoot(scanState: SiteScanState): 'svg' | 'math' | null {
-  const top = scanState.contextStack[scanState.contextStack.length - 1];
-  return top === 'svg' || top === 'math' ? top : null;
+  return getForeignContextRoot(scanState.contextStack[scanState.contextStack.length - 1]);
 }
 
 function isTopForeignContext(scanState: SiteScanState): boolean {
@@ -1026,8 +1027,14 @@ function collectHtmlRootRefs(
       const { closeIdx, selfClosing: isSelfClosingTag } = scanHtmlStartTagEnd(html, nameEnd);
       if (closeIdx < 0 || closeIdx >= rangeEnd) break;
       const attrSlice = html.slice(nameEnd, closeIdx);
+      const topContext = scanState.contextStack[scanState.contextStack.length - 1];
       const foreignRoot = getTopForeignRoot(scanState);
-      if ((tagName === 'svg' || tagName === 'math') && !isSelfClosingTag) {
+      if (
+        (tagName === 'svg' ||
+          tagName === 'math' ||
+          isMathMlForeignChildInIntegrationPoint(topContext, tagName)) &&
+        !isSelfClosingTag
+      ) {
         scanState.contextStack.push(tagName);
       } else if (
         foreignRoot !== null &&
@@ -1869,8 +1876,14 @@ export async function bundleHtmlSiteForPreview(params: {
         break;
       }
       const attrSlice = html.slice(nameEnd, closeIdx);
+      const topContext = scanState.contextStack[scanState.contextStack.length - 1];
       const foreignRoot = getTopForeignRoot(scanState);
-      if ((tagName === 'svg' || tagName === 'math') && !isSelfClosingTag) {
+      if (
+        (tagName === 'svg' ||
+          tagName === 'math' ||
+          isMathMlForeignChildInIntegrationPoint(topContext, tagName)) &&
+        !isSelfClosingTag
+      ) {
         scanState.contextStack.push(tagName);
       } else if (
         foreignRoot !== null &&

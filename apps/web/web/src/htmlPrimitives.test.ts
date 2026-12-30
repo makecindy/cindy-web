@@ -732,5 +732,26 @@ describe('htmlPrimitives', () => {
     expect(
       integrationSpans?.scriptCloseRanges.get(integrationScriptWithFakeClose.indexOf('<image')),
     ).toMatchObject({ foreign: true });
+
+    // Malformed MathML `<annotation-xml>` attributes with leading `=` and quoted `>` must
+    // terminate cleanly and still read a following `encoding` attribute accurately.
+    const malformedMathMl =
+      '<math><annotation-xml =="x>y" encoding="text/html"><img src="a.png"></annotation-xml><style/><mi/></math>';
+    expect(collectProtectedHtmlSpans(malformedMathMl)).not.toBeNull();
+    const malformedMathMlNoEncoding =
+      '<math><annotation-xml =="x>y"><style/><mi/></annotation-xml></math>';
+    expect(
+      collectProtectedHtmlSpans(malformedMathMlNoEncoding)?.scriptCloseRanges.get(
+        malformedMathMlNoEncoding.indexOf('<mi/>'),
+      ),
+    ).toMatchObject({ foreign: true });
+
+    // `<mglyph>` and `<malignmark>` inside MathML text integration points remain foreign.
+    const mathMglyphStyle = '<math><mi><mglyph><style/><mi/></mglyph></mi></math>';
+    expect(
+      collectProtectedHtmlSpans(mathMglyphStyle)?.scriptCloseRanges.get(
+        mathMglyphStyle.indexOf('<mi/>'),
+      ),
+    ).toMatchObject({ foreign: true });
   });
 });

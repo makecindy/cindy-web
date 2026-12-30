@@ -122,6 +122,11 @@ const MATHML_TEXT_INTEGRATION_POINTS: ReadonlySet<string> = new Set([
   'mtext',
 ]);
 
+const MATHML_TEXT_INTEGRATION_FOREIGN_CHILDREN: ReadonlySet<string> = new Set([
+  'mglyph',
+  'malignmark',
+]);
+
 const MATHML_HTML_INTEGRATION_ENCODINGS: ReadonlySet<string> = new Set([
   'text/html',
   'application/xhtml+xml',
@@ -139,12 +144,22 @@ function extractAttrValueFromSlice(attrSlice: string, targetLower: string): stri
     }
     if (i >= len) break;
     const nameStart = i;
+    if (attrSlice.charCodeAt(i) === 61 /* '=' */) {
+      // HTML5 §13.2.5.32: a leading `=` starts the attribute name rather than
+      // acting as a name/value separator, so `=="x>y"` parses name `=` with
+      // quoted value `"x>y"` and guarantees forward progress on malformed tags.
+      i += 1;
+    }
     while (i < len) {
       const c = attrSlice.charCodeAt(i);
       if (isHtmlWhitespaceCode(c) || c === 61 /* '=' */ || c === 47 /* '/' */ || c === 62 /* '>' */) {
         break;
       }
       i += 1;
+    }
+    if (i === nameStart) {
+      i += 1;
+      continue;
     }
     const name = attrSlice.slice(nameStart, i).toLowerCase();
     while (i < len && isHtmlWhitespaceCode(attrSlice.charCodeAt(i))) i += 1;
@@ -180,6 +195,40 @@ function extractAttrValueFromSlice(attrSlice: string, targetLower: string): stri
     }
   }
   return null;
+}
+
+/**
+ * Returns the foreign namespace root (`'svg'` or `'math'`) when `contextTag`
+ * on a lightweight foreign-context stack is currently in foreign content
+ * (including MathML `<mglyph>`/`<malignmark>` inside MathML text integration
+ * points), or `null` when inside HTML or an integration point.
+ */
+export function getForeignContextRoot(contextTag: string | undefined): 'svg' | 'math' | null {
+  if (contextTag === 'svg') return 'svg';
+  if (
+    contextTag === 'math' ||
+    (contextTag !== undefined && MATHML_TEXT_INTEGRATION_FOREIGN_CHILDREN.has(contextTag))
+  ) {
+    return 'math';
+  }
+  return null;
+}
+
+/**
+ * Returns true when `tagName` is one of the WHATWG HTML5 §13.2.6.5 MathML
+ * foreign-content exceptions (`<mglyph>`, `<malignmark>`) opened directly
+ * inside a MathML text integration point (`<mi>`, `<mo>`, `<mn>`, `<ms>`,
+ * `<mtext>`).
+ */
+export function isMathMlForeignChildInIntegrationPoint(
+  contextTag: string | undefined,
+  tagName: string,
+): boolean {
+  return (
+    contextTag !== undefined &&
+    MATHML_TEXT_INTEGRATION_POINTS.has(contextTag) &&
+    MATHML_TEXT_INTEGRATION_FOREIGN_CHILDREN.has(tagName)
+  );
 }
 
 /**
@@ -1135,7 +1184,8 @@ function findLastForeignScriptOrStyleCandidateStart(
       continue;
     }
     const topContext = contextStack[contextStack.length - 1];
-    const inForeign = topContext === 'svg' || topContext === 'math';
+    const foreignRoot = getForeignContextRoot(topContext);
+    const inForeign = foreignRoot !== null;
     if (inForeign && html.startsWith('<![CDATA[', lt)) {
       const close = html.indexOf(']]>', lt + 9);
       const nextPos = close >= 0 ? close + 3 : len;
@@ -1197,7 +1247,11 @@ function findLastForeignScriptOrStyleCandidateStart(
         return Math.max(lastCandidate, lastScriptOrStyleStart);
       }
     }
-    if (tagName === 'svg' || tagName === 'math') {
+    if (
+      tagName === 'svg' ||
+      tagName === 'math' ||
+      isMathMlForeignChildInIntegrationPoint(topContext, tagName)
+    ) {
       if (!isSelfClosing) {
         contextStack.push(tagName);
       }
@@ -1205,8 +1259,8 @@ function findLastForeignScriptOrStyleCandidateStart(
       continue;
     }
     if (
-      inForeign &&
-      isForeignIntegrationPointTag(topContext, tagName, html.slice(nameEnd, openEnd))
+      foreignRoot !== null &&
+      isForeignIntegrationPointTag(foreignRoot, tagName, html.slice(nameEnd, openEnd))
     ) {
       if (!isSelfClosing) {
         contextStack.push(tagName);

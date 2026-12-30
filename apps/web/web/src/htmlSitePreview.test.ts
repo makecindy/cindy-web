@@ -1195,5 +1195,25 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     });
     expect(bundledDeepNestedCss.bundledCount).toBe(1);
     expect(bundledDeepNestedCss.html).toContain('data:image/svg+xml;base64,');
+
+    // Malformed `<annotation-xml =="x>y">` must not stall attribute parsing, and `<mglyph>` /
+    // `<malignmark>` inside MathML text integration points must still protect foreign CDATA.
+    const malformedMathMlPreview =
+      '<math><annotation-xml =="x>y"></annotation-xml></math><img src="./logo.svg">';
+    expect(hasHtmlLocalAssetRefs(malformedMathMlPreview, '/workspace/site')).toBe(true);
+
+    const mathMglyphCdata =
+      '<math><mi><mglyph><![CDATA[<!-- example > <img src="./logo.svg"> -->]]></mglyph></mi></math>';
+    expect(hasHtmlLocalAssetRefs(mathMglyphCdata, '/workspace/site')).toBe(false);
+    const bundledMathMglyph = await bundleHtmlSiteForPreview({
+      html: `${mathMglyphCdata}<img src="./logo.svg">`,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledMathMglyph.bundledCount).toBe(1);
+    expect(bundledMathMglyph.html).toContain(mathMglyphCdata);
+    expect(bundledMathMglyph.html).toContain('</math><img src="data:image/svg+xml;base64,');
   });
 });
