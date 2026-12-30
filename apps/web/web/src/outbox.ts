@@ -355,12 +355,18 @@ export function removeOutboxEntries(
 }
 
 export function moveOutbox(scope: string, from: string, to: string, except: string): void {
+  if (!scope || !from || !to || from === to) return;
+  const moved = new Set<string>();
   for (const entry of listOutbox(scope, from)) {
     if (entry.clientId === except) continue;
-    save(scope, to, entry);
+    if (!save(scope, to, entry)) continue;
     erase(scope, from, entry.clientId);
+    moved.add(entry.clientId);
   }
-  emitChange();
+  if (moved.size > 0) {
+    for (const listener of [...removalListeners]) listener(scope, from, moved);
+    emitChange();
+  }
 }
 
 export function holdOutboxAfter(scope: string, id: string, clientId: string): void {
