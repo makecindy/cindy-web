@@ -14,6 +14,7 @@ import {
   resolveDesktopMediaTarget,
   type DesktopMediaContext,
 } from './desktopMedia';
+import { safeJsonForScript } from './htmlPrimitives';
 import { parseMediaExceedsMaxBytesError } from './net/browserMedia';
 import type { NaraRoute } from './router';
 import { getThreadTabsState, type ThreadFeatureTab, type ThreadTabsMap } from './threadTabs';
@@ -321,14 +322,6 @@ async function fingerprintBytes(bytes: Uint8Array): Promise<string> {
 
 function escapeHtmlAttr(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-}
-
-function safeJsonForScript(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
 }
 
 function buildHtmlPreviewBridgeScript(bridgeToken?: string): string {
