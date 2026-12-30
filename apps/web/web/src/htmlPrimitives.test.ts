@@ -275,6 +275,12 @@ describe('htmlPrimitives', () => {
     expect(performance.now() - tOmittedHead).toBeLessThan(50);
     expect(omittedHeadWithStart.startsWith('<script data-start></script><title>T</title>')).toBe(true);
 
+    const leadingLargeTemplate = `<template>${'<span>x</span>'.repeat(10_000)}</template><body><p>ok</p></body>`;
+    const tLeadingTpl = performance.now();
+    const leadingTplWithStart = insertAtHtmlHeadStart(leadingLargeTemplate, '<script data-start></script>');
+    expect(performance.now() - tLeadingTpl).toBeLessThan(50);
+    expect(leadingTplWithStart.startsWith('<script data-start></script><template>')).toBe(true);
+
     const bigImportMap = `<!doctype html><html><head><script type="importmap">{"imports":{"a":"${'A'.repeat(2_000_000)}"}}</script></head><body><p>ok</p></body></html>`;
     const tMap = performance.now();
     const mapWithEnd = insertAtHtmlHeadEnd(bigImportMap, '<script data-end></script>');

@@ -67,11 +67,11 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   private maybePause(): void {
-    if (this.tmplInsertionModeStack.length > 0) return;
     if (this.stopAtHeadOpen && this.headElement) {
       this.tokenizer.pause();
       return;
     }
+    if (this.tmplInsertionModeStack.length > 0) return;
     if (this.headElement?.sourceCodeLocation?.endTag || this.hasEnteredBody()) {
       this.tokenizer.pause();
     }
