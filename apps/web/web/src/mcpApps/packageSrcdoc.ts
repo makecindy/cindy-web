@@ -11,6 +11,7 @@ import {
   decodeHtmlEntities,
   findHtmlStartTagEnd,
   isAsciiLetterCode,
+  isHtmlWhitespaceCode,
   safeJsonForScript,
 } from '../htmlPrimitives';
 import type { BrowserViewPackage } from './viewPackage';
@@ -1112,6 +1113,35 @@ const DEFAULT_SDK_FLAGS: PackageSdkFlags = {
   hasComposer: false,
 };
 
+function findRcdataCloseEnd(html: string, lowerTag: 'textarea' | 'title', from: number): number {
+  const needle = `</${lowerTag}`;
+  let search = from;
+  while (search < html.length) {
+    const idx = html.indexOf('<', search);
+    if (idx < 0) return -1;
+    let matched = idx + needle.length <= html.length;
+    if (matched) {
+      for (let k = 0; k < needle.length; k += 1) {
+        let code = html.charCodeAt(idx + k);
+        if (code >= 65 && code <= 90) code += 32;
+        if (code !== needle.charCodeAt(k)) {
+          matched = false;
+          break;
+        }
+      }
+    }
+    if (matched) {
+      const boundary = html.charCodeAt(idx + needle.length);
+      if (boundary === 62 /* '>' */ || boundary === 47 /* '/' */ || isHtmlWhitespaceCode(boundary)) {
+        const gt = findHtmlStartTagEnd(html, idx + needle.length);
+        return gt >= 0 ? gt + 1 : -1;
+      }
+    }
+    search = idx + 1;
+  }
+  return -1;
+}
+
 export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): RewrittenPackageEntry {
   const sdkFlags = bundle.sdkFlags ?? DEFAULT_SDK_FLAGS;
   const availableFiles = new Set(bundle.files.keys());
@@ -1178,6 +1208,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
   const rawHtml = bundle.html;
   const entryPath = bundle.entry;
   let mergedImportMap = false;
+  let foreignDepth = 0;
   let out = '';
   let i = 0;
   const len = rawHtml.length;
@@ -1199,7 +1230,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       continue;
     }
 
-    if (rawHtml.startsWith('<![CDATA[', i)) {
+    if (foreignDepth > 0 && rawHtml.startsWith('<![CDATA[', i)) {
       const end = rawHtml.indexOf(']]>', i + 9);
       const nextPos = end >= 0 ? end + 3 : len;
       out += rawHtml.slice(i, nextPos);
@@ -1221,6 +1252,10 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
           ? findHtmlStartTagEnd(rawHtml, i + 2)
           : rawHtml.indexOf('>', i + 2);
       const nextPos = close >= 0 ? close + 1 : len;
+      const endName = /^<\/([a-zA-Z][a-zA-Z0-9:-]*)/.exec(rawHtml.slice(i, i + 16))?.[1]?.toLowerCase();
+      if ((endName === 'svg' || endName === 'math') && foreignDepth > 0) {
+        foreignDepth -= 1;
+      }
       out += rawHtml.slice(i, nextPos);
       i = nextPos;
       continue;
@@ -1243,6 +1278,18 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     const attrSlice = rawHtml.slice(i + nameMatch[0].length, closeIdx);
     const { attrs, selfClosing } = parseHtmlTagAttributes(attrSlice);
+
+    if ((lowerTag === 'svg' || lowerTag === 'math') && !selfClosing) {
+      foreignDepth += 1;
+    }
+
+    if (lowerTag === 'textarea' || (lowerTag === 'title' && foreignDepth === 0)) {
+      const closeEnd = findRcdataCloseEnd(rawHtml, lowerTag, closeIdx + 1);
+      const nextPos = closeEnd >= 0 ? closeEnd : len;
+      out += rawHtml.slice(i, nextPos);
+      i = nextPos;
+      continue;
+    }
 
     if (bundle.stripUnsafeHeadTags) {
       if (lowerTag === 'base') {

@@ -1,15 +1,20 @@
 /**
  * HTML5-compliant `<head>` insertion helpers powered by `parse5` (already
- * bundled via `@cindy/maker-shared`). Using the full WHATWG HTML5 parser with
- * `scriptingEnabled: true` avoids partial-scanner edge-case drift across
- * unquoted attributes, abrupt comments (`<!-->`, `<!--->`), `<noscript>`
- * RAWTEXT, nestable `<template>` containers, foreign `<svg>`/`<math>` CDATA,
- * double-escaped `<script>` data, whitespace character references, and
- * implicit `<body>` boundaries while preserving UTF-16 source offsets.
+ * bundled via `@cindy/maker-shared`). Feeds `parse5`'s streaming `Parser` in
+ * small chunks and stops as soon as the relevant `<head>` boundary is reached
+ * (or the parser enters `<body>` outside `<template>`), so megabytes of
+ * inlined base64 body assets are never parsed while preserving full WHATWG
+ * HTML5 semantics (`scriptingEnabled: true`) and UTF-16 source offsets.
  */
-import { parse, type DefaultTreeAdapterTypes } from 'parse5';
+import {
+  InsertionMode,
+  Parser,
+  type DefaultTreeAdapterMap,
+  type DefaultTreeAdapterTypes,
+} from 'parse5';
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+const HEAD_SCAN_CHUNK_CHARS = 4096;
 const HEAD_CONTAINERS = new Set([
   'script',
   'style',
@@ -27,8 +32,46 @@ function isClosedCommentSlice(raw: string): boolean {
   return raw.endsWith('>');
 }
 
-function findHeadInsertionOffsets(content: string): { startAt: number; endAt: number } {
-  const document = parse(content, { sourceCodeLocationInfo: true, scriptingEnabled: true });
+function isPastHeadInsertionMode(mode: InsertionMode): boolean {
+  return (
+    mode === InsertionMode.IN_BODY ||
+    mode === InsertionMode.IN_FRAMESET ||
+    mode === InsertionMode.AFTER_BODY ||
+    mode === InsertionMode.AFTER_FRAMESET ||
+    mode === InsertionMode.AFTER_AFTER_BODY ||
+    mode === InsertionMode.AFTER_AFTER_FRAMESET
+  );
+}
+
+function findHeadInsertionOffsets(
+  content: string,
+  stopAtHeadOpen: boolean,
+): { startAt: number; endAt: number } {
+  const parser = new Parser<DefaultTreeAdapterMap>({
+    sourceCodeLocationInfo: true,
+    scriptingEnabled: true,
+  });
+  for (let offset = 0; offset < content.length; ) {
+    let end = Math.min(content.length, offset + HEAD_SCAN_CHUNK_CHARS);
+    if (end < content.length) {
+      const last = content.charCodeAt(end - 1);
+      if (
+        (last >= 0xd800 && last <= 0xdbff) ||
+        (last === 13 /* '\r' */ && content.charCodeAt(end) === 10 /* '\n' */)
+      ) {
+        end += 1;
+      }
+    }
+    parser.tokenizer.write(content.slice(offset, end), end >= content.length);
+    offset = end;
+
+    if (stopAtHeadOpen && parser.headElement?.sourceCodeLocation?.startTag) break;
+    if (parser.headElement?.sourceCodeLocation?.endTag) break;
+    if (parser.tmplInsertionModeStack.length === 0 && isPastHeadInsertionMode(parser.insertionMode)) {
+      break;
+    }
+  }
+
   let doctypeEnd = -1;
   let htmlOpenEnd = -1;
   let headOpenEnd = -1;
@@ -36,7 +79,7 @@ function findHeadInsertionOffsets(content: string): { startAt: number; endAt: nu
   let bodyOpenAt = -1;
   let lastClosedHeadChildEnd = -1;
 
-  for (const node of document.childNodes) {
+  for (const node of parser.document.childNodes) {
     if (node.nodeName === '#documentType') {
       const loc = node.sourceCodeLocation;
       if (loc && content.charCodeAt(loc.endOffset - 1) === 62 /* '>' */) {
@@ -57,6 +100,10 @@ function findHeadInsertionOffsets(content: string): { startAt: number; endAt: nu
         if (headLoc?.startTag) headOpenEnd = headLoc.startTag.endOffset;
         if (headLoc?.endTag) headCloseAt = headLoc.endTag.startOffset;
         for (const headChild of child.childNodes) {
+          // Never use trailing whitespace #text offsets as an insertion point:
+          // parse5 can report a head text node ending inside a following body
+          // character reference (e.g. `\n&hellip;Hello`).
+          if (headChild.nodeName === '#text') continue;
           const loc = headChild.sourceCodeLocation;
           if (!loc) continue;
           if (headChild.nodeName === '#comment') {
@@ -103,13 +150,13 @@ function findHeadInsertionOffsets(content: string): { startAt: number; endAt: nu
 export function insertAtHtmlHeadStart(rawHtml: string, snippet: string): string {
   if (!snippet) return rawHtml;
   const offset = rawHtml.startsWith('\ufeff') ? 1 : 0;
-  const { startAt } = findHeadInsertionOffsets(rawHtml.slice(offset));
+  const { startAt } = findHeadInsertionOffsets(rawHtml.slice(offset), true);
   return rawHtml.slice(0, offset + startAt) + snippet + rawHtml.slice(offset + startAt);
 }
 
 export function insertAtHtmlHeadEnd(rawHtml: string, marker: string): string {
   if (!marker) return rawHtml;
   const offset = rawHtml.startsWith('\ufeff') ? 1 : 0;
-  const { endAt } = findHeadInsertionOffsets(rawHtml.slice(offset));
+  const { endAt } = findHeadInsertionOffsets(rawHtml.slice(offset), false);
   return rawHtml.slice(0, offset + endAt) + marker + rawHtml.slice(offset + endAt);
 }

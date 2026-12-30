@@ -232,9 +232,37 @@ describe('htmlPrimitives', () => {
     expect(insertAtHtmlHeadEnd(strayLtText, marker)).toBe(
       `<!doctype html><title>Hello</title>${marker}< 5 <head></head>`,
     );
+
+    const charRefBody = '<title>Test</title>\n&hellip;Hello';
+    const afterCharRef = insertAtHtmlHeadEnd(charRefBody, marker);
+    expect(afterCharRef).toBe(`<title>Test</title>${marker}\n&hellip;Hello`);
+    const parsedCharRef = new DOMParser().parseFromString(afterCharRef, 'text/html');
+    expect(parsedCharRef.querySelector('head > script[data-test]')).not.toBeNull();
+    expect(parsedCharRef.body.textContent).toBe('…Hello');
+
+    const largeTemplateInHead = `<!doctype html><html><head><template><p>${'x'.repeat(6_000)}</p></template><meta name="color-scheme" content="light dark"></head><body>${'y'.repeat(100_000)}</body></html>`;
+    const afterLargeTemplate = insertAtHtmlHeadEnd(largeTemplateInHead, marker);
+    expect(afterLargeTemplate.indexOf(marker)).toBe(
+      largeTemplateInHead.indexOf('</head>'),
+    );
   });
 
-  it('stays linear on large adversarial inputs without quadratic backtracking', () => {
+  it('stops early before large inlined body assets and stays linear on adversarial inputs', () => {
+    const hugeBody =
+      '<!doctype html><html><head><title>App</title></head><body>' +
+      `<img src="data:image/png;base64,${'A'.repeat(500_000)}">`.repeat(6) +
+      '</body></html>';
+    const t0 = performance.now();
+    const withStart = insertAtHtmlHeadStart(hugeBody, '<script data-start></script>');
+    const withEnd = insertAtHtmlHeadEnd(hugeBody, '<script data-end></script>');
+    expect(performance.now() - t0).toBeLessThan(200);
+    expect(withStart.startsWith('<!doctype html><html><head><script data-start></script><title>App</title>')).toBe(
+      true,
+    );
+    expect(withEnd.startsWith('<!doctype html><html><head><title>App</title><script data-end></script></head>')).toBe(
+      true,
+    );
+
     const adversarial =
       '<!doctype html><html><head>' +
       '<meta data-x="ok">'.repeat(2_000) +

@@ -694,6 +694,7 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     const svgScript = '<svg><script><![CDATA[const prefix = "<!--<script>";]]></script></svg>';
     const svgCdataText = '<svg><text><![CDATA["a > <img src=logo.svg>"]]></text></svg>';
     const textareaBlock = '<textarea><!--><img src=logo.svg>--></textarea>';
+    const textareaCdataBlock = '<textarea><![CDATA[</textarea>';
     const prepared = prepareMcpAppPackageSrcdocRender(
       doc,
       {
@@ -704,6 +705,7 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
           svgScript,
           svgCdataText,
           textareaBlock,
+          textareaCdataBlock,
           "<img data-owner=Bob's src=\"./logo.svg\"><p>It's ok</p>",
           '</body></html>',
         ].join(''),
@@ -719,6 +721,7 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(prepared.html).toContain(svgScript);
     expect(prepared.html).toContain(svgCdataText);
     expect(prepared.html).toContain(textareaBlock);
+    expect(prepared.html).toContain(textareaCdataBlock);
     const parsed = new DOMParser().parseFromString(prepared.html, 'text/html');
     expect(parsed.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
   });
