@@ -340,6 +340,16 @@ describe('htmlPrimitives', () => {
     expect(performance.now() - tMap).toBeLessThan(500);
     expect(mapWithEnd.includes('</script><script data-end></script></head>')).toBe(true);
 
+    // Probing continues past 340 KiB so a large importmap followed by an implicit-body
+    // image does not tokenize the 4 MB image payload.
+    const largeImportMapThenImg =
+      `<script type="importmap">{"imports":{"pkg":"data:text/javascript;base64,${'A'.repeat(400_000)}"}}</script>` +
+      `<img src="data:image/png;base64,${'B'.repeat(4_000_000)}">`;
+    const tMapImg = performance.now();
+    const mapImgOut = insertAtHtmlHeadEnd(largeImportMapThenImg, '<script data-end></script>');
+    expect(performance.now() - tMapImg).toBeLessThan(100);
+    expect(mapImgOut.includes('</script><script data-end></script><img ')).toBe(true);
+
     const adversarial =
       '<!doctype html><html><head>' +
       '<meta data-x="ok">'.repeat(2_000) +
@@ -403,5 +413,28 @@ describe('htmlPrimitives', () => {
       fakeTitleClosedLater.slice(s, e),
     );
     expect(fakeClosedBodies).toEqual(['<img src=a.png>']);
+
+    // Isolated SVG CDATA or `<title>Sales < 100</title>` ahead of a large table
+    // stops right after the last candidate instead of parsing the trailing table.
+    const trailingTable = `<table>${'<tr><td>1</td><td>val</td></tr>'.repeat(60_000)}</table>`;
+    const svgBeforeBigTable = `<svg><style><![CDATA[.p{fill:red}]]></style></svg>${trailingTable}`;
+    const tSvgTable = performance.now();
+    const svgTableSpans = collectProtectedHtmlSpans(svgBeforeBigTable);
+    expect(performance.now() - tSvgTable).toBeLessThan(50);
+    expect(svgTableSpans?.cdataEnds.size).toBe(1);
+
+    const titleBeforeBigTable = `<head><title>Sales < 100</title></head><body>${trailingTable}</body>`;
+    const tTitleTable = performance.now();
+    const titleTableSpans = collectProtectedHtmlSpans(titleBeforeBigTable);
+    expect(performance.now() - tTitleTable).toBeLessThan(50);
+    expect([...(titleTableSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) => titleBeforeBigTable.slice(s, e))).toEqual([
+      'Sales < 100',
+    ]);
+
+    const repeatedNestedTextarea = `${'<textarea><'.repeat(8_000)}</textarea>`;
+    const tNestedTextarea = performance.now();
+    const nestedTextareaSpans = collectProtectedHtmlSpans(repeatedNestedTextarea);
+    expect(performance.now() - tNestedTextarea).toBeLessThan(200);
+    expect(nestedTextareaSpans?.rcdataBodyEnds.size).toBe(1);
   });
 });
