@@ -62,17 +62,25 @@ describe('htmlPrimitives', () => {
   });
 
   it('finds HTML5 comment ends including abrupt empty comments and comment-end-bang syntax', () => {
-    expect(findHtmlCommentEnd('<!--><head>', 0)).toBe(5);
-    expect(findHtmlCommentEnd('<!---><head>', 0)).toBe(6);
-    expect(findHtmlCommentEnd('<!----><head>', 0)).toBe(7);
-    expect(findHtmlCommentEnd('<!----!><head>', 0)).toBe(8);
-    expect(findHtmlCommentEnd('<!-- hi --><head>', 0)).toBe(11);
-    expect(findHtmlCommentEnd('<!-- hi --!><head>', 0)).toBe(12);
-    expect(findHtmlCommentEnd('<!-- hi ---><head>', 0)).toBe(12);
-    expect(findHtmlCommentEnd('<!--!> --><head>', 0)).toBe(10);
-    expect(findHtmlCommentEnd('<!---!> --><head>', 0)).toBe(11);
-    expect(findHtmlCommentEnd('<!-- --!-> still --><head>', 0)).toBe(20);
-    expect(findHtmlCommentEnd('<!-- --!--><head>', 0)).toBe(11);
+    const validComments = [
+      '<!-->',
+      '<!--->',
+      '<!---->',
+      '<!----!>',
+      '<!-- hi -->',
+      '<!-- hi --!>',
+      '<!-- hi --->',
+      '<!--!> -->',
+      '<!---!> -->',
+      '<!-- --!-> still -->',
+      '<!-- --!-->',
+    ];
+    for (const comment of validComments) {
+      const sample = `${comment}<p>ok</p>`;
+      expect(findHtmlCommentEnd(sample, 0), comment).toBe(comment.length);
+      const parsed = new DOMParser().parseFromString(`<!doctype html><body>${sample}</body>`, 'text/html');
+      expect(parsed.body.textContent, comment).toBe('ok');
+    }
     expect(findHtmlCommentEnd('<!-- unclosed', 0)).toBe(-1);
     expect(findHtmlCommentEnd('<!--', 0)).toBe(-1);
     expect(findHtmlCommentEnd('<!-- -', 0)).toBe(-1);
@@ -128,22 +136,36 @@ describe('htmlPrimitives', () => {
     expect(findHtmlRawTextCloseEnd(unclosedAttr, 'script', 8)).toBe(-1);
   });
 
-  it('tracks HTML5 script-data escaped and double-escaped states when locating </script>', () => {
-    const doubleEscaped = '<script>const html="<!--<script></script><head>-->";</script><p>ok</p>';
-    expect(doubleEscaped.slice(findHtmlScriptCloseEnd(doubleEscaped, 8))).toBe('<p>ok</p>');
+  it('tracks HTML5 script-data escaped, abrupt-exit, and double-escaped states in agreement with HTML5 parsing', () => {
+    const cases: Array<[string, string]> = [
+      ['const html="<!--<script></script><head>-->";', '<p>ok</p>'],
+      ['const s="<!--><script>";', '<style>/* </script> </head> */</style><p>ok</p>'],
+      ['const s="<!---><script>";', '<style>/* </script> </head> */</style><p>ok</p>'],
+      ['const s="<!----><script>";', '<p>ok</p>'],
+      ['<!--x<SCRIPT></SCRIPT>alert(1)', '<p>ok</p>'],
+      ['<!--<script></script>', '<p>ok</p>'],
+      ['<!--<script><!-->', '<p>ok</p>'],
+      ['<!--</script--><script>', '<p>ok</p>'],
+      ['<!--a->b<script></script>c', '<p>ok</p>'],
+      ['<!--<<script></script>x', '<p>ok</p>'],
+    ];
 
-    const abruptInsideScript = '<script><!--><SCRIPT></SCRIPT>alert(1)</script>tail';
-    expect(abruptInsideScript.slice(findHtmlScriptCloseEnd(abruptInsideScript, 8))).toBe('tail');
+    for (const [body, tail] of cases) {
+      const sample = `<script>${body}</script>${tail}`;
+      const closeEnd = findHtmlScriptCloseEnd(sample, '<script>'.length);
+      expect(closeEnd, body).toBeGreaterThan(0);
+      expect(sample.slice(closeEnd), body).toBe(tail);
 
-    const emptyCommentInScript = '<script><!----></script>after';
-    expect(emptyCommentInScript.slice(findHtmlScriptCloseEnd(emptyCommentInScript, 8))).toBe('after');
-
-    const escapedCloseWithoutEndComment = '<script><!--<script></script></script>after';
-    expect(escapedCloseWithoutEndComment.slice(findHtmlScriptCloseEnd(escapedCloseWithoutEndComment, 8))).toBe(
-      'after',
-    );
+      const parsed = new DOMParser().parseFromString(
+        `<!doctype html><html><head>${sample}</head><body></body></html>`,
+        'text/html',
+      );
+      expect(parsed.querySelector('script')?.textContent, body).toBe(body);
+      expect(parsed.body.textContent, body).toBe('ok');
+    }
 
     const marker = '<script data-test></script>';
+    const doubleEscaped = '<script>const html="<!--<script></script><head>-->";</script><p>ok</p>';
     expect(insertAtHtmlHeadStart(doubleEscaped, marker)).toBe(`${marker}${doubleEscaped}`);
 
     const headWithDoubleEscaped =
@@ -151,6 +173,15 @@ describe('htmlPrimitives', () => {
     expect(insertAtHtmlHeadEnd(headWithDoubleEscaped, marker)).toBe(
       `<!doctype html><html><head><script>const s="<!--<script></script></head>-->";</script>${marker}</head><body></body></html>`,
     );
+
+    const abruptCommentInScript =
+      '<!doctype html><html><head><script>const s="<!--><script>";</script><style>/* </script> </head> */</style></head><body></body></html>';
+    const afterAbrupt = insertAtHtmlHeadEnd(abruptCommentInScript, marker);
+    expect(afterAbrupt).toBe(
+      `<!doctype html><html><head><script>const s="<!--><script>";</script><style>/* </script> </head> */</style>${marker}</head><body></body></html>`,
+    );
+    const parsedAbrupt = new DOMParser().parseFromString(afterAbrupt, 'text/html');
+    expect(parsedAbrupt.querySelector('head > script[data-test]')).not.toBeNull();
   });
 
   it('handles abrupt comments, doctype quotes, noscript, and nested templates in head scanners', () => {

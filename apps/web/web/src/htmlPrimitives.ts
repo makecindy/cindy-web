@@ -202,23 +202,34 @@ export function findHtmlStartTagEnd(html: string, from: number): number {
   return -1;
 }
 
+const enum ScriptScanState {
+  Normal = 0,
+  Escaped = 1,
+  EscapedDash = 2,
+  EscapedDashDash = 3,
+  DoubleEscaped = 4,
+  DoubleEscapedDash = 5,
+  DoubleEscapedDashDash = 6,
+}
+
 /**
  * Finds the index immediately after the closing `</script...>` tag following
- * HTML5 §13.2.5 script-data, script-data-escaped (`<!--`), and
+ * HTML5 §13.2.5 script-data, script-data-escaped (`<!--` -> escaped-dash-dash,
+ * so `<!-->` / `<!--->` return to normal immediately), and
  * script-data-double-escaped (`<!--<script>`) states in strict O(n) time.
  * Returns -1 if unclosed.
  */
 export function findHtmlScriptCloseEnd(html: string, from: number): number {
   const len = html.length;
-  let state: 0 | 1 | 2 = 0; // 0 = normal, 1 = escaped, 2 = double-escaped
+  let state = ScriptScanState.Normal;
   let i = from;
 
   while (i < len) {
-    if (state === 0) {
+    if (state === ScriptScanState.Normal) {
       const lt = html.indexOf('<', i);
       if (lt < 0) return -1;
       if (html.startsWith('<!--', lt)) {
-        state = 1;
+        state = ScriptScanState.EscapedDashDash;
         i = lt + 4;
         continue;
       }
@@ -234,24 +245,8 @@ export function findHtmlScriptCloseEnd(html: string, from: number): number {
     }
 
     const code = html.charCodeAt(i);
-    if (code === 45 /* '-' */) {
-      if (i + 1 < len && html.charCodeAt(i + 1) === 45 /* '-' */) {
-        let j = i + 2;
-        while (j < len && html.charCodeAt(j) === 45 /* '-' */) j += 1;
-        if (j < len && html.charCodeAt(j) === 62 /* '>' */) {
-          state = 0;
-          i = j + 1;
-          continue;
-        }
-        i = j;
-        continue;
-      }
-      i += 1;
-      continue;
-    }
-
     if (code === 60 /* '<' */) {
-      if (state === 1) {
+      if (state <= ScriptScanState.EscapedDashDash) {
         if (
           startsWithAsciiIgnoreCase(html, i, '</script') &&
           isHtmlTagNameBoundary(html[i + 8])
@@ -263,20 +258,51 @@ export function findHtmlScriptCloseEnd(html: string, from: number): number {
           startsWithAsciiIgnoreCase(html, i, '<script') &&
           isHtmlTagNameBoundary(html[i + 7])
         ) {
-          state = 2;
+          state = ScriptScanState.DoubleEscaped;
           i += 8;
           continue;
         }
-      } else if (
-        startsWithAsciiIgnoreCase(html, i, '</script') &&
-        isHtmlTagNameBoundary(html[i + 8])
-      ) {
-        state = 1;
-        i += 9;
-        continue;
+        state = ScriptScanState.Escaped;
+      } else {
+        if (
+          startsWithAsciiIgnoreCase(html, i, '</script') &&
+          isHtmlTagNameBoundary(html[i + 8])
+        ) {
+          state = ScriptScanState.Escaped;
+          i += 9;
+          continue;
+        }
+        state = ScriptScanState.DoubleEscaped;
       }
+      i += 1;
+      continue;
     }
 
+    switch (state) {
+      case ScriptScanState.Escaped:
+        if (code === 45 /* '-' */) state = ScriptScanState.EscapedDash;
+        break;
+      case ScriptScanState.EscapedDash:
+        state = code === 45 /* '-' */ ? ScriptScanState.EscapedDashDash : ScriptScanState.Escaped;
+        break;
+      case ScriptScanState.EscapedDashDash:
+        if (code === 62 /* '>' */) state = ScriptScanState.Normal;
+        else if (code !== 45 /* '-' */) state = ScriptScanState.Escaped;
+        break;
+      case ScriptScanState.DoubleEscaped:
+        if (code === 45 /* '-' */) state = ScriptScanState.DoubleEscapedDash;
+        break;
+      case ScriptScanState.DoubleEscapedDash:
+        state =
+          code === 45 /* '-' */
+            ? ScriptScanState.DoubleEscapedDashDash
+            : ScriptScanState.DoubleEscaped;
+        break;
+      case ScriptScanState.DoubleEscapedDashDash:
+        if (code === 62 /* '>' */) state = ScriptScanState.Normal;
+        else if (code !== 45 /* '-' */) state = ScriptScanState.DoubleEscaped;
+        break;
+    }
     i += 1;
   }
 
