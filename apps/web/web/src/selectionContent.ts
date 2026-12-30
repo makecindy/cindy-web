@@ -316,23 +316,10 @@ function escapeTableInlineMath(tex: string): string {
 }
 
 function escapeTableTextPipes(text: string): string {
-  let out = '';
-  let backslashes = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    const ch = text[i]!;
-    if (ch === '\\') {
-      backslashes += 1;
-      out += ch;
-    } else if (ch === '|') {
-      if (backslashes > 0) out += '\\'.repeat(backslashes);
-      out += '\\|';
-      backslashes = 0;
-    } else {
-      backslashes = 0;
-      out += ch;
-    }
-  }
-  return out;
+  // Escaping every backslash in plain table text keeps trailing backslash parity even across
+  // adjacent DOM nodes (e.g. `a\<span>\|b</span>`), so concatenated fragments never turn `\|`
+  // into an unescaped cell separator.
+  return text.replace(/[\\|]/g, '\\$&');
 }
 
 function inlineCode(text: string, inTableCell = false): string {
