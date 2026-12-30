@@ -15,10 +15,35 @@ import {
   Parser,
   Token,
   Tokenizer,
+  TokenizerMode,
   type DefaultTreeAdapterMap,
   type DefaultTreeAdapterTypes,
 } from 'parse5';
 import { findHtmlStartTagEnd, isHtmlWhitespaceCode } from './htmlPrimitives';
+
+export interface HtmlParseStats {
+  headCharsConsumed: number;
+  protectedCharsConsumed: number;
+  protectedRan: boolean;
+}
+
+const lastParseStats: HtmlParseStats = {
+  headCharsConsumed: 0,
+  protectedCharsConsumed: 0,
+  protectedRan: false,
+};
+
+/** @internal Exposed for deterministic work-bound tests instead of wall-clock timing assertions. */
+export function getLastHtmlParseStatsForTest(): Readonly<HtmlParseStats> {
+  return { ...lastParseStats };
+}
+
+/** @internal Resets work-bound counters between deterministic test cases. */
+export function resetLastHtmlParseStatsForTest(): void {
+  lastParseStats.headCharsConsumed = 0;
+  lastParseStats.protectedCharsConsumed = 0;
+  lastParseStats.protectedRan = false;
+}
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 const HEAD_CONTAINERS = new Set([
@@ -58,6 +83,14 @@ const KEEP_PRUNED_TAGS = new Set(['html', 'head', 'body', 'frameset', 'table', '
 class ProbeTokenizer extends Tokenizer {
   isPaused(): boolean {
     return this.paused;
+  }
+
+  isCleanDataState(): boolean {
+    return this.state === TokenizerMode.DATA && !this.currentToken;
+  }
+
+  getCharsConsumed(): number {
+    return Math.max(0, this.preprocessor.droppedBufferSize + this.preprocessor.pos + 1);
   }
 
   hasPendingBodyChars(): boolean {
@@ -267,6 +300,7 @@ function findHeadInsertionOffsets(
 ): { startAt: number; endAt: number } {
   const parser = new HeadStopParser(stopAtHeadOpen);
   let earlyBodyOpenAt = -1;
+  lastParseStats.headCharsConsumed = 0;
 
   if (content.length > 0) {
     // Feed geometric probes capped at 256 KiB so even documents with large
@@ -302,20 +336,31 @@ function findHeadInsertionOffsets(
           if (afterNameIdx < end) {
             const delim = content.charCodeAt(afterNameIdx);
             if (
-              (isHtmlWhitespaceCode(delim) || delim === 47 /* '/' */ || delim === 62 /* '>' */) &&
-              !HEAD_ALLOWED_TAGS.has(activeTag.tagName)
+              isHtmlWhitespaceCode(delim) ||
+              delim === 47 /* '/' */ ||
+              delim === 62 /* '>' */
             ) {
-              // Confirm tag closure via native O(n) indexOf-backed scanner; if
-              // unterminated, no further tokens can follow before EOF anyway.
-              if (findHtmlStartTagEnd(content, afterNameIdx) >= 0) {
-                earlyBodyOpenAt = activeTag.startOffset;
+              if (stopAtHeadOpen) {
+                // In INITIAL / BEFORE_HTML / BEFORE_HEAD, any non-`html`/`head`
+                // start tag opens an implicit `<head>` without a startTag location,
+                // so `startAt` is already finalized before scanning its attributes.
+                if (activeTag.tagName !== 'html' && activeTag.tagName !== 'head') {
+                  break;
+                }
+              } else if (!HEAD_ALLOWED_TAGS.has(activeTag.tagName)) {
+                // Confirm tag closure via native O(n) indexOf-backed scanner; if
+                // unterminated, no further tokens can follow before EOF anyway.
+                if (findHtmlStartTagEnd(content, afterNameIdx) >= 0) {
+                  earlyBodyOpenAt = activeTag.startOffset;
+                }
+                break;
               }
-              break;
             }
           }
         }
       }
     }
+    lastParseStats.headCharsConsumed = parser.probeTokenizer.getCharsConsumed();
   }
 
   let doctypeEnd = -1;
@@ -413,6 +458,25 @@ const FOREIGN_ROOT_RE = /<(?:svg|math)(?=[\t\n\f\r />])/i;
 const RCDATA_TAG_RE = /<(title|textarea)(?=[\t\n\f\r />])/gi;
 const SCRIPT_TAG_RE = /<script(?=[\t\n\f\r />])/gi;
 const FOREIGN_SCRIPT_STYLE_TAG_RE = /<(script|style)(?=[\t\n\f\r />])/gi;
+const FOREIGN_BREAKOUT_TAG_RE =
+  /<(?:b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|font|h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|small|span|strong|strike|sub|sup|table|tt|u|ul|var)(?=[\t\n\f\r />])/i;
+
+export function findFirstForeignRootOffset(html: string): number {
+  const match = FOREIGN_ROOT_RE.exec(html);
+  return match ? match.index : -1;
+}
+
+export function mayBreakOutOfForeignScriptOrStyle(
+  body: string,
+  tagName: 'script' | 'style',
+): boolean {
+  if (/<\/[a-zA-Z]/.test(body) || FOREIGN_BREAKOUT_TAG_RE.test(body)) {
+    return true;
+  }
+  return tagName === 'script'
+    ? /<script(?=[\t\n\f\r />])/i.test(body)
+    : /<style(?=[\t\n\f\r />])/i.test(body);
+}
 
 export interface ScriptCloseRange {
   bodyEnd: number;
@@ -590,6 +654,7 @@ function findLastForeignScriptOrStyleCandidateStart(
   let cachedScriptCloseIdx = -1;
   let cachedStyleCloseIdx = -1;
   let cachedForeignEndIdx = -1;
+  let cachedBreakoutIdx = -1;
   let cachedNestedScriptIdx = -1;
   let cachedNestedStyleIdx = -1;
   let cachedCommentIdx = -1;
@@ -597,7 +662,8 @@ function findLastForeignScriptOrStyleCandidateStart(
 
   const scriptCloseRe = /<\/script(?=[\t\n\f\r />])/gi;
   const styleCloseRe = /<\/style(?=[\t\n\f\r />])/gi;
-  const foreignEndRe = /<\/(?:svg|math)(?=[\t\n\f\r />]|$)/gi;
+  const foreignEndRe = /<\/[a-zA-Z]/g;
+  const foreignBreakoutRe = new RegExp(FOREIGN_BREAKOUT_TAG_RE.source, 'gi');
   const nestedScriptRe = /<script(?=[\t\n\f\r />])/gi;
   const nestedStyleRe = /<style(?=[\t\n\f\r />])/gi;
 
@@ -649,12 +715,26 @@ function findLastForeignScriptOrStyleCandidateStart(
       FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
       continue;
     }
+    // Any end tag (`</svg>`, `</g>`, `</p>`, `</br>`, etc.) before `closeIdx`
+    // can implicitly close a foreign `<script>`/`<style>` element.
     if (cachedForeignEndIdx < bodyStart) {
       foreignEndRe.lastIndex = bodyStart;
       const feMatch = foreignEndRe.exec(html);
       cachedForeignEndIdx = feMatch ? feMatch.index : html.length;
     }
     if (cachedForeignEndIdx < closeIdx) {
+      lastCandidate = Math.max(lastCandidate, match.index);
+      FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
+      continue;
+    }
+    // HTML foreign-content breakout start tags (`<br>`, `<img>`, `<p>`, etc.)
+    // pop out of `<svg>`/`<math>` and implicitly close foreign `<script>`/`<style>`.
+    if (cachedBreakoutIdx < bodyStart) {
+      foreignBreakoutRe.lastIndex = bodyStart;
+      const boMatch = foreignBreakoutRe.exec(html);
+      cachedBreakoutIdx = boMatch ? boMatch.index : html.length;
+    }
+    if (cachedBreakoutIdx < closeIdx) {
       lastCandidate = Math.max(lastCandidate, match.index);
       FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
       continue;
@@ -698,6 +778,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   readonly cdataEnds = new Map<number, number>();
   readonly rcdataBodyEnds = new Map<number, number>();
   readonly scriptCloseRanges = new Map<number, ScriptCloseRange>();
+  readonly probeTokenizer: ProbeTokenizer;
   private readonly rawHtml: string;
   private readonly lastCandidateStart: number;
   private readonly trackCdata: boolean;
@@ -728,6 +809,8 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       },
     };
     super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
+    this.probeTokenizer = new ProbeTokenizer(this.options, this);
+    this.tokenizer = this.probeTokenizer;
     this.rawHtml = rawHtml;
     this.lastCandidateStart = lastCandidateStart;
     this.trackCdata = trackCdata;
@@ -739,6 +822,10 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       lastAppended = null;
       return node;
     };
+  }
+
+  canFinishAtSliceBoundary(): boolean {
+    return this.openProtected === 0 && this.probeTokenizer.isCleanDataState();
   }
 
   private isProtectedElement(node: DefaultTreeAdapterTypes.ParentNode): boolean {
@@ -965,8 +1052,9 @@ export function collectProtectedHtmlSpans(
   html: string,
   options?: { includeRcdata?: boolean },
 ): ProtectedHtmlSpans | null {
-  const foreignRootMatch = FOREIGN_ROOT_RE.exec(html);
-  const firstForeignRoot = foreignRootMatch ? foreignRootMatch.index : -1;
+  lastParseStats.protectedRan = false;
+  lastParseStats.protectedCharsConsumed = 0;
+  const firstForeignRoot = findFirstForeignRootOffset(html);
   const lastCdataIdx = firstForeignRoot >= 0 ? html.lastIndexOf('<![CDATA[') : -1;
   const lastCdataStart = lastCdataIdx > firstForeignRoot ? lastCdataIdx : -1;
   const mayHaveForeignCdata = lastCdataStart >= 0;
@@ -987,6 +1075,7 @@ export function collectProtectedHtmlSpans(
     return null;
   }
 
+  lastParseStats.protectedRan = true;
   const lastCandidateStart = Math.max(
     lastCdataStart,
     lastForeignScriptStyleStart,
@@ -1001,7 +1090,27 @@ export function collectProtectedHtmlSpans(
     mayHaveDoubleEscapedScript,
     mayHaveForeignScriptStyle,
   );
-  parser.tokenizer.write(html, true);
+  // When the final candidate is a CDATA section, stop right at its closing `]]>`
+  // boundary when no protected element or open tag/comment remains, avoiding
+  // tokenizing a multi-megabyte trailing element (e.g. `<image href="data:...">`).
+  const lastCdataClose =
+    lastCdataStart >= 0 && lastCdataStart === lastCandidateStart
+      ? html.indexOf(']]>', lastCdataStart + 9)
+      : -1;
+  const lastCdataEnd = lastCdataClose >= 0 ? lastCdataClose + 3 : html.length;
+  if (lastCdataEnd < html.length) {
+    parser.probeTokenizer.write(html.slice(0, lastCdataEnd), false);
+    if (!parser.probeTokenizer.isPaused()) {
+      if (parser.canFinishAtSliceBoundary()) {
+        parser.probeTokenizer.write('', true);
+      } else {
+        parser.probeTokenizer.write(html.slice(lastCdataEnd), true);
+      }
+    }
+  } else {
+    parser.probeTokenizer.write(html, true);
+  }
+  lastParseStats.protectedCharsConsumed = parser.probeTokenizer.getCharsConsumed();
 
   if (
     parser.cdataEnds.size === 0 &&

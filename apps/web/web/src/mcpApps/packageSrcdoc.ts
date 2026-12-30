@@ -1267,15 +1267,16 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     if (lowerTag === 'script') {
       const bodyStart = closeIdx + 1;
+      const parsedScriptClose = protectedSpans?.scriptCloseRanges.get(bodyStart);
       const { bodyEnd, afterTag: afterScript } =
-        protectedSpans?.scriptCloseRanges.get(bodyStart) ??
+        parsedScriptClose ??
         findCloseTagOutsideCdata(
           rawHtml,
           bodyStart,
           /<\/script(?:[\t\n\f\r /][^>]*)?>/gi,
           protectedSpans?.cdataRanges,
         );
-      if (afterScript === bodyStart) {
+      if (parsedScriptClose && parsedScriptClose.afterTag === bodyStart) {
         out += rawHtml.slice(i, afterScript);
         i = afterScript;
         continue;
@@ -1424,15 +1425,16 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     if (lowerTag === 'style') {
       const bodyStart = closeIdx + 1;
+      const parsedStyleClose = protectedSpans?.scriptCloseRanges.get(bodyStart);
       const { bodyEnd, afterTag: afterStyle } =
-        protectedSpans?.scriptCloseRanges.get(bodyStart) ??
+        parsedStyleClose ??
         findCloseTagOutsideCdata(
           rawHtml,
           bodyStart,
           /<\/style(?:[\t\n\f\r /][^>]*)?>/gi,
           protectedSpans?.cdataRanges,
         );
-      if (afterStyle === bodyStart) {
+      if (parsedStyleClose && parsedStyleClose.afterTag === bodyStart) {
         out += rawHtml.slice(i, afterStyle);
         i = afterStyle;
         continue;

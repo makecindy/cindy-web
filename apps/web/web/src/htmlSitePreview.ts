@@ -9,6 +9,8 @@ import {
 import {
   collectProtectedHtmlSpans,
   findCloseTagOutsideCdata,
+  findFirstForeignRootOffset,
+  mayBreakOutOfForeignScriptOrStyle,
   type ProtectedHtmlSpans,
 } from './htmlHeadInsert';
 import {
@@ -620,11 +622,14 @@ function isExecutableJsScriptType(typeAttr: string | null | undefined): boolean 
 interface LazySiteProtectedSpans {
   get: () => ProtectedHtmlSpans | null;
   peek: () => ProtectedHtmlSpans | null | undefined;
+  firstForeignRoot: () => number;
 }
 
 function createLazySiteProtectedSpans(html: string): LazySiteProtectedSpans {
   let computed = false;
   let cached: ProtectedHtmlSpans | null = null;
+  let foreignRootComputed = false;
+  let cachedForeignRoot = -1;
   return {
     get: () => {
       if (!computed) {
@@ -634,6 +639,13 @@ function createLazySiteProtectedSpans(html: string): LazySiteProtectedSpans {
       return cached;
     },
     peek: () => (computed ? cached : undefined),
+    firstForeignRoot: () => {
+      if (!foreignRootComputed) {
+        foreignRootComputed = true;
+        cachedForeignRoot = findFirstForeignRootOffset(html);
+      }
+      return cachedForeignRoot;
+    },
   };
 }
 
@@ -663,14 +675,18 @@ function resolveSiteStyleOrScriptClose(
     const closeInfo = findCloseTagOutsideCdata(html, bodyStart, closeRe, spans?.cdataRanges);
     return closeInfo.found ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag } : null;
   };
+  const isAfterForeignRoot = (): boolean => {
+    const root = protectedSpans.firstForeignRoot();
+    return root >= 0 && closeIdx > root;
+  };
   // Check parsed foreign self-closing ranges before running a tail scan so
   // repeated self-closing `<svg><script/>`/`<style/>` elements stay linear O(n).
   if (html[closeIdx - 1] === '/') {
-    return resolveWithSpans();
+    return isAfterForeignRoot() ? resolveWithSpans() : findCloseTag(html, tagName, bodyStart);
   }
   const simpleClose = findCloseTag(html, tagName, bodyStart);
   if (!simpleClose) {
-    return resolveWithSpans();
+    return isAfterForeignRoot() ? resolveWithSpans() : null;
   }
   const simpleBody = html.slice(bodyStart, simpleClose.start);
   const commentPos = simpleBody.indexOf('<!--');
@@ -678,18 +694,16 @@ function resolveSiteStyleOrScriptClose(
     tagName === 'script' &&
     commentPos >= 0 &&
     /<script(?=[\t\n\f\r />])/i.test(simpleBody.slice(commentPos + 4));
+  if (mayDoubleEscape) {
+    return resolveWithSpans();
+  }
   const hasUnclosedComment =
     commentPos >= 0 && simpleBody.indexOf('-->', simpleBody.lastIndexOf('<!--') + 2) < 0;
-  const hasForeignBoundary =
-    /<\/(?:svg|math)(?=[\t\n\f\r />]|$)/i.test(simpleBody) ||
-    (tagName === 'script'
-      ? /<script(?=[\t\n\f\r />])/i.test(simpleBody)
-      : /<style(?=[\t\n\f\r />])/i.test(simpleBody));
   if (
-    simpleBody.includes('<![CDATA[') ||
-    mayDoubleEscape ||
-    hasUnclosedComment ||
-    hasForeignBoundary
+    (simpleBody.includes('<![CDATA[') ||
+      hasUnclosedComment ||
+      mayBreakOutOfForeignScriptOrStyle(simpleBody, tagName)) &&
+    isAfterForeignRoot()
   ) {
     return resolveWithSpans();
   }

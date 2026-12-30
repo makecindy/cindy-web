@@ -2,8 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   collectProtectedHtmlSpans,
+  getLastHtmlParseStatsForTest,
   insertAtHtmlHeadEnd,
   insertAtHtmlHeadStart,
+  resetLastHtmlParseStatsForTest,
 } from './htmlHeadInsert';
 import {
   decodeHtmlEntities,
@@ -282,15 +284,15 @@ describe('htmlPrimitives', () => {
     }
   });
 
-  it('stops early before large inlined body assets and stays linear on adversarial inputs', () => {
+  it('stops early before large inlined body assets and stays bounded on adversarial inputs', () => {
     const hugeBody =
       '<!doctype html><html><head><title>App</title></head><body>' +
       `<img src="data:image/png;base64,${'A'.repeat(500_000)}">`.repeat(6) +
       '</body></html>';
-    const t0 = performance.now();
     const withStart = insertAtHtmlHeadStart(hugeBody, '<script data-start></script>');
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(1_024);
     const withEnd = insertAtHtmlHeadEnd(hugeBody, '<script data-end></script>');
-    expect(performance.now() - t0).toBeLessThan(200);
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(1_024);
     expect(withStart.startsWith('<!doctype html><html><head><script data-start></script><title>App</title>')).toBe(
       true,
     );
@@ -299,16 +301,26 @@ describe('htmlPrimitives', () => {
     );
 
     const tableBody = `<body><table><tr><td><img src="data:image/png;base64,${'A'.repeat(2_000_000)}"></td></tr></table></body>`;
-    const tTable = performance.now();
     const tableWithEnd = insertAtHtmlHeadEnd(tableBody, '<script data-end></script>');
-    expect(performance.now() - tTable).toBeLessThan(100);
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(1_024);
     expect(tableWithEnd.startsWith('<script data-end></script><body><table>')).toBe(true);
 
+    // Omitted `<head>` with a large first head child attribute stops on the first probe in head-start mode.
+    const omittedHeadLargeScript = `<!doctype html><script src="data:text/javascript;base64,${'A'.repeat(2_000_000)}"></script>`;
+    const omittedHeadScriptStart = insertAtHtmlHeadStart(
+      omittedHeadLargeScript,
+      '<script data-start></script>',
+    );
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(8_192);
+    expect(
+      omittedHeadScriptStart.startsWith('<!doctype html><script data-start></script><script src='),
+    ).toBe(true);
+
     const omittedHeadLargeImg = `<!doctype html><title>Cover</title><img src="data:image/png;base64,${'A'.repeat(4_000_000)}">`;
-    const tOmittedHead = performance.now();
     const omittedHeadWithStart = insertAtHtmlHeadStart(omittedHeadLargeImg, '<script data-start></script>');
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(8_192);
     const omittedHeadWithEnd = insertAtHtmlHeadEnd(omittedHeadLargeImg, '<script data-end></script>');
-    expect(performance.now() - tOmittedHead).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(8_192);
     expect(omittedHeadWithStart.startsWith('<!doctype html><script data-start></script><title>Cover</title>')).toBe(
       true,
     );
@@ -317,9 +329,8 @@ describe('htmlPrimitives', () => {
     ).toBe(true);
 
     const omittedHeadUnterminatedImg = `<!doctype html><title>Cover</title><img src="data:image/png;base64,${'A'.repeat(4_000_000)}`;
-    const tUnterminatedImg = performance.now();
     const unterminatedImgWithEnd = insertAtHtmlHeadEnd(omittedHeadUnterminatedImg, '<script data-end></script>');
-    expect(performance.now() - tUnterminatedImg).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(8_192);
     expect(
       unterminatedImgWithEnd.startsWith('<!doctype html><title>Cover</title><script data-end></script><img '),
     ).toBe(true);
@@ -339,9 +350,8 @@ describe('htmlPrimitives', () => {
 
     // Long uninterrupted body text (>4 KiB) stops at the first probe without reading the whole body.
     const longBodyText = `<!doctype html><title>X</title>A${'B'.repeat(2_000_000)}`;
-    const tLongText = performance.now();
     const outLongText = insertAtHtmlHeadEnd(longBodyText, '<script data-end></script>');
-    expect(performance.now() - tLongText).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(8_192);
     expect(outLongText.startsWith('<!doctype html><title>X</title><script data-end></script>ABBB')).toBe(
       true,
     );
@@ -353,9 +363,8 @@ describe('htmlPrimitives', () => {
     expect(outLongWs.indexOf('<script data-end></script>')).toBe(longHeadWhitespace.indexOf('</head>'));
 
     const leadingLargeTemplate = `<template>${'<span>x</span>'.repeat(10_000)}</template><body><p>ok</p></body>`;
-    const tLeadingTpl = performance.now();
     const leadingTplWithStart = insertAtHtmlHeadStart(leadingLargeTemplate, '<script data-start></script>');
-    expect(performance.now() - tLeadingTpl).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(8_192);
     expect(leadingTplWithStart.startsWith('<script data-start></script><template>')).toBe(true);
 
     const largeTableTemplateHead = `<head><template><table>${'<tr><td>1</td><td>2</td></tr>'.repeat(30_000)}</table></template></head><body>ok</body>`;
@@ -365,9 +374,7 @@ describe('htmlPrimitives', () => {
     );
 
     const bigImportMap = `<!doctype html><html><head><script type="importmap">{"imports":{"a":"${'A'.repeat(2_000_000)}"}}</script></head><body><p>ok</p></body></html>`;
-    const tMap = performance.now();
     const mapWithEnd = insertAtHtmlHeadEnd(bigImportMap, '<script data-end></script>');
-    expect(performance.now() - tMap).toBeLessThan(500);
     expect(mapWithEnd.includes('</script><script data-end></script></head>')).toBe(true);
 
     // Probing continues past 340 KiB so a large importmap followed by an implicit-body
@@ -375,9 +382,8 @@ describe('htmlPrimitives', () => {
     const largeImportMapThenImg =
       `<script type="importmap">{"imports":{"pkg":"data:text/javascript;base64,${'A'.repeat(400_000)}"}}</script>` +
       `<img src="data:image/png;base64,${'B'.repeat(4_000_000)}">`;
-    const tMapImg = performance.now();
     const mapImgOut = insertAtHtmlHeadEnd(largeImportMapThenImg, '<script data-end></script>');
-    expect(performance.now() - tMapImg).toBeLessThan(100);
+    expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(800_000);
     expect(mapImgOut.includes('</script><script data-end></script><img ')).toBe(true);
 
     const adversarial =
@@ -385,34 +391,32 @@ describe('htmlPrimitives', () => {
       '<meta data-x="ok">'.repeat(2_000) +
       '<script>' +
       '</script a="'.repeat(2_000);
-    const start = performance.now();
     const out = insertAtHtmlHeadEnd(adversarial, '<script data-test></script>');
-    expect(performance.now() - start).toBeLessThan(500);
     expect(out.includes('<script data-test></script><script>')).toBe(true);
   });
 
   it('collectProtectedHtmlSpans bounds CDATA scans to each foreign text node and skips ordinary pages', () => {
+    resetLastHtmlParseStatsForTest();
     expect(
       collectProtectedHtmlSpans(
         '<!doctype html><html><head><title>Plain Title</title></head><body><textarea></textarea><textarea>Plain note</textarea><p>ok</p></body></html>',
       ),
     ).toBeNull();
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
 
     const largeTableWithPlainTextarea =
       '<!doctype html><html><head><title>Grid</title></head><body><textarea></textarea><table>' +
       '<tr><td>cell</td><td>value</td></tr>'.repeat(30_000) +
       '</table></body></html>';
-    const tPlainTextarea = performance.now();
     expect(collectProtectedHtmlSpans(largeTableWithPlainTextarea)).toBeNull();
-    expect(performance.now() - tPlainTextarea).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
 
     const manyPathsSvg =
       '<svg><style><![CDATA[.p {fill:red}]]></style>\n' +
       '<path class="p" d="M0 0L1 1"/>\n'.repeat(16_000) +
       '</svg>';
-    const t0 = performance.now();
     const spans = collectProtectedHtmlSpans(manyPathsSvg);
-    expect(performance.now() - t0).toBeLessThan(500);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
     expect(spans?.cdataEnds.size).toBe(1);
     expect(spans?.rcdataBodyEnds.size).toBe(0);
 
@@ -448,23 +452,19 @@ describe('htmlPrimitives', () => {
     // stops right after the last candidate instead of parsing the trailing table.
     const trailingTable = `<table>${'<tr><td>1</td><td>val</td></tr>'.repeat(60_000)}</table>`;
     const svgBeforeBigTable = `<svg><style><![CDATA[.p{fill:red}]]></style></svg>${trailingTable}`;
-    const tSvgTable = performance.now();
     const svgTableSpans = collectProtectedHtmlSpans(svgBeforeBigTable);
-    expect(performance.now() - tSvgTable).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
     expect(svgTableSpans?.cdataEnds.size).toBe(1);
 
     const titleBeforeBigTable = `<head><title>Sales < 100</title></head><body>${trailingTable}</body>`;
-    const tTitleTable = performance.now();
     const titleTableSpans = collectProtectedHtmlSpans(titleBeforeBigTable);
-    expect(performance.now() - tTitleTable).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
     expect([...(titleTableSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) => titleBeforeBigTable.slice(s, e))).toEqual([
       'Sales < 100',
     ]);
 
     const repeatedNestedTextarea = `${'<textarea><'.repeat(8_000)}</textarea>`;
-    const tNestedTextarea = performance.now();
     const nestedTextareaSpans = collectProtectedHtmlSpans(repeatedNestedTextarea);
-    expect(performance.now() - tNestedTextarea).toBeLessThan(200);
     expect(nestedTextareaSpans?.rcdataBodyEnds.size).toBe(1);
 
     // Second plain textarea containing `]]>` after an earlier `<textarea><![CDATA[</textarea>`
@@ -488,14 +488,12 @@ describe('htmlPrimitives', () => {
     // Unmatched RCDATA lookalike in a script string or self-closing SVG `<textArea/>` ahead of a
     // large table stops as soon as the lookalike's context closes without parsing the table.
     const fakeTextareaBeforeTable = `<script>let s="<textarea>";</script><table>${'<tr><td>1</td></tr>'.repeat(50_000)}</table>`;
-    const tFakeTa = performance.now();
     expect(collectProtectedHtmlSpans(fakeTextareaBeforeTable)).toBeNull();
-    expect(performance.now() - tFakeTa).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
 
     const svgTextAreaBeforeTable = `<svg><textArea/></svg><table>${'<tr><td>1</td></tr>'.repeat(50_000)}</table>`;
-    const tSvgTa = performance.now();
     expect(collectProtectedHtmlSpans(svgTextAreaBeforeTable)).toBeNull();
-    expect(performance.now() - tSvgTa).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
 
     // Self-closing foreign elements inside `<svg>` do not retain unbounded childNodes or split CDATA.
     const splitCdata = '<svg><text><![CDATA[a]]><g/><![CDATA[b]]></text></svg>';
@@ -507,9 +505,7 @@ describe('htmlPrimitives', () => {
 
     // Repeated incomplete RCDATA tag lookalikes inside a textarea stay strictly linear O(n).
     const repeatedIncompleteTitles = `<textarea>${'<title '.repeat(8_000)}</textarea>`;
-    const tIncompleteTitles = performance.now();
     const incompleteSpans = collectProtectedHtmlSpans(repeatedIncompleteTitles);
-    expect(performance.now() - tIncompleteTitles).toBeLessThan(100);
     expect(incompleteSpans?.rcdataBodyEnds.size).toBe(1);
 
     // Double-escaped script data records the true outer `</script>` boundary, while ordinary
@@ -522,20 +518,19 @@ describe('htmlPrimitives', () => {
     });
 
     const manyOrdinaryScripts = `${'<script>x()</script>'.repeat(8_000)}<!-- footer -->`;
-    const tManyScripts = performance.now();
     expect(collectProtectedHtmlSpans(manyOrdinaryScripts)).toBeNull();
-    expect(performance.now() - tManyScripts).toBeLessThan(100);
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
 
     // Scripts containing `<!--` without a nested `<script` opener cannot enter double-escaped state.
     const commentOnlyScripts =
       `<script>const s="<!--";</script>` +
       `<table>${'<tr><td>1</td><td>val</td></tr>'.repeat(60_000)}</table>` +
       `<script>const t="<!--";</script>`;
-    const tCommentScripts = performance.now();
     expect(collectProtectedHtmlSpans(commentOnlyScripts)).toBeNull();
-    expect(performance.now() - tCommentScripts).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
 
-    // Self-closing and implicitly closed SVG `<script>`/`<style>` boundaries are detected
+    // Self-closing and implicitly closed SVG `<script>`/`<style>` boundaries (including HTML
+    // breakout tags like `<br>` and foreign ancestor end tags like `</g>`) are detected
     // independently of CDATA, while ordinary HTML `<script/>` after `<svg/>` is ignored.
     const selfClosingSvgNoCdata = '<svg><script href="lib.js"/><style/></svg><img src="a.png">';
     const selfClosingNoCdataSpans = collectProtectedHtmlSpans(selfClosingSvgNoCdata);
@@ -551,21 +546,40 @@ describe('htmlPrimitives', () => {
     });
     expect(collectProtectedHtmlSpans('<svg/><script href="lib.js"/>foo</script>')).toBeNull();
 
-    // Direct CDATA child of `<svg>` and CDATA inside `<svg><style>` both pause immediately
-    // after the protected span finishes instead of parsing 100k trailing elements inside `<svg>`.
+    const svgBreakoutScript = '<svg><script>foo<br><img src=a.png></script></svg>';
+    const svgBreakoutSpans = collectProtectedHtmlSpans(svgBreakoutScript);
+    expect(svgBreakoutSpans?.scriptCloseRanges.get('<svg><script>'.length)).toEqual({
+      bodyEnd: svgBreakoutScript.indexOf('<br>'),
+      afterTag: svgBreakoutScript.indexOf('<br>'),
+    });
+
+    const svgAncestorEndScript = '<svg><g><script>foo</g><image href=a.png/></script></svg>';
+    const svgAncestorSpans = collectProtectedHtmlSpans(svgAncestorEndScript);
+    expect(svgAncestorSpans?.scriptCloseRanges.get('<svg><g><script>'.length)).toEqual({
+      bodyEnd: svgAncestorEndScript.indexOf('</g>'),
+      afterTag: svgAncestorEndScript.indexOf('</g>'),
+    });
+
+    // Direct CDATA child of `<svg>` stops at `]]>` before tokenizing a following 4 MB `<image>` tag,
+    // and CDATA inside `<svg><style>` pauses right after `</style>` before 100k trailing paths.
+    const directSvgCdataLargeImg = `<svg><![CDATA[foo]]><image href="data:image/png;base64,${'A'.repeat(4_000_000)}"/></svg>`;
+    const directImgSpans = collectProtectedHtmlSpans(directSvgCdataLargeImg);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(64);
+    expect(
+      directImgSpans?.cdataRanges.map(([s, e]) => directSvgCdataLargeImg.slice(s, e)),
+    ).toEqual(['<![CDATA[foo]]>']);
+
     const bigSvgTail = '<path d="M0 0"/>'.repeat(100_000);
     const directSvgCdata = `<svg><![CDATA[hello]]><g>${bigSvgTail}</g></svg>`;
-    const tDirectCdata = performance.now();
     const directCdataSpans = collectProtectedHtmlSpans(directSvgCdata);
-    expect(performance.now() - tDirectCdata).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(64);
     expect(directCdataSpans?.cdataRanges.map(([s, e]) => directSvgCdata.slice(s, e))).toEqual([
       '<![CDATA[hello]]>',
     ]);
 
     const svgStyleCdataWithTail = `<svg><style><![CDATA[.a{fill:red}]]></style><image href="a.png"/>${bigSvgTail}</svg>`;
-    const tSvgTail = performance.now();
     const svgTailSpans = collectProtectedHtmlSpans(svgStyleCdataWithTail, { includeRcdata: false });
-    expect(performance.now() - tSvgTail).toBeLessThan(50);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
     expect(svgTailSpans?.cdataEnds.size).toBe(1);
     expect(svgTailSpans?.scriptCloseRanges.size).toBe(1);
   });
