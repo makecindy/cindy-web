@@ -6,6 +6,7 @@ import {
   isFilePreviewGoneRefusal,
   isFilePreviewOversizeRefusal,
 } from './filePreview';
+import { collectProtectedHtmlSpans, findCloseTagOutsideCdata } from './htmlHeadInsert';
 import {
   decodeHtmlEntities,
   findHtmlStartTagEnd,
@@ -634,6 +635,7 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
     appendResolved(resolved);
   };
 
+  const protectedSpans = collectProtectedHtmlSpans(html);
   let i = 0;
   const len = html.length;
   while (i < len && (!stopOnFirst || refs.length === 0)) {
@@ -642,6 +644,11 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
     if (html.startsWith('<!--', lt)) {
       const end = html.indexOf('-->', lt + 4);
       i = end >= 0 ? end + 3 : len;
+      continue;
+    }
+    const foreignCdataEnd = protectedSpans?.cdataEnds.get(lt);
+    if (foreignCdataEnd !== undefined) {
+      i = foreignCdataEnd;
       continue;
     }
     const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
@@ -662,13 +669,18 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
     }
 
     if (tagName === 'style') {
-      const closeTag = findCloseTag(html, 'style', closeIdx + 1);
-      const bodyEnd = closeTag ? closeTag.start : len;
+      const closeTag = findCloseTagOutsideCdata(
+        html,
+        closeIdx + 1,
+        /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
+        protectedSpans?.cdataRanges,
+      );
+      const bodyEnd = closeTag.bodyEnd;
       const body = html.slice(closeIdx + 1, bodyEnd);
       const { imports, assets } = collectCssRefs(body, '', stopOnFirst);
       appendMany(imports);
       appendMany(assets);
-      i = closeTag ? closeTag.end : len;
+      i = closeTag.afterTag;
       continue;
     }
 
@@ -676,12 +688,19 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
       const src = attrVal('src');
       const isExecutableJs = isExecutableJsScriptType(attrVal('type'));
       if (src) push(src, 'text/javascript');
-      const closeTag = findCloseTag(html, 'script', closeIdx + 1);
-      const bodyEnd = closeTag ? closeTag.start : len;
+      const closeTag =
+        protectedSpans?.scriptCloseRanges.get(closeIdx + 1) ??
+        findCloseTagOutsideCdata(
+          html,
+          closeIdx + 1,
+          /<\/script(?=[ \t\n\f\r/>])[^>]*>/gi,
+          protectedSpans?.cdataRanges,
+        );
+      const bodyEnd = closeTag.bodyEnd;
       if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
         appendMany(collectJsModuleRefs(html.slice(closeIdx + 1, bodyEnd), '', stopOnFirst));
       }
-      i = closeTag ? closeTag.end : len;
+      i = closeTag.afterTag;
       continue;
     }
 
@@ -1298,6 +1317,7 @@ export async function bundleHtmlSiteForPreview(params: {
     return { value: parts.join(', '), deps };
   };
 
+  const protectedSpans = collectProtectedHtmlSpans(html);
   let out = '';
   let i = 0;
   const len = html.length;
@@ -1314,6 +1334,12 @@ export async function bundleHtmlSiteForPreview(params: {
       const nextPos = end >= 0 ? end + 3 : len;
       out += html.slice(lt, nextPos);
       i = nextPos;
+      continue;
+    }
+    const foreignCdataEnd = protectedSpans?.cdataEnds.get(lt);
+    if (foreignCdataEnd !== undefined) {
+      out += html.slice(lt, foreignCdataEnd);
+      i = foreignCdataEnd;
       continue;
     }
     const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
@@ -1401,7 +1427,15 @@ export async function bundleHtmlSiteForPreview(params: {
     }
 
     if (tagName === 'style') {
-      const closeTag = findCloseTag(html, 'style', closeIdx + 1);
+      const closeInfo = findCloseTagOutsideCdata(
+        html,
+        closeIdx + 1,
+        /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
+        protectedSpans?.cdataRanges,
+      );
+      const closeTag = closeInfo.found
+        ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }
+        : null;
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(closeIdx + 1, bodyEnd);
       out += emitOpenTag();
@@ -1429,7 +1463,22 @@ export async function bundleHtmlSiteForPreview(params: {
       const isExecutableJs = isExecutableJsScriptType(
         workingAttrs.find((a) => a.lowerName === 'type')?.value ?? null,
       );
-      const closeTag = findCloseTag(html, 'script', closeIdx + 1);
+      const parsedClose = protectedSpans?.scriptCloseRanges.get(closeIdx + 1);
+      const closeTag = parsedClose
+        ? parsedClose.afterTag > parsedClose.bodyEnd
+          ? { start: parsedClose.bodyEnd, end: parsedClose.afterTag }
+          : null
+        : (() => {
+            const closeInfo = findCloseTagOutsideCdata(
+              html,
+              closeIdx + 1,
+              /<\/script(?=[ \t\n\f\r/>])[^>]*>/gi,
+              protectedSpans?.cdataRanges,
+            );
+            return closeInfo.found
+              ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }
+              : null;
+          })();
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(closeIdx + 1, bodyEnd);
       if (srcIdx >= 0 && workingAttrs[srcIdx]!.value !== null) {

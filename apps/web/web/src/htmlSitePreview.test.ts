@@ -754,4 +754,28 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(bundled.html).not.toContain('./site.css');
     expect(bundled.html).not.toContain('./logo.svg');
   });
+
+  it('ignores apparent asset tags inside SVG CDATA, SVG script CDATA, and double-escaped scripts', async () => {
+    const cases = [
+      `<svg><text><![CDATA[<img alt=Bob's src=a.png>]]></text></svg>`,
+      `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg>`,
+      `<script>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
+    ];
+    const { fetcher } = makeMemoryFetcher({
+      'a.png': 'PNG',
+      'logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    });
+    for (const sample of cases) {
+      expect(hasHtmlLocalAssetRefs(sample, '/workspace/site')).toBe(false);
+      const bundled = await bundleHtmlSiteForPreview({
+        html: sample,
+        baseDir: '/workspace/site',
+        executorId: 'dev-1',
+        signal: new AbortController().signal,
+        fetchFile: fetcher,
+      });
+      expect(bundled.bundledCount).toBe(0);
+      expect(bundled.html).toBe(sample);
+    }
+  });
 });

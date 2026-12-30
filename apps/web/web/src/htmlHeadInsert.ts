@@ -343,6 +343,12 @@ export function insertAtHtmlHeadEnd(rawHtml: string, marker: string): string {
 
 const FOREIGN_ROOT_RE = /<(?:svg|math)(?=[\t\n\f\r />])/i;
 const RCDATA_TAG_RE = /<(title|textarea)(?=[\t\n\f\r />])/gi;
+const SCRIPT_TAG_RE = /<script(?=[\t\n\f\r />])/gi;
+
+export interface ScriptCloseRange {
+  bodyEnd: number;
+  afterTag: number;
+}
 
 export interface ProtectedHtmlSpans {
   /** Maps `<![CDATA[` start offset -> exclusive end offset for real SVG/MathML CDATA sections. */
@@ -351,25 +357,73 @@ export interface ProtectedHtmlSpans {
   cdataRanges: ReadonlyArray<readonly [number, number]>;
   /** Maps body start offset (immediately after `<textarea ...>` / `<title ...>`) -> exclusive body end offset. */
   rcdataBodyEnds: ReadonlyMap<number, number>;
+  /** Maps `<script ...>` body start offset -> exact HTML5 closing `</script>` offsets (handles double-escaped scripts & SVG CDATA scripts). */
+  scriptCloseRanges: ReadonlyMap<number, ScriptCloseRange>;
+}
+
+/**
+ * Finds the next closing tag matching `closeTagRe` (must have `/g` flag) outside
+ * any foreign-content CDATA range in `cdataRanges`.
+ */
+export function findCloseTagOutsideCdata(
+  rawHtml: string,
+  bodyStart: number,
+  closeTagRe: RegExp,
+  cdataRanges: ReadonlyArray<readonly [number, number]> | undefined,
+): { bodyEnd: number; afterTag: number; found: boolean } {
+  closeTagRe.lastIndex = bodyStart;
+  let match: RegExpExecArray | null;
+  while ((match = closeTagRe.exec(rawHtml)) !== null) {
+    const idx = match.index;
+    let enclosingEnd = -1;
+    if (cdataRanges && cdataRanges.length > 0) {
+      let lo = 0;
+      let hi = cdataRanges.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >>> 1;
+        const range = cdataRanges[mid]!;
+        if (range[0] <= idx) {
+          if (idx < range[1]) {
+            enclosingEnd = range[1];
+            break;
+          }
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+    }
+    if (enclosingEnd >= 0) {
+      closeTagRe.lastIndex = enclosingEnd;
+      continue;
+    }
+    return { bodyEnd: idx, afterTag: idx + match[0].length, found: true };
+  }
+  return { bodyEnd: rawHtml.length, afterTag: rawHtml.length, found: false };
 }
 
 function findLastRcdataCandidateStart(html: string): number {
   let lastCandidate = -1;
+  let scanCursor = 0;
   RCDATA_TAG_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = RCDATA_TAG_RE.exec(html)) !== null) {
     const tagName = match[1]!.toLowerCase();
     const afterName = match.index + 1 + tagName.length;
+    if (afterName < scanCursor) {
+      lastCandidate = Math.max(lastCandidate, match.index);
+      continue;
+    }
     const openEnd = findHtmlStartTagEnd(html, afterName);
     if (openEnd < 0) {
       lastCandidate = Math.max(lastCandidate, match.index);
-      RCDATA_TAG_RE.lastIndex = afterName;
+      scanCursor = html.length;
       continue;
     }
     const skippedLt = html.indexOf('<', afterName);
     if (skippedLt >= 0 && skippedLt < openEnd) {
-      lastCandidate = Math.max(lastCandidate, match.index);
-      RCDATA_TAG_RE.lastIndex = afterName;
+      lastCandidate = Math.max(lastCandidate, openEnd);
+      scanCursor = openEnd + 1;
       continue;
     }
     const nextLt = html.indexOf('<', openEnd + 1);
@@ -393,18 +447,74 @@ function findLastRcdataCandidateStart(html: string): number {
   return lastCandidate;
 }
 
+function findLastDoubleEscapedScriptStart(html: string): number {
+  let cachedCommentIdx = html.indexOf('<!--');
+  if (cachedCommentIdx < 0) return -1;
+  let lastCandidate = -1;
+  let scanCursor = 0;
+  let cachedCloseIdx = -1;
+  const scriptCloseRe = /<\/script(?=[\t\n\f\r />])/gi;
+  SCRIPT_TAG_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = SCRIPT_TAG_RE.exec(html)) !== null) {
+    const afterName = match.index + 7;
+    if (afterName < scanCursor) {
+      lastCandidate = Math.max(lastCandidate, match.index);
+      continue;
+    }
+    const openEnd = findHtmlStartTagEnd(html, afterName);
+    if (openEnd < 0) {
+      lastCandidate = Math.max(lastCandidate, match.index);
+      scanCursor = html.length;
+      continue;
+    }
+    const skippedLt = html.indexOf('<', afterName);
+    if (skippedLt >= 0 && skippedLt < openEnd) {
+      lastCandidate = Math.max(lastCandidate, openEnd);
+      scanCursor = openEnd + 1;
+      continue;
+    }
+    if (cachedCommentIdx < openEnd + 1) {
+      cachedCommentIdx = html.indexOf('<!--', openEnd + 1);
+      if (cachedCommentIdx < 0) break;
+    }
+    if (cachedCloseIdx < openEnd + 1) {
+      scriptCloseRe.lastIndex = openEnd + 1;
+      const closeMatch = scriptCloseRe.exec(html);
+      if (!closeMatch) {
+        lastCandidate = Math.max(lastCandidate, match.index);
+        break;
+      }
+      cachedCloseIdx = closeMatch.index;
+    }
+    if (cachedCommentIdx < cachedCloseIdx) {
+      lastCandidate = Math.max(lastCandidate, match.index);
+    }
+    SCRIPT_TAG_RE.lastIndex = openEnd + 1;
+  }
+  return lastCandidate;
+}
+
 class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   readonly cdataEnds = new Map<number, number>();
   readonly rcdataBodyEnds = new Map<number, number>();
+  readonly scriptCloseRanges = new Map<number, ScriptCloseRange>();
   private readonly rawHtml: string;
   private readonly lastCandidateStart: number;
   private readonly trackCdata: boolean;
   private readonly trackRcdata: boolean;
+  private readonly trackScripts: boolean;
   private readonly takeLastAppended: () => DefaultTreeAdapterTypes.Element | null;
   private openProtected = 0;
   private finalized = false;
 
-  constructor(rawHtml: string, lastCandidateStart: number, trackCdata: boolean, trackRcdata: boolean) {
+  constructor(
+    rawHtml: string,
+    lastCandidateStart: number,
+    trackCdata: boolean,
+    trackRcdata: boolean,
+    trackScripts: boolean,
+  ) {
     let lastAppended: DefaultTreeAdapterTypes.Element | null = null;
     const treeAdapter: typeof defaultTreeAdapter = {
       ...defaultTreeAdapter,
@@ -420,6 +530,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     this.lastCandidateStart = lastCandidateStart;
     this.trackCdata = trackCdata;
     this.trackRcdata = trackRcdata;
+    this.trackScripts = trackScripts;
     this.takeLastAppended = () => {
       const node = lastAppended;
       lastAppended = null;
@@ -430,11 +541,14 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private isProtectedElement(node: DefaultTreeAdapterTypes.ParentNode): boolean {
     if (!('tagName' in node)) return false;
     if (this.trackCdata && node.namespaceURI !== HTML_NAMESPACE) return true;
-    return (
+    if (
       this.trackRcdata &&
       node.namespaceURI === HTML_NAMESPACE &&
       (node.tagName === 'textarea' || node.tagName === 'title')
-    );
+    ) {
+      return true;
+    }
+    return this.trackScripts && node.namespaceURI === HTML_NAMESPACE && node.tagName === 'script';
   }
 
   private recordForeignTexts(node: DefaultTreeAdapterTypes.ParentNode): void {
@@ -455,6 +569,20 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
 
   private recordElement(node: DefaultTreeAdapterTypes.ParentNode): void {
     if (!('tagName' in node)) return;
+    if (
+      (this.trackScripts || this.trackCdata) &&
+      node.tagName === 'script' &&
+      node.sourceCodeLocation?.startTag
+    ) {
+      const bodyStart = node.sourceCodeLocation.startTag.endOffset;
+      const bodyEnd = node.sourceCodeLocation.endTag
+        ? node.sourceCodeLocation.endTag.startOffset
+        : this.rawHtml.length;
+      const afterTag = node.sourceCodeLocation.endTag
+        ? node.sourceCodeLocation.endTag.endOffset
+        : this.rawHtml.length;
+      this.scriptCloseRanges.set(bodyStart, { bodyEnd, afterTag });
+    }
     if (
       this.trackRcdata &&
       node.namespaceURI === HTML_NAMESPACE &&
@@ -585,18 +713,27 @@ export function collectProtectedHtmlSpans(html: string): ProtectedHtmlSpans | nu
   const mayHaveForeignCdata = lastCdataStart >= 0;
   const lastRcdataStart = findLastRcdataCandidateStart(html);
   const mayHaveRcdata = lastRcdataStart >= 0;
-  if (!mayHaveForeignCdata && !mayHaveRcdata) return null;
+  const lastScriptStart = findLastDoubleEscapedScriptStart(html);
+  const mayHaveDoubleEscapedScript = lastScriptStart >= 0;
+  if (!mayHaveForeignCdata && !mayHaveRcdata && !mayHaveDoubleEscapedScript) return null;
 
-  const lastCandidateStart = Math.max(lastCdataStart, lastRcdataStart);
+  const lastCandidateStart = Math.max(lastCdataStart, lastRcdataStart, lastScriptStart);
   const parser = new ProtectedSpanParser(
     html,
     lastCandidateStart,
     mayHaveForeignCdata,
     mayHaveRcdata,
+    mayHaveDoubleEscapedScript,
   );
   parser.tokenizer.write(html, true);
 
-  if (parser.cdataEnds.size === 0 && parser.rcdataBodyEnds.size === 0) return null;
+  if (
+    parser.cdataEnds.size === 0 &&
+    parser.rcdataBodyEnds.size === 0 &&
+    parser.scriptCloseRanges.size === 0
+  ) {
+    return null;
+  }
   const cdataRanges =
     parser.cdataEnds.size > 0
       ? [...parser.cdataEnds.entries()].sort((a, b) => a[0] - b[0])
@@ -605,5 +742,6 @@ export function collectProtectedHtmlSpans(html: string): ProtectedHtmlSpans | nu
     cdataEnds: parser.cdataEnds,
     cdataRanges,
     rcdataBodyEnds: parser.rcdataBodyEnds,
+    scriptCloseRanges: parser.scriptCloseRanges,
   };
 }

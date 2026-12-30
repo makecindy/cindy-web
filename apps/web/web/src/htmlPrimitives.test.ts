@@ -498,5 +498,26 @@ describe('htmlPrimitives', () => {
       '<![CDATA[a]]>',
       '<![CDATA[b]]>',
     ]);
+
+    // Repeated incomplete RCDATA tag lookalikes inside a textarea stay strictly linear O(n).
+    const repeatedIncompleteTitles = `<textarea>${'<title '.repeat(8_000)}</textarea>`;
+    const tIncompleteTitles = performance.now();
+    const incompleteSpans = collectProtectedHtmlSpans(repeatedIncompleteTitles);
+    expect(performance.now() - tIncompleteTitles).toBeLessThan(100);
+    expect(incompleteSpans?.rcdataBodyEnds.size).toBe(1);
+
+    // Double-escaped script data records the true outer `</script>` boundary, while ordinary
+    // scripts ahead of a trailing HTML comment skip `parse5` linearly.
+    const doubleEscaped = `<script>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`;
+    const doubleEscapedSpans = collectProtectedHtmlSpans(doubleEscaped);
+    expect(doubleEscapedSpans?.scriptCloseRanges.get('<script>'.length)).toEqual({
+      bodyEnd: doubleEscaped.lastIndexOf('</script>'),
+      afterTag: doubleEscaped.length,
+    });
+
+    const manyOrdinaryScripts = `${'<script>x()</script>'.repeat(8_000)}<!-- footer -->`;
+    const tManyScripts = performance.now();
+    expect(collectProtectedHtmlSpans(manyOrdinaryScripts)).toBeNull();
+    expect(performance.now() - tManyScripts).toBeLessThan(100);
   });
 });

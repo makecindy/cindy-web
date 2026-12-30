@@ -6,7 +6,11 @@ import {
   HOST_APP_SDK_PATH,
   pluginAssetType,
 } from '@cindy/maker-shared/mcp-apps';
-import { collectProtectedHtmlSpans, insertAtHtmlHeadStart } from '../htmlHeadInsert';
+import {
+  collectProtectedHtmlSpans,
+  findCloseTagOutsideCdata,
+  insertAtHtmlHeadStart,
+} from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
   findHtmlStartTagEnd,
@@ -1112,43 +1116,6 @@ const DEFAULT_SDK_FLAGS: PackageSdkFlags = {
   hasComposer: false,
 };
 
-function findCloseTagOutsideCdata(
-  rawHtml: string,
-  bodyStart: number,
-  closeTagRe: RegExp,
-  cdataRanges: ReadonlyArray<readonly [number, number]> | undefined,
-): { bodyEnd: number; afterTag: number } {
-  closeTagRe.lastIndex = bodyStart;
-  let match: RegExpExecArray | null;
-  while ((match = closeTagRe.exec(rawHtml)) !== null) {
-    const idx = match.index;
-    let enclosingEnd = -1;
-    if (cdataRanges && cdataRanges.length > 0) {
-      let lo = 0;
-      let hi = cdataRanges.length - 1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >>> 1;
-        const range = cdataRanges[mid]!;
-        if (range[0] <= idx) {
-          if (idx < range[1]) {
-            enclosingEnd = range[1];
-            break;
-          }
-          lo = mid + 1;
-        } else {
-          hi = mid - 1;
-        }
-      }
-    }
-    if (enclosingEnd >= 0) {
-      closeTagRe.lastIndex = enclosingEnd;
-      continue;
-    }
-    return { bodyEnd: idx, afterTag: idx + match[0].length };
-  }
-  return { bodyEnd: rawHtml.length, afterTag: rawHtml.length };
-}
-
 export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): RewrittenPackageEntry {
   const sdkFlags = bundle.sdkFlags ?? DEFAULT_SDK_FLAGS;
   const availableFiles = new Set(bundle.files.keys());
@@ -1300,12 +1267,14 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     if (lowerTag === 'script') {
       const bodyStart = closeIdx + 1;
-      const { bodyEnd, afterTag: afterScript } = findCloseTagOutsideCdata(
-        rawHtml,
-        bodyStart,
-        /<\/script(?:[\t\n\f\r /][^>]*)?>/gi,
-        protectedSpans?.cdataRanges,
-      );
+      const { bodyEnd, afterTag: afterScript } =
+        protectedSpans?.scriptCloseRanges.get(bodyStart) ??
+        findCloseTagOutsideCdata(
+          rawHtml,
+          bodyStart,
+          /<\/script(?:[\t\n\f\r /][^>]*)?>/gi,
+          protectedSpans?.cdataRanges,
+        );
       const body = rawHtml.slice(bodyStart, bodyEnd);
 
       const typeAttr = attrs.find((a) => a.lowerName === 'type');
