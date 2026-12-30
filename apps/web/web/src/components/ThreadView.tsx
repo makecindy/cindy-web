@@ -547,6 +547,7 @@ export function ThreadView({
     urlAnchorContext,
     isChatTabActive,
     isChatTabActiveRef,
+    covered,
     messages,
     messagesRef,
     visibleMessagesRef,

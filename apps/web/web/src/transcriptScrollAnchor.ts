@@ -495,7 +495,12 @@ export function advanceTranscriptScrollSnapshot(
  * so wheel/touch gestures aimed at an inner scrollbox do not detach the outer transcript.
  */
 export function isScrolledInnerBox(target: EventTarget | null, container: HTMLElement): boolean {
-  let node = target instanceof Element ? target : null;
+  let node =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
   while (node && node !== container) {
     if (node.scrollTop > 0) return true;
     node = node.parentElement;

@@ -1,4 +1,5 @@
 import { COARSE_TOUCH_MEDIA_QUERY, isEditableElement } from './responsive';
+import { isScrolledInnerBox } from './transcriptScrollAnchor';
 
 /** How long a gesture explains the scroll events that follow it (wheel, key and drag easing). */
 export const USER_SCROLL_MS = 500;
@@ -64,6 +65,8 @@ export interface ScrollIntent {
   noteLayoutShift: () => void;
   /** A scroll that code performs because the reader asked to go somewhere else. */
   noteUserScroll: () => void;
+  /** Clears a prior scroll gesture when the reader explicitly asks to return to the end. */
+  clearUserScroll: () => void;
   /** Sending asks for the latest message, which overrides any gesture before it. */
   noteSend: () => void;
 }
@@ -73,6 +76,31 @@ function hasTouch(): boolean {
     navigator.maxTouchPoints > 0 ||
     Boolean(window.matchMedia?.(COARSE_TOUCH_MEDIA_QUERY)?.matches)
   );
+}
+
+function isNestedScrollTarget(
+  target: EventTarget | null,
+  container: HTMLElement,
+  deltaY = 0,
+): boolean {
+  if (isScrolledInnerBox(target, container)) return true;
+  if (deltaY <= 0) return false;
+  let node =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
+  while (node && node !== container) {
+    if (node.scrollHeight > node.clientHeight + 1) {
+      const overflowY = container.ownerDocument.defaultView?.getComputedStyle?.(node)?.overflowY;
+      if (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') {
+        return true;
+      }
+    }
+    node = node.parentElement;
+  }
+  return false;
 }
 
 export function createScrollIntent(): ScrollIntent {
@@ -116,26 +144,53 @@ export function createScrollIntent(): ScrollIntent {
     };
 
     const onWheel = (event: WheelEvent) => {
-      if (event.deltaY && !event.ctrlKey && !event.metaKey) noteUserScroll();
+      if (
+        event.deltaY &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !isNestedScrollTarget(event.target, el, event.deltaY)
+      ) {
+        noteUserScroll();
+      }
     };
     // Covers dragging the scrollbar and selecting text past the edge. Touch reports `touchmove`.
     const onPointerDown = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') mouseHeld = true;
+      if (event.pointerType === 'touch') return;
+      if (event.button !== undefined && event.button !== 0) return;
+      if (event.ctrlKey) return;
+      mouseHeld = true;
     };
     const onPointerEnd = () => {
       if (!mouseHeld) return;
       mouseHeld = false;
       noteUserScroll();
     };
+    const onContextMenu = () => {
+      mouseHeld = false;
+    };
     const onTouchStart = (event: TouchEvent) => {
-      touchStartY = event.touches[0]?.clientY ?? null;
+      touchStartY = isScrolledInnerBox(event.target, el)
+        ? null
+        : (event.touches[0]?.clientY ?? null);
     };
     const onTouchMove = (event: TouchEvent) => {
       const y = event.touches[0]?.clientY;
       if (y === undefined || touchStartY === null) return;
-      if (Math.abs(y - touchStartY) > TOUCH_SLOP_PX) noteUserScroll();
+      const scrollDeltaY = touchStartY - y;
+      if (Math.abs(scrollDeltaY) <= TOUCH_SLOP_PX) return;
+      if (isNestedScrollTarget(event.target, el, scrollDeltaY)) return;
+      noteUserScroll();
     };
-    const onClick = () => {
+    const onClick = (event: MouseEvent) => {
+      const target =
+        event.target instanceof Element
+          ? event.target
+          : event.target instanceof Node
+            ? event.target.parentElement
+            : null;
+      if (isEditableElement(target)) return;
+      const selection = win.getSelection?.();
+      if (selection && !selection.isCollapsed) return;
       openedAt = Date.now();
     };
     // The browser's find bar opens a collapsed message to show a match in it.
@@ -148,9 +203,13 @@ export function createScrollIntent(): ScrollIntent {
       else noteUserScroll();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(event.key) && !isEditableElement(event.target as Element | null)) {
-        noteUserScroll();
+      if (event.defaultPrevented) return;
+      if (!SCROLL_KEYS.has(event.key) || isEditableElement(event.target as Element | null)) return;
+      const target = event.target as Element | null;
+      if (target && target !== doc.body && target !== doc.documentElement && !el.contains(target)) {
+        return;
       }
+      noteUserScroll();
     };
     const onFocusChange = (event: FocusEvent) => {
       const target = event.target as Element | null;
@@ -161,13 +220,24 @@ export function createScrollIntent(): ScrollIntent {
           if (edited) scheduleEditingEnd();
         } else if (isEditableElement(target)) {
           win.clearTimeout(editingEndTimer);
+          editingEndTimer = undefined;
           edited = target as HTMLElement;
         }
         return;
       }
-      if (!hasTouch() || !isEditableElement(target)) return;
-      userAt = Number.NEGATIVE_INFINITY;
-      noteLayoutShift();
+      if (!isEditableElement(target)) return;
+      let endedEditing = false;
+      if (event.type === 'focusin' && edited) {
+        win.clearTimeout(editingEndTimer);
+        editingEndTimer = undefined;
+        edited = null;
+        endedEditing = true;
+      }
+      if (hasTouch()) {
+        userAt = Number.NEGATIVE_INFINITY;
+        noteLayoutShift();
+      }
+      if (endedEditing) onEditingEnd?.();
     };
 
     const passive = { capture: true, passive: true } as const;
@@ -180,12 +250,13 @@ export function createScrollIntent(): ScrollIntent {
     el.addEventListener(REVEAL_EVENT, onReveal);
     win.addEventListener('pointerup', onPointerEnd, true);
     win.addEventListener('pointercancel', onPointerEnd, true);
+    win.addEventListener('contextmenu', onContextMenu, true);
     win.addEventListener('blur', onPointerEnd);
     win.addEventListener('resize', noteLayoutShift);
     win.addEventListener('scroll', noteLayoutShift, { passive: true });
     vv?.addEventListener('resize', noteLayoutShift);
     vv?.addEventListener('scroll', noteLayoutShift);
-    doc.addEventListener('keydown', onKeyDown, true);
+    doc.addEventListener('keydown', onKeyDown);
     doc.addEventListener('focusin', onFocusChange, true);
     doc.addEventListener('focusout', onFocusChange, true);
     return () => {
@@ -201,12 +272,13 @@ export function createScrollIntent(): ScrollIntent {
       el.removeEventListener(REVEAL_EVENT, onReveal);
       win.removeEventListener('pointerup', onPointerEnd, true);
       win.removeEventListener('pointercancel', onPointerEnd, true);
+      win.removeEventListener('contextmenu', onContextMenu, true);
       win.removeEventListener('blur', onPointerEnd);
       win.removeEventListener('resize', noteLayoutShift);
       win.removeEventListener('scroll', noteLayoutShift);
       vv?.removeEventListener('resize', noteLayoutShift);
       vv?.removeEventListener('scroll', noteLayoutShift);
-      doc.removeEventListener('keydown', onKeyDown, true);
+      doc.removeEventListener('keydown', onKeyDown);
       doc.removeEventListener('focusin', onFocusChange, true);
       doc.removeEventListener('focusout', onFocusChange, true);
     };
@@ -225,6 +297,9 @@ export function createScrollIntent(): ScrollIntent {
     },
     noteLayoutShift,
     noteUserScroll,
+    clearUserScroll: () => {
+      userAt = openedAt = Number.NEGATIVE_INFINITY;
+    },
     noteSend: () => {
       reset();
       sentAt = shiftAt = Date.now();
