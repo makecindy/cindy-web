@@ -660,6 +660,22 @@ describe('htmlPrimitives', () => {
     expect(adjCount).toBe(1_000);
     expect(getLastHtmlParseStatsForTest().maxProtectedBufferChars).toBeLessThan(16_384);
 
+    // Combining unfinished character references (`AT&T`) with repeated SVG CDATA sections
+    // must still flush completed text and keep the incremental tokenizer buffer bounded.
+    const ampAdjacentCdata = `<svg><text>${'AT&T<![CDATA[hello]]>'.repeat(2_000)}</text></svg>`;
+    resetLastHtmlParseStatsForTest();
+    const ampAdjResolver = createIncrementalProtectedSpanResolver(ampAdjacentCdata);
+    let ampAdjPos = 0;
+    let ampAdjCount = 0;
+    while ((ampAdjPos = ampAdjacentCdata.indexOf('<![CDATA[', ampAdjPos)) >= 0) {
+      const end = ampAdjResolver.resolveCdataAt(ampAdjPos);
+      expect(end).toBeGreaterThan(ampAdjPos);
+      ampAdjCount += 1;
+      ampAdjPos = end!;
+    }
+    expect(ampAdjCount).toBe(2_000);
+    expect(getLastHtmlParseStatsForTest().maxProtectedBufferChars).toBeLessThan(16_384);
+
     // Foreign elements sharing HTML document container tag names (`<svg><html/>`) must still
     // be pruned so sibling traversal never degrades quadratically.
     const foreignHtmlTags = `<svg>${'<html/><path/>'.repeat(5_000)}<text><![CDATA[x]]></text></svg>`;

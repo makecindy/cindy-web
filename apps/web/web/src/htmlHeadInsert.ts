@@ -90,6 +90,10 @@ function isRetainedHtmlContainer(node: DefaultTreeAdapterTypes.Element): boolean
   return node.namespaceURI === HTML_NAMESPACE && KEEP_PRUNED_TAGS.has(node.tagName);
 }
 
+function isTitleOrTextareaTag(tagName: string): boolean {
+  return tagName === 'title' || tagName === 'textarea' || tagName === 'textArea';
+}
+
 class ProbeTokenizer extends Tokenizer {
   isPaused(): boolean {
     return this.paused;
@@ -111,15 +115,10 @@ class ProbeTokenizer extends Tokenizer {
     return -1;
   }
 
-  canSafelyFlushText(): boolean {
-    return !this.inForeignNode;
-  }
-
-  flushAndDropInDataState(): boolean {
+  flushAndDropParsedText(): boolean {
     if (
       this.paused ||
       this.active ||
-      this.state !== TokenizerMode.DATA ||
       this.currentToken ||
       !this.preprocessor.willDropParsedChunk()
     ) {
@@ -129,8 +128,11 @@ class ProbeTokenizer extends Tokenizer {
       this.flushCurrentCharacterToken();
       return true;
     }
-    this.preprocessor.dropParsedChunk(0);
-    return true;
+    if (this.state === TokenizerMode.DATA || this.state === TokenizerMode.CDATA_SECTION) {
+      this.preprocessor.dropParsedChunk(0);
+      return true;
+    }
+    return false;
   }
 
   getPendingCharacterStartOffset(): number {
@@ -568,12 +570,14 @@ export function escapeForeignHtmlText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 }
 
+export type ResolvedRcdataBoundary = number | 'foreign';
+
 export interface IncrementalProtectedSpanResolver {
   firstForeignRoot: () => number;
   peekScriptOrStyleAt: (bodyStart: number) => ScriptCloseRange | undefined;
   resolveScriptOrStyleAt: (bodyStart: number, hintEnd?: number) => ScriptCloseRange | undefined;
-  peekRcdataEndAt: (bodyStart: number) => number | undefined;
-  resolveRcdataEndAt: (bodyStart: number, hintEnd?: number) => number | undefined;
+  peekRcdataEndAt: (bodyStart: number) => ResolvedRcdataBoundary | undefined;
+  resolveRcdataEndAt: (bodyStart: number, hintEnd?: number) => ResolvedRcdataBoundary | undefined;
   resolveCdataAt: (cdataStart: number) => number | undefined;
 }
 
@@ -866,6 +870,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   readonly cdataEnds = new Map<number, number>();
   readonly rcdataBodyEnds = new Map<number, number>();
   readonly rcdataAfterTagEnds = new Map<number, number>();
+  readonly foreignRcdataStarts = new Set<number>();
   readonly scriptCloseRanges = new Map<number, ScriptCloseRange>();
   readonly probeTokenizer: ProbeTokenizer;
   private readonly rawHtml: string;
@@ -1161,6 +1166,15 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     if (this.isProtectedElement(node)) {
       this.openProtected += 1;
     }
+    if (
+      this.trackRcdata &&
+      'tagName' in node &&
+      node.namespaceURI !== HTML_NAMESPACE &&
+      isTitleOrTextareaTag(node.tagName) &&
+      node.sourceCodeLocation?.startTag
+    ) {
+      this.foreignRcdataStarts.add(node.sourceCodeLocation.startTag.endOffset);
+    }
   }
 
   private pruneElement(node: DefaultTreeAdapterTypes.Element): void {
@@ -1253,6 +1267,14 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       ) {
         const endAt = appended.sourceCodeLocation.startTag.endOffset;
         this.scriptCloseRanges.set(endAt, { bodyEnd: endAt, afterTag: endAt, foreign: true });
+      }
+      if (
+        this.trackRcdata &&
+        appended.namespaceURI !== HTML_NAMESPACE &&
+        isTitleOrTextareaTag(appended.tagName) &&
+        appended.sourceCodeLocation?.startTag
+      ) {
+        this.foreignRcdataStarts.add(appended.sourceCodeLocation.startTag.endOffset);
       }
       this.pruneElement(appended);
     }
@@ -1502,9 +1524,7 @@ export function createIncrementalProtectedSpanResolver(
       );
       cursor = nextEnd;
       if (!isLast) {
-        if (p.probeTokenizer.canSafelyFlushText()) {
-          p.probeTokenizer.flushCurrentCharacterToken();
-        } else if (p.probeTokenizer.flushAndDropInDataState()) {
+        if (p.probeTokenizer.flushAndDropParsedText()) {
           p.flushOpenForeignTexts(true);
         }
       }
@@ -1531,19 +1551,28 @@ export function createIncrementalProtectedSpanResolver(
       advanceUntil(bodyStart - 1, undefined, hintEnd);
       return parser?.scriptCloseRanges.get(bodyStart);
     },
-    peekRcdataEndAt: (bodyStart) => parser?.rcdataAfterTagEnds.get(bodyStart),
+    peekRcdataEndAt: (bodyStart) => {
+      const htmlEnd = parser?.rcdataAfterTagEnds.get(bodyStart);
+      if (htmlEnd !== undefined) return htmlEnd;
+      return parser?.foreignRcdataStarts.has(bodyStart) ? 'foreign' : undefined;
+    },
     resolveRcdataEndAt: (bodyStart, hintEnd) => {
-      const existing = parser?.rcdataAfterTagEnds.get(bodyStart);
+      const lookup = (): ResolvedRcdataBoundary | undefined => {
+        const htmlEnd = parser?.rcdataAfterTagEnds.get(bodyStart);
+        if (htmlEnd !== undefined) return htmlEnd;
+        return parser?.foreignRcdataStarts.has(bodyStart) ? 'foreign' : undefined;
+      };
+      const existing = lookup();
       if (existing !== undefined) return existing;
       if (
         parser &&
         parser.probeTokenizer.getCharsConsumed() > bodyStart &&
         parser.isOpenProtectedEmpty()
       ) {
-        return parser.rcdataAfterTagEnds.get(bodyStart);
+        return lookup();
       }
       advanceUntil(bodyStart - 1, undefined, hintEnd);
-      return parser?.rcdataAfterTagEnds.get(bodyStart);
+      return lookup();
     },
     resolveCdataAt: (cdataStart) => {
       if (parser?.cdataEnds.has(cdataStart)) {

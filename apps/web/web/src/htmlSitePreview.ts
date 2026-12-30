@@ -740,14 +740,20 @@ function resolveSiteRcdataEnd(
   }
   const alreadyParsed = scanState.spans.peekRcdataEndAt(bodyStart);
   if (alreadyParsed !== undefined) {
-    return alreadyParsed;
+    return alreadyParsed === 'foreign' ? null : alreadyParsed;
   }
   if (html[closeIdx - 1] === '/') {
-    return scanState.spans.resolveRcdataEndAt(bodyStart, bodyStart) ?? null;
+    const resolved = scanState.spans.resolveRcdataEndAt(bodyStart, bodyStart);
+    if (resolved === 'foreign') return null;
+    if (resolved !== undefined) return resolved;
+    const closeTag = findCachedCloseTag(html, tagName, bodyStart, scanState);
+    return closeTag ? closeTag.end : html.length;
   }
   const simpleClose = findCachedCloseTag(html, tagName, bodyStart, scanState);
   if (!simpleClose) {
-    return scanState.spans.resolveRcdataEndAt(bodyStart) ?? null;
+    const resolved = scanState.spans.resolveRcdataEndAt(bodyStart);
+    if (resolved === 'foreign') return null;
+    return resolved ?? html.length;
   }
   const limit = simpleClose.start;
   const hasInnerLt =
@@ -765,7 +771,9 @@ function resolveSiteRcdataEnd(
   if (!hasInnerLt) {
     return simpleClose.end;
   }
-  return scanState.spans.resolveRcdataEndAt(bodyStart, simpleClose.end) ?? null;
+  const resolved = scanState.spans.resolveRcdataEndAt(bodyStart, simpleClose.end);
+  if (resolved === 'foreign') return null;
+  return resolved ?? simpleClose.end;
 }
 
 interface SiteCloseTagInfo {

@@ -901,6 +901,16 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(bundledTextareaEntities.html).toContain('placeholder="Type&hellip;"');
     expect(bundledTextareaEntities.html).not.toContain('placeholder="Type&amp;hellip;"');
 
+    // Apparent `<textarea>`/`<title>` tags inside RAWTEXT containers (`<noscript>`, `<xmp>`)
+    // after `<svg>` are not foreign tags and must not expose nested `<img>` as site assets.
+    for (const rawtextSample of [
+      '<svg></svg><noscript><textarea><img src="./logo.svg"></textarea></noscript>',
+      '<svg></svg><xmp><textarea><img src="./logo.svg"></textarea></xmp>',
+      '<svg></svg><noscript><title><img src="./logo.svg"></title></noscript>',
+    ]) {
+      expect(hasHtmlLocalAssetRefs(rawtextSample, '/workspace/site')).toBe(false);
+    }
+
     // Already entity-decoded `foreignText` from parse5 must not be entity-decoded a second time
     // when resolving CSS `url(...)` or JS module specifiers in comment-bearing SVG tags.
     const fetchedPaths: string[] = [];
