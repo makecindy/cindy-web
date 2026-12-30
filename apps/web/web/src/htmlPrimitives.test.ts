@@ -315,6 +315,19 @@ describe('htmlPrimitives', () => {
       unterminatedImgWithEnd.startsWith('<!doctype html><title>Cover</title><script data-end></script><img '),
     ).toBe(true);
 
+    // Pending body text ahead of a probe-crossing start tag must keep the marker in <head>,
+    // matching the exact placement of a short start tag.
+    for (const payloadLen of [100, 6_000]) {
+      const textThenImg = `<!doctype html><title>X</title>Welcome<img src="data:image/png;base64,${'A'.repeat(payloadLen)}">`;
+      const outTextThenImg = insertAtHtmlHeadEnd(textThenImg, '<script data-end></script>');
+      expect(
+        outTextThenImg.startsWith('<!doctype html><title>X</title><script data-end></script>Welcome<img '),
+      ).toBe(true);
+      const parsedTextThenImg = new DOMParser().parseFromString(outTextThenImg, 'text/html');
+      expect(parsedTextThenImg.querySelector('head > script[data-end]')).not.toBeNull();
+      expect(parsedTextThenImg.querySelector('body > script[data-end]')).toBeNull();
+    }
+
     const leadingLargeTemplate = `<template>${'<span>x</span>'.repeat(10_000)}</template><body><p>ok</p></body>`;
     const tLeadingTpl = performance.now();
     const leadingTplWithStart = insertAtHtmlHeadStart(leadingLargeTemplate, '<script data-start></script>');
@@ -340,8 +353,18 @@ describe('htmlPrimitives', () => {
 
   it('collectProtectedHtmlSpans bounds CDATA scans to each foreign text node and skips ordinary pages', () => {
     expect(
-      collectProtectedHtmlSpans('<!doctype html><html><head><title>Plain Title</title></head><body><p>ok</p></body></html>'),
+      collectProtectedHtmlSpans(
+        '<!doctype html><html><head><title>Plain Title</title></head><body><textarea></textarea><textarea>Plain note</textarea><p>ok</p></body></html>',
+      ),
     ).toBeNull();
+
+    const largeTableWithPlainTextarea =
+      '<!doctype html><html><head><title>Grid</title></head><body><textarea></textarea><table>' +
+      '<tr><td>cell</td><td>value</td></tr>'.repeat(30_000) +
+      '</table></body></html>';
+    const tPlainTextarea = performance.now();
+    expect(collectProtectedHtmlSpans(largeTableWithPlainTextarea)).toBeNull();
+    expect(performance.now() - tPlainTextarea).toBeLessThan(50);
 
     const manyPathsSvg =
       '<svg><style><![CDATA[.p {fill:red}]]></style>\n' +

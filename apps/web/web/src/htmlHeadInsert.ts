@@ -59,6 +59,15 @@ class ProbeTokenizer extends Tokenizer {
     return this.paused;
   }
 
+  hasPendingBodyChars(): boolean {
+    const ch = this.currentCharacterToken;
+    return Boolean(
+      ch &&
+        ch.chars.length > 0 &&
+        ch.type !== Token.TokenType.WHITESPACE_CHARACTER,
+    );
+  }
+
   getActiveStartTag(): { tagName: string; startOffset: number } | null {
     const tok = this.currentToken;
     if (tok && tok.type === Token.TokenType.START_TAG && tok.location) {
@@ -203,25 +212,32 @@ function findHeadInsertionOffsets(
       if (parser.probeTokenizer.isPaused()) break;
       if (offset >= len) break;
 
-      const activeTag = parser.probeTokenizer.getActiveStartTag();
       if (
-        activeTag &&
         parser.tmplInsertionModeStack.length === 0 &&
         PRE_BODY_MODES.has(parser.insertionMode)
       ) {
-        const afterNameIdx = activeTag.startOffset + 1 + activeTag.tagName.length;
-        if (afterNameIdx < end) {
-          const delim = content.charCodeAt(afterNameIdx);
-          if (
-            (isHtmlWhitespaceCode(delim) || delim === 47 /* '/' */ || delim === 62 /* '>' */) &&
-            !HEAD_ALLOWED_TAGS.has(activeTag.tagName)
-          ) {
-            // Confirm tag closure via native O(n) indexOf-backed scanner; if
-            // unterminated, no further tokens can follow before EOF anyway.
-            if (findHtmlStartTagEnd(content, afterNameIdx) >= 0) {
-              earlyBodyOpenAt = activeTag.startOffset;
+        // Non-whitespace character data buffered ahead of an unfinished start
+        // tag already enters <body> before that tag, so stop and fall back to
+        // the last closed head boundary instead of placing markers after text.
+        if (parser.probeTokenizer.hasPendingBodyChars()) {
+          break;
+        }
+        const activeTag = parser.probeTokenizer.getActiveStartTag();
+        if (activeTag) {
+          const afterNameIdx = activeTag.startOffset + 1 + activeTag.tagName.length;
+          if (afterNameIdx < end) {
+            const delim = content.charCodeAt(afterNameIdx);
+            if (
+              (isHtmlWhitespaceCode(delim) || delim === 47 /* '/' */ || delim === 62 /* '>' */) &&
+              !HEAD_ALLOWED_TAGS.has(activeTag.tagName)
+            ) {
+              // Confirm tag closure via native O(n) indexOf-backed scanner; if
+              // unterminated, no further tokens can follow before EOF anyway.
+              if (findHtmlStartTagEnd(content, afterNameIdx) >= 0) {
+                earlyBodyOpenAt = activeTag.startOffset;
+              }
+              break;
             }
-            break;
           }
         }
       }
@@ -318,7 +334,7 @@ export function insertAtHtmlHeadEnd(rawHtml: string, marker: string): string {
 }
 
 const FOREIGN_ROOT_RE = /<(?:svg|math)(?=[\t\n\f\r />])/i;
-const TEXTAREA_TAG_RE = /<textarea(?=[\t\n\f\r />])/i;
+const RCDATA_TAG_RE = /<(title|textarea)(?=[\t\n\f\r />])/gi;
 
 export interface ProtectedHtmlSpans {
   /** Maps `<![CDATA[` start offset -> exclusive end offset for real SVG/MathML CDATA sections. */
@@ -327,25 +343,29 @@ export interface ProtectedHtmlSpans {
   rcdataBodyEnds: ReadonlyMap<number, number>;
 }
 
-function hasTitleWithInnerMarkup(html: string): boolean {
-  const titleRe = /<title(?=[\t\n\f\r />])/gi;
+function hasRcdataWithInnerMarkup(html: string): boolean {
+  RCDATA_TAG_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = titleRe.exec(html)) !== null) {
-    const openEnd = findHtmlStartTagEnd(html, match.index + 6);
+  while ((match = RCDATA_TAG_RE.exec(html)) !== null) {
+    const tagName = match[1]!.toLowerCase();
+    const afterName = match.index + 1 + tagName.length;
+    const openEnd = findHtmlStartTagEnd(html, afterName);
     if (openEnd < 0) return true;
-    const skippedLt = html.indexOf('<', match.index + 6);
+    const skippedLt = html.indexOf('<', afterName);
     if (skippedLt >= 0 && skippedLt < openEnd) return true;
     const nextLt = html.indexOf('<', openEnd + 1);
     if (nextLt < 0) return false;
-    const nextCloseDelim = html.charCodeAt(nextLt + 7);
-    const isImmediateTitleClose =
-      html.slice(nextLt, nextLt + 7).toLowerCase() === '</title' &&
-      (nextLt + 7 >= html.length ||
+    const closePrefix = `</${tagName}`;
+    const afterCloseName = nextLt + closePrefix.length;
+    const nextCloseDelim = html.charCodeAt(afterCloseName);
+    const isImmediateClose =
+      html.slice(nextLt, afterCloseName).toLowerCase() === closePrefix &&
+      (afterCloseName >= html.length ||
         isHtmlWhitespaceCode(nextCloseDelim) ||
         nextCloseDelim === 62 /* '>' */ ||
         nextCloseDelim === 47 /* '/' */);
-    if (!isImmediateTitleClose) return true;
-    titleRe.lastIndex = nextLt + 7;
+    if (!isImmediateClose) return true;
+    RCDATA_TAG_RE.lastIndex = afterCloseName;
   }
   return false;
 }
@@ -358,12 +378,12 @@ function hasTitleWithInnerMarkup(html: string): boolean {
  *    opening-tag attributes like `style="background-image:url(...)"` are still
  *    rewritten).
  *
- * Returns `null` via a fast pre-filter when `html` has no foreign CDATA,
- * `<textarea>`, or `<title>` containing `<`, avoiding `parse5` on ordinary pages.
+ * Returns `null` via a fast pre-filter when `html` has no foreign CDATA and no
+ * `<textarea>`/`<title>` containing `<`, avoiding `parse5` on ordinary pages.
  */
 export function collectProtectedHtmlSpans(html: string): ProtectedHtmlSpans | null {
   const mayHaveForeignCdata = html.includes('<![CDATA[') && FOREIGN_ROOT_RE.test(html);
-  const mayHaveRcdata = TEXTAREA_TAG_RE.test(html) || hasTitleWithInnerMarkup(html);
+  const mayHaveRcdata = hasRcdataWithInnerMarkup(html);
   if (!mayHaveForeignCdata && !mayHaveRcdata) return null;
 
   const doc = parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: true });
