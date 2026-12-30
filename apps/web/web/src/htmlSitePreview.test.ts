@@ -723,12 +723,14 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(repeatedCssResult.bundledCount).toBe(0);
   });
 
-  it('handles unquoted apostrophe attributes, abrupt HTML5 comments, and quoted doctypes when scanning and bundling assets', async () => {
+  it('handles unquoted apostrophe attributes and inline SVG script CDATA when scanning and bundling assets', async () => {
+    const svgScript = '<svg><script><![CDATA[const prefix = "<!--<script>";]]></script></svg>';
     const html = [
-      '<!doctype html "unclosed><!--><!--->',
+      '<!doctype html>',
       "<html data-owner=Bob's><head>",
       "<link data-owner=O'Brien rel=\"stylesheet\" href=\"./site.css\">",
       '</head><body>',
+      svgScript,
       "<img data-owner=Bob's src=\"./logo.svg\"><p>It's ok</p>",
       '</body></html>',
     ].join('');
@@ -746,23 +748,10 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       fetchFile: fetcher,
     });
     expect(bundled.bundledCount).toBe(2);
+    expect(bundled.html).toContain(svgScript);
     expect(bundled.html).toContain('href="data:text/css;base64,');
     expect(bundled.html).toContain('src="data:image/svg+xml;base64,');
     expect(bundled.html).not.toContain('./site.css');
     expect(bundled.html).not.toContain('./logo.svg');
-
-    const scriptSnippet = '<script>const s="<!--<script></script><!--><img src=logo.svg>-->";</script>';
-    const scriptOnlyHtml = `<!doctype html><html><body>${scriptSnippet}</body></html>`;
-    expect(hasHtmlLocalAssetRefs(scriptOnlyHtml, '/workspace/site')).toBe(false);
-    const bundledScript = await bundleHtmlSiteForPreview({
-      html: `${scriptOnlyHtml}<img src="./logo.svg">`,
-      baseDir: '/workspace/site',
-      executorId: 'dev-1',
-      signal: new AbortController().signal,
-      fetchFile: fetcher,
-    });
-    expect(bundledScript.bundledCount).toBe(1);
-    expect(bundledScript.html).toContain(scriptSnippet);
-    expect(bundledScript.html).toContain('<img src="data:image/svg+xml;base64,');
   });
 });

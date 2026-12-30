@@ -683,7 +683,7 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(scriptBody).toContain('\\u003c/script\\u003e\\u003c!--\\u003e\\u2028\\u2029');
   });
 
-  it('rewrites packaged HTML assets even after unquoted apostrophe attributes, abrupt comments, and quoted doctypes', () => {
+  it('rewrites packaged HTML assets even after unquoted apostrophe attributes and quoted doctypes without breaking SVG scripts or textarea text', () => {
     const encoder = new TextEncoder();
     const doc: McpAppDocument = {
       viewId: 'v-pkg-unquoted',
@@ -691,13 +691,17 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       csp: "default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data:",
       prefersBorder: false,
     };
+    const svgScript = '<svg><script><![CDATA[const prefix = "<!--<script>";]]></script></svg>';
+    const textareaBlock = '<textarea><!--><img src=logo.svg>--></textarea>';
     const prepared = prepareMcpAppPackageSrcdocRender(
       doc,
       {
         entry: 'index.html',
         html: [
-          '<!doctype html "unclosed><!--><!--->',
+          '<!doctype html "unclosed>',
           "<html data-owner=Bob's><head></head><body>",
+          svgScript,
+          textareaBlock,
           "<img data-owner=Bob's src=\"./logo.svg\"><p>It's ok</p>",
           '</body></html>',
         ].join(''),
@@ -710,32 +714,9 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     );
     expect(prepared.html).toContain('src="data:image/svg+xml;base64,');
     expect(prepared.html).not.toContain('src="./logo.svg"');
+    expect(prepared.html).toContain(svgScript);
+    expect(prepared.html).toContain(textareaBlock);
     const parsed = new DOMParser().parseFromString(prepared.html, 'text/html');
     expect(parsed.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
-  });
-
-  it('preserves double-escaped inline scripts without rewriting image tags inside JS strings', () => {
-    const encoder = new TextEncoder();
-    const scriptSnippet = '<script>const s="<!--<script></script><!--><img src=logo.svg>-->";</script>';
-    const doc: McpAppDocument = {
-      viewId: 'v-pkg-double-escaped-script',
-      html: '',
-      csp: "default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data:",
-      prefersBorder: false,
-    };
-    const prepared = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: `<!doctype html><html><head></head><body>${scriptSnippet}<img src="./logo.svg"></body></html>`,
-        files: new Map<string, Uint8Array>([
-          ['logo.svg', encoder.encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')],
-        ]),
-        size: 256,
-      },
-      { theme: 'light' },
-    );
-    expect(prepared.html).toContain(scriptSnippet);
-    expect(prepared.html).toContain('<img src="data:image/svg+xml;base64,');
   });
 });

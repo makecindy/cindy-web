@@ -212,19 +212,14 @@ const enum ScriptScanState {
   DoubleEscapedDashDash = 6,
 }
 
-export interface HtmlTagRange {
-  start: number;
-  end: number;
-}
-
 /**
- * Finds the `{ start, end }` range of the closing `</script...>` tag following
+ * Finds the index immediately after the closing `</script...>` tag following
  * HTML5 §13.2.5 script-data, script-data-escaped (`<!--` -> escaped-dash-dash,
  * so `<!-->` / `<!--->` return to normal immediately), and
  * script-data-double-escaped (`<!--<script>`) states in strict O(n) time.
- * Returns null if unclosed.
+ * Returns -1 if unclosed.
  */
-export function findHtmlScriptCloseRange(html: string, from: number): HtmlTagRange | null {
+export function findHtmlScriptCloseEnd(html: string, from: number): number {
   const len = html.length;
   let state = ScriptScanState.Normal;
   let i = from;
@@ -232,7 +227,7 @@ export function findHtmlScriptCloseRange(html: string, from: number): HtmlTagRan
   while (i < len) {
     if (state === ScriptScanState.Normal) {
       const lt = html.indexOf('<', i);
-      if (lt < 0) return null;
+      if (lt < 0) return -1;
       if (html.startsWith('<!--', lt)) {
         state = ScriptScanState.EscapedDashDash;
         i = lt + 4;
@@ -243,7 +238,7 @@ export function findHtmlScriptCloseRange(html: string, from: number): HtmlTagRan
         isHtmlTagNameBoundary(html[lt + 8])
       ) {
         const gt = findHtmlStartTagEnd(html, lt + 8);
-        return gt >= 0 ? { start: lt, end: gt + 1 } : null;
+        return gt >= 0 ? gt + 1 : -1;
       }
       i = lt + 1;
       continue;
@@ -257,7 +252,7 @@ export function findHtmlScriptCloseRange(html: string, from: number): HtmlTagRan
           isHtmlTagNameBoundary(html[i + 8])
         ) {
           const gt = findHtmlStartTagEnd(html, i + 8);
-          return gt >= 0 ? { start: i, end: gt + 1 } : null;
+          return gt >= 0 ? gt + 1 : -1;
         }
         if (
           startsWithAsciiIgnoreCase(html, i, '<script') &&
@@ -311,46 +306,34 @@ export function findHtmlScriptCloseRange(html: string, from: number): HtmlTagRan
     i += 1;
   }
 
-  return null;
-}
-
-export function findHtmlScriptCloseEnd(html: string, from: number): number {
-  return findHtmlScriptCloseRange(html, from)?.end ?? -1;
+  return -1;
 }
 
 /**
- * Finds the `{ start, end }` range of the closing tag of an HTML5 RAWTEXT or
+ * Finds the index immediately after the closing tag of an HTML5 RAWTEXT or
  * RCDATA element (`</tagName...>`), scanning linearly without lowercasing the
- * full document. Returns null if unclosed.
+ * full document. Returns -1 if unclosed.
  */
-export function findHtmlRawTextCloseRange(
-  html: string,
-  lowerTagName: string,
-  from: number,
-): HtmlTagRange | null {
-  const needle = `</${lowerTagName}`;
-  let search = from;
-  while (search < html.length) {
-    const idx = html.indexOf('<', search);
-    if (idx < 0) return null;
-    if (
-      startsWithAsciiIgnoreCase(html, idx, needle) &&
-      isHtmlTagNameBoundary(html[idx + needle.length])
-    ) {
-      const gt = findHtmlStartTagEnd(html, idx + needle.length);
-      return gt >= 0 ? { start: idx, end: gt + 1 } : null;
-    }
-    search = idx + 1;
-  }
-  return null;
-}
-
 export function findHtmlRawTextCloseEnd(
   html: string,
   lowerTagName: string,
   from: number,
 ): number {
-  return findHtmlRawTextCloseRange(html, lowerTagName, from)?.end ?? -1;
+  const needle = `</${lowerTagName}`;
+  let search = from;
+  while (search < html.length) {
+    const idx = html.indexOf('<', search);
+    if (idx < 0) return -1;
+    if (
+      startsWithAsciiIgnoreCase(html, idx, needle) &&
+      isHtmlTagNameBoundary(html[idx + needle.length])
+    ) {
+      const gt = findHtmlStartTagEnd(html, idx + needle.length);
+      return gt >= 0 ? gt + 1 : -1;
+    }
+    search = idx + 1;
+  }
+  return -1;
 }
 
 const HEAD_RAWTEXT_OR_RCDATA_TAGS = ['script', 'style', 'title', 'noscript', 'noframes'] as const;
@@ -364,6 +347,13 @@ function matchHtmlOpenTag(content: string, lt: number, lowerTag: string): number
     isHtmlTagNameBoundary(content[afterName])
   ) {
     return afterName;
+  }
+  return -1;
+}
+
+function findFirstNonHtmlWhitespace(text: string, start: number, end: number): number {
+  for (let i = start; i < end; i += 1) {
+    if (!isHtmlWhitespaceCode(text.charCodeAt(i))) return i;
   }
   return -1;
 }
@@ -398,6 +388,14 @@ export function scanHtmlHeadLandmarks(
 
   while (cursor < content.length) {
     const lt = content.indexOf('<', cursor);
+    if (templateDepth === 0) {
+      const textEnd = lt < 0 ? content.length : lt;
+      const nonWs = findFirstNonHtmlWhitespace(content, cursor, textEnd);
+      if (nonWs >= 0) {
+        bodyOpenAt = nonWs;
+        break;
+      }
+    }
     if (lt < 0) break;
 
     if (content.startsWith('<!--', lt)) {
@@ -463,6 +461,10 @@ export function scanHtmlHeadLandmarks(
     }
 
     if (lt + 1 >= content.length || !isAsciiLetterCode(content.charCodeAt(lt + 1))) {
+      if (templateDepth === 0) {
+        bodyOpenAt = lt;
+        break;
+      }
       cursor = lt + 1;
       continue;
     }

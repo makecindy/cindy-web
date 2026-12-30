@@ -265,6 +265,30 @@ describe('htmlPrimitives', () => {
       `<!doctype html><title>Editor</title>${marker}<textarea><!--><head></head>--></textarea>`,
     );
     expect(new DOMParser().parseFromString(textareaHeadEnd, 'text/html').querySelector('head > script[data-test]')).not.toBeNull();
+
+    const implicitBodyText = '<!doctype html><title>Hello</title>Welcome <strong>back!</strong>';
+    const textHeadEnd = insertAtHtmlHeadEnd(implicitBodyText, marker);
+    expect(textHeadEnd).toBe(
+      `<!doctype html><title>Hello</title>${marker}Welcome <strong>back!</strong>`,
+    );
+    const parsedTextEnd = new DOMParser().parseFromString(textHeadEnd, 'text/html');
+    expect(parsedTextEnd.querySelector('head > script[data-test]')).not.toBeNull();
+    expect(parsedTextEnd.querySelector('body > strong:first-child')?.textContent).toBe('back!');
+
+    const textHeadStart = insertAtHtmlHeadStart(implicitBodyText, marker);
+    expect(textHeadStart).toBe(
+      `<!doctype html>${marker}<title>Hello</title>Welcome <strong>back!</strong>`,
+    );
+
+    const trailingTextOnly = '<!doctype html><title>Hello</title>Welcome';
+    expect(insertAtHtmlHeadEnd(trailingTextOnly, marker)).toBe(
+      `<!doctype html><title>Hello</title>${marker}Welcome`,
+    );
+
+    const strayLtText = '<!doctype html><title>Hello</title>< 5 <head></head>';
+    expect(insertAtHtmlHeadEnd(strayLtText, marker)).toBe(
+      `<!doctype html><title>Hello</title>${marker}< 5 <head></head>`,
+    );
   });
 
   it('stays linear on large adversarial inputs without quadratic backtracking', () => {
