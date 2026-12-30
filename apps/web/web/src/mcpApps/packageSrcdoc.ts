@@ -1275,6 +1275,11 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
           /<\/script(?:[\t\n\f\r /][^>]*)?>/gi,
           protectedSpans?.cdataRanges,
         );
+      if (afterScript === bodyStart) {
+        out += rawHtml.slice(i, afterScript);
+        i = afterScript;
+        continue;
+      }
       const body = rawHtml.slice(bodyStart, bodyEnd);
 
       const typeAttr = attrs.find((a) => a.lowerName === 'type');

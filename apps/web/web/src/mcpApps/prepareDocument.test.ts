@@ -868,5 +868,27 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       { theme: 'light' },
     );
     expect(resSelfClosingSvgScript.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
+    // Self-closing SVG `<style/>` and `<script/>` without CDATA must not consume trailing assets.
+    const selfClosingSvgStyleNoCdata =
+      '<svg><style/><image href="./logo.svg"/></svg><img src="./logo.svg">';
+    const resSelfClosingSvgStyleNoCdata = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: selfClosingSvgStyleNoCdata, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resSelfClosingSvgStyleNoCdata.html).toContain('<style/><image href="data:image/svg+xml;base64,');
+    expect(resSelfClosingSvgStyleNoCdata.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
+    const selfClosingSvgScriptNoCdata =
+      '<svg><script href="lib.js"/></svg><img src="./logo.svg">';
+    const resSelfClosingSvgScriptNoCdata = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: selfClosingSvgScriptNoCdata, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resSelfClosingSvgScriptNoCdata.html).toContain(
+      '<svg><script href="lib.js"/></svg><img src="data:image/svg+xml;base64,',
+    );
   });
 });

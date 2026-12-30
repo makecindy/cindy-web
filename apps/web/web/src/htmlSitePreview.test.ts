@@ -822,6 +822,35 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       expect(performance.now() - t).toBeLessThan(50);
     }
 
+    // Self-closing SVG `<script/>` and `<style/>` work independently of CDATA.
+    for (const sample of [
+      '<svg><script href="lib.js"/></svg><img src="./logo.svg">',
+      '<svg><style/><image href="./logo.svg"/></svg>',
+      '<svg><script href="lib.js"></svg><img src="./logo.svg">',
+      '<svg><style><!-- </style> --></style><image href="./logo.svg"/></svg>',
+    ]) {
+      expect(hasHtmlLocalAssetRefs(sample, '/workspace/site')).toBe(true);
+      const bundledSample = await bundleHtmlSiteForPreview({
+        html: sample,
+        baseDir: '/workspace/site',
+        executorId: 'dev-1',
+        signal: new AbortController().signal,
+        fetchFile: fetcher,
+      });
+      expect(bundledSample.bundledCount).toBe(1);
+      expect(bundledSample.html).toContain('data:image/svg+xml;base64,');
+    }
+
+    // Large SVG drawing with a leading CDATA `<style>` and trailing paths pauses
+    // protected-span parsing immediately after `</style>` instead of parsing the SVG tail.
+    const largeSvgWithCdataStyle =
+      '<svg><style><![CDATA[.a {fill: red}]]></style><image href="a.png"/>' +
+      '<path d="M0 0"/>'.repeat(100_000) +
+      '</svg>';
+    const tLargeSvg = performance.now();
+    expect(hasHtmlLocalAssetRefs(largeSvgWithCdataStyle, '/workspace/site')).toBe(true);
+    expect(performance.now() - tLargeSvg).toBeLessThan(50);
+
     // Self-closing SVG `<script/>` before CDATA containing `</script>` still discovers and bundles trailing assets.
     const selfClosingSvgScript =
       '<svg><script href="lib.js"/><text><![CDATA[</script>]]></text></svg><img src="./logo.svg">';

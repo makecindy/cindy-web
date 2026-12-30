@@ -644,7 +644,6 @@ function resolveSiteStyleOrScriptClose(
   protectedSpans: LazySiteProtectedSpans,
 ): { start: number; end: number } | null {
   const bodyStart = closeIdx + 1;
-  const len = html.length;
   // Reuse already-computed parsed boundaries before scanning the tail so
   // repeated implicitly closed SVG `<script>`/`<style>` blocks stay linear O(n).
   const alreadyParsed = protectedSpans.peek()?.scriptCloseRanges.get(bodyStart);
@@ -670,12 +669,28 @@ function resolveSiteStyleOrScriptClose(
     return resolveWithSpans();
   }
   const simpleClose = findCloseTag(html, tagName, bodyStart);
-  const simpleEnd = simpleClose ? simpleClose.start : len;
-  const simpleBody = html.slice(bodyStart, simpleEnd);
-  const commentPos = tagName === 'script' ? simpleBody.indexOf('<!--') : -1;
+  if (!simpleClose) {
+    return resolveWithSpans();
+  }
+  const simpleBody = html.slice(bodyStart, simpleClose.start);
+  const commentPos = simpleBody.indexOf('<!--');
   const mayDoubleEscape =
-    commentPos >= 0 && /<script(?=[\t\n\f\r />])/i.test(simpleBody.slice(commentPos + 4));
-  if (simpleBody.includes('<![CDATA[') || mayDoubleEscape) {
+    tagName === 'script' &&
+    commentPos >= 0 &&
+    /<script(?=[\t\n\f\r />])/i.test(simpleBody.slice(commentPos + 4));
+  const hasUnclosedComment =
+    commentPos >= 0 && simpleBody.indexOf('-->', simpleBody.lastIndexOf('<!--') + 2) < 0;
+  const hasForeignBoundary =
+    /<\/(?:svg|math)(?=[\t\n\f\r />]|$)/i.test(simpleBody) ||
+    (tagName === 'script'
+      ? /<script(?=[\t\n\f\r />])/i.test(simpleBody)
+      : /<style(?=[\t\n\f\r />])/i.test(simpleBody));
+  if (
+    simpleBody.includes('<![CDATA[') ||
+    mayDoubleEscape ||
+    hasUnclosedComment ||
+    hasForeignBoundary
+  ) {
     return resolveWithSpans();
   }
   return simpleClose;

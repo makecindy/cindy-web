@@ -534,5 +534,39 @@ describe('htmlPrimitives', () => {
     const tCommentScripts = performance.now();
     expect(collectProtectedHtmlSpans(commentOnlyScripts)).toBeNull();
     expect(performance.now() - tCommentScripts).toBeLessThan(50);
+
+    // Self-closing and implicitly closed SVG `<script>`/`<style>` boundaries are detected
+    // independently of CDATA, while ordinary HTML `<script/>` after `<svg/>` is ignored.
+    const selfClosingSvgNoCdata = '<svg><script href="lib.js"/><style/></svg><img src="a.png">';
+    const selfClosingNoCdataSpans = collectProtectedHtmlSpans(selfClosingSvgNoCdata);
+    const scriptEndOffset = selfClosingSvgNoCdata.indexOf('<style/>');
+    const styleEndOffset = selfClosingSvgNoCdata.indexOf('</svg>');
+    expect(selfClosingNoCdataSpans?.scriptCloseRanges.get(scriptEndOffset)).toEqual({
+      bodyEnd: scriptEndOffset,
+      afterTag: scriptEndOffset,
+    });
+    expect(selfClosingNoCdataSpans?.scriptCloseRanges.get(styleEndOffset)).toEqual({
+      bodyEnd: styleEndOffset,
+      afterTag: styleEndOffset,
+    });
+    expect(collectProtectedHtmlSpans('<svg/><script href="lib.js"/>foo</script>')).toBeNull();
+
+    // Direct CDATA child of `<svg>` and CDATA inside `<svg><style>` both pause immediately
+    // after the protected span finishes instead of parsing 100k trailing elements inside `<svg>`.
+    const bigSvgTail = '<path d="M0 0"/>'.repeat(100_000);
+    const directSvgCdata = `<svg><![CDATA[hello]]><g>${bigSvgTail}</g></svg>`;
+    const tDirectCdata = performance.now();
+    const directCdataSpans = collectProtectedHtmlSpans(directSvgCdata);
+    expect(performance.now() - tDirectCdata).toBeLessThan(50);
+    expect(directCdataSpans?.cdataRanges.map(([s, e]) => directSvgCdata.slice(s, e))).toEqual([
+      '<![CDATA[hello]]>',
+    ]);
+
+    const svgStyleCdataWithTail = `<svg><style><![CDATA[.a{fill:red}]]></style><image href="a.png"/>${bigSvgTail}</svg>`;
+    const tSvgTail = performance.now();
+    const svgTailSpans = collectProtectedHtmlSpans(svgStyleCdataWithTail, { includeRcdata: false });
+    expect(performance.now() - tSvgTail).toBeLessThan(50);
+    expect(svgTailSpans?.cdataEnds.size).toBe(1);
+    expect(svgTailSpans?.scriptCloseRanges.size).toBe(1);
   });
 });
