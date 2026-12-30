@@ -10,6 +10,7 @@ import {
   collectProtectedHtmlSpans,
   escapeForeignHtmlText,
   findCloseTagOutsideCdata,
+  getForeignActiveTextSegments,
   insertAtHtmlHeadStart,
 } from '../htmlHeadInsert';
 import {
@@ -1391,19 +1392,43 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             continue;
           }
         } else if (body.trim()) {
-          const foreignText = parsedScriptClose?.foreignText;
-          const activeBody = foreignText ?? body;
-          const rewrittenActive = activeBody.trim()
-            ? rewriteEsModuleSpecifiers(activeBody, (spec) =>
-                resolveModuleSpecifier(entryPath, spec),
-              )
-            : activeBody;
-          if (foreignText !== undefined && rewrittenActive === activeBody) {
-            out += rawHtml.slice(i, afterScript);
+          const foreignSegments = getForeignActiveTextSegments(
+            bodyStart,
+            bodyEnd,
+            parsedScriptClose,
+          );
+          if (foreignSegments !== null) {
+            let rewrittenBody = '';
+            let pos = bodyStart;
+            let anyChanged = false;
+            for (const seg of foreignSegments) {
+              if (seg.rawStart > pos) {
+                rewrittenBody += rawHtml.slice(pos, seg.rawStart);
+              }
+              const rewrittenSeg = seg.text.trim()
+                ? rewriteEsModuleSpecifiers(seg.text, (spec) =>
+                    resolveModuleSpecifier(entryPath, spec),
+                  )
+                : seg.text;
+              if (rewrittenSeg !== seg.text) {
+                anyChanged = true;
+                rewrittenBody += escapeForeignHtmlText(rewrittenSeg);
+              } else {
+                rewrittenBody += rawHtml.slice(seg.rawStart, seg.rawEnd);
+              }
+              pos = seg.rawEnd;
+            }
+            if (pos < bodyEnd) {
+              rewrittenBody += rawHtml.slice(pos, bodyEnd);
+            }
+            out += anyChanged
+              ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, afterScript)}`
+              : rawHtml.slice(i, afterScript);
           } else {
-            const emittedBody =
-              foreignText !== undefined ? escapeForeignHtmlText(rewrittenActive) : rewrittenActive;
-            out += `${serializeHtmlTag(tagName, attrs, false)}${emittedBody}</script>`;
+            const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) =>
+              resolveModuleSpecifier(entryPath, spec),
+            );
+            out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`;
           }
           i = afterScript;
           continue;
@@ -1451,16 +1476,34 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
         i = afterStyle;
         continue;
       }
-      const foreignText = parsedStyleClose?.foreignText;
-      const activeCss = foreignText ?? rawHtml.slice(bodyStart, bodyEnd);
-      const rewrittenActive = rewriteCssText(activeCss, entryPath, ctx, new Set());
-      if (foreignText !== undefined) {
-        out +=
-          rewrittenActive === activeCss
-            ? rawHtml.slice(i, afterStyle)
-            : `${serializeHtmlTag(tagName, attrs, false)}${escapeForeignHtmlText(rewrittenActive)}</style>`;
+      const foreignSegments = getForeignActiveTextSegments(bodyStart, bodyEnd, parsedStyleClose);
+      if (foreignSegments !== null) {
+        let rewrittenBody = '';
+        let pos = bodyStart;
+        let anyChanged = false;
+        for (const seg of foreignSegments) {
+          if (seg.rawStart > pos) {
+            rewrittenBody += rawHtml.slice(pos, seg.rawStart);
+          }
+          const rewrittenSeg = rewriteCssText(seg.text, entryPath, ctx, new Set());
+          if (rewrittenSeg !== seg.text) {
+            anyChanged = true;
+            rewrittenBody += escapeForeignHtmlText(rewrittenSeg);
+          } else {
+            rewrittenBody += rawHtml.slice(seg.rawStart, seg.rawEnd);
+          }
+          pos = seg.rawEnd;
+        }
+        if (pos < bodyEnd) {
+          rewrittenBody += rawHtml.slice(pos, bodyEnd);
+        }
+        out += anyChanged
+          ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, afterStyle)}`
+          : rawHtml.slice(i, afterStyle);
       } else {
-        const rewrittenCss = sanitizeInlineStyleText(rewrittenActive);
+        const rewrittenCss = sanitizeInlineStyleText(
+          rewriteCssText(rawHtml.slice(bodyStart, bodyEnd), entryPath, ctx, new Set()),
+        );
         out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;
       }
       i = afterStyle;

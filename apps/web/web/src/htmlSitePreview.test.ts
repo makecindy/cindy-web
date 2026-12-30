@@ -854,6 +854,11 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<svg><noscript/><img src="./logo.svg"></svg>',
       '<svg><plaintext/><img src="./logo.svg"></svg>',
       '<app-test_box data-contents="<iframe>"></app-test_box><img src="./logo.svg">',
+      '<select><iframe></select><img src="./logo.svg">',
+      '<select><xmp></select><img src="./logo.svg">',
+      '<select><iframe></select><img src="./logo.svg"></iframe>',
+      '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style></svg>',
+      '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style><style/></svg>',
       '<!--><img src="./logo.svg">',
       '<svg><script href="lib.js"></svg><img src="./logo.svg">',
       '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
@@ -996,10 +1001,10 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '/* </script> */ import "data:text/javascript;base64,',
     );
 
-    // Foreign `<style>` containing child SVG markup (`<desc>`) preserves that child element
-    // instead of flattening the style body when an asset URL is bundled.
+    // Foreign `<style>` containing child SVG markup (`<desc>`, nested `<style>`) preserves child
+    // elements verbatim and still skips commented-out URLs in active segments.
     const svgStyleWithDesc =
-      '<svg><style>.x{background:url(./logo.svg)}<desc id="source">Origin</desc></style></svg>';
+      '<svg><style><!-- .y{background:url(./logo.svg)} -->.x{background:url(./logo.svg)}<desc id="source">Origin</desc></style></svg>';
     const bundledStyleWithDesc = await bundleHtmlSiteForPreview({
       html: svgStyleWithDesc,
       baseDir: '/workspace/site',
@@ -1010,6 +1015,18 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(bundledStyleWithDesc.bundledCount).toBe(1);
     expect(bundledStyleWithDesc.html).toContain('data:image/svg+xml;base64,');
     expect(bundledStyleWithDesc.html).toContain('<desc id="source">Origin</desc>');
+    expect(bundledStyleWithDesc.html).not.toContain('.y{background:url(');
+
+    const nestedForeignStyle = '<svg><style><style>.a{fill:red}</style></style><path/></svg>';
+    expect(hasHtmlLocalAssetRefs(nestedForeignStyle, '/workspace/site')).toBe(false);
+    const bundledNestedForeignStyle = await bundleHtmlSiteForPreview({
+      html: nestedForeignStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledNestedForeignStyle.html).toBe(nestedForeignStyle);
 
     // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
     // span cached during the discovery pass when the rewrite pass runs.

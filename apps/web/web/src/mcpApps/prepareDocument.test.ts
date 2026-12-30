@@ -941,7 +941,7 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       doc,
       {
         entry: 'index.html',
-        html: '<svg><style>.x{background:url(./logo.svg)}<desc id="source">Origin</desc></style></svg>',
+        html: '<svg><style><!-- .y{background:url(./logo.svg)} -->.x{background:url(./logo.svg)}<desc id="source">Origin</desc></style></svg>',
         files,
         size: 128,
       },
@@ -949,6 +949,27 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     );
     expect(svgStyleWithDescRes.html).toContain('data:image/svg+xml;base64,');
     expect(svgStyleWithDescRes.html).toContain('<desc id="source">Origin</desc>');
+    expect(svgStyleWithDescRes.html).not.toContain('.y{background:url(');
+
+    const nestedForeignStyle = '<svg><style><style>.a{fill:red}</style></style><path/></svg>';
+    const nestedForeignStyleRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: nestedForeignStyle, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(nestedForeignStyleRes.html).toContain(nestedForeignStyle);
+
+    const entityQuotedForeignStyleRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style></svg>',
+        files,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    expect(entityQuotedForeignStyleRes.html).toContain('data:image/svg+xml;base64,');
 
     const svgStyleSplitBreakout =
       '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>';

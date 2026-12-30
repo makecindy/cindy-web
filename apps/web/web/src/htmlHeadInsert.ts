@@ -101,10 +101,6 @@ export const HTML_OPAQUE_TEXT_TAGS: ReadonlySet<string> = new Set([
   'plaintext',
 ]);
 
-function isOpaqueTextTag(tagName: string): boolean {
-  return HTML_OPAQUE_TEXT_TAGS.has(tagName) || tagName === 'textArea';
-}
-
 class ProbeTokenizer extends Tokenizer {
   isPaused(): boolean {
     return this.paused;
@@ -549,16 +545,19 @@ const RCDATA_TAG_RE =
   /<(title|textarea|iframe|noembed|noframes|noscript|xmp|plaintext)(?=[\t\n\f\r />])/gi;
 const SCRIPT_TAG_RE = /<script(?=[\t\n\f\r />])/gi;
 const FOREIGN_SCRIPT_STYLE_TAG_RE = /<(script|style)(?=[\t\n\f\r />])/gi;
-const FOREIGN_BREAKOUT_TAG_RE =
-  /<(?:b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|font|h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|small|span|strong|strike|sub|sup|table|tt|u|ul|var)(?=[\t\n\f\r />])/i;
 
 export function findFirstForeignRootOffset(html: string): number {
   const match = FOREIGN_ROOT_RE.exec(html);
   return match ? match.index : -1;
 }
 
-export function createForeignBreakoutTagRegex(): RegExp {
-  return new RegExp(FOREIGN_BREAKOUT_TAG_RE.source, 'gi');
+export interface ForeignTextSegment {
+  /** Inclusive raw source start offset of this direct-text/comment span (between child elements). */
+  rawStart: number;
+  /** Exclusive raw source end offset of this span. */
+  rawEnd: number;
+  /** Decoded active text in this span (comments excluded, CDATA unwrapped, entities decoded once). */
+  text: string;
 }
 
 export interface ScriptCloseRange {
@@ -567,11 +566,39 @@ export interface ScriptCloseRange {
   /** True when the `<script>` or `<style>` element belongs to SVG/MathML foreign content. */
   foreign?: boolean;
   /**
-   * Decoded active `textContent` of a foreign `<script>`/`<style>` element,
-   * matching what browsers pass to CSS/JS parsers (HTML comments excluded,
-   * CDATA unwrapped, and character references decoded once).
+   * Decoded active `textContent` of a foreign `<script>`/`<style>` element with
+   * no child element nodes (HTML comments excluded, CDATA unwrapped, and
+   * character references decoded once).
    */
   foreignText?: string;
+  /**
+   * Direct-text segments of a mixed-content foreign `<script>`/`<style>`
+   * element that contains child element nodes (e.g. `<desc>` or nested
+   * `<style>`), allowing rewriters to update active CSS/JS text while
+   * preserving child markup verbatim.
+   */
+  foreignTextSegments?: ReadonlyArray<ForeignTextSegment>;
+}
+
+/**
+ * Returns the active decoded text segments for a parsed foreign `<script>` or
+ * `<style>` element, or `null` for HTML elements / unparsed ranges.
+ */
+export function getForeignActiveTextSegments(
+  bodyStart: number,
+  bodyEnd: number,
+  range: ScriptCloseRange | undefined,
+): ReadonlyArray<ForeignTextSegment> | null {
+  if (!range?.foreign) return null;
+  if (range.foreignTextSegments !== undefined) {
+    return range.foreignTextSegments;
+  }
+  if (range.foreignText !== undefined) {
+    return range.foreignText.length > 0
+      ? [{ rawStart: bodyStart, rawEnd: bodyEnd, text: range.foreignText }]
+      : [];
+  }
+  return null;
 }
 
 /**
@@ -583,14 +610,12 @@ export function escapeForeignHtmlText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 }
 
-export type ResolvedRcdataBoundary = number | 'foreign';
-
 export interface IncrementalProtectedSpanResolver {
   firstForeignRoot: () => number;
   peekScriptOrStyleAt: (bodyStart: number) => ScriptCloseRange | undefined;
   resolveScriptOrStyleAt: (bodyStart: number, hintEnd?: number) => ScriptCloseRange | undefined;
-  peekRcdataEndAt: (bodyStart: number) => ResolvedRcdataBoundary | undefined;
-  resolveRcdataEndAt: (bodyStart: number, hintEnd?: number) => ResolvedRcdataBoundary | undefined;
+  peekRcdataEndAt: (bodyStart: number) => number | undefined;
+  resolveRcdataEndAt: (bodyStart: number, hintEnd?: number) => number | undefined;
   resolveCdataAt: (cdataStart: number) => number | undefined;
 }
 
@@ -763,20 +788,12 @@ function findLastForeignScriptOrStyleCandidateStart(
   let lastCandidate = -1;
   let scanCursor = firstForeignRoot;
   let cachedLtIdx = -1;
+  let cachedAmpIdx = -1;
   let cachedScriptCloseIdx = -1;
   let cachedStyleCloseIdx = -1;
-  let cachedForeignEndIdx = -1;
-  let cachedBreakoutIdx = -1;
-  let cachedNestedScriptIdx = -1;
-  let cachedNestedStyleIdx = -1;
-  let cachedCommentIdx = -1;
 
   const scriptCloseRe = /<\/script(?=[\t\n\f\r />])/gi;
   const styleCloseRe = /<\/style(?=[\t\n\f\r />])/gi;
-  const foreignEndRe = /<\/[a-zA-Z]/g;
-  const foreignBreakoutRe = new RegExp(FOREIGN_BREAKOUT_TAG_RE.source, 'gi');
-  const nestedScriptRe = /<script(?=[\t\n\f\r />])/gi;
-  const nestedStyleRe = /<style(?=[\t\n\f\r />])/gi;
 
   FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = firstForeignRoot;
   let match: RegExpExecArray | null;
@@ -826,51 +843,23 @@ function findLastForeignScriptOrStyleCandidateStart(
       FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
       continue;
     }
-    // Any end tag (`</svg>`, `</g>`, `</p>`, `</br>`, etc.) before `closeIdx`
-    // can implicitly close a foreign `<script>`/`<style>` element.
-    if (cachedForeignEndIdx < bodyStart) {
-      foreignEndRe.lastIndex = bodyStart;
-      const feMatch = foreignEndRe.exec(html);
-      cachedForeignEndIdx = feMatch ? feMatch.index : html.length;
+    // Any `<` (comments, CDATA, child/nested tags, breakout tags, or ancestor end
+    // tags) or `&` (character references decoded in foreign DATA state) inside the
+    // body requires parse5 to establish exact boundaries and decoded text.
+    if (cachedLtIdx < bodyStart) {
+      const nextLt = html.indexOf('<', bodyStart);
+      cachedLtIdx = nextLt >= 0 ? nextLt : html.length;
     }
-    if (cachedForeignEndIdx < closeIdx) {
+    if (cachedLtIdx < closeIdx) {
       lastCandidate = Math.max(lastCandidate, match.index);
       FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
       continue;
     }
-    // HTML foreign-content breakout start tags (`<br>`, `<img>`, `<p>`, etc.)
-    // pop out of `<svg>`/`<math>` and implicitly close foreign `<script>`/`<style>`.
-    if (cachedBreakoutIdx < bodyStart) {
-      foreignBreakoutRe.lastIndex = bodyStart;
-      const boMatch = foreignBreakoutRe.exec(html);
-      cachedBreakoutIdx = boMatch ? boMatch.index : html.length;
+    if (cachedAmpIdx < bodyStart) {
+      const nextAmp = html.indexOf('&', bodyStart);
+      cachedAmpIdx = nextAmp >= 0 ? nextAmp : html.length;
     }
-    if (cachedBreakoutIdx < closeIdx) {
-      lastCandidate = Math.max(lastCandidate, match.index);
-      FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
-      continue;
-    }
-    let nestedIdx = isScript ? cachedNestedScriptIdx : cachedNestedStyleIdx;
-    if (nestedIdx < bodyStart) {
-      const nestedRe = isScript ? nestedScriptRe : nestedStyleRe;
-      nestedRe.lastIndex = bodyStart;
-      const nestedMatch = nestedRe.exec(html);
-      nestedIdx = nestedMatch ? nestedMatch.index : html.length;
-      if (isScript) cachedNestedScriptIdx = nestedIdx;
-      else cachedNestedStyleIdx = nestedIdx;
-    }
-    if (nestedIdx < closeIdx) {
-      lastCandidate = Math.max(lastCandidate, match.index);
-      FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
-      continue;
-    }
-    if (cachedCommentIdx < bodyStart) {
-      const nextComment = html.indexOf('<!--', bodyStart);
-      cachedCommentIdx = nextComment >= 0 ? nextComment : html.length;
-    }
-    // Any HTML comment inside a foreign `<script>`/`<style>` must be tracked so
-    // asset discovery/rewriting skips commented-out URLs and `</style>`/`</script>`.
-    if (cachedCommentIdx < closeIdx) {
+    if (cachedAmpIdx < closeIdx) {
       lastCandidate = Math.max(lastCandidate, match.index);
       FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
       continue;
@@ -880,11 +869,16 @@ function findLastForeignScriptOrStyleCandidateStart(
   return lastCandidate;
 }
 
+interface ForeignMixedPartsState {
+  segs: ForeignTextSegment[];
+  nextSegStart: number;
+  openChild: DefaultTreeAdapterTypes.Element | null;
+}
+
 class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   readonly cdataEnds = new Map<number, number>();
   readonly rcdataBodyEnds = new Map<number, number>();
   readonly rcdataAfterTagEnds = new Map<number, number>();
-  readonly foreignRcdataStarts = new Set<number>();
   readonly scriptCloseRanges = new Map<number, ScriptCloseRange>();
   readonly probeTokenizer: ProbeTokenizer;
   private readonly rawHtml: string;
@@ -897,7 +891,10 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private readonly dirtyForeignElements: Set<DefaultTreeAdapterTypes.Element>;
   private readonly recordedCdataEndByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, number>();
   private readonly foreignTextChunksByNode: WeakMap<DefaultTreeAdapterTypes.ParentNode, string[]>;
-  private readonly hasForeignChildElement: WeakSet<DefaultTreeAdapterTypes.ParentNode>;
+  private readonly foreignChildPartsByNode: WeakMap<
+    DefaultTreeAdapterTypes.ParentNode,
+    ForeignMixedPartsState
+  >;
   private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
   private openProtected = 0;
   private finalized = false;
@@ -915,16 +912,41 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     let parserRef: ProtectedSpanParser | null = null;
     const dirtyForeignElements = new Set<DefaultTreeAdapterTypes.Element>();
     const foreignTextChunksByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, string[]>();
-    const hasForeignChildElement = new WeakSet<DefaultTreeAdapterTypes.ParentNode>();
-    const markForeignChildElement = (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
+    const foreignChildPartsByNode = new WeakMap<
+      DefaultTreeAdapterTypes.ParentNode,
+      ForeignMixedPartsState
+    >();
+    const markForeignChildElement = (
+      parentNode: DefaultTreeAdapterTypes.ParentNode,
+      childNode: DefaultTreeAdapterTypes.Element,
+    ) => {
       if (
-        trackForeignScriptStyle &&
-        'tagName' in parentNode &&
-        parentNode.namespaceURI !== HTML_NAMESPACE &&
-        (parentNode.tagName === 'script' || parentNode.tagName === 'style')
+        !trackForeignScriptStyle ||
+        !('tagName' in parentNode) ||
+        parentNode.namespaceURI === HTML_NAMESPACE ||
+        (parentNode.tagName !== 'script' && parentNode.tagName !== 'style')
       ) {
-        hasForeignChildElement.add(parentNode);
+        return;
       }
+      const parentBodyStart = parentNode.sourceCodeLocation?.startTag?.endOffset;
+      const childStart =
+        childNode.sourceCodeLocation?.startTag?.startOffset ??
+        childNode.sourceCodeLocation?.startOffset;
+      if (parentBodyStart === undefined || childStart === undefined) return;
+      let state = foreignChildPartsByNode.get(parentNode);
+      if (!state) {
+        state = { segs: [], nextSegStart: parentBodyStart, openChild: null };
+        foreignChildPartsByNode.set(parentNode, state);
+      }
+      const chunks = foreignTextChunksByNode.get(parentNode);
+      if (chunks) {
+        foreignTextChunksByNode.delete(parentNode);
+      }
+      const text = chunks ? chunks.join('') : '';
+      if (text.length > 0 && childStart > state.nextSegStart) {
+        state.segs.push({ rawStart: state.nextSegStart, rawEnd: childStart, text });
+      }
+      state.openChild = childNode;
     };
     const markForeignText = (parentNode: DefaultTreeAdapterTypes.ParentNode, text: string) => {
       if (!('tagName' in parentNode) || parentNode.namespaceURI === HTML_NAMESPACE) return;
@@ -972,7 +994,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         trackParentLength(parentNode);
         if ('tagName' in newNode) {
           lastAppended = newNode as DefaultTreeAdapterTypes.Element;
-          markForeignChildElement(parentNode);
+          markForeignChildElement(parentNode, lastAppended);
         }
       },
       insertBefore(parentNode, newNode, referenceNode) {
@@ -981,7 +1003,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         trackParentLength(parentNode);
         if ('tagName' in newNode) {
           lastAppended = newNode as DefaultTreeAdapterTypes.Element;
-          markForeignChildElement(parentNode);
+          markForeignChildElement(parentNode, lastAppended);
         }
       },
       insertText(parentNode, text) {
@@ -1005,7 +1027,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     this.trackForeignScriptStyle = trackForeignScriptStyle;
     this.dirtyForeignElements = dirtyForeignElements;
     this.foreignTextChunksByNode = foreignTextChunksByNode;
-    this.hasForeignChildElement = hasForeignChildElement;
+    this.foreignChildPartsByNode = foreignChildPartsByNode;
     this.takeLastAppended = () => {
       const node = lastAppended;
       lastAppended = null;
@@ -1151,15 +1173,32 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         }
         const foreignTextChunks = this.foreignTextChunksByNode.get(node);
         this.foreignTextChunksByNode.delete(node);
-        const hasChildElement = this.hasForeignChildElement.delete(node);
+        const mixedParts = this.foreignChildPartsByNode.get(node);
+        this.foreignChildPartsByNode.delete(node);
         const isForeign = node.namespaceURI !== HTML_NAMESPACE;
+        let foreignPayload: Pick<ScriptCloseRange, 'foreignText' | 'foreignTextSegments'> = {};
+        if (isForeign && bodyEnd > bodyStart) {
+          if (mixedParts) {
+            if (!mixedParts.openChild && bodyEnd > mixedParts.nextSegStart) {
+              const tailText = foreignTextChunks ? foreignTextChunks.join('') : '';
+              if (tailText.length > 0) {
+                mixedParts.segs.push({
+                  rawStart: mixedParts.nextSegStart,
+                  rawEnd: bodyEnd,
+                  text: tailText,
+                });
+              }
+            }
+            foreignPayload = { foreignTextSegments: mixedParts.segs };
+          } else {
+            foreignPayload = { foreignText: foreignTextChunks?.join('') ?? '' };
+          }
+        }
         this.scriptCloseRanges.set(bodyStart, {
           bodyEnd,
           afterTag,
           foreign: isForeign,
-          ...(isForeign && bodyEnd > bodyStart && !hasChildElement
-            ? { foreignText: foreignTextChunks?.join('') ?? '' }
-            : {}),
+          ...foreignPayload,
         });
       }
     }
@@ -1192,19 +1231,22 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
   }
 
+  private finishForeignChild(node: DefaultTreeAdapterTypes.Element): void {
+    const parent = node.parentNode;
+    if (!parent) return;
+    const state = this.foreignChildPartsByNode.get(parent);
+    if (!state || state.openChild !== node) return;
+    const endOffset = node.sourceCodeLocation?.endOffset;
+    if (endOffset !== undefined) {
+      state.nextSegStart = endOffset;
+      state.openChild = null;
+    }
+  }
+
   override onItemPush(node: DefaultTreeAdapterTypes.ParentNode, tid: number, isTop: boolean): void {
     super.onItemPush(node, tid, isTop);
     if (this.isProtectedElement(node)) {
       this.openProtected += 1;
-    }
-    if (
-      this.trackRcdata &&
-      'tagName' in node &&
-      node.namespaceURI !== HTML_NAMESPACE &&
-      isOpaqueTextTag(node.tagName) &&
-      node.sourceCodeLocation?.startTag
-    ) {
-      this.foreignRcdataStarts.add(node.sourceCodeLocation.startTag.endOffset);
     }
   }
 
@@ -1251,6 +1293,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       this.openProtected -= 1;
     }
     if (this.finalized || !('tagName' in node)) return;
+    this.finishForeignChild(node);
     this.recordElement(node, false);
     if (
       node.namespaceURI === HTML_NAMESPACE &&
@@ -1299,14 +1342,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         const endAt = appended.sourceCodeLocation.startTag.endOffset;
         this.scriptCloseRanges.set(endAt, { bodyEnd: endAt, afterTag: endAt, foreign: true });
       }
-      if (
-        this.trackRcdata &&
-        appended.namespaceURI !== HTML_NAMESPACE &&
-        isOpaqueTextTag(appended.tagName) &&
-        appended.sourceCodeLocation?.startTag
-      ) {
-        this.foreignRcdataStarts.add(appended.sourceCodeLocation.startTag.endOffset);
-      }
+      this.finishForeignChild(appended);
       this.pruneElement(appended);
     }
     if (token.location) {
@@ -1488,7 +1524,7 @@ export function createIncrementalProtectedSpanResolver(
     if (!parser) {
       lastParseStats.protectedRan = true;
       const hasForeign = firstForeignRoot() >= 0;
-      parser = new ProtectedSpanParser(html, 0, hasForeign, hasForeign, true, hasForeign);
+      parser = new ProtectedSpanParser(html, 0, hasForeign, true, true, hasForeign);
       // Keep incremental preprocessor buffer bounded (8 KiB) across many small
       // adjacent CDATA / foreign-element probes instead of retaining megabytes.
       parser.probeTokenizer.preprocessor.bufferWaterline = 8_192;
@@ -1572,28 +1608,19 @@ export function createIncrementalProtectedSpanResolver(
       advanceUntil(bodyStart - 1, undefined, hintEnd);
       return parser?.scriptCloseRanges.get(bodyStart);
     },
-    peekRcdataEndAt: (bodyStart) => {
-      const htmlEnd = parser?.rcdataAfterTagEnds.get(bodyStart);
-      if (htmlEnd !== undefined) return htmlEnd;
-      return parser?.foreignRcdataStarts.has(bodyStart) ? 'foreign' : undefined;
-    },
+    peekRcdataEndAt: (bodyStart) => parser?.rcdataAfterTagEnds.get(bodyStart),
     resolveRcdataEndAt: (bodyStart, hintEnd) => {
-      const lookup = (): ResolvedRcdataBoundary | undefined => {
-        const htmlEnd = parser?.rcdataAfterTagEnds.get(bodyStart);
-        if (htmlEnd !== undefined) return htmlEnd;
-        return parser?.foreignRcdataStarts.has(bodyStart) ? 'foreign' : undefined;
-      };
-      const existing = lookup();
+      const existing = parser?.rcdataAfterTagEnds.get(bodyStart);
       if (existing !== undefined) return existing;
       if (
         parser &&
         parser.probeTokenizer.getCharsConsumed() > bodyStart &&
         parser.isOpenProtectedEmpty()
       ) {
-        return lookup();
+        return parser.rcdataAfterTagEnds.get(bodyStart);
       }
       advanceUntil(bodyStart - 1, undefined, hintEnd);
-      return lookup();
+      return parser?.rcdataAfterTagEnds.get(bodyStart);
     },
     resolveCdataAt: (cdataStart) => {
       if (parser?.cdataEnds.has(cdataStart)) {
