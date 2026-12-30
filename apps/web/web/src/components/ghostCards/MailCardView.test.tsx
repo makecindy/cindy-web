@@ -14,6 +14,7 @@ import { I18nProvider } from '../../i18n';
 import { GhostCardForm } from './GhostCardForm';
 import { GhostToolCard } from './GhostToolCard';
 import { MailHtmlPreview } from './MailHtmlPreview';
+import { mailBodySerializer } from './mailBodyEditing';
 import { followMailPreviewTheme } from './mailPreviewAppearance';
 import { PluginCardActions } from './PluginCardActions';
 
@@ -2278,5 +2279,37 @@ describe('MailCardView & PluginCardActions mail states', () => {
     expect(container!.querySelector('img.nara-gcard-attach-thumb')?.getAttribute('src')).toBe(
       'https://cdn.example/mail-thumb-6.png',
     );
+  });
+
+  it('restores only trusted cid values on img elements and strips forged data-cindy-mail-cid attributes', () => {
+    const source =
+      '<style>/* <img data-cindy-mail-cid="from-style"> */</style><p>Example: data-cindy-mail-cid="from-text" <img src="cid:from-source" alt="data-cindy-mail-cid=&quot;from-alt&quot;"></p>';
+    const doc = new DOMParser().parseFromString(
+      [
+        '<html><body>',
+        '<p><img data-cindy-mail-cid="from-source" src="data:image/png;base64,iVBORw0KGgo=" alt="S">',
+        '<img data-cindy-mail-cid="extra-from-images" src="data:image/png;base64,iVBORw0KGgo=" alt="E">',
+        '<img data-cindy-mail-cid="from-text" alt="T">',
+        '<img data-cindy-mail-cid="from-style" alt="St">',
+        '<img data-cindy-mail-cid="from-alt" alt="A">',
+        '<img data-cindy-mail-cid="forged-cid" alt="F">',
+        '<div data-cindy-mail-cid="from-source">text</div></p>',
+        '</body></html>',
+      ].join(''),
+      'text/html',
+    );
+    const serialize = mailBodySerializer(doc, source, () => [
+      { cid: 'extra-from-images', url: 'data:image/png;base64,iVBORw0KGgo=' },
+    ]);
+    const result = serialize();
+    expect(result).not.toBeNull();
+    expect(result!.html).toContain('src="cid:from-source"');
+    expect(result!.html).toContain('src="cid:extra-from-images"');
+    expect(result!.html).not.toContain('cid:from-text');
+    expect(result!.html).not.toContain('cid:from-style');
+    expect(result!.html).not.toContain('cid:from-alt');
+    expect(result!.html).not.toContain('cid:forged-cid');
+    expect(result!.html).not.toContain('data-cindy-mail-cid');
+    expect(result!.html).not.toContain('<div src=');
   });
 });

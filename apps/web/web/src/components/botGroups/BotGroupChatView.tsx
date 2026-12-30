@@ -155,12 +155,14 @@ type TimelineBlock =
   | { kind: 'joined'; key: string; names: readonly string[]; fallbackMessage?: BotGroupMessageView }
   | { kind: 'message'; key: string; message: BotGroupMessageView; continued: boolean };
 
-function findMessageRow(container: HTMLElement, messageId: string): HTMLElement | null {
-  const escaped =
-    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-      ? CSS.escape(messageId)
-      : messageId.replace(/"/g, '\\"');
-  return container.querySelector<HTMLElement>(`[data-bot-group-msg-id="${escaped}"]`);
+export function findMessageRow(container: HTMLElement, messageId: string): HTMLElement | null {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return container.querySelector<HTMLElement>(`[data-bot-group-msg-id="${CSS.escape(messageId)}"]`);
+  }
+  for (const el of container.querySelectorAll<HTMLElement>(BOT_GROUP_ITEM_SELECTOR)) {
+    if (el.getAttribute(BOT_GROUP_KEY_ATTR) === messageId) return el;
+  }
+  return null;
 }
 
 const WRITTEN_MENTION_RE = /(?:^|[^\w.+-])@(?![\w.-]+\/)\S/;

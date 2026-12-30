@@ -37,6 +37,8 @@ const MATH_SOURCE_ATTR = 'data-math-source';
 
 /** Marks a code block of which only a part was selected. Internal to the copy. */
 const PARTIAL_ATTR = 'data-selection-partial';
+/** Marks an inline TeX span copied from a rendered formula. Internal to the copy. */
+const INLINE_MATH_ATTR = 'data-selection-math';
 
 function isElement(node: Node): node is Element {
   return node.nodeType === ELEMENT_NODE;
@@ -172,7 +174,12 @@ function diagramSource(diagram: Element, doc: Document, attr: string, className:
 
 function mathSource(math: Element, doc: Document): Node {
   const tex = math.getAttribute(MATH_SOURCE_ATTR) ?? '';
-  if (math.tagName !== 'DIV') return doc.createTextNode(`$${tex}$`);
+  if (math.tagName !== 'DIV') {
+    const span = doc.createElement('span');
+    span.setAttribute(INLINE_MATH_ATTR, tex);
+    span.textContent = `$${tex}$`;
+    return span;
+  }
   const pre = doc.createElement('pre');
   const code = doc.createElement('code');
   code.className = 'language-math';
@@ -250,28 +257,108 @@ function wrapMark(inner: string, marker: string): string {
   return `${match[1]}${marker}${match[2]}${marker}${match[3]}`;
 }
 
-function inlineCode(text: string): string {
+function hasOddBackslashesBeforePipe(text: string): boolean {
+  let backslashes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === '\\') {
+      backslashes += 1;
+    } else if (ch === '|') {
+      if (backslashes % 2 === 1) return true;
+      backslashes = 0;
+    } else {
+      backslashes = 0;
+    }
+  }
+  return false;
+}
+
+function escapeTableEvenCodePipes(text: string): string {
+  let out = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    out += ch === '|' ? '\\|' : ch;
+  }
+  return out;
+}
+
+function escapeTablePlainFallback(text: string): string {
+  // GFM code spans strip one backslash from odd backslash runs before `|` and split cells on
+  // even runs, so an odd backslash run before `|` cannot round-trip inside backticks. Emit
+  // Markdown-escaped plain text instead so the copied characters stay intact inside the cell.
+  return text.replace(/[\\|`*_[\]<>~$&]/g, '\\$&');
+}
+
+function escapeTableInlineMath(tex: string): string {
+  let out = '';
+  let backslashes = 0;
+  for (let i = 0; i < tex.length; i += 1) {
+    const ch = tex[i]!;
+    if (ch === '\\') {
+      backslashes += 1;
+      out += ch;
+    } else if (ch === '|') {
+      if (backslashes % 2 === 1) {
+        // Already preceded by an odd backslash count (e.g. TeX norm `\|`): safe in GFM tables as-is.
+        out += '|';
+      } else {
+        const next = tex[i + 1];
+        const needsSpace = next !== undefined && /[A-Za-z]/.test(next);
+        out += needsSpace ? '\\vert ' : '\\vert';
+      }
+      backslashes = 0;
+    } else {
+      backslashes = 0;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function escapeTableTextPipes(text: string): string {
+  // Escaping every backslash in plain table text keeps trailing backslash parity even across
+  // adjacent DOM nodes (e.g. `a\<span>\|b</span>`), so concatenated fragments never turn `\|`
+  // into an unescaped cell separator.
+  return text.replace(/[\\|]/g, '\\$&');
+}
+
+function inlineCode(text: string, inTableCell = false): string {
   if (!text) return '';
-  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  if (inTableCell && hasOddBackslashesBeforePipe(text)) {
+    return escapeTablePlainFallback(text);
+  }
+  const body = inTableCell ? escapeTableEvenCodePipes(text) : text;
+  const longestRun = Math.max(0, ...(body.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longestRun + 1);
-  const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
-  return `${fence}${pad}${text}${pad}${fence}`;
+  const pad = body.startsWith('`') || body.endsWith('`') ? ' ' : '';
+  return `${fence}${pad}${body}${pad}${fence}`;
 }
 
 function isWebUrl(url: string): boolean {
   return /^(?:https?:|mailto:|tel:)/i.test(url);
 }
 
-function escapeMarkdownLinkText(text: string): string {
-  return text.replace(/[\\[\]]/g, '\\$&');
+function escapeMarkdownLinkText(text: string, inTableCell = false): string {
+  return inTableCell ? text.replace(/[\\[\]|]/g, '\\$&') : text.replace(/[\\[\]]/g, '\\$&');
 }
 
-function inlineMarkdown(node: Node, escapeLinkText = false): string {
-  if (isText(node)) return escapeLinkText ? escapeMarkdownLinkText(node.data) : node.data;
+function escapeMarkdownUrlForTable(url: string, inTableCell: boolean): string {
+  return inTableCell ? url.replace(/\|/g, '%7C') : url;
+}
+
+function inlineMarkdown(node: Node, escapeLinkText = false, inTableCell = false): string {
+  if (isText(node)) {
+    if (escapeLinkText) return escapeMarkdownLinkText(node.data, inTableCell);
+    return inTableCell ? escapeTableTextPipes(node.data) : node.data;
+  }
   if (!isElement(node)) return '';
+  if (node.hasAttribute(INLINE_MATH_ATTR)) {
+    const tex = node.getAttribute(INLINE_MATH_ATTR) ?? '';
+    return `$${inTableCell ? escapeTableInlineMath(tex) : tex}$`;
+  }
   const children = (escape = escapeLinkText) =>
     Array.from(node.childNodes)
-      .map((child) => inlineMarkdown(child, escape))
+      .map((child) => inlineMarkdown(child, escape, inTableCell))
       .join('');
   switch (node.tagName) {
     case 'BR':
@@ -286,20 +373,23 @@ function inlineMarkdown(node: Node, escapeLinkText = false): string {
     case 'S':
       return wrapMark(children(), '~~');
     case 'CODE':
-      return inlineCode(node.textContent ?? '');
+      return inlineCode(node.textContent ?? '', inTableCell);
     case 'A': {
       const label = children(false);
       const href = node.getAttribute('href') ?? '';
       if (!label.trim() || !isWebUrl(href)) return label;
       const bare = label.trim();
       if (bare === href || `${bare}/` === href) return label;
-      return `[${children(true).trim()}](${href})`;
+      return `[${children(true).trim()}](${escapeMarkdownUrlForTable(href, inTableCell)})`;
     }
     case 'IMG': {
       const alt = node.getAttribute('alt') ?? '';
       const src = node.getAttribute('src') ?? '';
-      if (/^https?:/i.test(src)) return `![${escapeMarkdownLinkText(alt)}](${src})`;
-      return escapeLinkText ? escapeMarkdownLinkText(alt) : alt;
+      if (/^https?:/i.test(src)) {
+        return `![${escapeMarkdownLinkText(alt, inTableCell)}](${escapeMarkdownUrlForTable(src, inTableCell)})`;
+      }
+      if (escapeLinkText) return escapeMarkdownLinkText(alt, inTableCell);
+      return inTableCell ? escapeTableTextPipes(alt) : alt;
     }
     case 'INPUT':
       if (node.getAttribute('type') !== 'checkbox') return '';
@@ -354,7 +444,7 @@ function tableMarkdown(table: Element): string {
   const cellsOf = (row: Element) =>
     Array.from(row.children).filter((cell) => cell.tagName === 'TD' || cell.tagName === 'TH');
   const cellText = (cell: Element) =>
-    inlineMarkdown(cell).trim().replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|');
+    inlineMarkdown(cell, false, true).trim().replace(/\s*\n\s*/g, ' ');
   const width = Math.max(...rows.map((row) => cellsOf(row).length));
   if (width === 0) return '';
   const line = (cells: string[]) =>
@@ -599,7 +689,10 @@ export function readSelectionContent(range: Range, boundary: Element): Selection
   const math = commonEl?.closest(`[${MATH_SOURCE_ATTR}]`);
   if (math && boundary.contains(math)) {
     const source = mathSource(math, doc);
-    if (isText(source)) return { markdown: source.data, html: escapeHtml(source.data), text: source.data };
+    if (isElement(source) && source.hasAttribute(INLINE_MATH_ATTR)) {
+      const text = source.textContent ?? '';
+      return { markdown: text, html: escapeHtml(text), text };
+    }
     return { markdown: fencedCode(source as Element), html: plainHtml(source), text: source.textContent ?? '' };
   }
 

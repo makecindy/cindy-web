@@ -180,4 +180,9 @@ describe('joinBlocksAcrossDisplayMath', () => {
     const texts = ['```re\n\\[a-z\n```\n\n', 'A.\n\n', 'B.\n'];
     expect(joinBlocksAcrossDisplayMath(blocks(...texts)).map((block) => block.text)).toEqual(texts);
   });
+
+  it('strips leading list continuation spaces without dynamic RegExp construction', () => {
+    const input = '10. First line \\(x\\)\n    Second line \\(y\\)\n      Indented line';
+    expect(normalizeMarkdownMath(input)).toBe('10. First line $x$\n    Second line $y$\n      Indented line');
+  });
 });

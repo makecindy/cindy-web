@@ -191,6 +191,14 @@ function normalizeQuote(slice: string, depth: number): string {
     .join('\n');
 }
 
+function stripLeadingSpaces(line: string, maxSpaces: number): string {
+  let count = 0;
+  while (count < maxSpaces && count < line.length && line.charCodeAt(count) === 32) {
+    count += 1;
+  }
+  return count === 0 ? line : line.slice(count);
+}
+
 function normalizeListItem(slice: string, depth: number): string {
   const marker = LIST_MARKER_RE.exec(slice);
   if (!marker || /[\t•◦▪]/.test(marker[0])) return slice;
@@ -200,7 +208,7 @@ function normalizeListItem(slice: string, depth: number): string {
   const [first = '', ...rest] = slice.split('\n');
   const inner = [
     first.slice(marker[1]!.length + gap.length),
-    ...rest.map((line) => line.replace(new RegExp(`^ {0,${prefix.length}}`), '')),
+    ...rest.map((line) => stripLeadingSpaces(line, prefix.length)),
   ].join('\n');
   const normalized = normalizeMarkdownMath(inner, depth + 1);
   if (normalized === inner) return slice;

@@ -6,7 +6,7 @@ import {
 } from '@cindy/maker-shared/mcp-apps';
 import { resolveSandboxOrigin } from '../sandbox/sandboxOrigin';
 import { openMcpAppLink } from './cindyLinks';
-import { rewriteEsModuleSpecifiers } from './packageSrcdoc';
+import { decodeHtmlEntities, rewriteEsModuleSpecifiers } from './packageSrcdoc';
 import {
   buildSrcdocMetaCsp,
   prepareMcpAppPackageSrcdocRender,
@@ -540,5 +540,43 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     } finally {
       openSpy.mockRestore();
     }
+  });
+
+  it('skips script, style, title, and quoted attribute content when locating </head> and preserves Unicode indices', () => {
+    const doc: McpAppDocument = {
+      viewId: 'v-head-marker',
+      html: [
+        '<!doctype html><html><head>',
+        '<meta name="description" content="How to use <title> and </head>">',
+        '<title>İstanbul: What does </head> or </head mean?</title>',
+        '<script>const fake = "</title></head><body>";</script >',
+        '<style>/* </head> */</STYLE\t\n>',
+        '</head><body><div id="app">ok</div></body></html>',
+      ].join(''),
+      csp: "default-src 'none'; script-src 'self' 'unsafe-inline'",
+      prefersBorder: false,
+    };
+
+    const prepared = prepareMcpAppSrcdocRender(doc, { theme: 'light' }, false);
+    const fakeIdx = prepared.html.indexOf('const fake = "</title></head><body>";');
+    const markerIdx = prepared.html.indexOf('<script data-cindy-escape>');
+    const realHeadCloseIdx = prepared.html.lastIndexOf('</head><body>');
+    expect(fakeIdx).toBeGreaterThan(-1);
+    expect(markerIdx).toBeGreaterThan(fakeIdx);
+    expect(markerIdx).toBeLessThan(realHeadCloseIdx);
+    expect(prepared.html.slice(realHeadCloseIdx)).toBe('</head><body><div id="app">ok</div></body></html>');
+    const parsed = new DOMParser().parseFromString(prepared.html, 'text/html');
+    expect(parsed.title).toBe('İstanbul: What does </head> or </head mean?');
+    expect(parsed.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
+  });
+
+  it('decodes HTML entities in a single pass without double-unescaping or throwing on out-of-range code points', () => {
+    expect(decodeHtmlEntities('&amp;lt;&amp;gt;&amp;#39;&amp;quot;&amp;apos;')).toBe(
+      '&lt;&gt;&#39;&quot;&apos;',
+    );
+    expect(decodeHtmlEntities('&lt;a&gt; &quot;hi&quot; &apos;ok&apos; &#65; &#x42;')).toBe(
+      '<a> "hi" \'ok\' A B',
+    );
+    expect(decodeHtmlEntities('&#999999999; &#x110000;')).toBe('&#999999999; &#x110000;');
   });
 });
