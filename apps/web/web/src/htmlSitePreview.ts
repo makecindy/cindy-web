@@ -978,6 +978,11 @@ function collectHtmlRootRefs(
         continue;
       }
     }
+    if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
+      const gt = html.indexOf('>', lt + 2);
+      i = gt >= 0 ? gt + 1 : len;
+      continue;
+    }
     const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
     if (!openMatch) {
       i = lt + 1;
@@ -1674,6 +1679,13 @@ export async function bundleHtmlSiteForPreview(params: {
         continue;
       }
     }
+    if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
+      const gt = html.indexOf('>', lt + 2);
+      const nextPos = gt >= 0 ? gt + 1 : len;
+      out += html.slice(lt, nextPos);
+      i = nextPos;
+      continue;
+    }
     const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
     if (!openMatch) {
       out += '<';
@@ -1892,8 +1904,7 @@ export async function bundleHtmlSiteForPreview(params: {
     if (tagName === 'textarea' || tagName === 'title') {
       const rcdataEnd = resolveSiteRcdataEnd(html, tagName, closeIdx, scanState);
       if (rcdataEnd !== null) {
-        out += emitOpenTag();
-        out += html.slice(closeIdx + 1, rcdataEnd);
+        out += html.slice(lt, rcdataEnd);
         i = rcdataEnd;
         continue;
       }

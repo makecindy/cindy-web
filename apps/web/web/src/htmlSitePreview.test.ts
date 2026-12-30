@@ -846,6 +846,8 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<svg><style/><title/></svg><style>.x{color:red}</style><img src="./logo.svg">',
       '<svg><textArea/></svg><img src="./logo.svg">',
       '<svg><title><img src="./logo.svg"></title></svg>',
+      '<svg><title><![CDATA[<script>]]></title></svg><img src="./logo.svg">',
+      '<!--><img src="./logo.svg">',
       '<svg><script href="lib.js"></svg><img src="./logo.svg">',
       '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
       '<svg><g><script>foo</g><image href="./logo.svg"/></script></svg>',
@@ -884,6 +886,19 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(parsedSplitBreakout.querySelector('svg > style')?.textContent).toContain(
       '.a:before{content:"<b>"}.b{background:url("data:image/svg+xml;base64,',
     );
+
+    // HTML `<textarea>` with named entities on unrelated attributes is preserved verbatim.
+    const textareaEntitiesHtml =
+      '<textarea placeholder="Type&hellip;" style="background:url(./logo.svg)">hello</textarea>';
+    const bundledTextareaEntities = await bundleHtmlSiteForPreview({
+      html: textareaEntitiesHtml,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledTextareaEntities.html).toContain('placeholder="Type&hellip;"');
+    expect(bundledTextareaEntities.html).not.toContain('placeholder="Type&amp;hellip;"');
 
     // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
     // span cached during the discovery pass when the rewrite pass runs.
