@@ -810,6 +810,17 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(hasHtmlLocalAssetRefs(scriptFirstHugeTable, '/workspace/site')).toBe(true);
     expect(performance.now() - t1).toBeLessThan(50);
 
+    // Ordinary `<style>` / inline `<script>` ahead of an image short-circuits without parsing trailing CDATA or comments.
+    const bigTable = `<table>${'<tr><td>1</td><td>val</td></tr>'.repeat(60_000)}</table>`;
+    for (const sample of [
+      `<style>body{color:red}</style><img src="a.png">${bigTable}<svg><text><![CDATA[ok]]></text></svg>`,
+      `<script>const x=1;</script><img src="a.png">${bigTable}<script>const text="<!-- hello -->";</script>`,
+    ]) {
+      const t = performance.now();
+      expect(hasHtmlLocalAssetRefs(sample, '/workspace/site')).toBe(true);
+      expect(performance.now() - t).toBeLessThan(50);
+    }
+
     // Self-closing SVG `<script/>` before CDATA containing `</script>` still discovers and bundles trailing assets.
     const selfClosingSvgScript =
       '<svg><script href="lib.js"/><text><![CDATA[</script>]]></text></svg><img src="./logo.svg">';

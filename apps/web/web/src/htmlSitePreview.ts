@@ -691,21 +691,29 @@ function collectHtmlRootRefs(
     }
 
     if (tagName === 'style') {
-      const spans = getProtectedSpans();
-      const closeTag =
-        spans?.scriptCloseRanges.get(closeIdx + 1) ??
-        findCloseTagOutsideCdata(
-          html,
-          closeIdx + 1,
-          /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
-          spans?.cdataRanges,
-        );
-      const bodyEnd = closeTag.bodyEnd;
-      const body = html.slice(closeIdx + 1, bodyEnd);
+      const bodyStart = closeIdx + 1;
+      const simpleClose = findCloseTag(html, 'style', bodyStart);
+      const simpleEnd = simpleClose ? simpleClose.start : len;
+      let bodyEnd = simpleEnd;
+      let afterTag = simpleClose ? simpleClose.end : len;
+      if (html[closeIdx - 1] === '/' || html.slice(bodyStart, simpleEnd).includes('<![CDATA[')) {
+        const spans = getProtectedSpans();
+        const closeTag =
+          spans?.scriptCloseRanges.get(bodyStart) ??
+          findCloseTagOutsideCdata(
+            html,
+            bodyStart,
+            /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
+            spans?.cdataRanges,
+          );
+        bodyEnd = closeTag.bodyEnd;
+        afterTag = closeTag.afterTag;
+      }
+      const body = html.slice(bodyStart, bodyEnd);
       const { imports, assets } = collectCssRefs(body, '', stopOnFirst);
       appendMany(imports);
       appendMany(assets);
-      i = closeTag.afterTag;
+      i = afterTag;
       continue;
     }
 
@@ -714,20 +722,33 @@ function collectHtmlRootRefs(
       const isExecutableJs = isExecutableJsScriptType(attrVal('type'));
       if (src) push(src, 'text/javascript');
       if (stopOnFirst && refs.length > 0) break;
-      const spans = getProtectedSpans();
-      const closeTag =
-        spans?.scriptCloseRanges.get(closeIdx + 1) ??
-        findCloseTagOutsideCdata(
-          html,
-          closeIdx + 1,
-          /<\/script(?=[ \t\n\f\r/>])[^>]*>/gi,
-          spans?.cdataRanges,
-        );
-      const bodyEnd = closeTag.bodyEnd;
-      if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
-        appendMany(collectJsModuleRefs(html.slice(closeIdx + 1, bodyEnd), '', stopOnFirst));
+      const bodyStart = closeIdx + 1;
+      const simpleClose = findCloseTag(html, 'script', bodyStart);
+      const simpleEnd = simpleClose ? simpleClose.start : len;
+      const simpleBody = html.slice(bodyStart, simpleEnd);
+      let bodyEnd = simpleEnd;
+      let afterTag = simpleClose ? simpleClose.end : len;
+      if (
+        html[closeIdx - 1] === '/' ||
+        simpleBody.includes('<![CDATA[') ||
+        simpleBody.includes('<!--')
+      ) {
+        const spans = getProtectedSpans();
+        const closeTag =
+          spans?.scriptCloseRanges.get(bodyStart) ??
+          findCloseTagOutsideCdata(
+            html,
+            bodyStart,
+            /<\/script(?=[ \t\n\f\r/>])[^>]*>/gi,
+            spans?.cdataRanges,
+          );
+        bodyEnd = closeTag.bodyEnd;
+        afterTag = closeTag.afterTag;
       }
-      i = closeTag.afterTag;
+      if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
+        appendMany(collectJsModuleRefs(html.slice(bodyStart, bodyEnd), '', stopOnFirst));
+      }
+      i = afterTag;
       continue;
     }
 
@@ -1456,23 +1477,29 @@ export async function bundleHtmlSiteForPreview(params: {
     }
 
     if (tagName === 'style') {
-      const spans = getProtectedSpans();
-      const parsedClose = spans?.scriptCloseRanges.get(closeIdx + 1);
-      const closeTag = parsedClose
-        ? { start: parsedClose.bodyEnd, end: parsedClose.afterTag }
-        : (() => {
-            const closeInfo = findCloseTagOutsideCdata(
-              html,
-              closeIdx + 1,
-              /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
-              spans?.cdataRanges,
-            );
-            return closeInfo.found
-              ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }
-              : null;
-          })();
+      const bodyStart = closeIdx + 1;
+      const simpleClose = findCloseTag(html, 'style', bodyStart);
+      const simpleEnd = simpleClose ? simpleClose.start : len;
+      let closeTag = simpleClose;
+      if (html[closeIdx - 1] === '/' || html.slice(bodyStart, simpleEnd).includes('<![CDATA[')) {
+        const spans = getProtectedSpans();
+        const parsedClose = spans?.scriptCloseRanges.get(bodyStart);
+        closeTag = parsedClose
+          ? { start: parsedClose.bodyEnd, end: parsedClose.afterTag }
+          : (() => {
+              const closeInfo = findCloseTagOutsideCdata(
+                html,
+                bodyStart,
+                /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
+                spans?.cdataRanges,
+              );
+              return closeInfo.found
+                ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }
+                : null;
+            })();
+      }
       const bodyEnd = closeTag ? closeTag.start : len;
-      const body = html.slice(closeIdx + 1, bodyEnd);
+      const body = html.slice(bodyStart, bodyEnd);
       out += emitOpenTag();
       const bodyBudget = createSubBudget(Math.max(0, maxAddedChars - emittedAddedChars));
       const rewrittenBody = sanitizeInlineStyleText(rewriteCss(body, '', new Set(), bodyBudget));
@@ -1498,21 +1525,32 @@ export async function bundleHtmlSiteForPreview(params: {
       const isExecutableJs = isExecutableJsScriptType(
         workingAttrs.find((a) => a.lowerName === 'type')?.value ?? null,
       );
-      const spans = getProtectedSpans();
-      const parsedClose = spans?.scriptCloseRanges.get(closeIdx + 1);
-      const closeTag = parsedClose
-        ? { start: parsedClose.bodyEnd, end: parsedClose.afterTag }
-        : (() => {
-            const closeInfo = findCloseTagOutsideCdata(
-              html,
-              closeIdx + 1,
-              /<\/script(?=[ \t\n\f\r/>])[^>]*>/gi,
-              spans?.cdataRanges,
-            );
-            return closeInfo.found
-              ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }
-              : null;
-          })();
+      const bodyStart = closeIdx + 1;
+      const simpleClose = findCloseTag(html, 'script', bodyStart);
+      const simpleEnd = simpleClose ? simpleClose.start : len;
+      const simpleBody = html.slice(bodyStart, simpleEnd);
+      let closeTag = simpleClose;
+      if (
+        html[closeIdx - 1] === '/' ||
+        simpleBody.includes('<![CDATA[') ||
+        simpleBody.includes('<!--')
+      ) {
+        const spans = getProtectedSpans();
+        const parsedClose = spans?.scriptCloseRanges.get(bodyStart);
+        closeTag = parsedClose
+          ? { start: parsedClose.bodyEnd, end: parsedClose.afterTag }
+          : (() => {
+              const closeInfo = findCloseTagOutsideCdata(
+                html,
+                bodyStart,
+                /<\/script(?=[ \t\n\f\r/>])[^>]*>/gi,
+                spans?.cdataRanges,
+              );
+              return closeInfo.found
+                ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }
+                : null;
+            })();
+      }
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(closeIdx + 1, bodyEnd);
       if (srcIdx >= 0 && workingAttrs[srcIdx]!.value !== null) {

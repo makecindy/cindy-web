@@ -92,18 +92,25 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   readonly probeTokenizer: ProbeTokenizer;
   private readonly stopAtHeadOpen: boolean;
   private readonly hasEnteredBody: () => boolean;
+  private readonly takeLastTemplateChild: () => DefaultTreeAdapterTypes.Element | null;
 
   constructor(stopAtHeadOpen: boolean) {
     let enteredBody = false;
+    let lastTemplateChild: DefaultTreeAdapterTypes.Element | null = null;
     // eslint-disable-next-line prefer-const -- assigned right after super()
     let parserRef: HeadStopParser | null = null;
     const treeAdapter: typeof defaultTreeAdapter = {
       ...defaultTreeAdapter,
       appendChild(parentNode, newNode) {
         defaultTreeAdapter.appendChild(parentNode, newNode);
+        if (!parserRef) return;
+        if (parserRef.tmplInsertionModeStack.length > 0) {
+          if ('tagName' in newNode) {
+            lastTemplateChild = newNode as DefaultTreeAdapterTypes.Element;
+          }
+          return;
+        }
         if (
-          parserRef &&
-          parserRef.tmplInsertionModeStack.length === 0 &&
           'tagName' in parentNode &&
           parentNode.namespaceURI === HTML_NAMESPACE &&
           parentNode.tagName === 'html' &&
@@ -121,6 +128,11 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
     parserRef = this;
     this.stopAtHeadOpen = stopAtHeadOpen;
     this.hasEnteredBody = () => enteredBody;
+    this.takeLastTemplateChild = () => {
+      const node = lastTemplateChild;
+      lastTemplateChild = null;
+      return node;
+    };
   }
 
   private maybePause(): void {
@@ -138,8 +150,52 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
     }
   }
 
+  override onItemPop(node: DefaultTreeAdapterTypes.ParentNode, isTop: boolean): void {
+    super.onItemPop(node, isTop);
+    if (!('tagName' in node)) return;
+    if (node.tagName === 'template' && 'content' in node && node.content) {
+      node.content.childNodes.length = 0;
+      return;
+    }
+    if (
+      this.tmplInsertionModeStack.length === 0 ||
+      KEEP_PRUNED_TAGS.has(node.tagName) ||
+      Boolean(this.activeFormattingElements.getElementEntry(node))
+    ) {
+      return;
+    }
+    node.childNodes.length = 0;
+    const parent = node.parentNode;
+    if (
+      parent &&
+      'childNodes' in parent &&
+      parent.childNodes[parent.childNodes.length - 1] === node
+    ) {
+      parent.childNodes.pop();
+    }
+  }
+
   override onStartTag(token: Parameters<Parser<DefaultTreeAdapterMap>['onStartTag']>[0]): void {
+    this.takeLastTemplateChild();
     super.onStartTag(token);
+    if (this.tmplInsertionModeStack.length > 0) {
+      const appended = this.takeLastTemplateChild();
+      if (
+        appended &&
+        this.openElements.current !== appended &&
+        !KEEP_PRUNED_TAGS.has(appended.tagName) &&
+        !this.activeFormattingElements.getElementEntry(appended)
+      ) {
+        const parent = appended.parentNode;
+        if (
+          parent &&
+          'childNodes' in parent &&
+          parent.childNodes[parent.childNodes.length - 1] === appended
+        ) {
+          parent.childNodes.pop();
+        }
+      }
+    }
     this.maybePause();
   }
 

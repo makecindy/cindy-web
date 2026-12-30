@@ -358,6 +358,12 @@ describe('htmlPrimitives', () => {
     expect(performance.now() - tLeadingTpl).toBeLessThan(50);
     expect(leadingTplWithStart.startsWith('<script data-start></script><template>')).toBe(true);
 
+    const largeTableTemplateHead = `<head><template><table>${'<tr><td>1</td><td>2</td></tr>'.repeat(30_000)}</table></template></head><body>ok</body>`;
+    const largeTableTplOut = insertAtHtmlHeadEnd(largeTableTemplateHead, '<script data-end></script>');
+    expect(largeTableTplOut.indexOf('<script data-end></script>')).toBe(
+      largeTableTemplateHead.indexOf('</head>'),
+    );
+
     const bigImportMap = `<!doctype html><html><head><script type="importmap">{"imports":{"a":"${'A'.repeat(2_000_000)}"}}</script></head><body><p>ok</p></body></html>`;
     const tMap = performance.now();
     const mapWithEnd = insertAtHtmlHeadEnd(bigImportMap, '<script data-end></script>');
