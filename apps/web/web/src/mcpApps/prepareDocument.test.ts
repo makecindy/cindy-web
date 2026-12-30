@@ -817,5 +817,14 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(performance.now() - t1).toBeLessThan(500);
     expect(resWithSvg.html).toContain('<img src="data:image/svg+xml;base64,');
     expect(resWithSvg.html).toContain('<svg><text><![CDATA[foo]]></text></svg>');
+
+    const cdataCloseInSecondTextarea =
+      '<svg></svg><textarea><![CDATA[</textarea><textarea>]]></textarea><img src="./logo.svg">';
+    const resSecondTextarea = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: cdataCloseInSecondTextarea, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resSecondTextarea.html).toContain('</textarea><img src="data:image/svg+xml;base64,');
   });
 });

@@ -64,8 +64,8 @@ class ProbeTokenizer extends Tokenizer {
     const ch = this.currentCharacterToken;
     return Boolean(
       ch &&
-        ch.chars.length > 0 &&
-        ch.type !== Token.TokenType.WHITESPACE_CHARACTER,
+        ch.type !== Token.TokenType.WHITESPACE_CHARACTER &&
+        (ch.chars.length > 0 || this.runEnd > this.runStart),
     );
   }
 
@@ -209,6 +209,9 @@ function findHeadInsertionOffsets(
       parser.probeTokenizer.write(content.slice(offset, end), end >= len);
       offset = end;
       step = Math.min(HEAD_PROBE_MAX_STEP, step * 4);
+      if (offset < len) {
+        parser.probeTokenizer.flushCurrentCharacterToken();
+      }
       if (parser.probeTokenizer.isPaused()) break;
       if (offset >= len) break;
 
@@ -270,7 +273,9 @@ function findHeadInsertionOffsets(
       if (child.tagName === 'head') {
         const headLoc = child.sourceCodeLocation;
         if (headLoc?.startTag) headOpenEnd = headLoc.startTag.endOffset;
-        if (headCloseAt < 0 && headLoc?.endTag) headCloseAt = headLoc.endTag.startOffset;
+        if (headCloseAt < 0 && !parser.unclosedAtEof.has(child) && headLoc?.endTag) {
+          headCloseAt = headLoc.endTag.startOffset;
+        }
         for (const headChild of child.childNodes) {
           // Never use trailing whitespace #text offsets as an insertion point:
           // parse5 can report a head text node ending inside a following body
@@ -397,14 +402,22 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   readonly rcdataBodyEnds = new Map<number, number>();
   private readonly rawHtml: string;
   private readonly fullLength: number;
+  private readonly isTruncated: boolean;
   private readonly trackCdata: boolean;
   private readonly trackRcdata: boolean;
   private finalized = false;
 
-  constructor(rawHtml: string, fullLength: number, trackCdata: boolean, trackRcdata: boolean) {
+  constructor(
+    rawHtml: string,
+    fullLength: number,
+    isTruncated: boolean,
+    trackCdata: boolean,
+    trackRcdata: boolean,
+  ) {
     super({ sourceCodeLocationInfo: true, scriptingEnabled: true });
     this.rawHtml = rawHtml;
     this.fullLength = fullLength;
+    this.isTruncated = isTruncated;
     this.trackCdata = trackCdata;
     this.trackRcdata = trackRcdata;
   }
@@ -417,6 +430,11 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       (node.tagName === 'textarea' || node.tagName === 'title') &&
       node.sourceCodeLocation?.startTag
     ) {
+      if (!node.sourceCodeLocation.endTag && this.isTruncated) {
+        // Cut mid-element by the CDATA truncation boundary; findRcdataStopOffset
+        // already verified this element has no inner `<` requiring protection.
+        return;
+      }
       const bodyStart = node.sourceCodeLocation.startTag.endOffset;
       const bodyEnd = node.sourceCodeLocation.endTag
         ? node.sourceCodeLocation.endTag.startOffset
@@ -502,8 +520,15 @@ export function collectProtectedHtmlSpans(html: string): ProtectedHtmlSpans | nu
     stopAfterOffset = Math.max(stopAfterOffset, cdataStopAt);
   }
 
-  const parseSlice = stopAfterOffset < html.length ? html.slice(0, stopAfterOffset) : html;
-  const parser = new ProtectedSpanParser(parseSlice, html.length, mayHaveForeignCdata, mayHaveRcdata);
+  const isTruncated = stopAfterOffset < html.length;
+  const parseSlice = isTruncated ? html.slice(0, stopAfterOffset) : html;
+  const parser = new ProtectedSpanParser(
+    parseSlice,
+    html.length,
+    isTruncated,
+    mayHaveForeignCdata,
+    mayHaveRcdata,
+  );
   parser.tokenizer.write(parseSlice, true);
 
   return parser.cdataEnds.size > 0 || parser.rcdataBodyEnds.size > 0

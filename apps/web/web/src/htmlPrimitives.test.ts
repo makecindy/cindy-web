@@ -271,6 +271,15 @@ describe('htmlPrimitives', () => {
     expect(afterUnclosedNestedTpl).toBe(`<head>${marker}<template><template>Hi</template>`);
     const parsedUnclosedTpl = new DOMParser().parseFromString(afterUnclosedNestedTpl, 'text/html');
     expect(parsedUnclosedTpl.querySelector('head > script[data-test]')).not.toBeNull();
+
+    // Unclosed <template> containing a stray </head> or </head/> must NOT allow
+    // parse5's recovered head endTag location to place markers inside the inert template.
+    for (const badTpl of ['<head><template></head/>', '<head><template><p>x</head>', '<head><template></head>']) {
+      const afterBadTpl = insertAtHtmlHeadEnd(badTpl, marker);
+      expect(afterBadTpl).toBe(`<head>${marker}${badTpl.slice('<head>'.length)}`);
+      const parsedBadTpl = new DOMParser().parseFromString(afterBadTpl, 'text/html');
+      expect(parsedBadTpl.querySelector('head > script[data-test]')).not.toBeNull();
+    }
   });
 
   it('stops early before large inlined body assets and stays linear on adversarial inputs', () => {
@@ -327,6 +336,15 @@ describe('htmlPrimitives', () => {
       expect(parsedTextThenImg.querySelector('head > script[data-end]')).not.toBeNull();
       expect(parsedTextThenImg.querySelector('body > script[data-end]')).toBeNull();
     }
+
+    // Long uninterrupted body text (>4 KiB) stops at the first probe without reading the whole body.
+    const longBodyText = `<!doctype html><title>X</title>A${'B'.repeat(2_000_000)}`;
+    const tLongText = performance.now();
+    const outLongText = insertAtHtmlHeadEnd(longBodyText, '<script data-end></script>');
+    expect(performance.now() - tLongText).toBeLessThan(50);
+    expect(outLongText.startsWith('<!doctype html><title>X</title><script data-end></script>ABBB')).toBe(
+      true,
+    );
 
     const leadingLargeTemplate = `<template>${'<span>x</span>'.repeat(10_000)}</template><body><p>ok</p></body>`;
     const tLeadingTpl = performance.now();
@@ -436,5 +454,14 @@ describe('htmlPrimitives', () => {
     const nestedTextareaSpans = collectProtectedHtmlSpans(repeatedNestedTextarea);
     expect(performance.now() - tNestedTextarea).toBeLessThan(200);
     expect(nestedTextareaSpans?.rcdataBodyEnds.size).toBe(1);
+
+    // Truncating at a CDATA close inside a later plain textarea must not treat
+    // that artificial EOF as an unclosed textarea spanning the rest of the doc.
+    const truncatedTextarea =
+      '<svg></svg><textarea><![CDATA[</textarea><textarea>]]></textarea><img src=x.png>';
+    const truncSpans = collectProtectedHtmlSpans(truncatedTextarea);
+    expect(
+      [...(truncSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) => truncatedTextarea.slice(s, e)),
+    ).toEqual(['<![CDATA[']);
   });
 });
