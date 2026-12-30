@@ -542,12 +542,12 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     }
   });
 
-  it('skips script and style blocks with spaced or uppercase end tags and preserves Unicode indices before </head>', () => {
+  it('skips script, style, and title blocks with spaced or uppercase end tags and preserves Unicode indices before </head>', () => {
     const doc: McpAppDocument = {
       viewId: 'v-head-marker',
       html: [
         '<!doctype html><html><head>',
-        '<title>İstanbul</title>',
+        '<title>İstanbul: What does </head> or </head mean?</title>',
         '<script>const fake = "</head><body>";</script >',
         '<style>/* </head> */</STYLE\t\n>',
         '</head><body><div id="app">ok</div></body></html>',
@@ -564,6 +564,9 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(markerIdx).toBeGreaterThan(fakeIdx);
     expect(markerIdx).toBeLessThan(realHeadCloseIdx);
     expect(prepared.html.slice(realHeadCloseIdx)).toBe('</head><body><div id="app">ok</div></body></html>');
+    const parsed = new DOMParser().parseFromString(prepared.html, 'text/html');
+    expect(parsed.title).toBe('İstanbul: What does </head> or </head mean?');
+    expect(parsed.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
   });
 
   it('decodes HTML entities in a single pass without double-unescaping or throwing on out-of-range code points', () => {
