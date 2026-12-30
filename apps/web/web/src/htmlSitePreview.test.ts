@@ -834,5 +834,11 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     });
     expect(bundledSelfClosing.bundledCount).toBe(1);
     expect(bundledSelfClosing.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
+    // Repeated self-closing SVG `<script/>` elements ahead of CDATA stay linear O(n).
+    const manySelfClosingSvgScripts = `<svg>${'<script/>'.repeat(8_000)}<text><![CDATA[ok]]></text></svg>`;
+    const tSelfClosing = performance.now();
+    expect(hasHtmlLocalAssetRefs(manySelfClosingSvgScripts, '/workspace/site')).toBe(false);
+    expect(performance.now() - tSelfClosing).toBeLessThan(150);
   });
 });

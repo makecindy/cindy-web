@@ -686,6 +686,10 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
     if (this.finalized || !('tagName' in node)) return;
     this.recordElement(node, false);
+    if (node.tagName === 'template' && 'content' in node && node.content) {
+      node.content.childNodes.length = 0;
+      return;
+    }
     if (
       KEEP_PRUNED_TAGS.has(node.tagName) ||
       Boolean(this.activeFormattingElements.getElementEntry(node))
@@ -694,8 +698,8 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
     node.childNodes.length = 0;
     const parent = node.parentNode;
-    if (parent && 'tagName' in parent) {
-      if (parent.namespaceURI !== HTML_NAMESPACE) {
+    if (parent && 'childNodes' in parent) {
+      if ('tagName' in parent && parent.namespaceURI !== HTML_NAMESPACE) {
         this.recordForeignTexts(parent);
         parent.childNodes.length = 0;
       } else if (parent.childNodes[parent.childNodes.length - 1] === node) {
@@ -729,8 +733,8 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         this.scriptCloseRanges.set(endAt, { bodyEnd: endAt, afterTag: endAt });
       }
       const parent = appended.parentNode;
-      if (parent && 'tagName' in parent) {
-        if (parent.namespaceURI !== HTML_NAMESPACE) {
+      if (parent && 'childNodes' in parent) {
+        if ('tagName' in parent && parent.namespaceURI !== HTML_NAMESPACE) {
           this.recordForeignTexts(parent);
           parent.childNodes.length = 0;
         } else if (parent.childNodes[parent.childNodes.length - 1] === appended) {
