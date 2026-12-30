@@ -509,7 +509,9 @@ function findLastDoubleEscapedScriptStart(html: string): number {
   let lastCandidate = -1;
   let scanCursor = 0;
   let cachedCloseIdx = -1;
+  let cachedNestedOpenIdx = -1;
   const scriptCloseRe = /<\/script(?=[\t\n\f\r />])/gi;
+  const nestedScriptOpenRe = /<script(?=[\t\n\f\r />])/gi;
   SCRIPT_TAG_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = SCRIPT_TAG_RE.exec(html)) !== null) {
@@ -538,13 +540,27 @@ function findLastDoubleEscapedScriptStart(html: string): number {
       scriptCloseRe.lastIndex = openEnd + 1;
       const closeMatch = scriptCloseRe.exec(html);
       if (!closeMatch) {
-        lastCandidate = Math.max(lastCandidate, match.index);
+        if (cachedNestedOpenIdx < cachedCommentIdx + 4) {
+          nestedScriptOpenRe.lastIndex = cachedCommentIdx + 4;
+          const nestedMatch = nestedScriptOpenRe.exec(html);
+          cachedNestedOpenIdx = nestedMatch ? nestedMatch.index : html.length;
+        }
+        if (cachedNestedOpenIdx < html.length) {
+          lastCandidate = Math.max(lastCandidate, match.index);
+        }
         break;
       }
       cachedCloseIdx = closeMatch.index;
     }
     if (cachedCommentIdx < cachedCloseIdx) {
-      lastCandidate = Math.max(lastCandidate, match.index);
+      if (cachedNestedOpenIdx < cachedCommentIdx + 4) {
+        nestedScriptOpenRe.lastIndex = cachedCommentIdx + 4;
+        const nestedMatch = nestedScriptOpenRe.exec(html);
+        cachedNestedOpenIdx = nestedMatch ? nestedMatch.index : html.length;
+      }
+      if (cachedNestedOpenIdx < cachedCloseIdx) {
+        lastCandidate = Math.max(lastCandidate, match.index);
+      }
     }
     SCRIPT_TAG_RE.lastIndex = openEnd + 1;
   }

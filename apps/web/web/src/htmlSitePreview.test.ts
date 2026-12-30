@@ -815,6 +815,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     for (const sample of [
       `<style>body{color:red}</style><img src="a.png">${bigTable}<svg><text><![CDATA[ok]]></text></svg>`,
       `<script>const x=1;</script><img src="a.png">${bigTable}<script>const text="<!-- hello -->";</script>`,
+      `<script>const s="<!--";</script><img src="a.png">${bigTable}<script>const t="<!--";</script>`,
     ]) {
       const t = performance.now();
       expect(hasHtmlLocalAssetRefs(sample, '/workspace/site')).toBe(true);

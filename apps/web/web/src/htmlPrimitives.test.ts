@@ -525,5 +525,14 @@ describe('htmlPrimitives', () => {
     const tManyScripts = performance.now();
     expect(collectProtectedHtmlSpans(manyOrdinaryScripts)).toBeNull();
     expect(performance.now() - tManyScripts).toBeLessThan(100);
+
+    // Scripts containing `<!--` without a nested `<script` opener cannot enter double-escaped state.
+    const commentOnlyScripts =
+      `<script>const s="<!--";</script>` +
+      `<table>${'<tr><td>1</td><td>val</td></tr>'.repeat(60_000)}</table>` +
+      `<script>const t="<!--";</script>`;
+    const tCommentScripts = performance.now();
+    expect(collectProtectedHtmlSpans(commentOnlyScripts)).toBeNull();
+    expect(performance.now() - tCommentScripts).toBeLessThan(50);
   });
 });

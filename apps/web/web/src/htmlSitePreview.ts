@@ -658,7 +658,10 @@ function resolveSiteStyleOrScriptClose(
   const simpleClose = findCloseTag(html, tagName, bodyStart);
   const simpleEnd = simpleClose ? simpleClose.start : len;
   const simpleBody = html.slice(bodyStart, simpleEnd);
-  if (simpleBody.includes('<![CDATA[') || (tagName === 'script' && simpleBody.includes('<!--'))) {
+  const commentPos = tagName === 'script' ? simpleBody.indexOf('<!--') : -1;
+  const mayDoubleEscape =
+    commentPos >= 0 && /<script(?=[\t\n\f\r />])/i.test(simpleBody.slice(commentPos + 4));
+  if (simpleBody.includes('<![CDATA[') || mayDoubleEscape) {
     return resolveWithSpans();
   }
   return simpleClose;
