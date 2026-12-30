@@ -7,13 +7,19 @@ import {
   listOutbox,
   keepPlanChoice,
   moveFailedSends,
+  moveOutbox,
+  onOutboxEntriesRemoved,
   putOutboxEntry,
   removeOutboxEntries,
   turnsPlanOff,
   subscribeOutbox,
   type OutboxEntry,
 } from './outbox';
-import { invalidateAccountStores } from './scopedStorage';
+import {
+  beginAccountStoreSignOut,
+  endAccountStoreSignOut,
+  invalidateAccountStores,
+} from './scopedStorage';
 
 const SCOPE = 'host:user-1';
 const THREAD = 'dev-1::s-1';
@@ -163,5 +169,54 @@ describe('outbox', () => {
       new Set(['history']),
     );
     expect([...delivered]).toEqual(['history', 'queued', 'kept']);
+  });
+
+  it('moves entries to another conversation, notifies source removal listeners, preserves uploadedFiles, and skips no-op or rejected moves', () => {
+    const uploaded = {
+      id: 'f',
+      name: 'a.txt',
+      originalName: 'a.txt',
+      ext: 'txt',
+      mimeType: 'text/plain',
+      category: 'text' as const,
+      path: '/a.txt',
+      sha256: 'x',
+      size: 1,
+    };
+    const file = new File(['x'], 'a.txt');
+    const keep = failed('keep', { state: 'waiting' });
+    const moved = failed('moved', { state: 'waiting', attachments: [uploaded] });
+    putOutboxEntry(SCOPE, THREAD, keep);
+    putOutboxEntry(SCOPE, THREAD, moved, { files: [{ file, uploaded }] });
+
+    const removed = vi.fn();
+    const off = onOutboxEntriesRemoved(removed);
+    try {
+      // Same-conversation move must be a safe no-op.
+      moveOutbox(SCOPE, THREAD, THREAD, 'keep');
+      expect(listOutbox(SCOPE, THREAD).map((entry) => entry.clientId)).toEqual(['keep', 'moved']);
+      expect(removed).not.toHaveBeenCalled();
+
+      // Sign-out rejection must not erase entries from the source conversation.
+      beginAccountStoreSignOut(SCOPE);
+      try {
+        moveOutbox(SCOPE, THREAD, 'dev-1::s-2', 'keep');
+        expect(listOutbox(SCOPE, THREAD).map((entry) => entry.clientId)).toEqual(['keep', 'moved']);
+        expect(listOutbox(SCOPE, 'dev-1::s-2')).toEqual([]);
+        expect(removed).not.toHaveBeenCalled();
+      } finally {
+        endAccountStoreSignOut(SCOPE);
+      }
+
+      // Normal move migrates non-excluded entries, keeps uploadedFiles, and notifies removal only for source.
+      moveOutbox(SCOPE, THREAD, 'dev-1::s-2', 'keep');
+      expect(listOutbox(SCOPE, THREAD).map((entry) => entry.clientId)).toEqual(['keep']);
+      expect(listOutbox(SCOPE, 'dev-1::s-2').map((entry) => entry.clientId)).toEqual(['moved']);
+      expect(outboxFiles(moved)).toEqual([{ file, uploaded }]);
+      expect(removed).toHaveBeenCalledTimes(1);
+      expect(removed).toHaveBeenCalledWith(SCOPE, THREAD, new Set(['moved']));
+    } finally {
+      off();
+    }
   });
 });

@@ -182,6 +182,9 @@ export function setFallbackOutboxRoute(resolve: FallbackRoute): () => void {
       for (const key of [...timers.keys()]) {
         if (!routes.has(key)) clearDrainTimerByKey(key);
       }
+      for (const [key, state] of draining) {
+        if (!routes.has(key)) state.again = true;
+      }
     }
   };
 }
@@ -298,6 +301,7 @@ function scheduleDrain(
 ): void {
   const key = conversationKey(scope, id);
   clearDrainTimerByKey(key);
+  if (!rawRouteOf(scope, id)) return;
   const timer = setTimeout(() => {
     if (timers.get(key)?.timer === timer) timers.delete(key);
     kickOutbox(scope, id);
@@ -472,6 +476,11 @@ async function attempt(
 async function drain(scope: string, id: string): Promise<void> {
   const key = conversationKey(scope, id);
   for (;;) {
+    const route = rawRouteOf(scope, id);
+    if (!route) {
+      clearDrainTimer(scope, id);
+      return;
+    }
     const entries = listOutbox(scope, id);
     const next = entries.findIndex((entry) => entry.state !== 'failed');
     const head = entries[next];
@@ -480,17 +489,16 @@ async function drain(scope: string, id: string): Promise<void> {
       return;
     }
     if (paused.has(key)) return;
-    const route = rawRouteOf(scope, id);
-    if (!route) {
-      clearDrainTimer(scope, id);
-      return;
-    }
     if (!route.ready(head)) return;
     clearDrainTimer(scope, id);
     const unanswered = entries.slice(0, next).findLast((entry) => entry.uncertain);
     if (head.state !== 'withdrawn' && unanswered && route.asksBeforeRetry?.(head)) {
       holdOutboxAfter(scope, id, unanswered.clientId);
-      return;
+      if (find(scope, id, head.clientId)?.state !== 'failed') return;
+      for (const entry of entries.slice(next)) {
+        if (entry.state === 'waiting') attempts.delete(attemptKey(scope, id, entry.clientId));
+      }
+      continue;
     }
     const pendingAttempt = readFreshAttempt(scope, id, head.clientId);
     const wait = (pendingAttempt?.retryAt ?? 0) - Date.now();
@@ -545,12 +553,12 @@ export function kickOutbox(scope: string, id: string): void {
     running.again = true;
     return;
   }
-  if (paused.has(key)) return;
   const route = rawRouteOf(scope, id);
   if (!route) {
     clearDrainTimer(scope, id);
     return;
   }
+  if (paused.has(key)) return;
   const head = listOutbox(scope, id).find((entry) => entry.state !== 'failed');
   if (!head) {
     clearDrainTimer(scope, id);
