@@ -263,6 +263,18 @@ describe('htmlPrimitives', () => {
       true,
     );
 
+    const tableBody = `<body><table><tr><td><img src="data:image/png;base64,${'A'.repeat(2_000_000)}"></td></tr></table></body>`;
+    const tTable = performance.now();
+    const tableWithEnd = insertAtHtmlHeadEnd(tableBody, '<script data-end></script>');
+    expect(performance.now() - tTable).toBeLessThan(100);
+    expect(tableWithEnd.startsWith('<script data-end></script><body><table>')).toBe(true);
+
+    const bigImportMap = `<!doctype html><html><head><script type="importmap">{"imports":{"a":"${'A'.repeat(2_000_000)}"}}</script></head><body><p>ok</p></body></html>`;
+    const tMap = performance.now();
+    const mapWithEnd = insertAtHtmlHeadEnd(bigImportMap, '<script data-end></script>');
+    expect(performance.now() - tMap).toBeLessThan(500);
+    expect(mapWithEnd.includes('</script><script data-end></script></head>')).toBe(true);
+
     const adversarial =
       '<!doctype html><html><head>' +
       '<meta data-x="ok">'.repeat(2_000) +

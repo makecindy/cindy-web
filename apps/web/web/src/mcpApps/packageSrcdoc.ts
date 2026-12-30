@@ -1252,7 +1252,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
           ? findHtmlStartTagEnd(rawHtml, i + 2)
           : rawHtml.indexOf('>', i + 2);
       const nextPos = close >= 0 ? close + 1 : len;
-      const endName = /^<\/([a-zA-Z][a-zA-Z0-9:-]*)/.exec(rawHtml.slice(i, i + 16))?.[1]?.toLowerCase();
+      const endName = /^<\/([a-zA-Z][^\t\n\f\r />]*)/.exec(rawHtml.slice(i, i + 32))?.[1]?.toLowerCase();
       if ((endName === 'svg' || endName === 'math') && foreignDepth > 0) {
         foreignDepth -= 1;
       }
@@ -1270,6 +1270,11 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     const tagName = nameMatch[1]!;
     const lowerTag = tagName.toLowerCase();
+    const afterNameCode = rawHtml.charCodeAt(i + nameMatch[0].length);
+    const hasTagNameBoundary =
+      afterNameCode === 62 /* '>' */ ||
+      afterNameCode === 47 /* '/' */ ||
+      isHtmlWhitespaceCode(afterNameCode);
     const closeIdx = findHtmlStartTagEnd(rawHtml, i + nameMatch[0].length);
     if (closeIdx < 0) {
       out += rawHtml.slice(i);
@@ -1279,16 +1284,8 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     const attrSlice = rawHtml.slice(i + nameMatch[0].length, closeIdx);
     const { attrs, selfClosing } = parseHtmlTagAttributes(attrSlice);
 
-    if ((lowerTag === 'svg' || lowerTag === 'math') && !selfClosing) {
+    if (hasTagNameBoundary && (lowerTag === 'svg' || lowerTag === 'math') && !selfClosing) {
       foreignDepth += 1;
-    }
-
-    if (lowerTag === 'textarea' || (lowerTag === 'title' && foreignDepth === 0)) {
-      const closeEnd = findRcdataCloseEnd(rawHtml, lowerTag, closeIdx + 1);
-      const nextPos = closeEnd >= 0 ? closeEnd : len;
-      out += rawHtml.slice(i, nextPos);
-      i = nextPos;
-      continue;
     }
 
     if (bundle.stripUnsafeHeadTags) {
@@ -1578,6 +1575,17 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     });
 
     out += tagModified ? serializeHtmlTag(tagName, updatedAttrs, selfClosing) : rawHtml.slice(i, closeIdx + 1);
+    if (
+      hasTagNameBoundary &&
+      foreignDepth === 0 &&
+      (lowerTag === 'textarea' || lowerTag === 'title')
+    ) {
+      const closeEnd = findRcdataCloseEnd(rawHtml, lowerTag, closeIdx + 1);
+      const nextPos = closeEnd >= 0 ? closeEnd : len;
+      out += rawHtml.slice(closeIdx + 1, nextPos);
+      i = nextPos;
+      continue;
+    }
     i = closeIdx + 1;
   }
 

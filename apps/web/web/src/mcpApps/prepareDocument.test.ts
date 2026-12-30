@@ -693,7 +693,10 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     };
     const svgScript = '<svg><script><![CDATA[const prefix = "<!--<script>";]]></script></svg>';
     const svgCdataText = '<svg><text><![CDATA["a > <img src=logo.svg>"]]></text></svg>';
-    const textareaBlock = '<textarea><!--><img src=logo.svg>--></textarea>';
+    const svgSelfClosingTextArea = '<svg><textArea/></svg>';
+    const customTitleWidget = '<title_card-widget><img src="./logo.svg"></title_card-widget>';
+    const textareaBlock =
+      '<textarea style="background-image:url(./logo.svg)"><!--><img src=logo.svg>--></textarea>';
     const textareaCdataBlock = '<textarea><![CDATA[</textarea>';
     const prepared = prepareMcpAppPackageSrcdocRender(
       doc,
@@ -704,6 +707,8 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
           "<html data-owner=Bob's><head></head><body>",
           svgScript,
           svgCdataText,
+          svgSelfClosingTextArea,
+          customTitleWidget,
           textareaBlock,
           textareaCdataBlock,
           "<img data-owner=Bob's src=\"./logo.svg\"><p>It's ok</p>",
@@ -720,7 +725,10 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(prepared.html).not.toContain('src="./logo.svg"');
     expect(prepared.html).toContain(svgScript);
     expect(prepared.html).toContain(svgCdataText);
-    expect(prepared.html).toContain(textareaBlock);
+    expect(prepared.html).toContain(svgSelfClosingTextArea);
+    expect(prepared.html).toContain('<title_card-widget><img src="data:image/svg+xml;base64,');
+    expect(prepared.html).toContain('background-image:url(&quot;data:image/svg+xml;base64,');
+    expect(prepared.html).toContain('><!--><img src=logo.svg>--></textarea>');
     expect(prepared.html).toContain(textareaCdataBlock);
     const parsed = new DOMParser().parseFromString(prepared.html, 'text/html');
     expect(parsed.querySelector('head > script[data-cindy-escape]')).not.toBeNull();

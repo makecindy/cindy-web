@@ -1,20 +1,22 @@
 /**
  * HTML5-compliant `<head>` insertion helpers powered by `parse5` (already
- * bundled via `@cindy/maker-shared`). Feeds `parse5`'s streaming `Parser` in
- * small chunks and stops as soon as the relevant `<head>` boundary is reached
- * (or the parser enters `<body>` outside `<template>`), so megabytes of
- * inlined base64 body assets are never parsed while preserving full WHATWG
- * HTML5 semantics (`scriptingEnabled: true`) and UTF-16 source offsets.
+ * bundled via `@cindy/maker-shared`). Runs a single-pass `Parser` subclass
+ * that calls `tokenizer.pause()` as soon as `<head>` opens (for head-start
+ * insertion), `</head>` closes, or `<body>`/`<frameset>` is appended outside
+ * `<template>`. That avoids both quadratic chunk re-copying on large inline
+ * `<script type="importmap">` payloads and unnecessary body parsing on
+ * asset-heavy documents (including nested table/cell/select body modes), while
+ * preserving full WHATWG HTML5 semantics (`scriptingEnabled: true`) and UTF-16
+ * source offsets.
  */
 import {
-  InsertionMode,
+  defaultTreeAdapter,
   Parser,
   type DefaultTreeAdapterMap,
   type DefaultTreeAdapterTypes,
 } from 'parse5';
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
-const HEAD_SCAN_CHUNK_CHARS = 4096;
 const HEAD_CONTAINERS = new Set([
   'script',
   'style',
@@ -32,44 +34,86 @@ function isClosedCommentSlice(raw: string): boolean {
   return raw.endsWith('>');
 }
 
-function isPastHeadInsertionMode(mode: InsertionMode): boolean {
-  return (
-    mode === InsertionMode.IN_BODY ||
-    mode === InsertionMode.IN_FRAMESET ||
-    mode === InsertionMode.AFTER_BODY ||
-    mode === InsertionMode.AFTER_FRAMESET ||
-    mode === InsertionMode.AFTER_AFTER_BODY ||
-    mode === InsertionMode.AFTER_AFTER_FRAMESET
-  );
+class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
+  private readonly stopAtHeadOpen: boolean;
+  private readonly hasEnteredBody: () => boolean;
+
+  constructor(stopAtHeadOpen: boolean) {
+    let enteredBody = false;
+    // eslint-disable-next-line prefer-const -- assigned right after super()
+    let parserRef: HeadStopParser | null = null;
+    const treeAdapter: typeof defaultTreeAdapter = {
+      ...defaultTreeAdapter,
+      appendChild(parentNode, newNode) {
+        defaultTreeAdapter.appendChild(parentNode, newNode);
+        if (
+          parserRef &&
+          parserRef.tmplInsertionModeStack.length === 0 &&
+          'tagName' in parentNode &&
+          parentNode.namespaceURI === HTML_NAMESPACE &&
+          parentNode.tagName === 'html' &&
+          'tagName' in newNode &&
+          newNode.namespaceURI === HTML_NAMESPACE &&
+          (newNode.tagName === 'body' || newNode.tagName === 'frameset')
+        ) {
+          enteredBody = true;
+        }
+      },
+    };
+    super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
+    parserRef = this;
+    this.stopAtHeadOpen = stopAtHeadOpen;
+    this.hasEnteredBody = () => enteredBody;
+  }
+
+  private maybePause(): void {
+    if (this.tmplInsertionModeStack.length > 0) return;
+    if (this.stopAtHeadOpen && this.headElement?.sourceCodeLocation?.startTag) {
+      this.tokenizer.pause();
+      return;
+    }
+    if (this.headElement?.sourceCodeLocation?.endTag || this.hasEnteredBody()) {
+      this.tokenizer.pause();
+    }
+  }
+
+  override onStartTag(token: Parameters<Parser<DefaultTreeAdapterMap>['onStartTag']>[0]): void {
+    super.onStartTag(token);
+    this.maybePause();
+  }
+
+  override onEndTag(token: Parameters<Parser<DefaultTreeAdapterMap>['onEndTag']>[0]): void {
+    super.onEndTag(token);
+    this.maybePause();
+  }
+
+  override onCharacter(token: Parameters<Parser<DefaultTreeAdapterMap>['onCharacter']>[0]): void {
+    super.onCharacter(token);
+    this.maybePause();
+  }
+
+  override onNullCharacter(
+    token: Parameters<Parser<DefaultTreeAdapterMap>['onNullCharacter']>[0],
+  ): void {
+    super.onNullCharacter(token);
+    this.maybePause();
+  }
+
+  override onWhitespaceCharacter(
+    token: Parameters<Parser<DefaultTreeAdapterMap>['onWhitespaceCharacter']>[0],
+  ): void {
+    super.onWhitespaceCharacter(token);
+    this.maybePause();
+  }
 }
 
 function findHeadInsertionOffsets(
   content: string,
   stopAtHeadOpen: boolean,
 ): { startAt: number; endAt: number } {
-  const parser = new Parser<DefaultTreeAdapterMap>({
-    sourceCodeLocationInfo: true,
-    scriptingEnabled: true,
-  });
-  for (let offset = 0; offset < content.length; ) {
-    let end = Math.min(content.length, offset + HEAD_SCAN_CHUNK_CHARS);
-    if (end < content.length) {
-      const last = content.charCodeAt(end - 1);
-      if (
-        (last >= 0xd800 && last <= 0xdbff) ||
-        (last === 13 /* '\r' */ && content.charCodeAt(end) === 10 /* '\n' */)
-      ) {
-        end += 1;
-      }
-    }
-    parser.tokenizer.write(content.slice(offset, end), end >= content.length);
-    offset = end;
-
-    if (stopAtHeadOpen && parser.headElement?.sourceCodeLocation?.startTag) break;
-    if (parser.headElement?.sourceCodeLocation?.endTag) break;
-    if (parser.tmplInsertionModeStack.length === 0 && isPastHeadInsertionMode(parser.insertionMode)) {
-      break;
-    }
+  const parser = new HeadStopParser(stopAtHeadOpen);
+  if (content.length > 0) {
+    parser.tokenizer.write(content, true);
   }
 
   let doctypeEnd = -1;
