@@ -11,8 +11,11 @@
  */
 import {
   defaultTreeAdapter,
+  InsertionMode,
   parse,
   Parser,
+  Token,
+  Tokenizer,
   type DefaultTreeAdapterMap,
   type DefaultTreeAdapterTypes,
 } from 'parse5';
@@ -27,6 +30,43 @@ const HEAD_CONTAINERS = new Set([
   'noframes',
   'template',
 ]);
+const HEAD_ALLOWED_TAGS = new Set([
+  'html',
+  'head',
+  'base',
+  'basefont',
+  'bgsound',
+  'link',
+  'meta',
+  'noframes',
+  'noscript',
+  'script',
+  'style',
+  'template',
+  'title',
+]);
+const PRE_BODY_MODES = new Set<InsertionMode>([
+  InsertionMode.INITIAL,
+  InsertionMode.BEFORE_HTML,
+  InsertionMode.BEFORE_HEAD,
+  InsertionMode.IN_HEAD,
+  InsertionMode.AFTER_HEAD,
+]);
+const HEAD_PROBE_CHUNK_SIZES = [4_096, 16_384, 65_536, 262_144] as const;
+
+class ProbeTokenizer extends Tokenizer {
+  isPaused(): boolean {
+    return this.paused;
+  }
+
+  getActiveStartTag(): { tagName: string; startOffset: number } | null {
+    const tok = this.currentToken;
+    if (tok && tok.type === Token.TokenType.START_TAG && tok.location) {
+      return { tagName: tok.tagName, startOffset: tok.location.startOffset };
+    }
+    return null;
+  }
+}
 
 function isClosedCommentSlice(raw: string): boolean {
   if (raw.startsWith('<!--')) {
@@ -39,6 +79,7 @@ function isClosedCommentSlice(raw: string): boolean {
 class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   explicitHeadCloseAt = -1;
   readonly unclosedAtEof = new Set<DefaultTreeAdapterTypes.Node>();
+  readonly probeTokenizer: ProbeTokenizer;
   private readonly stopAtHeadOpen: boolean;
   private readonly hasEnteredBody: () => boolean;
 
@@ -65,6 +106,8 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
       },
     };
     super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
+    this.probeTokenizer = new ProbeTokenizer(this.options, this);
+    this.tokenizer = this.probeTokenizer;
     parserRef = this;
     this.stopAtHeadOpen = stopAtHeadOpen;
     this.hasEnteredBody = () => enteredBody;
@@ -142,15 +185,54 @@ function findHeadInsertionOffsets(
   stopAtHeadOpen: boolean,
 ): { startAt: number; endAt: number } {
   const parser = new HeadStopParser(stopAtHeadOpen);
+  let earlyBodyOpenAt = -1;
+
   if (content.length > 0) {
-    parser.tokenizer.write(content, true);
+    // Feed incremental probes before the full tail so an implicit body opener
+    // with a multi-megabyte inline data-URL attribute (e.g. `<title>Cover</title><img src="data:...">`)
+    // stops as soon as its tag name ends instead of tokenizing the full payload.
+    const len = content.length;
+    let offset = 0;
+    let stepIdx = 0;
+    while (offset < len) {
+      const step = stepIdx < HEAD_PROBE_CHUNK_SIZES.length ? HEAD_PROBE_CHUNK_SIZES[stepIdx]! : len;
+      stepIdx += 1;
+      const end = Math.min(len, offset + step);
+      parser.probeTokenizer.write(content.slice(offset, end), end >= len);
+      offset = end;
+      if (parser.probeTokenizer.isPaused()) break;
+      if (offset >= len) break;
+
+      const activeTag = parser.probeTokenizer.getActiveStartTag();
+      if (
+        activeTag &&
+        parser.tmplInsertionModeStack.length === 0 &&
+        PRE_BODY_MODES.has(parser.insertionMode)
+      ) {
+        const afterNameIdx = activeTag.startOffset + 1 + activeTag.tagName.length;
+        if (afterNameIdx < end) {
+          const delim = content.charCodeAt(afterNameIdx);
+          if (
+            (isHtmlWhitespaceCode(delim) || delim === 47 /* '/' */ || delim === 62 /* '>' */) &&
+            !HEAD_ALLOWED_TAGS.has(activeTag.tagName)
+          ) {
+            // Confirm tag closure via native O(n) indexOf-backed scanner; if
+            // unterminated, no further tokens can follow before EOF anyway.
+            if (findHtmlStartTagEnd(content, afterNameIdx) >= 0) {
+              earlyBodyOpenAt = activeTag.startOffset;
+            }
+            break;
+          }
+        }
+      }
+    }
   }
 
   let doctypeEnd = -1;
   let htmlOpenEnd = -1;
   let headOpenEnd = -1;
   let headCloseAt = parser.explicitHeadCloseAt;
-  let bodyOpenAt = -1;
+  let bodyOpenAt = earlyBodyOpenAt;
   let lastClosedHeadChildEnd = -1;
 
   for (const node of parser.document.childNodes) {

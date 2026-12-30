@@ -295,11 +295,25 @@ describe('htmlPrimitives', () => {
     expect(performance.now() - tTable).toBeLessThan(100);
     expect(tableWithEnd.startsWith('<script data-end></script><body><table>')).toBe(true);
 
-    const omittedHeadLargeImg = `<title>T</title><img src="data:image/png;base64,${'A'.repeat(2_000_000)}">`;
+    const omittedHeadLargeImg = `<!doctype html><title>Cover</title><img src="data:image/png;base64,${'A'.repeat(4_000_000)}">`;
     const tOmittedHead = performance.now();
     const omittedHeadWithStart = insertAtHtmlHeadStart(omittedHeadLargeImg, '<script data-start></script>');
+    const omittedHeadWithEnd = insertAtHtmlHeadEnd(omittedHeadLargeImg, '<script data-end></script>');
     expect(performance.now() - tOmittedHead).toBeLessThan(50);
-    expect(omittedHeadWithStart.startsWith('<script data-start></script><title>T</title>')).toBe(true);
+    expect(omittedHeadWithStart.startsWith('<!doctype html><script data-start></script><title>Cover</title>')).toBe(
+      true,
+    );
+    expect(
+      omittedHeadWithEnd.startsWith('<!doctype html><title>Cover</title><script data-end></script><img '),
+    ).toBe(true);
+
+    const omittedHeadUnterminatedImg = `<!doctype html><title>Cover</title><img src="data:image/png;base64,${'A'.repeat(4_000_000)}`;
+    const tUnterminatedImg = performance.now();
+    const unterminatedImgWithEnd = insertAtHtmlHeadEnd(omittedHeadUnterminatedImg, '<script data-end></script>');
+    expect(performance.now() - tUnterminatedImg).toBeLessThan(50);
+    expect(
+      unterminatedImgWithEnd.startsWith('<!doctype html><title>Cover</title><script data-end></script><img '),
+    ).toBe(true);
 
     const leadingLargeTemplate = `<template>${'<span>x</span>'.repeat(10_000)}</template><body><p>ok</p></body>`;
     const tLeadingTpl = performance.now();
