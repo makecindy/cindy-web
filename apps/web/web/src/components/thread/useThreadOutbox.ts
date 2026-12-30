@@ -69,6 +69,7 @@ export function useThreadOutbox({
     if (delivered.size === 0) return;
     onDelivered?.();
     removeOutboxEntries(outboxScope, threadId, delivered);
+    kickOutbox(outboxScope, threadId);
   }, [outboxScope, threadId, delivered, onDelivered]);
 
   const failedRows = useMemo(

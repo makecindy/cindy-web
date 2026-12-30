@@ -7,6 +7,7 @@ import {
   ATTACHMENT_LOST,
   listOutbox,
   putOutboxEntry,
+  removeOutboxEntries,
   requeueOutboxEntry,
   stageLocalAttachment,
   type OutboxEntry,
@@ -373,5 +374,146 @@ describe('outbox runner', () => {
     view.disconnect();
     await flush();
     expect(sent).toEqual(['a']);
+  });
+
+  it('cancels a scheduled retry timer once resumeOutbox delivers the message', async () => {
+    let failOnce = true;
+    const send = vi.fn(async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw noAnswer();
+      }
+    });
+    put(waiting('a'));
+    connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    resumeOutbox(SCOPE);
+    await flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('cancels a scheduled retry timer when the last route disconnects', async () => {
+    const send = vi.fn(async () => {
+      throw linkDown();
+    });
+    put(waiting('a'));
+    const view = connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    view.disconnect();
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('cancels a scheduled retry timer when kickOutbox finds the outbox already empty', async () => {
+    const send = vi.fn(async () => {
+      throw noAnswer();
+    });
+    put(waiting('a'));
+    connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    removeOutboxEntries(SCOPE, THREAD, new Set(['a']));
+    kickOutbox(SCOPE, THREAD);
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('cancels orphaned retry timers when the fallback route is cleared', async () => {
+    const send = vi.fn(async () => {
+      throw linkDown();
+    });
+    const clearFallback = setFallbackOutboxRoute((scope, id) =>
+      scope === SCOPE && id === THREAD
+        ? {
+            ready: () => true,
+            send,
+          }
+        : null,
+    );
+    put(waiting('a'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    clearFallback();
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('preserves a scheduled retry timer when kickOutbox runs while the route is temporarily unready', async () => {
+    let ready = true;
+    let failOnce = true;
+    const send = vi.fn(async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw linkDown();
+      }
+    });
+    put(waiting('a'));
+    connect({ ready: () => ready, send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    ready = false;
+    kickOutbox(SCOPE, THREAD);
+    expect(vi.getTimerCount()).toBe(1);
+
+    ready = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('preserves a scheduled retry timer across a temporary pause when unpaused while unready', async () => {
+    let ready = true;
+    let failOnce = true;
+    const send = vi.fn(async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw linkDown();
+      }
+    });
+    put(waiting('a'));
+    connect({ ready: () => ready, send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    const unpause = pauseOutbox(SCOPE, THREAD);
+    ready = false;
+    unpause();
+    expect(vi.getTimerCount()).toBe(1);
+
+    ready = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
