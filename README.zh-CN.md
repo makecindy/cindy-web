@@ -6,6 +6,8 @@
 
 官方站点是 [runcindy.com](https://runcindy.com)，这个仓库是它的源码。
 
+![桌面浏览器和手机上的 Cindy Web，内容为示例数据](.github/assets/screenshot.png)
+
 ## 在本地试用
 
 需要 Node.js 22.13 或更新版本，以及 pnpm 11。
@@ -23,7 +25,9 @@ pnpm dev
 
 Cindy Web 运行在 Cloudflare Workers 上。你需要一个 Cloudflare 账号，以及它管理的域名下的两个主机名。第二个主机名用来隔离插件和 MCP 应用的内容，所以必须和第一个不同。
 
-1. 把 `apps/web/wrangler.jsonc` 复制为 `apps/web/wrangler.local.jsonc`，在 `vars` 和 `routes` 里填上你的主机名。
+如果跳过了上面的本地试用，请先运行 `pnpm install`。
+
+1. 把 `apps/web/wrangler.jsonc` 复制为 `apps/web/wrangler.local.jsonc`，取消注释并填入 `vars` 和 `routes`，换成你的主机名。
 2. 创建文件里写的两个存储桶：
 
    ```sh
