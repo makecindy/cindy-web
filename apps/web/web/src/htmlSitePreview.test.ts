@@ -839,10 +839,13 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     }
 
     // Self-closing, implicitly closed, breakout-exited, and commented SVG `<script>`/`<style>`
-    // boundaries all work independently of CDATA.
+    // plus self-closing/integration-point SVG `<title>`/`<textArea>` work independently of CDATA.
     for (const sample of [
       '<svg><script href="lib.js"/></svg><img src="./logo.svg">',
       '<svg><style/><image href="./logo.svg"/></svg>',
+      '<svg><style/><title/></svg><style>.x{color:red}</style><img src="./logo.svg">',
+      '<svg><textArea/></svg><img src="./logo.svg">',
+      '<svg><title><img src="./logo.svg"></title></svg>',
       '<svg><script href="lib.js"></svg><img src="./logo.svg">',
       '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
       '<svg><g><script>foo</g><image href="./logo.svg"/></script></svg>',
@@ -860,6 +863,27 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       expect(bundledSample.bundledCount).toBe(1);
       expect(bundledSample.html).toContain('data:image/svg+xml;base64,');
     }
+
+    // Rewriting foreign `<style>` text whose HTML comment split `<` and `b>` must escape `<`
+    // so re-parsing never turns `<<!--x-->b>` into an HTML `<b>` breakout element.
+    const splitBreakoutStyle =
+      '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>';
+    const bundledSplitBreakout = await bundleHtmlSiteForPreview({
+      html: splitBreakoutStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledSplitBreakout.bundledCount).toBe(1);
+    const parsedSplitBreakout = new DOMParser().parseFromString(
+      bundledSplitBreakout.html,
+      'text/html',
+    );
+    expect(parsedSplitBreakout.querySelector('b')).toBeNull();
+    expect(parsedSplitBreakout.querySelector('svg > style')?.textContent).toContain(
+      '.a:before{content:"<b>"}.b{background:url("data:image/svg+xml;base64,',
+    );
 
     // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
     // span cached during the discovery pass when the rewrite pass runs.

@@ -8,9 +8,9 @@ import {
 } from '@cindy/maker-shared/mcp-apps';
 import {
   collectProtectedHtmlSpans,
+  escapeForeignHtmlText,
   findCloseTagOutsideCdata,
   insertAtHtmlHeadStart,
-  joinTextOutsideRanges,
 } from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
@@ -1390,19 +1390,19 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             continue;
           }
         } else if (body.trim()) {
-          const hasComments = Boolean(parsedScriptClose?.commentRanges?.length);
-          const activeBody = hasComments
-            ? joinTextOutsideRanges(rawHtml, bodyStart, bodyEnd, parsedScriptClose?.commentRanges)
-            : body;
-          const rewrittenBody = activeBody.trim()
+          const foreignText = parsedScriptClose?.foreignText;
+          const activeBody = foreignText ?? body;
+          const rewrittenActive = activeBody.trim()
             ? rewriteEsModuleSpecifiers(activeBody, (spec) =>
                 resolveModuleSpecifier(entryPath, spec),
               )
             : activeBody;
-          if (hasComments && rewrittenBody === activeBody) {
+          if (foreignText !== undefined && rewrittenActive === activeBody) {
             out += rawHtml.slice(i, afterScript);
           } else {
-            out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`;
+            const emittedBody =
+              foreignText !== undefined ? escapeForeignHtmlText(rewrittenActive) : rewrittenActive;
+            out += `${serializeHtmlTag(tagName, attrs, false)}${emittedBody}</script>`;
           }
           i = afterScript;
           continue;
@@ -1450,14 +1450,16 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
         i = afterStyle;
         continue;
       }
-      const hasComments = Boolean(parsedStyleClose?.commentRanges?.length);
-      const activeCss = hasComments
-        ? joinTextOutsideRanges(rawHtml, bodyStart, bodyEnd, parsedStyleClose?.commentRanges)
-        : rawHtml.slice(bodyStart, bodyEnd);
-      const rewrittenCss = sanitizeInlineStyleText(rewriteCssText(activeCss, entryPath, ctx, new Set()));
-      if (hasComments && rewrittenCss === activeCss) {
-        out += rawHtml.slice(i, afterStyle);
+      const foreignText = parsedStyleClose?.foreignText;
+      const activeCss = foreignText ?? rawHtml.slice(bodyStart, bodyEnd);
+      const rewrittenActive = rewriteCssText(activeCss, entryPath, ctx, new Set());
+      if (foreignText !== undefined) {
+        out +=
+          rewrittenActive === activeCss
+            ? rawHtml.slice(i, afterStyle)
+            : `${serializeHtmlTag(tagName, attrs, false)}${escapeForeignHtmlText(rewrittenActive)}</style>`;
       } else {
+        const rewrittenCss = sanitizeInlineStyleText(rewrittenActive);
         out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;
       }
       i = afterStyle;

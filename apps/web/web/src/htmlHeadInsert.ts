@@ -543,45 +543,28 @@ export interface ScriptCloseRange {
   afterTag: number;
   /** True when the `<script>` or `<style>` element belongs to SVG/MathML foreign content. */
   foreign?: boolean;
-  /** Absolute `[start, end)` offsets of HTML comment nodes inside a foreign `<script>`/`<style>`. */
-  commentRanges?: ReadonlyArray<readonly [number, number]>;
+  /**
+   * Decoded active `textContent` of a foreign `<script>`/`<style>` element that
+   * contained HTML comment nodes, matching what browsers pass to CSS/JS parsers.
+   */
+  foreignText?: string;
 }
 
 /**
- * Concatenates active text in `rawHtml[bodyStart..bodyEnd)` outside
- * `excludedRanges` (such as HTML comment nodes inside foreign `<style>`/`<script>`),
- * matching the exact `textContent` a browser's CSS/JS parser sees without
- * splitting quotes or comments across excluded ranges.
+ * Escapes `&` and `<` when serializing rewritten active text back into a foreign
+ * (SVG/MathML) `<style>` or `<script>` element so re-parsing in HTML5 DATA state
+ * restores the exact `textContent` without introducing tags, comments, or CDATA.
  */
-export function joinTextOutsideRanges(
-  rawHtml: string,
-  bodyStart: number,
-  bodyEnd: number,
-  excludedRanges: ReadonlyArray<readonly [number, number]> | undefined,
-): string {
-  if (!excludedRanges || excludedRanges.length === 0) {
-    return rawHtml.slice(bodyStart, bodyEnd);
-  }
-  let out = '';
-  let pos = bodyStart;
-  for (const [start, end] of excludedRanges) {
-    if (end <= pos) continue;
-    if (start >= bodyEnd) break;
-    if (start > pos) {
-      out += rawHtml.slice(pos, start);
-    }
-    pos = Math.min(end, bodyEnd);
-  }
-  if (pos < bodyEnd) {
-    out += rawHtml.slice(pos, bodyEnd);
-  }
-  return out;
+export function escapeForeignHtmlText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 }
 
 export interface IncrementalProtectedSpanResolver {
   firstForeignRoot: () => number;
   peekScriptOrStyleAt: (bodyStart: number) => ScriptCloseRange | undefined;
   resolveScriptOrStyleAt: (bodyStart: number, hintEnd?: number) => ScriptCloseRange | undefined;
+  peekRcdataEndAt: (bodyStart: number) => number | undefined;
+  resolveRcdataEndAt: (bodyStart: number, hintEnd?: number) => number | undefined;
   resolveCdataAt: (cdataStart: number) => number | undefined;
 }
 
@@ -873,6 +856,7 @@ function findLastForeignScriptOrStyleCandidateStart(
 class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   readonly cdataEnds = new Map<number, number>();
   readonly rcdataBodyEnds = new Map<number, number>();
+  readonly rcdataAfterTagEnds = new Map<number, number>();
   readonly scriptCloseRanges = new Map<number, ScriptCloseRange>();
   readonly probeTokenizer: ProbeTokenizer;
   private readonly rawHtml: string;
@@ -884,10 +868,8 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private readonly takeLastAppended: () => DefaultTreeAdapterTypes.Element | null;
   private readonly dirtyForeignElements: Set<DefaultTreeAdapterTypes.Element>;
   private readonly recordedCdataEndByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, number>();
-  private readonly foreignCommentsByNode = new WeakMap<
-    DefaultTreeAdapterTypes.ParentNode,
-    Array<readonly [number, number]>
-  >();
+  private readonly foreignTextChunksByNode: WeakMap<DefaultTreeAdapterTypes.ParentNode, string[]>;
+  private readonly hasForeignComment = new WeakSet<DefaultTreeAdapterTypes.ParentNode>();
   private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
   private openProtected = 0;
   private finalized = false;
@@ -904,9 +886,22 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     // eslint-disable-next-line prefer-const -- assigned right after super()
     let parserRef: ProtectedSpanParser | null = null;
     const dirtyForeignElements = new Set<DefaultTreeAdapterTypes.Element>();
-    const markForeignDirty = (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
-      if (trackCdata && 'tagName' in parentNode && parentNode.namespaceURI !== HTML_NAMESPACE) {
+    const foreignTextChunksByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, string[]>();
+    const markForeignText = (parentNode: DefaultTreeAdapterTypes.ParentNode, text: string) => {
+      if (!('tagName' in parentNode) || parentNode.namespaceURI === HTML_NAMESPACE) return;
+      if (trackCdata) {
         dirtyForeignElements.add(parentNode);
+      }
+      if (
+        trackForeignScriptStyle &&
+        (parentNode.tagName === 'script' || parentNode.tagName === 'style')
+      ) {
+        let chunks = foreignTextChunksByNode.get(parentNode);
+        if (!chunks) {
+          chunks = [];
+          foreignTextChunksByNode.set(parentNode, chunks);
+        }
+        chunks.push(text);
       }
     };
     const trackParentLength = (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
@@ -950,11 +945,11 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       },
       insertText(parentNode, text) {
         defaultTreeAdapter.insertText(parentNode, text);
-        markForeignDirty(parentNode);
+        markForeignText(parentNode, text);
       },
       insertTextBefore(parentNode, text, referenceNode) {
         defaultTreeAdapter.insertTextBefore(parentNode, text, referenceNode);
-        markForeignDirty(parentNode);
+        markForeignText(parentNode, text);
       },
     };
     super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
@@ -968,6 +963,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     this.trackHtmlScripts = trackHtmlScripts;
     this.trackForeignScriptStyle = trackForeignScriptStyle;
     this.dirtyForeignElements = dirtyForeignElements;
+    this.foreignTextChunksByNode = foreignTextChunksByNode;
     this.takeLastAppended = () => {
       const node = lastAppended;
       lastAppended = null;
@@ -1111,15 +1107,14 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
           bodyEnd = this.rawHtml.length;
           afterTag = this.rawHtml.length;
         }
-        const commentRanges = this.foreignCommentsByNode.get(node);
-        if (commentRanges) {
-          this.foreignCommentsByNode.delete(node);
-        }
+        const foreignTextChunks = this.foreignTextChunksByNode.get(node);
+        this.foreignTextChunksByNode.delete(node);
+        const hadForeignComment = this.hasForeignComment.delete(node);
         this.scriptCloseRanges.set(bodyStart, {
           bodyEnd,
           afterTag,
           foreign: node.namespaceURI !== HTML_NAMESPACE,
-          ...(commentRanges && commentRanges.length > 0 ? { commentRanges } : {}),
+          ...(hadForeignComment ? { foreignText: foreignTextChunks?.join('') ?? '' } : {}),
         });
       }
     }
@@ -1133,9 +1128,13 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       const bodyEnd = node.sourceCodeLocation.endTag
         ? node.sourceCodeLocation.endTag.startOffset
         : this.rawHtml.length;
+      const afterTag = node.sourceCodeLocation.endTag
+        ? node.sourceCodeLocation.endTag.endOffset
+        : this.rawHtml.length;
       if (bodyEnd > bodyStart) {
         this.rcdataBodyEnds.set(bodyStart, bodyEnd);
       }
+      this.rcdataAfterTagEnds.set(bodyStart, afterTag);
       return;
     }
     this.recordForeignTexts(node);
@@ -1261,18 +1260,12 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     const current = this.openElements.current;
     if (
       this.trackForeignScriptStyle &&
-      token.location &&
       current &&
       'tagName' in current &&
       current.namespaceURI !== HTML_NAMESPACE &&
       (current.tagName === 'script' || current.tagName === 'style')
     ) {
-      let ranges = this.foreignCommentsByNode.get(current);
-      if (!ranges) {
-        ranges = [];
-        this.foreignCommentsByNode.set(current, ranges);
-      }
-      ranges.push([token.location.startOffset, token.location.endOffset]);
+      this.hasForeignComment.add(current);
     }
     if (token.location) {
       this.maybePause(token.location.endOffset);
@@ -1438,7 +1431,7 @@ export function createIncrementalProtectedSpanResolver(
     if (!parser) {
       lastParseStats.protectedRan = true;
       const hasForeign = firstForeignRoot() >= 0;
-      parser = new ProtectedSpanParser(html, 0, hasForeign, false, true, hasForeign);
+      parser = new ProtectedSpanParser(html, 0, hasForeign, hasForeign, true, hasForeign);
       // Keep incremental preprocessor buffer bounded (8 KiB) across many small
       // adjacent CDATA / foreign-element probes instead of retaining megabytes.
       parser.probeTokenizer.preprocessor.bufferWaterline = 8_192;
@@ -1523,6 +1516,20 @@ export function createIncrementalProtectedSpanResolver(
       }
       advanceUntil(bodyStart - 1, undefined, hintEnd);
       return parser?.scriptCloseRanges.get(bodyStart);
+    },
+    peekRcdataEndAt: (bodyStart) => parser?.rcdataAfterTagEnds.get(bodyStart),
+    resolveRcdataEndAt: (bodyStart, hintEnd) => {
+      const existing = parser?.rcdataAfterTagEnds.get(bodyStart);
+      if (existing !== undefined) return existing;
+      if (
+        parser &&
+        parser.probeTokenizer.getCharsConsumed() > bodyStart &&
+        parser.isOpenProtectedEmpty()
+      ) {
+        return parser.rcdataAfterTagEnds.get(bodyStart);
+      }
+      advanceUntil(bodyStart - 1, undefined, hintEnd);
+      return parser?.rcdataAfterTagEnds.get(bodyStart);
     },
     resolveCdataAt: (cdataStart) => {
       if (parser?.cdataEnds.has(cdataStart)) {

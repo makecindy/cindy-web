@@ -918,6 +918,22 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       '.a:before{content:"";background:url("data:image/svg+xml;base64,',
     );
 
+    const svgStyleSplitBreakout =
+      '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>';
+    const resSvgStyleSplitBreakout = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: svgStyleSplitBreakout, files, size: 128 },
+      { theme: 'light' },
+    );
+    const parsedSplitBreakout = new DOMParser().parseFromString(
+      resSvgStyleSplitBreakout.html,
+      'text/html',
+    );
+    expect(parsedSplitBreakout.querySelector('b')).toBeNull();
+    expect(parsedSplitBreakout.querySelector('svg > style')?.textContent).toContain(
+      '.a:before{content:"<b>"}.b{background:url("data:image/svg+xml;base64,',
+    );
+
     const svgStyleWithCommentAndActiveRule =
       '<svg><style><!-- </style> .a{background:url(./logo.svg)} -->.b{background:url(./logo.svg)}</style></svg>';
     const resSvgStyleComment = prepareMcpAppPackageSrcdocRender(
