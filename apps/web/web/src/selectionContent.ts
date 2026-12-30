@@ -348,13 +348,33 @@ function listItemLines(item: Element, marker: string): string[] {
   return lines.map((line, index) => (index === 0 ? `${marker}${line}` : line ? `${indent}${line}` : ''));
 }
 
+function escapeTablePipes(text: string): string {
+  let out = '';
+  let backslashes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === '\\') {
+      backslashes += 1;
+      out += ch;
+    } else if (ch === '|') {
+      if (backslashes > 0) out += '\\'.repeat(backslashes);
+      out += '\\|';
+      backslashes = 0;
+    } else {
+      backslashes = 0;
+      out += ch;
+    }
+  }
+  return out;
+}
+
 function tableMarkdown(table: Element): string {
   const rows = Array.from(table.querySelectorAll('tr')).filter((row) => row.closest('table') === table);
   if (rows.length === 0) return '';
   const cellsOf = (row: Element) =>
     Array.from(row.children).filter((cell) => cell.tagName === 'TD' || cell.tagName === 'TH');
   const cellText = (cell: Element) =>
-    inlineMarkdown(cell).trim().replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|');
+    escapeTablePipes(inlineMarkdown(cell).trim().replace(/\s*\n\s*/g, ' '));
   const width = Math.max(...rows.map((row) => cellsOf(row).length));
   if (width === 0) return '';
   const line = (cells: string[]) =>

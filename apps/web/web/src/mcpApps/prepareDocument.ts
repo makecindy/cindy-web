@@ -204,30 +204,122 @@ function insertAtHeadStart(rawHtml: string, snippet: string): string {
   return rawHtml.slice(0, offset + insertAt) + snippet + rawHtml.slice(offset + insertAt);
 }
 
+function toAsciiLower(text: string): string {
+  return text.replace(/[A-Z]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) + 32));
+}
+
+function isHtmlTagNameBoundary(ch: string | undefined): boolean {
+  return (
+    ch === '>' ||
+    ch === '/' ||
+    ch === ' ' ||
+    ch === '\t' ||
+    ch === '\n' ||
+    ch === '\r' ||
+    ch === '\f'
+  );
+}
+
+function findHtmlRawTextCloseEnd(lower: string, tagName: 'script' | 'style', from: number): number {
+  const needle = `</${tagName}`;
+  let search = from;
+  while (search < lower.length) {
+    const idx = lower.indexOf(needle, search);
+    if (idx < 0) return -1;
+    const afterName = idx + needle.length;
+    if (isHtmlTagNameBoundary(lower[afterName])) {
+      const gt = lower.indexOf('>', afterName);
+      return gt >= 0 ? gt + 1 : -1;
+    }
+    search = afterName;
+  }
+  return -1;
+}
+
 function insertHeadMarker(rawHtml: string, marker: string): string {
   if (!marker) return rawHtml;
   const offset = rawHtml.startsWith('\ufeff') ? 1 : 0;
   const content = rawHtml.slice(offset);
-  const scan = /<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>|(<\/head\s*>)|(<body\b[^>]*>)|(<head\b[^>]*>)|(<html\b[^>]*>)|(<!doctype\b[^>]*>)/gi;
+  const lower = toAsciiLower(content);
   let headCloseAt = -1;
   let bodyOpenAt = -1;
   let headOpenEnd = -1;
   let htmlOpenEnd = -1;
   let doctypeEnd = -1;
-  let match: RegExpExecArray | null;
-  while ((match = scan.exec(content)) !== null) {
-    if (match[1] && headCloseAt < 0) {
-      headCloseAt = match.index;
+  let cursor = 0;
+
+  while (cursor < lower.length) {
+    const lt = lower.indexOf('<', cursor);
+    if (lt < 0) break;
+
+    if (lower.startsWith('<!--', lt)) {
+      const end = lower.indexOf('-->', lt + 4);
+      if (end < 0) break;
+      cursor = end + 3;
+      continue;
+    }
+
+    if (lower.startsWith('<script', lt) && isHtmlTagNameBoundary(lower[lt + 7])) {
+      const openEnd = lower.indexOf('>', lt + 7);
+      if (openEnd < 0) break;
+      const closeEnd = findHtmlRawTextCloseEnd(lower, 'script', openEnd + 1);
+      if (closeEnd < 0) break;
+      cursor = closeEnd;
+      continue;
+    }
+
+    if (lower.startsWith('<style', lt) && isHtmlTagNameBoundary(lower[lt + 6])) {
+      const openEnd = lower.indexOf('>', lt + 6);
+      if (openEnd < 0) break;
+      const closeEnd = findHtmlRawTextCloseEnd(lower, 'style', openEnd + 1);
+      if (closeEnd < 0) break;
+      cursor = closeEnd;
+      continue;
+    }
+
+    if (lower.startsWith('</head', lt) && isHtmlTagNameBoundary(lower[lt + 6])) {
+      const gt = lower.indexOf('>', lt + 6);
+      if (gt >= 0) {
+        headCloseAt = lt;
+      }
       break;
     }
-    if (match[2] && bodyOpenAt < 0) {
-      bodyOpenAt = match.index;
+
+    if (lower.startsWith('<body', lt) && isHtmlTagNameBoundary(lower[lt + 5])) {
+      const gt = lower.indexOf('>', lt + 5);
+      if (gt >= 0) {
+        bodyOpenAt = lt;
+      }
       break;
     }
-    if (match[3] && headOpenEnd < 0) headOpenEnd = match.index + match[0].length;
-    if (match[4] && htmlOpenEnd < 0) htmlOpenEnd = match.index + match[0].length;
-    if (match[5] && doctypeEnd < 0) doctypeEnd = match.index + match[0].length;
+
+    if (lower.startsWith('<head', lt) && isHtmlTagNameBoundary(lower[lt + 5])) {
+      const gt = lower.indexOf('>', lt + 5);
+      if (gt < 0) break;
+      if (headOpenEnd < 0) headOpenEnd = gt + 1;
+      cursor = gt + 1;
+      continue;
+    }
+
+    if (lower.startsWith('<html', lt) && isHtmlTagNameBoundary(lower[lt + 5])) {
+      const gt = lower.indexOf('>', lt + 5);
+      if (gt < 0) break;
+      if (htmlOpenEnd < 0) htmlOpenEnd = gt + 1;
+      cursor = gt + 1;
+      continue;
+    }
+
+    if (lower.startsWith('<!doctype', lt) && isHtmlTagNameBoundary(lower[lt + 9])) {
+      const gt = lower.indexOf('>', lt + 9);
+      if (gt < 0) break;
+      if (doctypeEnd < 0) doctypeEnd = gt + 1;
+      cursor = gt + 1;
+      continue;
+    }
+
+    cursor = lt + 1;
   }
+
   const insertAt =
     headCloseAt >= 0
       ? headCloseAt

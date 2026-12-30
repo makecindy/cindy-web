@@ -102,6 +102,14 @@ export function looksLikeDrawioXml(source: string): boolean {
   return /<(?:mxfile|mxGraphModel|diagram)\b/i.test(trimmed) || (/<svg\b/i.test(trimmed) && /\bcontent=/i.test(trimmed));
 }
 
+function safeJsonForScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 export function buildDrawioPreviewSrcDoc(
   xml: string,
   runtimeJs: string,
@@ -112,7 +120,7 @@ export function buildDrawioPreviewSrcDoc(
 ): string {
   const surfaceBg = dark ? '#181818' : '#f9f9f6';
   const csp = `default-src 'none'; script-src 'nonce-${cspNonce}'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'`;
-  const optionsJson = JSON.stringify({
+  const optionsJson = safeJsonForScript({
     xml,
     nav: true,
     resize: true,
@@ -120,10 +128,10 @@ export function buildDrawioPreviewSrcDoc(
     toolbar: 'layers',
     'dark-mode': dark ? 'dark' : 'light',
     'check-visible-state': false,
-  }).replace(/</g, '\\u003c');
-  const labelsJson = JSON.stringify(toolbarLabels ?? {}).replace(/</g, '\\u003c');
+  });
+  const labelsJson = safeJsonForScript(toolbarLabels ?? {});
   const safeRuntimeJs = runtimeJs.replace(/<\/script/gi, '<\\/script');
-  const safeToken = JSON.stringify(bridgeToken);
+  const safeToken = safeJsonForScript(bridgeToken);
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=8"><meta http-equiv="Content-Security-Policy" content="${csp}"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:${surfaceBg};overflow:auto}#diagram-wrap{display:flex;align-items:center;justify-content:center;min-height:100%;padding:20px;box-sizing:border-box}#diagram{max-width:100%}</style><script nonce="${cspNonce}">var mxLoadResources=false;var mxLoadStylesheets=false;window.MathJax={};window.onDrawioViewerLoad=function(){};</script><script nonce="${cspNonce}">${safeRuntimeJs}</script></head><body><div id="diagram-wrap"><div id="diagram" class="mxgraph"></div></div><script nonce="${cspNonce}">(function(){var T=${safeToken},H=window.parent,L=${labelsJson},V=null,S='a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';if(window.mxResources&&window.mxResources.resources){for(var k in L){if(Object.prototype.hasOwnProperty.call(L,k)){window.mxResources.resources[k]=L[k];}}}function pageInfo(){return{page:V&&typeof V.currentPage==='number'?V.currentPage:0,pageCount:V&&V.diagrams&&typeof V.diagrams.length==='number'&&V.diagrams.length>0?V.diagrams.length:1};}function enhanceToolbar(){if(!V||!V.toolbar)return;var items=V.toolbar.querySelectorAll('[title]');for(var i=0;i<items.length;i+=1){var btn=items[i];if(btn.getAttribute('role')==='button')continue;btn.setAttribute('role','button');btn.setAttribute('tabindex','0');btn.addEventListener('keydown',function(ev){if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();ev.currentTarget.click();}});}}window.addEventListener('message',function(e){if(e.source!==H)return;var d=e.data;if(!d||typeof d!=='object'||d.__naraDrawioCommand!==T||!V)return;if(d.cmd==='zoomIn'&&V.graph)V.graph.zoomIn();else if(d.cmd==='zoomOut'&&V.graph)V.graph.zoomOut();else if(d.cmd==='fit'&&V.graph){var b=V.graph.getGraphBounds&&V.graph.getGraphBounds(),s=(V.graph.view&&V.graph.view.scale)||1,tr=(V.graph.view&&V.graph.view.translate)||{x:0,y:0};if(b&&b.width>0&&b.height>0){var uw=b.width/s,uh=b.height/s,vw=Math.max(40,window.innerWidth-40),vh=Math.max(40,window.innerHeight-40),next=Math.max(0.05,Math.min(vw/uw,vh/uh,4));V.graph.view.scaleAndTranslate(next,-(b.x/s-tr.x),-(b.y/s-tr.y));}else if(V.graph.initialViewState){V.graph.view.scaleAndTranslate(V.graph.initialViewState.scale,V.graph.initialViewState.translate.x,V.graph.initialViewState.translate.y);}}else if(d.cmd==='prevPage'&&typeof V.selectPage==='function'){var p=pageInfo();if(p.page>0)V.selectPage(p.page-1);}else if(d.cmd==='nextPage'&&typeof V.selectPage==='function'){var n=pageInfo();if(n.page<n.pageCount-1)V.selectPage(n.page+1);}});document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(a){e.preventDefault();}},true);window.addEventListener('keydown',function(e){if(e.key==='Escape'&&!e.defaultPrevented){H.postMessage({__naraDrawioPreview:T,kind:'escape'},'*');return;}if(e.key!=='Tab'||e.defaultPrevented)return;var list=Array.prototype.slice.call(document.querySelectorAll(S)).filter(function(el){return el.offsetParent!==null||el===document.activeElement;});var active=document.activeElement;if(list.length===0){e.preventDefault();H.postMessage({__naraDrawioPreview:T,kind:'tab',shiftKey:e.shiftKey},'*');return;}if(e.shiftKey&&(active===list[0]||active===document.body||active===document.documentElement)){e.preventDefault();H.postMessage({__naraDrawioPreview:T,kind:'tab',shiftKey:true},'*');}else if(!e.shiftKey&&active===list[list.length-1]){e.preventDefault();H.postMessage({__naraDrawioPreview:T,kind:'tab',shiftKey:false},'*');}});try{var el=document.getElementById('diagram');el.setAttribute('data-mxgraph',JSON.stringify(${optionsJson}));if(!window.GraphViewer||typeof window.GraphViewer.createViewerForElement!=='function'){H.postMessage({__naraDrawioPreview:T,kind:'error'},'*');return;}var settled=false;window.GraphViewer.createViewerForElement(el,function(viewer){settled=true;V=viewer||null;if(!viewer){H.postMessage({__naraDrawioPreview:T,kind:'error'},'*');return;}enhanceToolbar();if(typeof viewer.addListener==='function'){viewer.addListener('graphChanged',function(){enhanceToolbar();var info=pageInfo();H.postMessage({__naraDrawioPreview:T,kind:'page',page:info.page,pageCount:info.pageCount},'*');});}var info=pageInfo();H.postMessage({__naraDrawioPreview:T,kind:'ready',page:info.page,pageCount:info.pageCount},'*');});if(!settled){H.postMessage({__naraDrawioPreview:T,kind:'error'},'*');}}catch(_){H.postMessage({__naraDrawioPreview:T,kind:'error'},'*');}})();</script></body></html>`;
 }
 

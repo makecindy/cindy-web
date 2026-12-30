@@ -205,6 +205,16 @@ describe('readSelectionContent', () => {
       'Check [see `items[0]` \\[v1\\\\a\\]](https://example.com/docs) and [![a\\]b](https://example.com/a.png)](https://example.com/pic) and [c\\]d](https://example.com/blob) now',
     );
   });
+
+  it('escapes backslashes before pipes in table cells without corrupting inline code or math', () => {
+    const root = mount(
+      '<table><thead><tr><th>Expr</th><th>Code</th><th>Math</th></tr></thead><tbody><tr><td>a\\|b and a\\\\|c and a\\d</td><td><code>x|y</code> and <code>x\\y</code></td><td><span class="nara-math-inline" data-math-source="\\frac{1}{2}">1/2</span></td></tr></tbody></table>',
+    );
+    const range = select(root, 'Expr', '1/2');
+    expect(readSelectionContent(range, root).markdown).toBe(
+      '| Expr | Code | Math |\n| --- | --- | --- |\n| a\\\\\\|b and a\\\\\\\\\\|c and a\\d | `x\\|y` and `x\\y` | $\\frac{1}{2}$ |',
+    );
+  });
 });
 
 describe('quoteMarkdown', () => {

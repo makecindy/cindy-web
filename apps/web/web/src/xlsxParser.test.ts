@@ -905,4 +905,75 @@ describe('xlsxParser', () => {
     expect(totalRendered).toBeLessThanOrEqual(XLSX_MAX_RENDERED_CHARS);
     expect(boundedSheet.truncatedRows).toBe(true);
   });
+
+  it('handles comments, CDATA, nested-comment patterns, and adversarial unclosed CDATA runs in linear time', () => {
+    const zip = buildZipArchive([
+      {
+        name: 'xl/workbook.xml',
+        content:
+          '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Edge" sheetId="1" r:id="rId1" /></sheets></workbook>',
+      },
+      {
+        name: 'xl/_rels/workbook.xml.rels',
+        content:
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml" /></Relationships>',
+      },
+      {
+        name: 'xl/sharedStrings.xml',
+        content: [
+          '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+          '  <si><t>a<!-- </t> -->b<![CDATA[&lt;raw&gt;]]>c&amp;d</t><rPh sb="0" eb="1"><t>skip</t></rPh></si>',
+          '  <si><t>ok</t></si>',
+          '</sst>',
+        ].join(''),
+      },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content: [
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>',
+          '  <row r="1">',
+          '    <c r="A1" t="s"><v>0</v></c>',
+          '    <c r="B1" t="inlineStr"><is><t><![CDATA[]]></t><t><!-- only comment --></t></is></c>',
+          '    <c r="C1" t="inlineStr"><is><t>visible</t></is></c>',
+          '  </row>',
+          '</sheetData></worksheet>',
+        ].join(''),
+      },
+    ]);
+
+    const sheet = parseXlsxWorkbook(zip).readSheet(0);
+    expect(sheet.rows).toEqual([['ab&lt;raw&gt;c&d', '', 'visible']]);
+
+    // Adversarial unclosed CDATA repetition must finish in linear time without catastrophic backtracking
+    const adversarialRuns = ']]><![CDATA['.repeat(4000);
+    const adversarialZip = buildZipArchive([
+      {
+        name: 'xl/workbook.xml',
+        content:
+          '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="ReDoS" sheetId="1" r:id="rId1" /></sheets></workbook>',
+      },
+      {
+        name: 'xl/_rels/workbook.xml.rels',
+        content:
+          '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml" /></Relationships>',
+      },
+      {
+        name: 'xl/sharedStrings.xml',
+        content: `<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t><![CDATA[${adversarialRuns}</si><si><t>safe</t></si></sst>`,
+      },
+      {
+        name: 'xl/worksheets/sheet1.xml',
+        content: [
+          '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>',
+          `  <row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row>`,
+          '</sheetData></worksheet>',
+        ].join(''),
+      },
+    ]);
+
+    const startedAt = performance.now();
+    const advSheet = parseXlsxWorkbook(adversarialZip).readSheet(0);
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+    expect(advSheet.rows).toEqual([['', 'safe']]);
+  });
 });

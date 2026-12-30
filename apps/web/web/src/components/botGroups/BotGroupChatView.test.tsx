@@ -40,7 +40,7 @@ import type { BuddyProfile, RunnerDevice } from '../../types';
 import { IME_SETTLE_MAX_WAIT_MS } from '../../useTouchSafePress';
 import { dispatchTouchTap, makeTouchTapEvent, stubTouchButtonRect } from '../../../../test/touchTap';
 import { BuddyStrip } from '../BuddyStrip';
-import { BotGroupChatView } from './BotGroupChatView';
+import { BotGroupChatView, findMessageRow } from './BotGroupChatView';
 import { BotGroupMessageRow } from './BotGroupMessageRow';
 
 function makeRunner(): RunnerDevice {
@@ -2608,4 +2608,24 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
   renderQuote(own({ content: 'gone', deleted: true }));
   expect(container.querySelector('.nara-bg-self-attachments')).toBeNull();
   expect(container.querySelector('.nara-bg-self-bubble .nara-bg-deleted-text')).not.toBeNull();
+});
+
+it('findMessageRow matches message IDs with backslashes and quotes even when CSS.escape is unavailable', () => {
+  const host = document.createElement('div');
+  const weirdIds = ['plain-id', 'msg\\with\\slash', 'msg\\"quote\\"', 'msg"only', 'msg\nnewline'];
+  for (const id of weirdIds) {
+    const row = document.createElement('div');
+    row.setAttribute('data-bot-group-msg-id', id);
+    host.appendChild(row);
+  }
+  const origCss = (globalThis as { CSS?: unknown }).CSS;
+  try {
+    Object.defineProperty(globalThis, 'CSS', { value: undefined, configurable: true, writable: true });
+    for (const id of weirdIds) {
+      expect(findMessageRow(host, id)?.getAttribute('data-bot-group-msg-id')).toBe(id);
+    }
+    expect(findMessageRow(host, 'missing\\"id')).toBeNull();
+  } finally {
+    Object.defineProperty(globalThis, 'CSS', { value: origCss, configurable: true, writable: true });
+  }
 });
