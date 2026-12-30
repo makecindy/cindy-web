@@ -222,6 +222,24 @@ function isHtmlTagNameBoundary(ch: string | undefined): boolean {
   return ch === '>' || ch === '/' || isHtmlWhitespace(ch);
 }
 
+function isAsciiLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function findHtmlStartTagEnd(html: string, from: number): number {
+  for (let i = from; i < html.length; i += 1) {
+    const ch = html[i];
+    if (ch === '"' || ch === "'") {
+      const close = html.indexOf(ch, i + 1);
+      if (close < 0) return -1;
+      i = close;
+      continue;
+    }
+    if (ch === '>') return i;
+  }
+  return -1;
+}
+
 function findHtmlRawTextCloseEnd(
   html: string,
   tagName: 'script' | 'style' | 'title',
@@ -267,7 +285,7 @@ function insertHeadMarker(rawHtml: string, marker: string): string {
     }
 
     if (startsWithAsciiIgnoreCase(content, lt, '<script') && isHtmlTagNameBoundary(content[lt + 7])) {
-      const openEnd = content.indexOf('>', lt + 7);
+      const openEnd = findHtmlStartTagEnd(content, lt + 7);
       if (openEnd < 0) break;
       const closeEnd = findHtmlRawTextCloseEnd(content, 'script', openEnd + 1);
       if (closeEnd < 0) break;
@@ -276,7 +294,7 @@ function insertHeadMarker(rawHtml: string, marker: string): string {
     }
 
     if (startsWithAsciiIgnoreCase(content, lt, '<style') && isHtmlTagNameBoundary(content[lt + 6])) {
-      const openEnd = content.indexOf('>', lt + 6);
+      const openEnd = findHtmlStartTagEnd(content, lt + 6);
       if (openEnd < 0) break;
       const closeEnd = findHtmlRawTextCloseEnd(content, 'style', openEnd + 1);
       if (closeEnd < 0) break;
@@ -285,7 +303,7 @@ function insertHeadMarker(rawHtml: string, marker: string): string {
     }
 
     if (startsWithAsciiIgnoreCase(content, lt, '<title') && isHtmlTagNameBoundary(content[lt + 6])) {
-      const openEnd = content.indexOf('>', lt + 6);
+      const openEnd = findHtmlStartTagEnd(content, lt + 6);
       if (openEnd < 0) break;
       const closeEnd = findHtmlRawTextCloseEnd(content, 'title', openEnd + 1);
       if (closeEnd < 0) break;
@@ -303,7 +321,7 @@ function insertHeadMarker(rawHtml: string, marker: string): string {
     }
 
     if (startsWithAsciiIgnoreCase(content, lt, '<body') && isHtmlTagNameBoundary(content[lt + 5])) {
-      const gt = content.indexOf('>', lt + 5);
+      const gt = findHtmlStartTagEnd(content, lt + 5);
       if (gt >= 0) {
         bodyOpenAt = lt;
       }
@@ -311,7 +329,7 @@ function insertHeadMarker(rawHtml: string, marker: string): string {
     }
 
     if (startsWithAsciiIgnoreCase(content, lt, '<head') && isHtmlTagNameBoundary(content[lt + 5])) {
-      const gt = content.indexOf('>', lt + 5);
+      const gt = findHtmlStartTagEnd(content, lt + 5);
       if (gt < 0) break;
       if (headOpenEnd < 0) headOpenEnd = gt + 1;
       cursor = gt + 1;
@@ -319,7 +337,7 @@ function insertHeadMarker(rawHtml: string, marker: string): string {
     }
 
     if (startsWithAsciiIgnoreCase(content, lt, '<html') && isHtmlTagNameBoundary(content[lt + 5])) {
-      const gt = content.indexOf('>', lt + 5);
+      const gt = findHtmlStartTagEnd(content, lt + 5);
       if (gt < 0) break;
       if (htmlOpenEnd < 0) htmlOpenEnd = gt + 1;
       cursor = gt + 1;
@@ -327,9 +345,16 @@ function insertHeadMarker(rawHtml: string, marker: string): string {
     }
 
     if (startsWithAsciiIgnoreCase(content, lt, '<!doctype') && isHtmlTagNameBoundary(content[lt + 9])) {
-      const gt = content.indexOf('>', lt + 9);
+      const gt = findHtmlStartTagEnd(content, lt + 9);
       if (gt < 0) break;
       if (doctypeEnd < 0) doctypeEnd = gt + 1;
+      cursor = gt + 1;
+      continue;
+    }
+
+    if (lt + 1 < content.length && isAsciiLetter(content.charCodeAt(lt + 1))) {
+      const gt = findHtmlStartTagEnd(content, lt + 2);
+      if (gt < 0) break;
       cursor = gt + 1;
       continue;
     }

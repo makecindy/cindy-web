@@ -218,7 +218,7 @@ describe('readSelectionContent', () => {
         '<td><a href="https://example.com/?p=1|2">a\\|b [v1\\a]</a></td>',
         '<td><img src="https://example.com/a.png" alt="a\\|b" /></td>',
         '<td><code>x|y</code> and <code>x\\\\|z</code> and <code>x\\w</code></td>',
-        '<td><code>x\\|y</code></td>',
+        '<td><code>x\\|&amp;lt;</code></td>',
         '<td><span class="nara-math-inline" data-math-source="\\|v\\| + |v| + \\frac{1}{2}">norm</span></td>',
         '</tr></tbody></table>',
       ].join(''),
@@ -229,7 +229,7 @@ describe('readSelectionContent', () => {
       [
         '| Plain | Link | Img | Code | OddCode | Math |',
         '| --- | --- | --- | --- | --- | --- |',
-        '| a\\\\\\|b and a\\\\\\\\\\|c and a\\d | [a\\\\\\|b \\[v1\\\\a\\]](https://example.com/?p=1%7C2) | ![a\\\\\\|b](https://example.com/a.png) | `x\\|y` and `x\\\\\\|z` and `x\\w` | x\\\\\\|y | $\\|v\\| + \\vert v\\vert + \\frac{1}{2}$ |',
+        '| a\\\\\\|b and a\\\\\\\\\\|c and a\\d | [a\\\\\\|b \\[v1\\\\a\\]](https://example.com/?p=1%7C2) | ![a\\\\\\|b](https://example.com/a.png) | `x\\|y` and `x\\\\\\|z` and `x\\w` | x\\\\\\|\\&lt; | $\\|v\\| + \\vert v\\vert + \\frac{1}{2}$ |',
       ].join('\n'),
     );
 
@@ -260,7 +260,7 @@ describe('readSelectionContent', () => {
       'x\\\\|z',
       'x\\w',
     ]);
-    expect(textOf(cells[4]!)).toBe('x\\|y');
+    expect(textOf(cells[4]!)).toBe('x\\|&lt;');
     expect(cells[5]!.children?.[0]?.type).toBe('inlineMath');
     expect(cells[5]!.children?.[0]?.value).toBe('\\|v\\| + \\vert v\\vert + \\frac{1}{2}');
   });

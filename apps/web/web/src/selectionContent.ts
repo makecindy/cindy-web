@@ -286,7 +286,7 @@ function escapeTablePlainFallback(text: string): string {
   // GFM code spans strip one backslash from odd backslash runs before `|` and split cells on
   // even runs, so an odd backslash run before `|` cannot round-trip inside backticks. Emit
   // Markdown-escaped plain text instead so the copied characters stay intact inside the cell.
-  return text.replace(/[\\|`*_[\]<>~$]/g, '\\$&');
+  return text.replace(/[\\|`*_[\]<>~$&]/g, '\\$&');
 }
 
 function escapeTableInlineMath(tex: string): string {

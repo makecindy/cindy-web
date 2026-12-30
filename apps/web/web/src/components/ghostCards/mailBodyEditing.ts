@@ -38,13 +38,69 @@ function decodeBasicHtmlEntities(value: string): string {
   );
 }
 
+function findSerializedHtmlTagEnd(html: string, from: number): number {
+  for (let i = from; i < html.length; i += 1) {
+    const ch = html[i];
+    if (ch === '"' || ch === "'") {
+      const close = html.indexOf(ch, i + 1);
+      if (close < 0) return -1;
+      i = close;
+      continue;
+    }
+    if (ch === '>') return i;
+  }
+  return -1;
+}
+
 function collectTrustedSourceCids(safeSource: string): Map<string, string> {
   const cids = new Map<string, string>();
-  for (const match of safeSource.matchAll(/ data-cindy-mail-cid="([^"]{1,512})"/g)) {
-    const cid = decodeBasicHtmlEntities(match[1]!);
-    if (VALID_MAIL_CID_RE.test(cid)) {
-      cids.set(cid, cid);
+  let pos = 0;
+  while (pos < safeSource.length) {
+    const lt = safeSource.indexOf('<', pos);
+    if (lt < 0) break;
+    if (safeSource.startsWith('<style', lt) && (safeSource[lt + 6] === '>' || safeSource[lt + 6] === ' ')) {
+      const openEnd = findSerializedHtmlTagEnd(safeSource, lt + 6);
+      if (openEnd < 0) break;
+      const closeEnd = safeSource.indexOf('</style>', openEnd + 1);
+      if (closeEnd < 0) break;
+      pos = closeEnd + 8;
+      continue;
     }
+    const tagEnd = findSerializedHtmlTagEnd(safeSource, lt + 1);
+    if (tagEnd < 0) break;
+    if (safeSource.startsWith('<img', lt) && safeSource[lt + 4] === ' ') {
+      let cursor = lt + 5;
+      while (cursor < tagEnd) {
+        while (cursor < tagEnd && /\s/.test(safeSource[cursor]!)) cursor += 1;
+        const nameStart = cursor;
+        while (cursor < tagEnd && !/[\s=>]/.test(safeSource[cursor]!)) cursor += 1;
+        const attrName = safeSource.slice(nameStart, cursor);
+        while (cursor < tagEnd && /\s/.test(safeSource[cursor]!)) cursor += 1;
+        let attrValue: string | null = null;
+        if (safeSource[cursor] === '=') {
+          cursor += 1;
+          while (cursor < tagEnd && /\s/.test(safeSource[cursor]!)) cursor += 1;
+          const quote = safeSource[cursor];
+          if (quote === '"' || quote === "'") {
+            const valEnd = safeSource.indexOf(quote, cursor + 1);
+            if (valEnd < 0 || valEnd >= tagEnd) break;
+            attrValue = safeSource.slice(cursor + 1, valEnd);
+            cursor = valEnd + 1;
+          } else {
+            const valStart = cursor;
+            while (cursor < tagEnd && !/\s/.test(safeSource[cursor]!)) cursor += 1;
+            attrValue = safeSource.slice(valStart, cursor);
+          }
+        }
+        if (attrName === 'data-cindy-mail-cid' && attrValue !== null) {
+          const cid = decodeBasicHtmlEntities(attrValue);
+          if (VALID_MAIL_CID_RE.test(cid)) {
+            cids.set(cid, cid);
+          }
+        }
+      }
+    }
+    pos = tagEnd + 1;
   }
   return cids;
 }

@@ -2282,12 +2282,16 @@ describe('MailCardView & PluginCardActions mail states', () => {
   });
 
   it('restores only trusted cid values on img elements and strips forged data-cindy-mail-cid attributes', () => {
-    const source = '<p><img src="cid:from-source" alt="S"><img src="cid:from-images" alt="I"></p>';
+    const source =
+      '<style>/* <img data-cindy-mail-cid="from-style"> */</style><p>Example: data-cindy-mail-cid="from-text" <img src="cid:from-source" alt="data-cindy-mail-cid=&quot;from-alt&quot;"></p>';
     const doc = new DOMParser().parseFromString(
       [
         '<html><body>',
         '<p><img data-cindy-mail-cid="from-source" src="data:image/png;base64,iVBORw0KGgo=" alt="S">',
         '<img data-cindy-mail-cid="extra-from-images" src="data:image/png;base64,iVBORw0KGgo=" alt="E">',
+        '<img data-cindy-mail-cid="from-text" alt="T">',
+        '<img data-cindy-mail-cid="from-style" alt="St">',
+        '<img data-cindy-mail-cid="from-alt" alt="A">',
         '<img data-cindy-mail-cid="forged-cid" alt="F">',
         '<div data-cindy-mail-cid="from-source">text</div></p>',
         '</body></html>',
@@ -2301,6 +2305,9 @@ describe('MailCardView & PluginCardActions mail states', () => {
     expect(result).not.toBeNull();
     expect(result!.html).toContain('src="cid:from-source"');
     expect(result!.html).toContain('src="cid:extra-from-images"');
+    expect(result!.html).not.toContain('cid:from-text');
+    expect(result!.html).not.toContain('cid:from-style');
+    expect(result!.html).not.toContain('cid:from-alt');
     expect(result!.html).not.toContain('cid:forged-cid');
     expect(result!.html).not.toContain('data-cindy-mail-cid');
     expect(result!.html).not.toContain('<div src=');
