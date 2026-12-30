@@ -9,6 +9,8 @@ import {
 import {
   createForeignBreakoutTagRegex,
   createIncrementalProtectedSpanResolver,
+  sliceTextOutsideRanges,
+  transformTextOutsideRanges,
   type IncrementalProtectedSpanResolver,
 } from './htmlHeadInsert';
 import {
@@ -631,7 +633,6 @@ interface SiteScanState {
   >;
   cdataCache: MonotonicIndexCache | null;
   commentCache: MonotonicIndexCache | null;
-  commentEndCache: MonotonicIndexCache | null;
   scriptOpenCache: MonotonicIndexCache | null;
   styleOpenCache: MonotonicIndexCache | null;
   endTagCache: MonotonicIndexCache | null;
@@ -651,7 +652,6 @@ function createSiteScanState(html: string): SiteScanState {
     closeCache: { style: null, script: null },
     cdataCache: null,
     commentCache: null,
-    commentEndCache: null,
     scriptOpenCache: null,
     styleOpenCache: null,
     endTagCache: null,
@@ -695,47 +695,6 @@ function nextRegexCached(
   return found;
 }
 
-function hasUnclosedCommentBefore(
-  html: string,
-  from: number,
-  limit: number,
-  scanState: SiteScanState,
-): boolean {
-  let cPos = nextIndexOfCached(
-    html,
-    '<!--',
-    from,
-    () => scanState.commentCache,
-    (v) => {
-      scanState.commentCache = v;
-    },
-  );
-  while (cPos < limit) {
-    const endPos = nextIndexOfCached(
-      html,
-      '-->',
-      cPos + 2,
-      () => scanState.commentEndCache,
-      (v) => {
-        scanState.commentEndCache = v;
-      },
-    );
-    if (endPos >= limit) {
-      return true;
-    }
-    cPos = nextIndexOfCached(
-      html,
-      '<!--',
-      endPos + 3,
-      () => scanState.commentCache,
-      (v) => {
-        scanState.commentCache = v;
-      },
-    );
-  }
-  return false;
-}
-
 function findCachedCloseTag(
   html: string,
   tagName: 'style' | 'script',
@@ -755,27 +714,41 @@ function findCachedCloseTag(
   return match;
 }
 
+interface SiteCloseTagInfo {
+  start: number;
+  end: number;
+  commentRanges?: ReadonlyArray<readonly [number, number]>;
+}
+
 function resolveSiteStyleOrScriptClose(
   html: string,
   tagName: 'style' | 'script',
   closeIdx: number,
   scanState: SiteScanState,
-): { start: number; end: number } | null {
+): SiteCloseTagInfo | null {
   const protectedSpans = scanState.spans;
   const bodyStart = closeIdx + 1;
   // Reuse already-computed parsed boundaries before scanning the tail so
   // repeated implicitly closed SVG `<script>`/`<style>` blocks stay linear O(n).
   const alreadyParsed = protectedSpans.peekScriptOrStyleAt(bodyStart);
   if (alreadyParsed) {
-    return { start: alreadyParsed.bodyEnd, end: alreadyParsed.afterTag };
+    return {
+      start: alreadyParsed.bodyEnd,
+      end: alreadyParsed.afterTag,
+      commentRanges: alreadyParsed.commentRanges,
+    };
   }
   const resolveWithSpans = (
     hintEnd?: number,
     fallback?: { start: number; end: number } | null,
-  ): { start: number; end: number } | null => {
+  ): SiteCloseTagInfo | null => {
     const parsedClose = protectedSpans.resolveScriptOrStyleAt(bodyStart, hintEnd);
     if (parsedClose) {
-      return { start: parsedClose.bodyEnd, end: parsedClose.afterTag };
+      return {
+        start: parsedClose.bodyEnd,
+        end: parsedClose.afterTag,
+        commentRanges: parsedClose.commentRanges,
+      };
     }
     return fallback !== undefined
       ? fallback
@@ -806,18 +779,16 @@ function resolveSiteStyleOrScriptClose(
     }
     if (isAfterForeignRoot()) {
       scanState.breakoutRe.lastIndex = 0;
-      const hasUnclosedLocalComment =
-        localCommentPos >= 0 && body.indexOf('-->', body.lastIndexOf('<!--') + 2) < 0;
       const hasNestedSame =
         tagName === 'script'
           ? /<script(?=[\t\n\f\r />])/i.test(body)
           : /<style(?=[\t\n\f\r />])/i.test(body);
       if (
+        localCommentPos >= 0 ||
         body.includes('<![CDATA[') ||
         /<\/[a-zA-Z]/.test(body) ||
         scanState.breakoutRe.test(body) ||
-        hasNestedSame ||
-        hasUnclosedLocalComment
+        hasNestedSame
       ) {
         return resolveWithSpans(simpleClose.end, simpleClose);
       }
@@ -848,6 +819,9 @@ function resolveSiteStyleOrScriptClose(
     }
   }
   if (isAfterForeignRoot()) {
+    if (commentPos < limit) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
     const cdataPos = nextIndexOfCached(
       html,
       '<![CDATA[',
@@ -905,11 +879,6 @@ function resolveSiteStyleOrScriptClose(
             },
           );
     if (nestedSamePos < limit) {
-      return resolveWithSpans(simpleClose.end, simpleClose);
-    }
-    // Only reaches here when no nested same-tag opener exists before `limit`,
-    // so comment scanning stays strictly linear across disjoint tag bodies.
-    if (commentPos < limit && hasUnclosedCommentBefore(html, commentPos, limit, scanState)) {
       return resolveWithSpans(simpleClose.end, simpleClose);
     }
   }
@@ -986,10 +955,12 @@ function collectHtmlRootRefs(
       const bodyStart = closeIdx + 1;
       const closeTag = resolveSiteStyleOrScriptClose(html, 'style', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
-      const body = html.slice(bodyStart, bodyEnd);
-      const { imports, assets } = collectCssRefs(body, '', stopOnFirst);
-      appendMany(imports);
-      appendMany(assets);
+      for (const seg of sliceTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges)) {
+        const { imports, assets } = collectCssRefs(seg, '', stopOnFirst);
+        appendMany(imports);
+        appendMany(assets);
+        if (stopOnFirst && refs.length > 0) break;
+      }
       i = closeTag ? closeTag.end : len;
       continue;
     }
@@ -1003,7 +974,10 @@ function collectHtmlRootRefs(
       const closeTag = resolveSiteStyleOrScriptClose(html, 'script', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
       if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
-        appendMany(collectJsModuleRefs(html.slice(bodyStart, bodyEnd), '', stopOnFirst));
+        for (const seg of sliceTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges)) {
+          appendMany(collectJsModuleRefs(seg, '', stopOnFirst));
+          if (stopOnFirst && refs.length > 0) break;
+        }
       }
       i = closeTag ? closeTag.end : len;
       continue;
@@ -1746,7 +1720,13 @@ export async function bundleHtmlSiteForPreview(params: {
       const body = html.slice(bodyStart, bodyEnd);
       out += emitOpenTag();
       const bodyBudget = createSubBudget(Math.max(0, maxAddedChars - emittedAddedChars));
-      const rewrittenBody = sanitizeInlineStyleText(rewriteCss(body, '', new Set(), bodyBudget));
+      const rewrittenBody = transformTextOutsideRanges(
+        html,
+        bodyStart,
+        bodyEnd,
+        closeTag?.commentRanges,
+        (seg) => sanitizeInlineStyleText(rewriteCss(seg, '', new Set(), bodyBudget)),
+      );
       const exactBodyDelta = rewrittenBody.length - body.length;
       if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
         emittedAddedChars += exactBodyDelta;
@@ -1815,26 +1795,38 @@ export async function bundleHtmlSiteForPreview(params: {
         }
         out += emitOpenTag();
         out += body;
-      } else if (isExecutableJs && mayContainLocalJsImports(body)) {
+      } else if (
+        isExecutableJs &&
+        sliceTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges).some(
+          mayContainLocalJsImports,
+        )
+      ) {
         out += emitOpenTag();
         const bodyBudgetMax = Math.max(0, maxAddedChars - emittedAddedChars);
         let bodyAdded = 0;
         const bodyDeps = new Set<string>();
-        const rewrittenBody = rewriteEsModuleSpecifiers(body, (specifier) => {
-          const resolved = resolveSiteRelativeAssetPath('', specifier);
-          if (!resolved || resolved.mimeType !== 'text/javascript') return null;
-          const modEntry = resolveModuleEntry(
-            resolved.relPath,
-            new Set(),
-            Math.max(0, bodyBudgetMax - bodyAdded),
-          );
-          if (!modEntry) return null;
-          const delta = modEntry.url.length - specifier.length;
-          if (bodyAdded + delta > bodyBudgetMax) return null;
-          bodyAdded += delta;
-          for (const item of modEntry.deps) bodyDeps.add(item);
-          return modEntry.url;
-        });
+        const rewrittenBody = transformTextOutsideRanges(
+          html,
+          bodyStart,
+          bodyEnd,
+          closeTag?.commentRanges,
+          (seg) =>
+            rewriteEsModuleSpecifiers(seg, (specifier) => {
+              const resolved = resolveSiteRelativeAssetPath('', specifier);
+              if (!resolved || resolved.mimeType !== 'text/javascript') return null;
+              const modEntry = resolveModuleEntry(
+                resolved.relPath,
+                new Set(),
+                Math.max(0, bodyBudgetMax - bodyAdded),
+              );
+              if (!modEntry) return null;
+              const delta = modEntry.url.length - specifier.length;
+              if (bodyAdded + delta > bodyBudgetMax) return null;
+              bodyAdded += delta;
+              for (const item of modEntry.deps) bodyDeps.add(item);
+              return modEntry.url;
+            }),
+        );
         const exactBodyDelta = rewrittenBody.length - body.length;
         if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
           emittedAddedChars += exactBodyDelta;

@@ -202,6 +202,15 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
           enteredBody = true;
         }
       },
+      insertBefore(parentNode, newNode, referenceNode) {
+        if (parserRef && parserRef.tmplInsertionModeStack.length > 0 && newNode.nodeName === '#comment') {
+          return;
+        }
+        defaultTreeAdapter.insertBefore(parentNode, newNode, referenceNode);
+        if (parserRef && parserRef.tmplInsertionModeStack.length > 0 && 'tagName' in newNode) {
+          lastTemplateChild = newNode as DefaultTreeAdapterTypes.Element;
+        }
+      },
     };
     super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
     this.probeTokenizer = new ProbeTokenizer(this.options, this);
@@ -234,12 +243,18 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   private pruneTemplateElement(node: DefaultTreeAdapterTypes.Element): void {
     node.childNodes.length = 0;
     const parent = node.parentNode;
-    if (
-      parent &&
-      'childNodes' in parent &&
-      parent.childNodes[parent.childNodes.length - 1] === node
-    ) {
-      parent.childNodes.pop();
+    if (parent && 'childNodes' in parent) {
+      const children = parent.childNodes;
+      const last = children.length - 1;
+      if (children[last] === node) {
+        children.pop();
+      } else if (last >= 1 && children[last - 1] === node) {
+        children[last - 1] = children[last]!;
+        children.pop();
+      } else {
+        const idx = children.lastIndexOf(node);
+        if (idx >= 0) children.splice(idx, 1);
+      }
     }
   }
 
@@ -260,7 +275,10 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
     if (node.tagName === 'template' && 'content' in node && node.content) {
       node.content.childNodes.length = 0;
       this.pendingTemplatePrune.length = 0;
-      if (this.tmplInsertionModeStack.length > 0) {
+      // When parse5 pops `<template>`, its own mode is still on
+      // `tmplInsertionModeStack`; only prune nested templates (`length > 1`)
+      // so a top-level `<head><template>` keeps its closing offset.
+      if (this.tmplInsertionModeStack.length > 1) {
         this.pruneTemplateElement(node);
       }
       return;
@@ -525,6 +543,70 @@ export interface ScriptCloseRange {
   afterTag: number;
   /** True when the `<script>` or `<style>` element belongs to SVG/MathML foreign content. */
   foreign?: boolean;
+  /** Absolute `[start, end)` offsets of HTML comment nodes inside a foreign `<script>`/`<style>`. */
+  commentRanges?: ReadonlyArray<readonly [number, number]>;
+}
+
+/**
+ * Slices `rawHtml[bodyStart..bodyEnd)` into active text segments outside
+ * `excludedRanges` (such as HTML comments inside foreign `<style>`/`<script>`).
+ */
+export function sliceTextOutsideRanges(
+  rawHtml: string,
+  bodyStart: number,
+  bodyEnd: number,
+  excludedRanges: ReadonlyArray<readonly [number, number]> | undefined,
+): string[] {
+  if (!excludedRanges || excludedRanges.length === 0) {
+    return [rawHtml.slice(bodyStart, bodyEnd)];
+  }
+  const segments: string[] = [];
+  let pos = bodyStart;
+  for (const [start, end] of excludedRanges) {
+    if (end <= pos) continue;
+    if (start >= bodyEnd) break;
+    if (start > pos) {
+      segments.push(rawHtml.slice(pos, start));
+    }
+    pos = Math.min(end, bodyEnd);
+  }
+  if (pos < bodyEnd) {
+    segments.push(rawHtml.slice(pos, bodyEnd));
+  }
+  return segments;
+}
+
+/**
+ * Transforms active segments of `rawHtml[bodyStart..bodyEnd)` while copying
+ * `excludedRanges` (e.g. HTML comments inside foreign `<style>`/`<script>`)
+ * verbatim.
+ */
+export function transformTextOutsideRanges(
+  rawHtml: string,
+  bodyStart: number,
+  bodyEnd: number,
+  excludedRanges: ReadonlyArray<readonly [number, number]> | undefined,
+  transform: (segment: string) => string,
+): string {
+  if (!excludedRanges || excludedRanges.length === 0) {
+    return transform(rawHtml.slice(bodyStart, bodyEnd));
+  }
+  let out = '';
+  let pos = bodyStart;
+  for (const [start, end] of excludedRanges) {
+    if (end <= pos) continue;
+    if (start >= bodyEnd) break;
+    if (start > pos) {
+      out += transform(rawHtml.slice(pos, start));
+    }
+    const clampedEnd = Math.min(end, bodyEnd);
+    out += rawHtml.slice(Math.max(pos, start), clampedEnd);
+    pos = clampedEnd;
+  }
+  if (pos < bodyEnd) {
+    out += transform(rawHtml.slice(pos, bodyEnd));
+  }
+  return out;
 }
 
 export interface IncrementalProtectedSpanResolver {
@@ -709,7 +791,6 @@ function findLastForeignScriptOrStyleCandidateStart(
   let cachedNestedScriptIdx = -1;
   let cachedNestedStyleIdx = -1;
   let cachedCommentIdx = -1;
-  let cachedCommentEndIdx = -1;
 
   const scriptCloseRe = /<\/script(?=[\t\n\f\r />])/gi;
   const styleCloseRe = /<\/style(?=[\t\n\f\r />])/gi;
@@ -808,17 +889,12 @@ function findLastForeignScriptOrStyleCandidateStart(
       const nextComment = html.indexOf('<!--', bodyStart);
       cachedCommentIdx = nextComment >= 0 ? nextComment : html.length;
     }
-    while (cachedCommentIdx < closeIdx) {
-      if (cachedCommentEndIdx < cachedCommentIdx + 2) {
-        const nextEnd = html.indexOf('-->', cachedCommentIdx + 2);
-        cachedCommentEndIdx = nextEnd >= 0 ? nextEnd : html.length;
-      }
-      if (cachedCommentEndIdx >= closeIdx) {
-        lastCandidate = Math.max(lastCandidate, match.index);
-        break;
-      }
-      const nextComment = html.indexOf('<!--', cachedCommentEndIdx + 3);
-      cachedCommentIdx = nextComment >= 0 ? nextComment : html.length;
+    // Any HTML comment inside a foreign `<script>`/`<style>` must be tracked so
+    // asset discovery/rewriting skips commented-out URLs and `</style>`/`</script>`.
+    if (cachedCommentIdx < closeIdx) {
+      lastCandidate = Math.max(lastCandidate, match.index);
+      FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
+      continue;
     }
     FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
   }
@@ -839,6 +915,10 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private readonly takeLastAppended: () => DefaultTreeAdapterTypes.Element | null;
   private readonly dirtyForeignElements: Set<DefaultTreeAdapterTypes.Element>;
   private readonly recordedCdataEndByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, number>();
+  private readonly foreignCommentsByNode = new WeakMap<
+    DefaultTreeAdapterTypes.ParentNode,
+    Array<readonly [number, number]>
+  >();
   private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
   private openProtected = 0;
   private finalized = false;
@@ -860,6 +940,14 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         dirtyForeignElements.add(parentNode);
       }
     };
+    const trackParentLength = (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
+      if (
+        'childNodes' in parentNode &&
+        parentNode.childNodes.length > lastParseStats.maxProtectedRetainedChildren
+      ) {
+        lastParseStats.maxProtectedRetainedChildren = parentNode.childNodes.length;
+      }
+    };
     const treeAdapter: typeof defaultTreeAdapter = {
       ...defaultTreeAdapter,
       appendChild(parentNode, newNode) {
@@ -878,9 +966,15 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
           return;
         }
         defaultTreeAdapter.appendChild(parentNode, newNode);
-        if ('childNodes' in parentNode && parentNode.childNodes.length > lastParseStats.maxProtectedRetainedChildren) {
-          lastParseStats.maxProtectedRetainedChildren = parentNode.childNodes.length;
+        trackParentLength(parentNode);
+        if ('tagName' in newNode) {
+          lastAppended = newNode as DefaultTreeAdapterTypes.Element;
         }
+      },
+      insertBefore(parentNode, newNode, referenceNode) {
+        if (newNode.nodeName === '#comment') return;
+        defaultTreeAdapter.insertBefore(parentNode, newNode, referenceNode);
+        trackParentLength(parentNode);
         if ('tagName' in newNode) {
           lastAppended = newNode as DefaultTreeAdapterTypes.Element;
         }
@@ -1033,10 +1127,15 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
           bodyEnd = this.rawHtml.length;
           afterTag = this.rawHtml.length;
         }
+        const commentRanges = this.foreignCommentsByNode.get(node);
+        if (commentRanges) {
+          this.foreignCommentsByNode.delete(node);
+        }
         this.scriptCloseRanges.set(bodyStart, {
           bodyEnd,
           afterTag,
           foreign: node.namespaceURI !== HTML_NAMESPACE,
+          ...(commentRanges && commentRanges.length > 0 ? { commentRanges } : {}),
         });
       }
     }
@@ -1079,8 +1178,21 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       if ('tagName' in parent && parent.namespaceURI !== HTML_NAMESPACE) {
         this.recordForeignTexts(parent);
         parent.childNodes.length = 0;
-      } else if (parent.childNodes[parent.childNodes.length - 1] === node) {
-        parent.childNodes.pop();
+      } else {
+        const children = parent.childNodes;
+        const last = children.length - 1;
+        if (children[last] === node) {
+          children.pop();
+        } else if (last >= 1 && children[last - 1] === node) {
+          // Foster-parented node inserted directly before the open `<table>`.
+          children[last - 1] = children[last]!;
+          children.pop();
+        } else {
+          const idx = children.lastIndexOf(node);
+          if (idx >= 0) {
+            children.splice(idx, 1);
+          }
+        }
       }
     }
   }
@@ -1162,6 +1274,22 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
 
   override onComment(token: Parameters<Parser<DefaultTreeAdapterMap>['onComment']>[0]): void {
     super.onComment(token);
+    const current = this.openElements.current;
+    if (
+      this.trackForeignScriptStyle &&
+      token.location &&
+      current &&
+      'tagName' in current &&
+      current.namespaceURI !== HTML_NAMESPACE &&
+      (current.tagName === 'script' || current.tagName === 'style')
+    ) {
+      let ranges = this.foreignCommentsByNode.get(current);
+      if (!ranges) {
+        ranges = [];
+        this.foreignCommentsByNode.set(current, ranges);
+      }
+      ranges.push([token.location.startOffset, token.location.endOffset]);
+    }
     if (token.location) {
       this.maybePause(token.location.endOffset);
     }

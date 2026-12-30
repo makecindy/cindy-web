@@ -887,6 +887,18 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       '<svg><script href="lib.js"/></svg><img src="data:image/svg+xml;base64,',
     );
 
+    // Foreign HTML comments inside SVG `<style>`/`<script>` are preserved verbatim without
+    // rewriting commented-out asset URLs, while active rules outside the comment still rewrite.
+    const svgStyleWithComment =
+      '<svg><style><!-- </style> .a{background:url(./logo.svg)} -->.b{background:url(./logo.svg)}</style></svg>';
+    const resSvgStyleComment = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: svgStyleWithComment, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resSvgStyleComment.html).toContain('<!-- </style> .a{background:url(./logo.svg)} -->');
+    expect(resSvgStyleComment.html).toContain('.b{background:url("data:image/svg+xml;base64,');
+
     // Nested SVG `<tspan>` popping before `<text>` must preserve `<text>`'s earlier CDATA section.
     const nestedSvgCdataHtml =
       '<svg><text><![CDATA["a > <img src=./logo.svg>"]]><tspan><![CDATA[bar]]></tspan></text></svg><img src="./logo.svg">';

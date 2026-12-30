@@ -767,6 +767,9 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       `<svg><script><![CDATA[const x="</script>";]]></script><text><![CDATA[<!--${'x'.repeat(6_000)}<img src=a.png>-->]]></text></svg>`,
       `<svg><script><![CDATA[const x="</script>";]]></script><text><![CDATA[<!--${'word '.repeat(1_200)}<img src=a.png>-->]]></text></svg>`,
       `<svg><script><![CDATA[const x="</script>";]]></script><text><![CDATA[${'word <![CDATA[ '.repeat(400)}<img src=a.png>]]></text></svg>`,
+      `<svg><style><!-- </style> .a{background:url(a.png)} --></style></svg>`,
+      `<svg><style><!-- .a{background:url(a.png)} --></style></svg>`,
+      `<svg><script type="module"><!-- import "./a.js"; --></script></svg>`,
       `<script>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
       `<script data-dir=assets/>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
     ];

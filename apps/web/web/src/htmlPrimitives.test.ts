@@ -368,6 +368,12 @@ describe('htmlPrimitives', () => {
     expect(getLastHtmlParseStatsForTest().headCharsConsumed).toBeLessThan(8_192);
     expect(leadingTplWithStart.startsWith('<script data-start></script><template>')).toBe(true);
 
+    // Top-level `<head><template>` followed by implicit body keeps its closing offset so
+    // the marker is placed after `</template>` rather than before it.
+    const headTemplateImplicitBody = '<head><template>x</template><p>body';
+    const outHeadTplImplicit = insertAtHtmlHeadEnd(headTemplateImplicitBody, '<script data-end></script>');
+    expect(outHeadTplImplicit).toBe('<head><template>x</template><script data-end></script><p>body');
+
     const largeTableTemplateHead = `<head><template><table>${'<tr><td>1</td><td>2</td></tr>'.repeat(30_000)}</table></template></head><body>ok</body>`;
     const largeTableTplOut = insertAtHtmlHeadEnd(largeTableTemplateHead, '<script data-end></script>');
     expect(largeTableTplOut.indexOf('<script data-end></script>')).toBe(
@@ -490,6 +496,7 @@ describe('htmlPrimitives', () => {
 
     for (const repeatedSibling of [
       `${'<table><tr><td>hi</td></tr></table>'.repeat(10_000)}<textarea><p></textarea>`,
+      `${'<table><img></table>'.repeat(10_000)}<textarea><img></textarea>`,
       `${'<template><span>hi</span></template>'.repeat(10_000)}<textarea><p></textarea>`,
       `${'<!-- comment -->'.repeat(10_000)}<textarea><p></textarea>`,
     ]) {

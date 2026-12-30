@@ -10,6 +10,7 @@ import {
   collectProtectedHtmlSpans,
   findCloseTagOutsideCdata,
   insertAtHtmlHeadStart,
+  transformTextOutsideRanges,
 } from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
@@ -1389,8 +1390,12 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             continue;
           }
         } else if (body.trim()) {
-          const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) =>
-            resolveModuleSpecifier(entryPath, spec),
+          const rewrittenBody = transformTextOutsideRanges(
+            rawHtml,
+            bodyStart,
+            bodyEnd,
+            parsedScriptClose?.commentRanges,
+            (seg) => rewriteEsModuleSpecifiers(seg, (spec) => resolveModuleSpecifier(entryPath, spec)),
           );
           out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`;
           i = afterScript;
@@ -1439,8 +1444,13 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
         i = afterStyle;
         continue;
       }
-      const body = rawHtml.slice(bodyStart, bodyEnd);
-      const rewrittenCss = sanitizeInlineStyleText(rewriteCssText(body, entryPath, ctx, new Set()));
+      const rewrittenCss = transformTextOutsideRanges(
+        rawHtml,
+        bodyStart,
+        bodyEnd,
+        parsedStyleClose?.commentRanges,
+        (seg) => sanitizeInlineStyleText(rewriteCssText(seg, entryPath, ctx, new Set())),
+      );
       out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;
       i = afterStyle;
       continue;
