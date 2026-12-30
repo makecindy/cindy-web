@@ -90,8 +90,19 @@ function isRetainedHtmlContainer(node: DefaultTreeAdapterTypes.Element): boolean
   return node.namespaceURI === HTML_NAMESPACE && KEEP_PRUNED_TAGS.has(node.tagName);
 }
 
-function isTitleOrTextareaTag(tagName: string): boolean {
-  return tagName === 'title' || tagName === 'textarea' || tagName === 'textArea';
+export const HTML_OPAQUE_TEXT_TAGS: ReadonlySet<string> = new Set([
+  'textarea',
+  'title',
+  'iframe',
+  'noembed',
+  'noframes',
+  'noscript',
+  'xmp',
+  'plaintext',
+]);
+
+function isOpaqueTextTag(tagName: string): boolean {
+  return HTML_OPAQUE_TEXT_TAGS.has(tagName) || tagName === 'textArea';
 }
 
 class ProbeTokenizer extends Tokenizer {
@@ -534,7 +545,8 @@ export function insertAtHtmlHeadEnd(rawHtml: string, marker: string): string {
 }
 
 const FOREIGN_ROOT_RE = /<(?:svg|math)(?=[\t\n\f\r />])/i;
-const RCDATA_TAG_RE = /<(title|textarea)(?=[\t\n\f\r />])/gi;
+const RCDATA_TAG_RE =
+  /<(title|textarea|iframe|noembed|noframes|noscript|xmp|plaintext)(?=[\t\n\f\r />])/gi;
 const SCRIPT_TAG_RE = /<script(?=[\t\n\f\r />])/gi;
 const FOREIGN_SCRIPT_STYLE_TAG_RE = /<(script|style)(?=[\t\n\f\r />])/gi;
 const FOREIGN_BREAKOUT_TAG_RE =
@@ -555,8 +567,9 @@ export interface ScriptCloseRange {
   /** True when the `<script>` or `<style>` element belongs to SVG/MathML foreign content. */
   foreign?: boolean;
   /**
-   * Decoded active `textContent` of a foreign `<script>`/`<style>` element that
-   * contained HTML comment nodes, matching what browsers pass to CSS/JS parsers.
+   * Decoded active `textContent` of a foreign `<script>`/`<style>` element,
+   * matching what browsers pass to CSS/JS parsers (HTML comments excluded,
+   * CDATA unwrapped, and character references decoded once).
    */
   foreignText?: string;
 }
@@ -663,6 +676,7 @@ function findLastRcdataCandidateStart(html: string): number {
     const afterCloseName = nextLt + closePrefix.length;
     const nextCloseDelim = html.charCodeAt(afterCloseName);
     const isImmediateClose =
+      tagName !== 'plaintext' &&
       html.slice(nextLt, afterCloseName).toLowerCase() === closePrefix &&
       (afterCloseName >= html.length ||
         isHtmlWhitespaceCode(nextCloseDelim) ||
@@ -883,7 +897,6 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private readonly dirtyForeignElements: Set<DefaultTreeAdapterTypes.Element>;
   private readonly recordedCdataEndByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, number>();
   private readonly foreignTextChunksByNode: WeakMap<DefaultTreeAdapterTypes.ParentNode, string[]>;
-  private readonly hasForeignComment = new WeakSet<DefaultTreeAdapterTypes.ParentNode>();
   private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
   private openProtected = 0;
   private finalized = false;
@@ -1000,7 +1013,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private isProtectedElement(node: DefaultTreeAdapterTypes.ParentNode): boolean {
     if (!('tagName' in node)) return false;
     if (node.namespaceURI === HTML_NAMESPACE) {
-      if (this.trackRcdata && (node.tagName === 'textarea' || node.tagName === 'title')) {
+      if (this.trackRcdata && HTML_OPAQUE_TEXT_TAGS.has(node.tagName)) {
         return true;
       }
       return this.trackHtmlScripts && node.tagName === 'script';
@@ -1123,19 +1136,21 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         }
         const foreignTextChunks = this.foreignTextChunksByNode.get(node);
         this.foreignTextChunksByNode.delete(node);
-        const hadForeignComment = this.hasForeignComment.delete(node);
+        const isForeign = node.namespaceURI !== HTML_NAMESPACE;
         this.scriptCloseRanges.set(bodyStart, {
           bodyEnd,
           afterTag,
-          foreign: node.namespaceURI !== HTML_NAMESPACE,
-          ...(hadForeignComment ? { foreignText: foreignTextChunks?.join('') ?? '' } : {}),
+          foreign: isForeign,
+          ...(isForeign && bodyEnd > bodyStart
+            ? { foreignText: foreignTextChunks?.join('') ?? '' }
+            : {}),
         });
       }
     }
     if (
       this.trackRcdata &&
       node.namespaceURI === HTML_NAMESPACE &&
-      (node.tagName === 'textarea' || node.tagName === 'title') &&
+      HTML_OPAQUE_TEXT_TAGS.has(node.tagName) &&
       node.sourceCodeLocation?.startTag
     ) {
       const bodyStart = node.sourceCodeLocation.startTag.endOffset;
@@ -1170,7 +1185,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       this.trackRcdata &&
       'tagName' in node &&
       node.namespaceURI !== HTML_NAMESPACE &&
-      isTitleOrTextareaTag(node.tagName) &&
+      isOpaqueTextTag(node.tagName) &&
       node.sourceCodeLocation?.startTag
     ) {
       this.foreignRcdataStarts.add(node.sourceCodeLocation.startTag.endOffset);
@@ -1271,7 +1286,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       if (
         this.trackRcdata &&
         appended.namespaceURI !== HTML_NAMESPACE &&
-        isTitleOrTextareaTag(appended.tagName) &&
+        isOpaqueTextTag(appended.tagName) &&
         appended.sourceCodeLocation?.startTag
       ) {
         this.foreignRcdataStarts.add(appended.sourceCodeLocation.startTag.endOffset);
@@ -1293,16 +1308,6 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
 
   override onComment(token: Parameters<Parser<DefaultTreeAdapterMap>['onComment']>[0]): void {
     super.onComment(token);
-    const current = this.openElements.current;
-    if (
-      this.trackForeignScriptStyle &&
-      current &&
-      'tagName' in current &&
-      current.namespaceURI !== HTML_NAMESPACE &&
-      (current.tagName === 'script' || current.tagName === 'style')
-    ) {
-      this.hasForeignComment.add(current);
-    }
     if (token.location) {
       this.maybePause(token.location.endOffset);
     }

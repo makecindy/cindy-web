@@ -436,9 +436,7 @@ describe('htmlPrimitives', () => {
     const mixedSpans = collectProtectedHtmlSpans(mixed);
     expect(mixedSpans?.cdataEnds.size).toBe(0);
     const bodySlices = [...(mixedSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) => mixed.slice(s, e));
-    expect(bodySlices).toContain('<img src=a.svg>');
-    expect(bodySlices).toContain('unterminated <img src=c.svg>');
-    expect(bodySlices).toHaveLength(2);
+    expect(bodySlices).toEqual(['<img src=a.svg>', '<textarea>', 'unterminated <img src=c.svg>']);
 
     const fakeTitleBeforeReal =
       `<script>const tag = '<title lang="';</script><title>How to use <img alt=Bob's src=a.png></title>`;
@@ -584,6 +582,7 @@ describe('htmlPrimitives', () => {
       bodyEnd: svgBreakoutScript.indexOf('<br>'),
       afterTag: svgBreakoutScript.indexOf('<br>'),
       foreign: true,
+      foreignText: 'foo',
     });
 
     const svgAncestorEndScript = '<svg><g><script>foo</g><image href=a.png/></script></svg>';
@@ -592,6 +591,7 @@ describe('htmlPrimitives', () => {
       bodyEnd: svgAncestorEndScript.indexOf('</g>'),
       afterTag: svgAncestorEndScript.indexOf('</g>'),
       foreign: true,
+      foreignText: 'foo',
     });
 
     // Direct CDATA child of `<svg>` stops at `]]>` before tokenizing a following 4 MB `<image>` tag,

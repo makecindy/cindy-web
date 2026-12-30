@@ -925,6 +925,18 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     );
     expect(abruptCommentRes.html).toContain('<!--><img src="data:image/svg+xml;base64,');
 
+    const rawtextIntegrationRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: '<svg><title><noscript><script></noscript></title></svg><img src="./logo.svg">',
+        files,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    expect(rawtextIntegrationRes.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
     const svgStyleSplitBreakout =
       '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>';
     const resSvgStyleSplitBreakout = prepareMcpAppPackageSrcdocRender(

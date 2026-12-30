@@ -10,6 +10,7 @@ import {
   createForeignBreakoutTagRegex,
   createIncrementalProtectedSpanResolver,
   escapeForeignHtmlText,
+  HTML_OPAQUE_TEXT_TAGS,
   type IncrementalProtectedSpanResolver,
 } from './htmlHeadInsert';
 import {
@@ -632,10 +633,7 @@ interface MonotonicIndexCache {
 interface SiteScanState {
   spans: IncrementalProtectedSpanResolver;
   sawForeignRoot: boolean;
-  closeCache: Record<
-    'style' | 'script' | 'textarea' | 'title',
-    { from: number; match: { start: number; end: number } | null } | null
-  >;
+  closeCache: Map<string, { from: number; match: { start: number; end: number } | null }>;
   cdataCache: MonotonicIndexCache | null;
   commentCache: MonotonicIndexCache | null;
   scriptOpenCache: MonotonicIndexCache | null;
@@ -655,7 +653,7 @@ function createSiteScanState(html: string): SiteScanState {
   return {
     spans: createIncrementalProtectedSpanResolver(html),
     sawForeignRoot: false,
-    closeCache: { style: null, script: null, textarea: null, title: null },
+    closeCache: new Map(),
     cdataCache: null,
     commentCache: null,
     scriptOpenCache: null,
@@ -704,11 +702,11 @@ function nextRegexCached(
 
 function findCachedCloseTag(
   html: string,
-  tagName: 'style' | 'script' | 'textarea' | 'title',
+  tagName: string,
   bodyStart: number,
   scanState: SiteScanState,
 ): { start: number; end: number } | null {
-  const cached = scanState.closeCache[tagName];
+  const cached = scanState.closeCache.get(tagName);
   if (
     cached &&
     bodyStart >= cached.from &&
@@ -717,23 +715,36 @@ function findCachedCloseTag(
     return cached.match;
   }
   const match = findCloseTag(html, tagName, bodyStart);
-  scanState.closeCache[tagName] = { from: bodyStart, match };
+  scanState.closeCache.set(tagName, { from: bodyStart, match });
   return match;
 }
 
 /**
- * Resolves the exclusive end offset of an HTML `<textarea>` or `<title>` RCDATA
- * element, or returns `null` when the tag belongs to foreign content (e.g.
- * self-closing `<svg><title/></svg>` or `<svg><title><img ...></title></svg>`)
+ * Resolves the exclusive end offset of an HTML RCDATA/RAWTEXT/PLAINTEXT element
+ * (`<textarea>`, `<title>`, `<iframe>`, `<noembed>`, `<noframes>`, `<noscript>`,
+ * `<xmp>`, `<plaintext>`), or returns `null` when the tag belongs to foreign
+ * content (e.g. `<svg><title/></svg>` or `<svg><title><img ...></title></svg>`)
  * so callers keep scanning from `closeIdx + 1`.
  */
-function resolveSiteRcdataEnd(
+function resolveSiteOpaqueTextEnd(
   html: string,
-  tagName: 'textarea' | 'title',
+  tagName: string,
   closeIdx: number,
   scanState: SiteScanState,
 ): number | null {
   const bodyStart = closeIdx + 1;
+  if (tagName === 'plaintext') {
+    if (!scanState.sawForeignRoot) {
+      return html.length;
+    }
+    const alreadyParsed = scanState.spans.peekRcdataEndAt(bodyStart);
+    if (alreadyParsed !== undefined) {
+      return alreadyParsed === 'foreign' ? null : alreadyParsed;
+    }
+    const resolved = scanState.spans.resolveRcdataEndAt(bodyStart, bodyStart);
+    if (resolved === 'foreign') return null;
+    return resolved ?? html.length;
+  }
   if (!scanState.sawForeignRoot) {
     const closeTag = findCachedCloseTag(html, tagName, bodyStart, scanState);
     return closeTag ? closeTag.end : html.length;
@@ -1052,10 +1063,10 @@ function collectHtmlRootRefs(
       continue;
     }
 
-    if (tagName === 'textarea' || tagName === 'title') {
-      const rcdataEnd = resolveSiteRcdataEnd(html, tagName, closeIdx, scanState);
-      if (rcdataEnd !== null) {
-        i = rcdataEnd;
+    if (HTML_OPAQUE_TEXT_TAGS.has(tagName)) {
+      const opaqueEnd = resolveSiteOpaqueTextEnd(html, tagName, closeIdx, scanState);
+      if (opaqueEnd !== null) {
+        i = opaqueEnd;
         continue;
       }
       i = closeIdx + 1;
@@ -1923,11 +1934,16 @@ export async function bundleHtmlSiteForPreview(params: {
       continue;
     }
 
-    if (tagName === 'textarea' || tagName === 'title') {
-      const rcdataEnd = resolveSiteRcdataEnd(html, tagName, closeIdx, scanState);
-      if (rcdataEnd !== null) {
-        out += html.slice(lt, rcdataEnd);
-        i = rcdataEnd;
+    if (HTML_OPAQUE_TEXT_TAGS.has(tagName)) {
+      const opaqueEnd = resolveSiteOpaqueTextEnd(html, tagName, closeIdx, scanState);
+      if (opaqueEnd !== null) {
+        if (tagName === 'textarea' || tagName === 'title') {
+          out += html.slice(lt, opaqueEnd);
+        } else {
+          out += emitOpenTag();
+          out += html.slice(closeIdx + 1, opaqueEnd);
+        }
+        i = opaqueEnd;
         continue;
       }
       out += emitOpenTag();

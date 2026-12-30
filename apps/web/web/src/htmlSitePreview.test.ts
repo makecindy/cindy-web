@@ -848,6 +848,11 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<svg><title><img src="./logo.svg"></title></svg>',
       '<svg><title><![CDATA[<script>]]></title></svg><img src="./logo.svg">',
       '<svg><title><!-- note --!>Title</title></svg><img src="./logo.svg">',
+      '<svg><title><noscript><script></noscript></title></svg><img src="./logo.svg">',
+      '<svg><title><xmp><script></xmp></title></svg><img src="./logo.svg">',
+      '<svg><title><iframe><script></iframe></title></svg><img src="./logo.svg">',
+      '<svg><noscript/><img src="./logo.svg"></svg>',
+      '<svg><plaintext/><img src="./logo.svg"></svg>',
       '<!--><img src="./logo.svg">',
       '<svg><script href="lib.js"></svg><img src="./logo.svg">',
       '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
@@ -907,6 +912,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<svg></svg><noscript><textarea><img src="./logo.svg"></textarea></noscript>',
       '<svg></svg><xmp><textarea><img src="./logo.svg"></textarea></xmp>',
       '<svg></svg><noscript><title><img src="./logo.svg"></title></noscript>',
+      '<svg><title><plaintext><img src="./logo.svg"></title></svg><img src="./logo.svg">',
     ]) {
       expect(hasHtmlLocalAssetRefs(rawtextSample, '/workspace/site')).toBe(false);
     }
@@ -946,6 +952,48 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(bundledEntityJs.bundledCount).toBe(1);
     expect(fetchedPaths).toEqual(['a&amp;b.js']);
     expect(bundledEntityJs.html).toContain('data:text/javascript;base64,');
+
+    // CDATA-backed foreign `<style>` and `<script>` also use parse5-decoded `foreignText`
+    // so literal `&amp;` inside CDATA is never entity-decoded a second time.
+    fetchedPaths.length = 0;
+    const svgCdataEntityCss =
+      '<svg><style><![CDATA[/* </style> */ .x{background:url(a&amp;b.png)}]]></style></svg>';
+    const bundledCdataEntityCss = await bundleHtmlSiteForPreview({
+      html: svgCdataEntityCss,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledCdataEntityCss.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.png']);
+    const parsedCdataEntityCss = new DOMParser().parseFromString(
+      bundledCdataEntityCss.html,
+      'text/html',
+    );
+    expect(parsedCdataEntityCss.querySelector('svg > style')?.textContent).toContain(
+      '/* </style> */ .x{background:url("data:image/png;base64,',
+    );
+
+    fetchedPaths.length = 0;
+    const svgCdataEntityJs =
+      '<svg><script type="module"><![CDATA[/* </script> */ import "./a&amp;b.js";]]></script></svg>';
+    const bundledCdataEntityJs = await bundleHtmlSiteForPreview({
+      html: svgCdataEntityJs,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledCdataEntityJs.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.js']);
+    const parsedCdataEntityJs = new DOMParser().parseFromString(
+      bundledCdataEntityJs.html,
+      'text/html',
+    );
+    expect(parsedCdataEntityJs.querySelector('svg > script')?.textContent).toContain(
+      '/* </script> */ import "data:text/javascript;base64,',
+    );
 
     // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
     // span cached during the discovery pass when the rewrite pass runs.
