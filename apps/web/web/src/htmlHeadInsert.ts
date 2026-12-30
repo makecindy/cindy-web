@@ -775,46 +775,44 @@ export function forEachForeignChildGap(
   }
 }
 
+export type ForeignSegmentPiece =
+  | { kind: 'text'; text: string }
+  | { kind: 'gap'; start: number; end: number };
+
+export interface ForeignSegmentPlan {
+  pieces: ForeignSegmentPiece[];
+  /** Net UTF-16 length delta of edited direct-text segments (excludes child gaps). */
+  textDelta: number;
+  anyTextChanged: boolean;
+  hasGaps: boolean;
+}
+
 /**
- * Maps sorted, non-overlapping `edits` computed against
- * `joinForeignActiveTextSegments(segments)` back onto the raw foreign element
- * body, escaping modified segments with `escapeForeignHtmlText` while keeping
- * untouched segments verbatim and optionally rewriting interspersed child
- * markup gaps via `rewriteGap`. Returns `null` when neither `edits` nor any
- * gap changed.
+ * Plans segment-level rewrites for a foreign (SVG/MathML) `<style>` or `<script>`
+ * body `[bodyStart, bodyEnd)` without slicing child-markup gaps, so callers can
+ * process deeply nested foreign child markup iteratively in O(n) time and O(1)
+ * call-stack depth.
  */
-export function applyEditsToForeignSegments(
+export function planForeignSegmentPieces(
   rawHtml: string,
   bodyStart: number,
   bodyEnd: number,
   segments: ReadonlyArray<ForeignTextSegment>,
   edits: ReadonlyArray<ForeignTextEdit>,
-  rewriteGap?: (gapStart: number, gapEnd: number) => string,
-): string | null {
-  if (edits.length === 0 && !rewriteGap) return null;
-  let out = '';
+): ForeignSegmentPlan {
+  const pieces: ForeignSegmentPiece[] = [];
   let rawPos = bodyStart;
   let textPos = 0;
   let editIdx = 0;
   let activeStraddleEnd = -1;
-  let anyChanged = edits.length > 0;
-
-  const appendGap = (gapStart: number, gapEnd: number) => {
-    const rawGap = rawHtml.slice(gapStart, gapEnd);
-    if (!rewriteGap) {
-      out += rawGap;
-      return;
-    }
-    const nextGap = rewriteGap(gapStart, gapEnd);
-    if (nextGap !== rawGap) {
-      anyChanged = true;
-    }
-    out += nextGap;
-  };
+  let textDelta = 0;
+  let anyTextChanged = false;
+  let hasGaps = false;
 
   for (const seg of segments) {
     if (seg.rawStart > rawPos) {
-      appendGap(rawPos, seg.rawStart);
+      pieces.push({ kind: 'gap', start: rawPos, end: seg.rawStart });
+      hasGaps = true;
     }
     const segStart = textPos;
     const segEnd = segStart + seg.text.length;
@@ -826,7 +824,7 @@ export function applyEditsToForeignSegments(
     const touchedByStraddle = activeStraddleEnd > segStart;
     const hasEditInSeg = editIdx < edits.length && edits[editIdx]!.start < segEnd;
     if (!touchedByStraddle && !hasEditInSeg) {
-      out += rawHtml.slice(seg.rawStart, seg.rawEnd);
+      pieces.push({ kind: 'text', text: rawHtml.slice(seg.rawStart, seg.rawEnd) });
     } else {
       let localOut = '';
       let localPos = touchedByStraddle ? Math.min(segEnd, activeStraddleEnd) : segStart;
@@ -850,7 +848,10 @@ export function applyEditsToForeignSegments(
       if (localPos < segEnd) {
         localOut += seg.text.slice(localPos - segStart);
       }
-      out += escapeForeignHtmlText(localOut);
+      const escaped = escapeForeignHtmlText(localOut);
+      pieces.push({ kind: 'text', text: escaped });
+      textDelta += escaped.length - (seg.rawEnd - seg.rawStart);
+      anyTextChanged = true;
     }
 
     rawPos = seg.rawEnd;
@@ -858,7 +859,48 @@ export function applyEditsToForeignSegments(
   }
 
   if (rawPos < bodyEnd) {
-    appendGap(rawPos, bodyEnd);
+    pieces.push({ kind: 'gap', start: rawPos, end: bodyEnd });
+    hasGaps = true;
+  }
+  return { pieces, textDelta, anyTextChanged, hasGaps };
+}
+
+/**
+ * Maps sorted, non-overlapping `edits` computed against
+ * `joinForeignActiveTextSegments(segments)` back onto the raw foreign element
+ * body, escaping modified segments with `escapeForeignHtmlText` while keeping
+ * untouched segments verbatim and optionally rewriting interspersed child
+ * markup gaps via `rewriteGap`. Returns `null` when neither `edits` nor any
+ * gap changed.
+ */
+export function applyEditsToForeignSegments(
+  rawHtml: string,
+  bodyStart: number,
+  bodyEnd: number,
+  segments: ReadonlyArray<ForeignTextSegment>,
+  edits: ReadonlyArray<ForeignTextEdit>,
+  rewriteGap?: (gapStart: number, gapEnd: number) => string,
+): string | null {
+  if (edits.length === 0 && !rewriteGap) return null;
+  const plan = planForeignSegmentPieces(rawHtml, bodyStart, bodyEnd, segments, edits);
+  let out = '';
+  let anyChanged = plan.anyTextChanged || edits.length > 0;
+
+  for (const piece of plan.pieces) {
+    if (piece.kind === 'text') {
+      out += piece.text;
+    } else {
+      const rawGap = rawHtml.slice(piece.start, piece.end);
+      if (!rewriteGap) {
+        out += rawGap;
+      } else {
+        const nextGap = rewriteGap(piece.start, piece.end);
+        if (nextGap !== rawGap) {
+          anyChanged = true;
+        }
+        out += nextGap;
+      }
+    }
   }
   return anyChanged ? out : null;
 }
@@ -1038,59 +1080,95 @@ function findLastForeignScriptOrStyleCandidateStart(
   html: string,
   firstForeignRoot: number,
 ): number {
+  const len = html.length;
+  const scriptOrStyleOpenRe = /<(?:script|style)(?=[\t\n\f\r />])/gi;
+  scriptOrStyleOpenRe.lastIndex = firstForeignRoot;
+  let ssMatch = scriptOrStyleOpenRe.exec(html);
+  if (!ssMatch) return -1;
+  let lastScriptOrStyleStart = ssMatch.index;
+  while ((ssMatch = scriptOrStyleOpenRe.exec(html)) !== null) {
+    lastScriptOrStyleStart = ssMatch.index;
+  }
+
   let lastCandidate = -1;
   let cachedLtIdx = -1;
+  let cachedSensitiveTagIdx = -1;
   let cachedEntityIdx = -1;
   let cachedCssImportIdx = -1;
   let cachedScriptCloseIdx = -1;
   let cachedStyleCloseIdx = -1;
 
   const foreignRootRe = /<(?:svg|math)(?=[\t\n\f\r />])/gi;
+  const sensitiveTagRe = /<(?:svg|math|script|style)(?=[\t\n\f\r />])/gi;
   const scriptCloseRe = /<\/script(?=[\t\n\f\r />])/gi;
   const styleCloseRe = /<\/style(?=[\t\n\f\r />])/gi;
   const entityRe = /&(?:[a-zA-Z]|#)/g;
   const cssImportRe = /@import\b/gi;
 
+  const skipsSensitiveTag = (fromLt: number, nextPos: number): boolean => {
+    if (cachedSensitiveTagIdx <= fromLt) {
+      sensitiveTagRe.lastIndex = fromLt + 1;
+      const nextSensitive = sensitiveTagRe.exec(html);
+      cachedSensitiveTagIdx = nextSensitive ? nextSensitive.index : len;
+    }
+    return cachedSensitiveTagIdx < nextPos;
+  };
+
   let pos = firstForeignRoot;
   const contextStack: string[] = [];
-  const len = html.length;
 
-  while (pos < len) {
+  while (pos <= lastScriptOrStyleStart) {
     if (contextStack.length === 0) {
       foreignRootRe.lastIndex = pos;
       const rootMatch = foreignRootRe.exec(html);
-      if (!rootMatch) break;
+      if (!rootMatch || rootMatch.index > lastScriptOrStyleStart) break;
       pos = rootMatch.index;
     }
     const lt = html.indexOf('<', pos);
-    if (lt < 0) break;
+    if (lt < 0 || lt > lastScriptOrStyleStart) break;
     if (html.startsWith('<!--', lt)) {
-      pos = findHtmlCommentEnd(html, lt);
+      const nextPos = findHtmlCommentEnd(html, lt);
+      if (skipsSensitiveTag(lt, nextPos)) {
+        return Math.max(lastCandidate, lastScriptOrStyleStart);
+      }
+      pos = nextPos;
       continue;
     }
     const topContext = contextStack[contextStack.length - 1];
     const inForeign = topContext === 'svg' || topContext === 'math';
     if (inForeign && html.startsWith('<![CDATA[', lt)) {
       const close = html.indexOf(']]>', lt + 9);
-      pos = close >= 0 ? close + 3 : len;
+      const nextPos = close >= 0 ? close + 3 : len;
+      if (skipsSensitiveTag(lt, nextPos)) {
+        return Math.max(lastCandidate, lastScriptOrStyleStart);
+      }
+      pos = nextPos;
       continue;
     }
     if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
       const gt = html.indexOf('>', lt + 2);
-      pos = gt >= 0 ? gt + 1 : len;
+      const nextPos = gt >= 0 ? gt + 1 : len;
+      if (skipsSensitiveTag(lt, nextPos)) {
+        return Math.max(lastCandidate, lastScriptOrStyleStart);
+      }
+      pos = nextPos;
       continue;
     }
     if (html.startsWith('</', lt)) {
       const endNameEnd = findHtmlTagNameEnd(html, lt + 2);
       const close =
         endNameEnd >= 0 ? findHtmlStartTagEnd(html, endNameEnd) : html.indexOf('>', lt + 2);
+      const nextPos = close >= 0 ? close + 1 : len;
+      if (skipsSensitiveTag(lt, nextPos)) {
+        return Math.max(lastCandidate, lastScriptOrStyleStart);
+      }
       if (endNameEnd >= 0) {
         const endTagName = html.slice(lt + 2, endNameEnd).toLowerCase();
         if (topContext === endTagName) {
           contextStack.pop();
         }
       }
-      pos = close >= 0 ? close + 1 : len;
+      pos = nextPos;
       continue;
     }
     const nameEnd = findHtmlTagNameEnd(html, lt + 1);
@@ -1101,13 +1179,23 @@ function findLastForeignScriptOrStyleCandidateStart(
     const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
     const { closeIdx: openEnd, selfClosing: isSelfClosing } = scanHtmlStartTagEnd(html, nameEnd);
     if (openEnd < 0) {
-      if (inForeign && (tagName === 'script' || tagName === 'style')) {
-        lastCandidate = Math.max(lastCandidate, lt);
+      // Unterminated opener (e.g. script-embedded `"<svg width='"`): defer
+      // conservatively to parse5 up to the last `<script`/`<style` in O(1)
+      // without rescanning the tail.
+      return Math.max(lastCandidate, lastScriptOrStyleStart);
+    }
+    if (openEnd > nameEnd) {
+      if (cachedLtIdx < nameEnd) {
+        const nextLt = html.indexOf('<', nameEnd);
+        cachedLtIdx = nextLt >= 0 ? nextLt : len;
       }
-      // Advance past the tag name instead of stopping, so a script-embedded
-      // lookalike such as `"<svg width='"` never suppresses real SVG later.
-      pos = nameEnd;
-      continue;
+      if (cachedLtIdx < openEnd) {
+        // Attributes spanned `<` (e.g. a quote in script-embedded `<svg width='`
+        // closed by a later attribute): defer conservatively to parse5 so real
+        // `<svg>`/`<style>`/`<script>` tags inside `[nameEnd, openEnd)` are never
+        // skipped.
+        return Math.max(lastCandidate, lastScriptOrStyleStart);
+      }
     }
     if (tagName === 'svg' || tagName === 'math') {
       if (!isSelfClosing) {
@@ -1126,22 +1214,20 @@ function findLastForeignScriptOrStyleCandidateStart(
       pos = openEnd + 1;
       continue;
     }
+    if (
+      !inForeign &&
+      contextStack.length > 0 &&
+      (tagName === 'script' || tagName === 'style' || HTML_OPAQUE_TEXT_TAGS.has(tagName))
+    ) {
+      // HTML rawtext/RCDATA inside a foreign HTML integration point can contain
+      // literal end tags such as `</title></svg>`; defer to parse5.
+      return Math.max(lastCandidate, lastScriptOrStyleStart);
+    }
     if (inForeign && (tagName === 'script' || tagName === 'style')) {
-      if (openEnd > nameEnd) {
-        if (cachedLtIdx < nameEnd) {
-          const nextLt = html.indexOf('<', nameEnd);
-          cachedLtIdx = nextLt >= 0 ? nextLt : len;
-        }
-        if (cachedLtIdx < openEnd) {
-          lastCandidate = Math.max(lastCandidate, openEnd);
-          pos = openEnd + 1;
-          continue;
-        }
-        if (isSelfClosing) {
-          lastCandidate = Math.max(lastCandidate, lt);
-          pos = openEnd + 1;
-          continue;
-        }
+      if (isSelfClosing) {
+        lastCandidate = Math.max(lastCandidate, lt);
+        pos = openEnd + 1;
+        continue;
       }
       const bodyStart = openEnd + 1;
       const isScript = tagName === 'script';

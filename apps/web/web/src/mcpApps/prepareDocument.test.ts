@@ -1041,6 +1041,35 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(parsedScriptFakeSvgImport.querySelector('b')).toBeNull();
     expect(parsedScriptFakeSvgImport.querySelector('svg > circle')).not.toBeNull();
 
+    const scriptFakeQuoteForeignStyleRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: `<script>const start = "<svg width='";</script><svg><style/><image href='./logo.svg'/></svg>`,
+        files,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    expect(scriptFakeQuoteForeignStyleRes.html).toContain(
+      '<style/><image href="data:image/svg+xml;base64,',
+    );
+
+    const deepNestedPkgForeignStyle =
+      `<svg>${'<style>'.repeat(4_000)}<image href="./logo.svg"/>${'</style>'.repeat(4_000)}</svg>`;
+    const deepNestedPkgRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: deepNestedPkgForeignStyle,
+        files,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    expect(deepNestedPkgRes.html).toContain('<image href="data:image/svg+xml;base64,');
+    expect(deepNestedPkgRes.html).not.toContain('href="./logo.svg"');
+
     const nestedDescStyleRes = prepareMcpAppPackageSrcdocRender(
       doc,
       {

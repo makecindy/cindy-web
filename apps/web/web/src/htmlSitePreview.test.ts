@@ -1168,5 +1168,32 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     // Implicitly closed foreign scripts ahead of a distant explicit `</script>` do not rescan overlapping bodies.
     const overlappingForeignScripts = `${'<svg><script></svg>'.repeat(8_000)}<script></script>`;
     expect(hasHtmlLocalAssetRefs(overlappingForeignScripts, '/workspace/site')).toBe(false);
+
+    // Deeply nested foreign `<style>` elements traverse iteratively without call-stack overflow
+    // and still discover and rewrite nested assets.
+    const deepNestedForeignStyle =
+      `<svg>${'<style>'.repeat(4_000)}<image href="./logo.svg"/>${'</style>'.repeat(4_000)}</svg>`;
+    expect(hasHtmlLocalAssetRefs(deepNestedForeignStyle, '/workspace/site')).toBe(true);
+    const bundledDeepNested = await bundleHtmlSiteForPreview({
+      html: deepNestedForeignStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledDeepNested.bundledCount).toBe(1);
+    expect(bundledDeepNested.html).toContain('<image href="data:image/svg+xml;base64,');
+
+    const deepNestedCssForeignStyle =
+      `<svg>${'<style>.a{background:url(./logo.svg)}'.repeat(1_500)}${'</style>'.repeat(1_500)}</svg>`;
+    const bundledDeepNestedCss = await bundleHtmlSiteForPreview({
+      html: deepNestedCssForeignStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledDeepNestedCss.bundledCount).toBe(1);
+    expect(bundledDeepNestedCss.html).toContain('data:image/svg+xml;base64,');
   });
 });

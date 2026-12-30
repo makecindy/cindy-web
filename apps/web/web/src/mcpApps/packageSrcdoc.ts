@@ -7,13 +7,14 @@ import {
   pluginAssetType,
 } from '@cindy/maker-shared/mcp-apps';
 import {
-  applyEditsToForeignSegments,
   collectProtectedHtmlSpans,
   findCloseTagOutsideCdata,
   getForeignActiveTextSegments,
   hasForeignChildGaps,
   insertAtHtmlHeadStart,
   joinForeignActiveTextSegments,
+  planForeignSegmentPieces,
+  type ForeignSegmentPiece,
   type ForeignTextEdit,
 } from '../htmlHeadInsert';
 import {
@@ -1202,29 +1203,64 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
   const entryPath = bundle.entry;
   let mergedImportMap = false;
 
-  const rewriteHtmlRange = (rangeStart: number, rangeEnd: number): string => {
-    let out = '';
-    let i = rangeStart;
+  type RewriteWorkItem =
+    | { kind: 'text'; text: string }
+    | { kind: 'range'; start: number; end: number };
+
+  const outParts: string[] = [];
+  const rewriteStack: RewriteWorkItem[] = [{ kind: 'range', start: 0, end: rawHtml.length }];
+  const pushForeignPieces = (
+    bodyEnd: number,
+    closeEnd: number,
+    rangeEnd: number,
+    pieces: ReadonlyArray<ForeignSegmentPiece>,
+  ) => {
+    if (closeEnd < rangeEnd) {
+      rewriteStack.push({ kind: 'range', start: closeEnd, end: rangeEnd });
+    }
+    if (closeEnd > bodyEnd) {
+      rewriteStack.push({ kind: 'text', text: rawHtml.slice(bodyEnd, closeEnd) });
+    }
+    for (let p = pieces.length - 1; p >= 0; p -= 1) {
+      const piece = pieces[p]!;
+      if (piece.kind === 'text') {
+        rewriteStack.push({ kind: 'text', text: piece.text });
+      } else {
+        rewriteStack.push({ kind: 'range', start: piece.start, end: piece.end });
+      }
+    }
+  };
+
+  while (rewriteStack.length > 0) {
+    const task = rewriteStack.pop()!;
+    if (task.kind === 'text') {
+      outParts.push(task.text);
+      continue;
+    }
+    let i = task.start;
+    const rangeEnd = task.end;
 
     while (i < rangeEnd) {
       const rcdataBodyEnd = protectedSpans?.rcdataBodyEnds.get(i);
       if (rcdataBodyEnd !== undefined) {
         const nextPos = Math.min(rangeEnd, rcdataBodyEnd);
-        out += rawHtml.slice(i, nextPos);
+        outParts.push(rawHtml.slice(i, nextPos));
         i = nextPos;
         continue;
       }
       const lt = rawHtml.indexOf('<', i);
       if (lt < 0 || lt >= rangeEnd) {
-        out += rawHtml.slice(i, rangeEnd);
+        outParts.push(rawHtml.slice(i, rangeEnd));
         break;
       }
-      out += rawHtml.slice(i, lt);
+      if (lt > i) {
+        outParts.push(rawHtml.slice(i, lt));
+      }
       i = lt;
 
       if (rawHtml.startsWith('<!--', i)) {
         const nextPos = Math.min(rangeEnd, findHtmlCommentEnd(rawHtml, i));
-        out += rawHtml.slice(i, nextPos);
+        outParts.push(rawHtml.slice(i, nextPos));
         i = nextPos;
         continue;
       }
@@ -1232,7 +1268,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       const foreignCdataEnd = protectedSpans?.cdataEnds.get(i);
       if (foreignCdataEnd !== undefined) {
         const nextPos = Math.min(rangeEnd, foreignCdataEnd);
-        out += rawHtml.slice(i, nextPos);
+        outParts.push(rawHtml.slice(i, nextPos));
         i = nextPos;
         continue;
       }
@@ -1240,7 +1276,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       if (rawHtml.startsWith('<!', i) || rawHtml.startsWith('<?', i)) {
         const close = rawHtml.indexOf('>', i + 2);
         const nextPos = close >= 0 && close < rangeEnd ? close + 1 : rangeEnd;
-        out += rawHtml.slice(i, nextPos);
+        outParts.push(rawHtml.slice(i, nextPos));
         i = nextPos;
         continue;
       }
@@ -1251,14 +1287,14 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             ? findHtmlStartTagEnd(rawHtml, i + 2)
             : rawHtml.indexOf('>', i + 2);
         const nextPos = close >= 0 && close < rangeEnd ? close + 1 : rangeEnd;
-        out += rawHtml.slice(i, nextPos);
+        outParts.push(rawHtml.slice(i, nextPos));
         i = nextPos;
         continue;
       }
 
       const nameEnd = findHtmlTagNameEnd(rawHtml, i + 1);
       if (nameEnd < 0 || nameEnd > rangeEnd) {
-        out += '<';
+        outParts.push('<');
         i += 1;
         continue;
       }
@@ -1267,7 +1303,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       const lowerTag = tagName.toLowerCase();
       const closeIdx = findHtmlStartTagEnd(rawHtml, nameEnd);
       if (closeIdx < 0 || closeIdx >= rangeEnd) {
-        out += rawHtml.slice(i, rangeEnd);
+        outParts.push(rawHtml.slice(i, rangeEnd));
         break;
       }
 
@@ -1299,17 +1335,20 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       const bodyEnd = Math.min(rangeEnd, rawBodyEnd);
       const afterScript = Math.min(rangeEnd, rawAfterScript);
       if (parsedScriptClose?.foreign && parsedScriptClose.afterTag === bodyStart) {
-        out += rawHtml.slice(i, afterScript);
+        outParts.push(rawHtml.slice(i, afterScript));
         i = afterScript;
         continue;
       }
-      const body = rawHtml.slice(bodyStart, bodyEnd);
+      const foreignSegments = getForeignActiveTextSegments(bodyStart, bodyEnd, parsedScriptClose);
+      const foreignHasGaps =
+        foreignSegments !== null && hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments);
 
       const typeAttr = attrs.find((a) => a.lowerName === 'type');
       const normalizedType = (typeAttr?.value ?? '').trim().toLowerCase();
       const srcAttr = attrs.find((a) => a.lowerName === 'src');
 
       if (normalizedType === 'importmap') {
+        const body = rawHtml.slice(bodyStart, bodyEnd);
         try {
           const parsed = JSON.parse(body);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -1377,12 +1416,12 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
               },
             };
             mergedImportMap = true;
-            out += `${serializeHtmlTag(tagName, attrs, false)}${safeJsonForScript(nextMap)}</script>`;
+            outParts.push(`${serializeHtmlTag(tagName, attrs, false)}${safeJsonForScript(nextMap)}</script>`);
             i = afterScript;
             continue;
           }
         } catch {
-          out += rawHtml.slice(i, afterScript);
+          outParts.push(rawHtml.slice(i, afterScript));
           i = afterScript;
           continue;
         }
@@ -1406,16 +1445,11 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
                 a.lowerName !== 'crossorigin',
             );
             ctx.usesScriptData = true;
-            out += `${serializeHtmlTag(tagName, kept, false)}import ${JSON.stringify(pkgSpec)};</script>`;
+            outParts.push(`${serializeHtmlTag(tagName, kept, false)}import ${JSON.stringify(pkgSpec)};</script>`);
             i = afterScript;
             continue;
           }
-        } else if (body.trim()) {
-          const foreignSegments = getForeignActiveTextSegments(
-            bodyStart,
-            bodyEnd,
-            parsedScriptClose,
-          );
+        } else if (bodyEnd > bodyStart) {
           if (foreignSegments !== null) {
             const combined = joinForeignActiveTextSegments(foreignSegments);
             const edits: ForeignTextEdit[] = [];
@@ -1426,28 +1460,46 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
                 edits,
               );
             }
-            const rewrittenBody = applyEditsToForeignSegments(
-              rawHtml,
-              bodyStart,
-              bodyEnd,
-              foreignSegments,
-              edits,
-              hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments)
-                ? (gapStart, gapEnd) => rewriteHtmlRange(gapStart, gapEnd)
-                : undefined,
-            );
-            out +=
-              rewrittenBody !== null
-                ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, Math.min(rangeEnd, afterScript))}`
-                : rawHtml.slice(i, Math.min(rangeEnd, afterScript));
-          } else {
+            if (foreignHasGaps) {
+              const plan = planForeignSegmentPieces(
+                rawHtml,
+                bodyStart,
+                bodyEnd,
+                foreignSegments,
+                edits,
+              );
+              outParts.push(rawHtml.slice(i, closeIdx + 1));
+              pushForeignPieces(bodyEnd, afterScript, rangeEnd, plan.pieces);
+              break;
+            }
+            if (edits.length > 0) {
+              const plan = planForeignSegmentPieces(
+                rawHtml,
+                bodyStart,
+                bodyEnd,
+                foreignSegments,
+                edits,
+              );
+              outParts.push(serializeHtmlTag(tagName, attrs, false));
+              for (const piece of plan.pieces) {
+                if (piece.kind === 'text') outParts.push(piece.text);
+              }
+              outParts.push(rawHtml.slice(bodyEnd, afterScript));
+            } else {
+              outParts.push(rawHtml.slice(i, afterScript));
+            }
+            i = afterScript;
+            continue;
+          }
+          const body = rawHtml.slice(bodyStart, bodyEnd);
+          if (body.trim()) {
             const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) =>
               resolveModuleSpecifier(entryPath, spec),
             );
-            out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`;
+            outParts.push(`${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`);
+            i = afterScript;
+            continue;
           }
-          i = Math.min(rangeEnd, afterScript);
-          continue;
         }
       } else if (CLASSIC_SCRIPT_TYPES.has(normalizedType) && srcAttr?.value) {
         const resolved = resolvePackageAssetPath(
@@ -1464,38 +1516,21 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             const kept = attrs
               .filter((a) => a.lowerName !== 'integrity' && a.lowerName !== 'crossorigin')
               .map((a) => (a.lowerName === 'src' ? { ...a, value: dataUrl } : a));
-            out += `${serializeHtmlTag(tagName, kept, false)}${body}</script>`;
-            i = Math.min(rangeEnd, afterScript);
+            outParts.push(`${serializeHtmlTag(tagName, kept, false)}${rawHtml.slice(bodyStart, bodyEnd)}</script>`);
+            i = afterScript;
             continue;
           }
         }
       }
 
-      const fallbackForeignSegments = getForeignActiveTextSegments(
-        bodyStart,
-        bodyEnd,
-        parsedScriptClose,
-      );
-      if (
-        fallbackForeignSegments !== null &&
-        hasForeignChildGaps(bodyStart, bodyEnd, fallbackForeignSegments)
-      ) {
-        const rewrittenGaps = applyEditsToForeignSegments(
-          rawHtml,
-          bodyStart,
-          bodyEnd,
-          fallbackForeignSegments,
-          [],
-          (gapStart, gapEnd) => rewriteHtmlRange(gapStart, gapEnd),
-        );
-        out +=
-          rewrittenGaps !== null
-            ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenGaps}${rawHtml.slice(bodyEnd, Math.min(rangeEnd, afterScript))}`
-            : rawHtml.slice(i, Math.min(rangeEnd, afterScript));
-      } else {
-        out += rawHtml.slice(i, Math.min(rangeEnd, afterScript));
+      if (foreignSegments !== null && foreignHasGaps) {
+        const plan = planForeignSegmentPieces(rawHtml, bodyStart, bodyEnd, foreignSegments, []);
+        outParts.push(rawHtml.slice(i, closeIdx + 1));
+        pushForeignPieces(bodyEnd, afterScript, rangeEnd, plan.pieces);
+        break;
       }
-      i = Math.min(rangeEnd, afterScript);
+      outParts.push(rawHtml.slice(i, afterScript));
+      i = afterScript;
       continue;
     }
 
@@ -1513,7 +1548,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       const bodyEnd = Math.min(rangeEnd, rawBodyEnd);
       const afterStyle = Math.min(rangeEnd, rawAfterStyle);
       if (parsedStyleClose?.foreign && parsedStyleClose.afterTag === bodyStart) {
-        out += rawHtml.slice(i, afterStyle);
+        outParts.push(rawHtml.slice(i, afterStyle));
         i = afterStyle;
         continue;
       }
@@ -1524,25 +1559,40 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
         if (combined.length > 0) {
           rewriteCssText(combined, entryPath, ctx, new Set(), edits);
         }
-        const rewrittenBody = applyEditsToForeignSegments(
-          rawHtml,
-          bodyStart,
-          bodyEnd,
-          foreignSegments,
-          edits,
-          hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments)
-            ? (gapStart, gapEnd) => rewriteHtmlRange(gapStart, gapEnd)
-            : undefined,
-        );
-        out +=
-          rewrittenBody !== null
-            ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, afterStyle)}`
-            : rawHtml.slice(i, afterStyle);
+        const foreignHasGaps = hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments);
+        if (foreignHasGaps) {
+          const plan = planForeignSegmentPieces(
+            rawHtml,
+            bodyStart,
+            bodyEnd,
+            foreignSegments,
+            edits,
+          );
+          outParts.push(rawHtml.slice(i, closeIdx + 1));
+          pushForeignPieces(bodyEnd, afterStyle, rangeEnd, plan.pieces);
+          break;
+        }
+        if (edits.length > 0) {
+          const plan = planForeignSegmentPieces(
+            rawHtml,
+            bodyStart,
+            bodyEnd,
+            foreignSegments,
+            edits,
+          );
+          outParts.push(serializeHtmlTag(tagName, attrs, false));
+          for (const piece of plan.pieces) {
+            if (piece.kind === 'text') outParts.push(piece.text);
+          }
+          outParts.push(rawHtml.slice(bodyEnd, afterStyle));
+        } else {
+          outParts.push(rawHtml.slice(i, afterStyle));
+        }
       } else {
         const rewrittenCss = sanitizeInlineStyleText(
           rewriteCssText(rawHtml.slice(bodyStart, bodyEnd), entryPath, ctx, new Set()),
         );
-        out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;
+        outParts.push(`${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`);
       }
       i = afterStyle;
       continue;
@@ -1570,7 +1620,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             );
             const media = attrs.find((a) => a.lowerName === 'media')?.value;
             const mediaAttr = media ? ` media="${escapeHtmlAttr(media)}"` : '';
-            out += `<style${mediaAttr}>${rewrittenCss}</style>`;
+            outParts.push(`<style${mediaAttr}>${rewrittenCss}</style>`);
             i = closeIdx + 1;
             continue;
           }
@@ -1592,14 +1642,14 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
               const updated = attrs
                 .filter((a) => a.lowerName !== 'integrity' && a.lowerName !== 'crossorigin')
                 .map((a) => (a.lowerName === 'href' ? { ...a, value: dataUrl } : a));
-              out += serializeHtmlTag(tagName, updated, selfClosing);
+              outParts.push(serializeHtmlTag(tagName, updated, selfClosing));
               i = closeIdx + 1;
               continue;
             }
           }
         }
       }
-      out += rawHtml.slice(i, closeIdx + 1);
+      outParts.push(rawHtml.slice(i, closeIdx + 1));
       i = closeIdx + 1;
       continue;
     }
@@ -1659,14 +1709,14 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       return attr;
     });
 
-    out += tagModified ? serializeHtmlTag(tagName, updatedAttrs, selfClosing) : rawHtml.slice(i, closeIdx + 1);
+    outParts.push(
+      tagModified ? serializeHtmlTag(tagName, updatedAttrs, selfClosing) : rawHtml.slice(i, closeIdx + 1),
+    );
     i = closeIdx + 1;
     }
+  }
 
-    return out;
-  };
-
-  let out = rewriteHtmlRange(0, rawHtml.length);
+  let out = outParts.join('');
 
   if (Object.keys(packageImports).length > 0 && !mergedImportMap) {
     const importMapTag = `<script type="importmap">${safeJsonForScript({ imports: packageImports })}</script>`;

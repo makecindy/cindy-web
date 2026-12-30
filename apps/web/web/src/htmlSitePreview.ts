@@ -7,7 +7,6 @@ import {
   isFilePreviewOversizeRefusal,
 } from './filePreview';
 import {
-  applyEditsToForeignSegments,
   createIncrementalProtectedSpanResolver,
   forEachForeignChildGap,
   getForeignActiveTextSegments,
@@ -15,6 +14,8 @@ import {
   HTML_OPAQUE_TEXT_TAGS,
   isForeignIntegrationPointTag,
   joinForeignActiveTextSegments,
+  planForeignSegmentPieces,
+  type ForeignSegmentPiece,
   type ForeignTextEdit,
   type ForeignTextSegment,
   type IncrementalProtectedSpanResolver,
@@ -948,8 +949,40 @@ function collectHtmlRootRefs(
     appendResolved(resolved);
   };
 
-  const scanHtmlRange = (rangeStart: number, rangeEnd: number): void => {
-    let i = rangeStart;
+  type ScanWorkItem =
+    | { kind: 'range'; start: number; end: number }
+    | { kind: 'restore'; depth: number };
+
+  const workStack: ScanWorkItem[] = [{ kind: 'range', start: 0, end: html.length }];
+  const pushForeignChildGaps = (
+    bodyStart: number,
+    bodyEnd: number,
+    nextI: number,
+    rangeEnd: number,
+    segments: ReadonlyArray<ForeignTextSegment>,
+  ) => {
+    const savedDepth = scanState.contextStack.length;
+    if (nextI < rangeEnd) {
+      workStack.push({ kind: 'range', start: nextI, end: rangeEnd });
+    }
+    const gaps: Array<{ start: number; end: number }> = [];
+    forEachForeignChildGap(bodyStart, bodyEnd, segments, (gapStart, gapEnd) => {
+      gaps.push({ start: gapStart, end: gapEnd });
+    });
+    for (let g = gaps.length - 1; g >= 0; g -= 1) {
+      workStack.push({ kind: 'restore', depth: savedDepth });
+      workStack.push({ kind: 'range', start: gaps[g]!.start, end: gaps[g]!.end });
+    }
+  };
+
+  while (workStack.length > 0 && (!stopOnFirst || refs.length === 0)) {
+    const item = workStack.pop()!;
+    if (item.kind === 'restore') {
+      scanState.contextStack.length = item.depth;
+      continue;
+    }
+    let i = item.start;
+    const rangeEnd = item.end;
     while (i < rangeEnd && (!stopOnFirst || refs.length === 0)) {
       const lt = html.indexOf('<', i);
       if (lt < 0 || lt >= rangeEnd) break;
@@ -1024,6 +1057,7 @@ function collectHtmlRootRefs(
           scanState,
         );
         const bodyEnd = closeTag ? Math.min(rangeEnd, closeTag.start) : rangeEnd;
+        const nextI = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
         const activeCss =
           closeTag?.foreignSegments !== undefined
             ? joinForeignActiveTextSegments(closeTag.foreignSegments)
@@ -1043,15 +1077,10 @@ function collectHtmlRootRefs(
           (!stopOnFirst || refs.length === 0) &&
           hasForeignChildGaps(bodyStart, bodyEnd, closeTag.foreignSegments)
         ) {
-          const savedDepth = scanState.contextStack.length;
-          forEachForeignChildGap(bodyStart, bodyEnd, closeTag.foreignSegments, (gapStart, gapEnd) => {
-            if (!stopOnFirst || refs.length === 0) {
-              scanHtmlRange(gapStart, gapEnd);
-              scanState.contextStack.length = savedDepth;
-            }
-          });
+          pushForeignChildGaps(bodyStart, bodyEnd, nextI, rangeEnd, closeTag.foreignSegments);
+          break;
         }
-        i = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
+        i = nextI;
         continue;
       }
 
@@ -1069,6 +1098,7 @@ function collectHtmlRootRefs(
           scanState,
         );
         const bodyEnd = closeTag ? Math.min(rangeEnd, closeTag.start) : rangeEnd;
+        const nextI = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
         if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
           const activeJs =
             closeTag?.foreignSegments !== undefined
@@ -1085,15 +1115,10 @@ function collectHtmlRootRefs(
           (!stopOnFirst || refs.length === 0) &&
           hasForeignChildGaps(bodyStart, bodyEnd, closeTag.foreignSegments)
         ) {
-          const savedDepth = scanState.contextStack.length;
-          forEachForeignChildGap(bodyStart, bodyEnd, closeTag.foreignSegments, (gapStart, gapEnd) => {
-            if (!stopOnFirst || refs.length === 0) {
-              scanHtmlRange(gapStart, gapEnd);
-              scanState.contextStack.length = savedDepth;
-            }
-          });
+          pushForeignChildGaps(bodyStart, bodyEnd, nextI, rangeEnd, closeTag.foreignSegments);
+          break;
         }
-        i = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
+        i = nextI;
         continue;
       }
 
@@ -1144,9 +1169,7 @@ function collectHtmlRootRefs(
 
       i = closeIdx + 1;
     }
-  };
-
-  scanHtmlRange(0, html.length);
+  }
   return refs;
 }
 
@@ -1740,20 +1763,62 @@ export async function bundleHtmlSiteForPreview(params: {
 
   scanState.contextStack.length = 0;
 
-  const rewriteHtmlRange = (rangeStart: number, rangeEnd: number): string => {
-    let out = '';
-    let i = rangeStart;
+  type RewriteWorkItem =
+    | { kind: 'text'; text: string }
+    | { kind: 'range'; start: number; end: number }
+    | { kind: 'restore'; depth: number };
+
+  const outParts: string[] = [];
+  const rewriteStack: RewriteWorkItem[] = [{ kind: 'range', start: 0, end: html.length }];
+  const pushForeignPieces = (
+    bodyEnd: number,
+    closeEnd: number,
+    rangeEnd: number,
+    pieces: ReadonlyArray<ForeignSegmentPiece>,
+    savedDepth: number,
+  ) => {
+    if (closeEnd < rangeEnd) {
+      rewriteStack.push({ kind: 'range', start: closeEnd, end: rangeEnd });
+    }
+    if (closeEnd > bodyEnd) {
+      rewriteStack.push({ kind: 'text', text: html.slice(bodyEnd, closeEnd) });
+    }
+    for (let p = pieces.length - 1; p >= 0; p -= 1) {
+      const piece = pieces[p]!;
+      if (piece.kind === 'text') {
+        rewriteStack.push({ kind: 'text', text: piece.text });
+      } else {
+        rewriteStack.push({ kind: 'restore', depth: savedDepth });
+        rewriteStack.push({ kind: 'range', start: piece.start, end: piece.end });
+      }
+    }
+  };
+
+  while (rewriteStack.length > 0) {
+    const task = rewriteStack.pop()!;
+    if (task.kind === 'text') {
+      outParts.push(task.text);
+      continue;
+    }
+    if (task.kind === 'restore') {
+      scanState.contextStack.length = task.depth;
+      continue;
+    }
+    let i = task.start;
+    const rangeEnd = task.end;
 
     while (i < rangeEnd) {
       const lt = html.indexOf('<', i);
       if (lt < 0 || lt >= rangeEnd) {
-        out += html.slice(i, rangeEnd);
+        outParts.push(html.slice(i, rangeEnd));
         break;
       }
-      out += html.slice(i, lt);
+      if (lt > i) {
+        outParts.push(html.slice(i, lt));
+      }
       if (html.startsWith('<!--', lt)) {
         const nextPos = Math.min(rangeEnd, findHtmlCommentEnd(html, lt));
-        out += html.slice(lt, nextPos);
+        outParts.push(html.slice(lt, nextPos));
         i = nextPos;
         continue;
       }
@@ -1763,7 +1828,7 @@ export async function bundleHtmlSiteForPreview(params: {
           : undefined;
         if (foreignCdataEnd !== undefined) {
           const nextPos = Math.min(rangeEnd, foreignCdataEnd);
-          out += html.slice(lt, nextPos);
+          outParts.push(html.slice(lt, nextPos));
           i = nextPos;
           continue;
         }
@@ -1771,7 +1836,7 @@ export async function bundleHtmlSiteForPreview(params: {
       if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
         const gt = html.indexOf('>', lt + 2);
         const nextPos = gt >= 0 && gt < rangeEnd ? gt + 1 : rangeEnd;
-        out += html.slice(lt, nextPos);
+        outParts.push(html.slice(lt, nextPos));
         i = nextPos;
         continue;
       }
@@ -1786,13 +1851,13 @@ export async function bundleHtmlSiteForPreview(params: {
           }
         }
         const nextPos = close >= 0 && close < rangeEnd ? close + 1 : rangeEnd;
-        out += html.slice(lt, nextPos);
+        outParts.push(html.slice(lt, nextPos));
         i = nextPos;
         continue;
       }
       const nameEnd = findHtmlTagNameEnd(html, lt + 1);
       if (nameEnd < 0 || nameEnd > rangeEnd) {
-        out += '<';
+        outParts.push('<');
         i = lt + 1;
         continue;
       }
@@ -1800,7 +1865,7 @@ export async function bundleHtmlSiteForPreview(params: {
       const tagName = rawTagName.toLowerCase();
       const { closeIdx, selfClosing: isSelfClosingTag } = scanHtmlStartTagEnd(html, nameEnd);
       if (closeIdx < 0 || closeIdx >= rangeEnd) {
-        out += html.slice(lt, rangeEnd);
+        outParts.push(html.slice(lt, rangeEnd));
         break;
       }
       const attrSlice = html.slice(nameEnd, closeIdx);
@@ -1896,8 +1961,8 @@ export async function bundleHtmlSiteForPreview(params: {
         scanState,
       );
       const bodyEnd = closeTag ? Math.min(rangeEnd, closeTag.start) : rangeEnd;
-      const body = html.slice(bodyStart, bodyEnd);
-      out += emitOpenTag();
+      const closeEnd = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
+      outParts.push(emitOpenTag());
       const bodyBudget = createSubBudget(Math.max(0, maxAddedChars - emittedAddedChars));
       if (closeTag?.foreignSegments !== undefined) {
         const combined = joinForeignActiveTextSegments(closeTag.foreignSegments);
@@ -1905,56 +1970,46 @@ export async function bundleHtmlSiteForPreview(params: {
         if (combined.length > 0) {
           rewriteCss(combined, '', new Set(), bodyBudget, 0, utf16Length, false, edits);
         }
-        const rewrittenOuter = applyEditsToForeignSegments(
-          html,
-          bodyStart,
-          bodyEnd,
-          closeTag.foreignSegments,
-          edits,
-        );
-        const outerDelta = rewrittenOuter !== null ? rewrittenOuter.length - body.length : 0;
+        const hasGaps = hasForeignChildGaps(bodyStart, bodyEnd, closeTag.foreignSegments);
+        let plan =
+          edits.length > 0 || hasGaps
+            ? planForeignSegmentPieces(html, bodyStart, bodyEnd, closeTag.foreignSegments, edits)
+            : null;
         const applyOuter =
-          rewrittenOuter !== null && emittedAddedChars + outerDelta <= maxAddedChars;
-        if (applyOuter) {
-          emittedAddedChars += outerDelta;
+          plan !== null && plan.anyTextChanged && emittedAddedChars + plan.textDelta <= maxAddedChars;
+        if (applyOuter && plan) {
+          emittedAddedChars += plan.textDelta;
           for (const dep of bodyBudget.emitted) emittedAssets.add(dep);
+        } else if (edits.length > 0 && hasGaps) {
+          plan = planForeignSegmentPieces(html, bodyStart, bodyEnd, closeTag.foreignSegments, []);
         }
-        if (hasForeignChildGaps(bodyStart, bodyEnd, closeTag.foreignSegments)) {
-          const savedDepth = scanState.contextStack.length;
-          const rewrittenWithGaps = applyEditsToForeignSegments(
-            html,
-            bodyStart,
-            bodyEnd,
-            closeTag.foreignSegments,
-            applyOuter ? edits : [],
-            (gapStart, gapEnd) => {
-              const res = rewriteHtmlRange(gapStart, gapEnd);
-              scanState.contextStack.length = savedDepth;
-              return res;
-            },
-          );
-          out += rewrittenWithGaps ?? body;
+        if (hasGaps && plan) {
+          pushForeignPieces(bodyEnd, closeEnd, rangeEnd, plan.pieces, scanState.contextStack.length);
+          break;
+        }
+        if (applyOuter && plan) {
+          for (const piece of plan.pieces) {
+            if (piece.kind === 'text') outParts.push(piece.text);
+          }
         } else {
-          out += applyOuter ? rewrittenOuter! : body;
+          outParts.push(html.slice(bodyStart, bodyEnd));
         }
       } else {
+        const body = html.slice(bodyStart, bodyEnd);
         const rewrittenBody = sanitizeInlineStyleText(rewriteCss(body, '', new Set(), bodyBudget));
         const exactBodyDelta = rewrittenBody.length - body.length;
         if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
           emittedAddedChars += exactBodyDelta;
           for (const dep of bodyBudget.emitted) emittedAssets.add(dep);
-          out += rewrittenBody;
+          outParts.push(rewrittenBody);
         } else {
-          out += body;
+          outParts.push(body);
         }
       }
-      if (closeTag) {
-        const closeEnd = Math.min(rangeEnd, closeTag.end);
-        out += html.slice(bodyEnd, closeEnd);
-        i = closeEnd;
-      } else {
-        i = rangeEnd;
+      if (closeEnd > bodyEnd) {
+        outParts.push(html.slice(bodyEnd, closeEnd));
       }
+      i = closeEnd;
       continue;
     }
 
@@ -1972,8 +2027,10 @@ export async function bundleHtmlSiteForPreview(params: {
         scanState,
       );
       const bodyEnd = closeTag ? Math.min(rangeEnd, closeTag.start) : rangeEnd;
-      const body = html.slice(closeIdx + 1, bodyEnd);
+      const closeEnd = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
       const foreignSegments = closeTag?.foreignSegments;
+      const foreignHasGaps =
+        foreignSegments !== undefined && hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments);
       if (srcIdx >= 0 && workingAttrs[srcIdx]!.value !== null) {
         const srcVal = workingAttrs[srcIdx]!.value!;
         const resolved = resolveSiteRelativeAssetPath('', srcVal);
@@ -2014,128 +2071,106 @@ export async function bundleHtmlSiteForPreview(params: {
             }
           }
         }
-        out += emitOpenTag();
-        if (foreignSegments !== undefined && hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments)) {
-          const savedDepth = scanState.contextStack.length;
-          const rewrittenWithGaps = applyEditsToForeignSegments(
-            html,
-            bodyStart,
-            bodyEnd,
-            foreignSegments,
-            [],
-            (gapStart, gapEnd) => {
-              const res = rewriteHtmlRange(gapStart, gapEnd);
-              scanState.contextStack.length = savedDepth;
-              return res;
-            },
-          );
-          out += rewrittenWithGaps ?? body;
-        } else {
-          out += body;
+        outParts.push(emitOpenTag());
+        if (foreignSegments !== undefined && foreignHasGaps) {
+          const plan = planForeignSegmentPieces(html, bodyStart, bodyEnd, foreignSegments, []);
+          pushForeignPieces(bodyEnd, closeEnd, rangeEnd, plan.pieces, scanState.contextStack.length);
+          break;
         }
-      } else if (
-        isExecutableJs &&
-        (foreignSegments !== undefined
-          ? mayContainLocalJsImports(joinForeignActiveTextSegments(foreignSegments)) ||
-            hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments)
-          : mayContainLocalJsImports(body))
-      ) {
-        out += emitOpenTag();
-        const bodyBudgetMax = Math.max(0, maxAddedChars - emittedAddedChars);
-        let bodyAdded = 0;
-        const bodyDeps = new Set<string>();
-        const rewriteSpec = (specifier: string, decodeEntities: boolean): string | null => {
-          const resolved = resolveSiteRelativeAssetPath('', specifier, { decodeEntities });
-          if (!resolved || resolved.mimeType !== 'text/javascript') return null;
-          const modEntry = resolveModuleEntry(
-            resolved.relPath,
-            new Set(),
-            Math.max(0, bodyBudgetMax - bodyAdded),
-          );
-          if (!modEntry) return null;
-          const delta = modEntry.url.length - specifier.length;
-          if (bodyAdded + delta > bodyBudgetMax) return null;
-          bodyAdded += delta;
-          for (const item of modEntry.deps) bodyDeps.add(item);
-          return modEntry.url;
-        };
-        if (foreignSegments !== undefined) {
-          const combined = joinForeignActiveTextSegments(foreignSegments);
-          const edits: ForeignTextEdit[] = [];
-          if (mayContainLocalJsImports(combined)) {
-            rewriteEsModuleSpecifiers(combined, (spec) => rewriteSpec(spec, false), edits);
-          }
-          const rewrittenOuter = applyEditsToForeignSegments(
-            html,
-            bodyStart,
-            bodyEnd,
-            foreignSegments,
-            edits,
-          );
-          const outerDelta = rewrittenOuter !== null ? rewrittenOuter.length - body.length : 0;
-          const applyOuter =
-            rewrittenOuter !== null && emittedAddedChars + outerDelta <= maxAddedChars;
-          if (applyOuter) {
-            emittedAddedChars += outerDelta;
-            for (const dep of bodyDeps) emittedAssets.add(dep);
-          }
-          if (hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments)) {
-            const savedDepth = scanState.contextStack.length;
-            const rewrittenWithGaps = applyEditsToForeignSegments(
-              html,
-              bodyStart,
-              bodyEnd,
-              foreignSegments,
-              applyOuter ? edits : [],
-              (gapStart, gapEnd) => {
-                const res = rewriteHtmlRange(gapStart, gapEnd);
-                scanState.contextStack.length = savedDepth;
-                return res;
-              },
+        outParts.push(html.slice(bodyStart, bodyEnd));
+      } else if (isExecutableJs) {
+        const combinedForeign =
+          foreignSegments !== undefined ? joinForeignActiveTextSegments(foreignSegments) : null;
+        const nonForeignBody =
+          foreignSegments === undefined ? html.slice(bodyStart, bodyEnd) : null;
+        const shouldRewriteJs =
+          combinedForeign !== null
+            ? mayContainLocalJsImports(combinedForeign) || foreignHasGaps
+            : mayContainLocalJsImports(nonForeignBody!);
+        outParts.push(emitOpenTag());
+        if (shouldRewriteJs) {
+          const bodyBudgetMax = Math.max(0, maxAddedChars - emittedAddedChars);
+          let bodyAdded = 0;
+          const bodyDeps = new Set<string>();
+          const rewriteSpec = (specifier: string, decodeEntities: boolean): string | null => {
+            const resolved = resolveSiteRelativeAssetPath('', specifier, { decodeEntities });
+            if (!resolved || resolved.mimeType !== 'text/javascript') return null;
+            const modEntry = resolveModuleEntry(
+              resolved.relPath,
+              new Set(),
+              Math.max(0, bodyBudgetMax - bodyAdded),
             );
-            out += rewrittenWithGaps ?? body;
+            if (!modEntry) return null;
+            const delta = modEntry.url.length - specifier.length;
+            if (bodyAdded + delta > bodyBudgetMax) return null;
+            bodyAdded += delta;
+            for (const item of modEntry.deps) bodyDeps.add(item);
+            return modEntry.url;
+          };
+          if (foreignSegments !== undefined && combinedForeign !== null) {
+            const edits: ForeignTextEdit[] = [];
+            if (mayContainLocalJsImports(combinedForeign)) {
+              rewriteEsModuleSpecifiers(combinedForeign, (spec) => rewriteSpec(spec, false), edits);
+            }
+            let plan =
+              edits.length > 0 || foreignHasGaps
+                ? planForeignSegmentPieces(html, bodyStart, bodyEnd, foreignSegments, edits)
+                : null;
+            const applyOuter =
+              plan !== null &&
+              plan.anyTextChanged &&
+              emittedAddedChars + plan.textDelta <= maxAddedChars;
+            if (applyOuter && plan) {
+              emittedAddedChars += plan.textDelta;
+              for (const dep of bodyDeps) emittedAssets.add(dep);
+            } else if (edits.length > 0 && foreignHasGaps) {
+              plan = planForeignSegmentPieces(html, bodyStart, bodyEnd, foreignSegments, []);
+            }
+            if (foreignHasGaps && plan) {
+              pushForeignPieces(
+                bodyEnd,
+                closeEnd,
+                rangeEnd,
+                plan.pieces,
+                scanState.contextStack.length,
+              );
+              break;
+            }
+            if (applyOuter && plan) {
+              for (const piece of plan.pieces) {
+                if (piece.kind === 'text') outParts.push(piece.text);
+              }
+            } else {
+              outParts.push(html.slice(bodyStart, bodyEnd));
+            }
           } else {
-            out += applyOuter ? rewrittenOuter! : body;
+            const body = nonForeignBody!;
+            const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) => rewriteSpec(spec, true));
+            const exactBodyDelta = rewrittenBody.length - body.length;
+            if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
+              emittedAddedChars += exactBodyDelta;
+              for (const dep of bodyDeps) emittedAssets.add(dep);
+              outParts.push(rewrittenBody);
+            } else {
+              outParts.push(body);
+            }
           }
         } else {
-          const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) => rewriteSpec(spec, true));
-          const exactBodyDelta = rewrittenBody.length - body.length;
-          if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
-            emittedAddedChars += exactBodyDelta;
-            for (const dep of bodyDeps) emittedAssets.add(dep);
-            out += rewrittenBody;
-          } else {
-            out += body;
-          }
+          outParts.push(nonForeignBody ?? html.slice(bodyStart, bodyEnd));
         }
       } else {
-        out += emitOpenTag();
-        if (foreignSegments !== undefined && hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments)) {
-          const savedDepth = scanState.contextStack.length;
-          const rewrittenWithGaps = applyEditsToForeignSegments(
-            html,
-            bodyStart,
-            bodyEnd,
-            foreignSegments,
-            [],
-            (gapStart, gapEnd) => {
-              const res = rewriteHtmlRange(gapStart, gapEnd);
-              scanState.contextStack.length = savedDepth;
-              return res;
-            },
-          );
-          out += rewrittenWithGaps ?? body;
-        } else {
-          out += body;
+        outParts.push(emitOpenTag());
+        if (foreignSegments !== undefined && foreignHasGaps) {
+          const plan = planForeignSegmentPieces(html, bodyStart, bodyEnd, foreignSegments, []);
+          pushForeignPieces(bodyEnd, closeEnd, rangeEnd, plan.pieces, scanState.contextStack.length);
+          break;
         }
+        outParts.push(html.slice(bodyStart, bodyEnd));
       }
-      if (closeTag) {
-        const closeEnd = Math.min(rangeEnd, closeTag.end);
-        out += html.slice(bodyEnd, closeEnd);
-        i = closeEnd;
-      } else {
-        i = rangeEnd;
+      if (closeEnd > bodyEnd) {
+        outParts.push(html.slice(bodyEnd, closeEnd));
       }
+      i = closeEnd;
       continue;
     }
 
@@ -2150,10 +2185,10 @@ export async function bundleHtmlSiteForPreview(params: {
       if (opaqueEnd !== null) {
         const clampedEnd = Math.min(rangeEnd, opaqueEnd);
         if (tagName === 'textarea' || tagName === 'title') {
-          out += html.slice(lt, clampedEnd);
+          outParts.push(html.slice(lt, clampedEnd));
         } else {
-          out += emitOpenTag();
-          out += html.slice(closeIdx + 1, clampedEnd);
+          outParts.push(emitOpenTag());
+          outParts.push(html.slice(closeIdx + 1, clampedEnd));
         }
         i = clampedEnd;
         continue;
@@ -2165,7 +2200,7 @@ export async function bundleHtmlSiteForPreview(params: {
       ) {
         scanState.contextStack.push(tagName);
       }
-      out += emitOpenTag();
+      outParts.push(emitOpenTag());
       i = closeIdx + 1;
       continue;
     }
@@ -2284,14 +2319,12 @@ export async function bundleHtmlSiteForPreview(params: {
       rewriteAttrUrl('src');
     }
 
-    out += emitOpenTag();
+    outParts.push(emitOpenTag());
     i = closeIdx + 1;
     }
+  }
 
-    return out;
-  };
-
-  const out = rewriteHtmlRange(0, html.length);
+  const out = outParts.join('');
 
   for (const relPath of loadedFiles.keys()) {
     if (!emittedAssets.has(relPath)) {

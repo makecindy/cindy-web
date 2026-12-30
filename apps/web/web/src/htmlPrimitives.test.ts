@@ -704,5 +704,33 @@ describe('htmlPrimitives', () => {
     expect(findHtmlCommentEnd('<!--a--!-->rest', 0)).toBe(11);
     expect(findHtmlCommentEnd('<!--a--!--!>rest', 0)).toBe(12);
     expect(findHtmlCommentEnd('<!--a--!->rest', 0)).toBe(14);
+
+    // Repeated unterminated `<svg ` lookalikes inside `<script>` must stay O(n)
+    // and never trigger quadratic rescanning or miss real foreign `<style/>` later.
+    const repeatedUnterminatedSvg = `<script>const source = "${'<svg '.repeat(4_000)}width='";</script>`;
+    resetLastHtmlParseStatsForTest();
+    expect(collectProtectedHtmlSpans(repeatedUnterminatedSvg)).toBeNull();
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
+
+    const fakeQuoteThenForeignStyle =
+      `<script>const start = "<svg width='";</script><svg><style/><image href='logo.svg'/></svg>`;
+    const fakeQuoteSpans = collectProtectedHtmlSpans(fakeQuoteThenForeignStyle);
+    expect(
+      fakeQuoteSpans?.scriptCloseRanges.get(fakeQuoteThenForeignStyle.indexOf('<image')),
+    ).toMatchObject({ foreign: true });
+
+    const fakeCommentThenNestedSvgStyle =
+      `<script>const s = "<svg><!--";</script><svg><svg><!-- end --></svg><style/><image href="logo.svg"/></svg>`;
+    const fakeCommentSpans = collectProtectedHtmlSpans(fakeCommentThenNestedSvgStyle);
+    expect(
+      fakeCommentSpans?.scriptCloseRanges.get(fakeCommentThenNestedSvgStyle.indexOf('<image')),
+    ).toMatchObject({ foreign: true });
+
+    const integrationScriptWithFakeClose =
+      `<svg><title><script>const s = "</title></svg>";</script></title><style/><image href="logo.svg"/></svg>`;
+    const integrationSpans = collectProtectedHtmlSpans(integrationScriptWithFakeClose);
+    expect(
+      integrationSpans?.scriptCloseRanges.get(integrationScriptWithFakeClose.indexOf('<image')),
+    ).toMatchObject({ foreign: true });
   });
 });
