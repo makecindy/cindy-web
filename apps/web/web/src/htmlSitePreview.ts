@@ -624,6 +624,7 @@ interface MonotonicIndexCache {
 
 interface SiteScanState {
   spans: IncrementalProtectedSpanResolver;
+  sawForeignRoot: boolean;
   closeCache: Record<
     'style' | 'script',
     { from: number; match: { start: number; end: number } | null } | null
@@ -641,10 +642,12 @@ interface SiteScanState {
 const SITE_SCRIPT_OPEN_RE = /<script(?=[\t\n\f\r />])/gi;
 const SITE_STYLE_OPEN_RE = /<style(?=[\t\n\f\r />])/gi;
 const SITE_END_TAG_RE = /<\/[a-zA-Z]/g;
+const SITE_SHORT_BODY_LIMIT = 4_096;
 
 function createSiteScanState(html: string): SiteScanState {
   return {
     spans: createIncrementalProtectedSpanResolver(html),
+    sawForeignRoot: false,
     closeCache: { style: null, script: null },
     cdataCache: null,
     commentCache: null,
@@ -778,10 +781,7 @@ function resolveSiteStyleOrScriptClose(
       ? fallback
       : findCachedCloseTag(html, tagName, bodyStart, scanState);
   };
-  const isAfterForeignRoot = (): boolean => {
-    const root = protectedSpans.firstForeignRoot();
-    return root >= 0 && closeIdx > root;
-  };
+  const isAfterForeignRoot = (): boolean => scanState.sawForeignRoot;
   // Only foreign `<script/>`/`<style/>` can self-close; HTML tags ending in `/`
   // (e.g. `<script data-dir=assets/>`) still fall through to double-escape checks.
   if (html[closeIdx - 1] === '/' && isAfterForeignRoot()) {
@@ -792,6 +792,38 @@ function resolveSiteStyleOrScriptClose(
     return isAfterForeignRoot() ? resolveWithSpans(undefined, null) : null;
   }
   const limit = simpleClose.start;
+  // For short tag bodies, inspect only `[bodyStart, limit)` so we never scan a
+  // multi-megabyte trailing document looking for comments or foreign roots.
+  if (limit - bodyStart <= SITE_SHORT_BODY_LIMIT) {
+    const body = html.slice(bodyStart, limit);
+    const localCommentPos = body.indexOf('<!--');
+    if (
+      tagName === 'script' &&
+      localCommentPos >= 0 &&
+      /<script(?=[\t\n\f\r />])/i.test(body.slice(localCommentPos + 4))
+    ) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+    if (isAfterForeignRoot()) {
+      scanState.breakoutRe.lastIndex = 0;
+      const hasUnclosedLocalComment =
+        localCommentPos >= 0 && body.indexOf('-->', body.lastIndexOf('<!--') + 2) < 0;
+      const hasNestedSame =
+        tagName === 'script'
+          ? /<script(?=[\t\n\f\r />])/i.test(body)
+          : /<style(?=[\t\n\f\r />])/i.test(body);
+      if (
+        body.includes('<![CDATA[') ||
+        /<\/[a-zA-Z]/.test(body) ||
+        scanState.breakoutRe.test(body) ||
+        hasNestedSame ||
+        hasUnclosedLocalComment
+      ) {
+        return resolveWithSpans(simpleClose.end, simpleClose);
+      }
+    }
+    return simpleClose;
+  }
   const commentPos = nextIndexOfCached(
     html,
     '<!--',
@@ -916,12 +948,14 @@ function collectHtmlRootRefs(
     const lt = html.indexOf('<', i);
     if (lt < 0) break;
     if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 4);
+      const end = html.indexOf('-->', lt + 2);
       i = end >= 0 ? end + 3 : len;
       continue;
     }
     if (html.startsWith('<![CDATA[', lt)) {
-      const foreignCdataEnd = scanState.spans.resolveCdataAt(lt);
+      const foreignCdataEnd = scanState.sawForeignRoot
+        ? scanState.spans.resolveCdataAt(lt)
+        : undefined;
       if (foreignCdataEnd !== undefined) {
         i = foreignCdataEnd;
         continue;
@@ -933,6 +967,9 @@ function collectHtmlRootRefs(
       continue;
     }
     const tagName = openMatch[1]!.toLowerCase();
+    if (tagName === 'svg' || tagName === 'math') {
+      scanState.sawForeignRoot = true;
+    }
     const closeIdx = findHtmlStartTagEnd(html, lt + openMatch[0].length);
     if (closeIdx < 0) break;
     const { attrs } = parseTagAttrs(html.slice(lt + openMatch[0].length, closeIdx));
@@ -1586,6 +1623,7 @@ export async function bundleHtmlSiteForPreview(params: {
     return { value: parts.join(', '), deps };
   };
 
+  scanState.sawForeignRoot = false;
   let out = '';
   let i = 0;
   const len = html.length;
@@ -1598,14 +1636,16 @@ export async function bundleHtmlSiteForPreview(params: {
     }
     out += html.slice(i, lt);
     if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 4);
+      const end = html.indexOf('-->', lt + 2);
       const nextPos = end >= 0 ? end + 3 : len;
       out += html.slice(lt, nextPos);
       i = nextPos;
       continue;
     }
     if (html.startsWith('<![CDATA[', lt)) {
-      const foreignCdataEnd = scanState.spans.resolveCdataAt(lt);
+      const foreignCdataEnd = scanState.sawForeignRoot
+        ? scanState.spans.resolveCdataAt(lt)
+        : undefined;
       if (foreignCdataEnd !== undefined) {
         out += html.slice(lt, foreignCdataEnd);
         i = foreignCdataEnd;
@@ -1620,6 +1660,9 @@ export async function bundleHtmlSiteForPreview(params: {
     }
     const rawTagName = openMatch[1]!;
     const tagName = rawTagName.toLowerCase();
+    if (tagName === 'svg' || tagName === 'math') {
+      scanState.sawForeignRoot = true;
+    }
     const closeIdx = findHtmlStartTagEnd(html, lt + openMatch[0].length);
     if (closeIdx < 0) {
       out += html.slice(lt);

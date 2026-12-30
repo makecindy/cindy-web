@@ -887,6 +887,17 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       '<svg><script href="lib.js"/></svg><img src="data:image/svg+xml;base64,',
     );
 
+    // Nested SVG `<tspan>` popping before `<text>` must preserve `<text>`'s earlier CDATA section.
+    const nestedSvgCdataHtml =
+      '<svg><text><![CDATA["a > <img src=./logo.svg>"]]><tspan><![CDATA[bar]]></tspan></text></svg><img src="./logo.svg">';
+    const resNestedSvgCdata = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: nestedSvgCdataHtml, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resNestedSvgCdata.html).toContain('<![CDATA["a > <img src=./logo.svg>"]]>');
+    expect(resNestedSvgCdata.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
     // Implicit HTML breakout inside SVG `<script>` without CDATA still exposes trailing assets.
     const svgBreakoutNoCdata = '<svg><script>foo<br><img src="./logo.svg"></script></svg>';
     const resSvgBreakoutNoCdata = prepareMcpAppPackageSrcdocRender(

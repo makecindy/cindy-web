@@ -96,6 +96,14 @@ class ProbeTokenizer extends Tokenizer {
     return this.state === TokenizerMode.CDATA_SECTION;
   }
 
+  getActiveCommentStartOffset(): number {
+    const tok = this.currentToken;
+    if (tok && tok.type === Token.TokenType.COMMENT && tok.location) {
+      return tok.location.startOffset;
+    }
+    return -1;
+  }
+
   canSafelyFlushText(): boolean {
     return !this.inForeignNode;
   }
@@ -821,8 +829,8 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private readonly trackForeignScriptStyle: boolean;
   private readonly takeLastAppended: () => DefaultTreeAdapterTypes.Element | null;
   private readonly dirtyForeignElements: Set<DefaultTreeAdapterTypes.Element>;
+  private readonly recordedCdataEndByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, number>();
   private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
-  private lastRecordedCdataEnd = -1;
   private openProtected = 0;
   private finalized = false;
 
@@ -903,15 +911,27 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     );
   }
 
-  recordCdataSpan(startOffset: number, endOffset: number): void {
+  recordCdataSpan(
+    node: DefaultTreeAdapterTypes.ParentNode | undefined,
+    startOffset: number,
+    endOffset: number,
+  ): void {
     this.cdataEnds.set(startOffset, endOffset);
-    if (endOffset > this.lastRecordedCdataEnd) {
-      this.lastRecordedCdataEnd = endOffset;
+    if (node) {
+      const prev = this.recordedCdataEndByNode.get(node) ?? -1;
+      if (endOffset > prev) {
+        this.recordedCdataEndByNode.set(node, endOffset);
+      }
     }
   }
 
-  private recordCdataInRange(startOffset: number, endOffset: number): void {
-    const effectiveStart = Math.max(startOffset, this.lastRecordedCdataEnd);
+  private recordCdataInRange(
+    node: DefaultTreeAdapterTypes.ParentNode,
+    startOffset: number,
+    endOffset: number,
+  ): void {
+    const prevEnd = this.recordedCdataEndByNode.get(node) ?? -1;
+    const effectiveStart = Math.max(startOffset, prevEnd);
     if (endOffset <= effectiveStart) return;
     const slice = this.rawHtml.slice(effectiveStart, endOffset);
     let local = slice.indexOf('<![CDATA[');
@@ -921,7 +941,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       // section split across whitespace/chunk text flushes is never truncated.
       const absClose = this.rawHtml.indexOf(']]>', absStart + 9);
       const absEnd = absClose >= 0 ? absClose + 3 : this.rawHtml.length;
-      this.recordCdataSpan(absStart, absEnd);
+      this.recordCdataSpan(node, absStart, absEnd);
       if (absEnd >= endOffset) break;
       local = slice.indexOf('<![CDATA[', absEnd - effectiveStart);
     }
@@ -933,6 +953,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     for (const child of node.childNodes) {
       if (child.nodeName !== '#text' || !child.sourceCodeLocation) continue;
       this.recordCdataInRange(
+        node,
         child.sourceCodeLocation.startOffset,
         child.sourceCodeLocation.endOffset,
       );
@@ -957,7 +978,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     const chStart = this.probeTokenizer.getPendingCharacterStartOffset();
     if (chStart < 0) return;
     const chEnd = Math.min(this.rawHtml.length, this.probeTokenizer.getCharsConsumed());
-    this.recordCdataInRange(chStart, chEnd);
+    this.recordCdataInRange(current, chStart, chEnd);
   }
 
   private recordElement(node: DefaultTreeAdapterTypes.ParentNode, atEof: boolean): void {
@@ -1259,6 +1280,7 @@ export function createIncrementalProtectedSpanResolver(
   let cursor = 0;
   let eofFed = false;
   let finished = false;
+  let bogusCommentSkipUntil = -1;
 
   const firstForeignRoot = (): number => {
     if (!foreignRootComputed) {
@@ -1359,6 +1381,7 @@ export function createIncrementalProtectedSpanResolver(
       return parser?.scriptCloseRanges.get(bodyStart);
     },
     resolveCdataAt: (cdataStart) => {
+      if (cdataStart < bogusCommentSkipUntil) return undefined;
       const root = firstForeignRoot();
       if (root < 0 || cdataStart <= root) return undefined;
       if (parser?.cdataEnds.has(cdataStart)) {
@@ -1386,11 +1409,20 @@ export function createIncrementalProtectedSpanResolver(
       }
       const consumedNow = p.probeTokenizer.getCharsConsumed();
       if (consumedNow === cdataOpenEnd) {
-        if (!p.probeTokenizer.isInCdataSection()) return undefined;
-        const close = html.indexOf(']]>', cdataStart + 9);
-        const end = close >= 0 ? close + 3 : html.length;
-        p.recordCdataSpan(cdataStart, end);
-        return end;
+        if (p.probeTokenizer.isInCdataSection()) {
+          const close = html.indexOf(']]>', cdataStart + 9);
+          const end = close >= 0 ? close + 3 : html.length;
+          p.recordCdataSpan(p.openElements.current, cdataStart, end);
+          return end;
+        }
+        // In HTML namespace, `<![CDATA[` opens a bogus comment that consumes
+        // everything until the next `>`; skip all repeated `<![CDATA[` inside
+        // it without feeding 9-char chunks into the unfinished comment token.
+        if (p.probeTokenizer.getActiveCommentStartOffset() === cdataStart) {
+          const gt = html.indexOf('>', cdataOpenEnd);
+          bogusCommentSkipUntil = gt >= 0 ? gt + 1 : html.length;
+        }
+        return undefined;
       }
       p.flushOpenForeignTexts();
       p.recordPendingForeignText();

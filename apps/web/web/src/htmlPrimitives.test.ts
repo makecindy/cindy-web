@@ -596,6 +596,28 @@ describe('htmlPrimitives', () => {
     const ampStart = ampCdata.indexOf('<![CDATA[');
     expect(ampResolver.resolveCdataAt(ampStart)).toBe(ampCdata.indexOf('</text>'));
 
+    // Nested SVG elements popping before their parent still preserve the parent's earlier CDATA.
+    const nestedForeignCdata =
+      '<svg><text><![CDATA["a > <img src=a.png>"]]><tspan><![CDATA[bar]]></tspan><![CDATA[baz]]></text></svg>';
+    const nestedSpans = collectProtectedHtmlSpans(nestedForeignCdata);
+    expect(nestedSpans?.cdataRanges.map(([s, e]) => nestedForeignCdata.slice(s, e))).toEqual([
+      '<![CDATA["a > <img src=a.png>"]]>',
+      '<![CDATA[bar]]>',
+      '<![CDATA[baz]]>',
+    ]);
+
+    // Repeated non-foreign `<![CDATA[` inside an HTML bogus comment skips the whole bogus
+    // comment after classifying the first opener, keeping tokenizer buffer size O(1).
+    const bogusCdataRun = `<svg/>${'<![CDATA['.repeat(4_000)}><img src="a.png">`;
+    resetLastHtmlParseStatsForTest();
+    const bogusResolver = createIncrementalProtectedSpanResolver(bogusCdataRun);
+    let bogusPos = 0;
+    while ((bogusPos = bogusCdataRun.indexOf('<![CDATA[', bogusPos)) >= 0) {
+      expect(bogusResolver.resolveCdataAt(bogusPos)).toBeUndefined();
+      bogusPos += 9;
+    }
+    expect(getLastHtmlParseStatsForTest().maxProtectedBufferChars).toBeLessThan(256);
+
     const adjacentCdata = `<svg><text>${`<![CDATA[${'x'.repeat(180)}]]>`.repeat(1_000)}</text></svg>`;
     resetLastHtmlParseStatsForTest();
     const adjResolver = createIncrementalProtectedSpanResolver(adjacentCdata);
