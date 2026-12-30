@@ -1,0 +1,139 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 240" width="640" height="240" role="img" aria-hidden="true">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f4f7fb"/>
+      <stop offset="55%" stop-color="#f8f9f6"/>
+      <stop offset="100%" stop-color="#eef5f2"/>
+    </linearGradient>
+    <radialGradient id="glowLeft" cx="22%" cy="32%" r="48%">
+      <stop offset="0%" stop-color="#dbeafe" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#dbeafe" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowRight" cx="78%" cy="76%" r="46%">
+      <stop offset="0%" stop-color="#d1fae5" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#d1fae5" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="imgTileA" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e0edff"/>
+      <stop offset="100%" stop-color="#c7dffe"/>
+    </linearGradient>
+    <linearGradient id="imgTileB" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#dff6ec"/>
+      <stop offset="100%" stop-color="#bfead8"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="126%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.07"/>
+    </filter>
+    <filter id="softShadow" x="-12%" y="-12%" width="124%" height="132%">
+      <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.05"/>
+    </filter>
+  </defs>
+
+  <!-- Soft background canvas (top-right x>524 y<84 kept clear for close button) -->
+  <rect width="640" height="240" fill="url(#bg)"/>
+  <rect width="640" height="240" fill="url(#glowLeft)"/>
+  <rect width="640" height="240" fill="url(#glowRight)"/>
+
+  <!-- Subtle ambient geometry -->
+  <circle cx="52" cy="216" r="42" fill="none" stroke="#93c5fd" stroke-opacity="0.28" stroke-width="1.5"/>
+  <circle cx="332" cy="18" r="36" fill="none" stroke="#6ee7b7" stroke-opacity="0.26" stroke-width="1.5"/>
+
+  <!-- LEFT PANEL: Matching Desktop Sidebar Text, Inline Rename & Team Tree Alignment -->
+  <g filter="url(#cardShadow)">
+    <rect x="28" y="26" width="184" height="188" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.25"/>
+  </g>
+  <!-- Lead row with inline rename frame + preserved preview underneath -->
+  <rect x="40" y="38" width="160" height="50" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <rect x="48" y="48" width="14" height="14" rx="4" fill="#dbeafe" stroke="#60a5fa" stroke-width="1.2"/>
+  <rect x="67" y="46" width="98" height="18" rx="5" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
+  <rect x="73" y="52.5" width="62" height="5" rx="2.5" fill="#1e3a8a"/>
+  <line x1="139" y1="50" x2="139" y2="60" stroke="#2563eb" stroke-width="1.5" stroke-linecap="round"/>
+  <rect x="171" y="50" width="20" height="10" rx="5" fill="#e2e8f0"/>
+  <rect x="69" y="72" width="88" height="4.5" rx="2.25" fill="#94a3b8"/>
+
+  <!-- Team tree vertical trunk + centered branches -->
+  <path d="M55 66 V134 Q55 140 61 140 H72" fill="none" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="55" y1="108" x2="72" y2="108" stroke="#cbd5e1" stroke-width="1.6" stroke-linecap="round"/>
+
+  <!-- Worker row 1 -->
+  <rect x="74" y="96" width="126" height="26" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <circle cx="86" cy="109" r="5" fill="#bbf7d0" stroke="#10b981" stroke-width="1.2"/>
+  <rect x="97" y="104" width="66" height="5" rx="2.5" fill="#334155"/>
+  <rect x="97" y="112" width="46" height="3.5" rx="1.75" fill="#cbd5e1"/>
+
+  <!-- Worker row 2 -->
+  <rect x="74" y="128" width="126" height="26" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <circle cx="86" cy="141" r="5" fill="#e0e7ff" stroke="#6366f1" stroke-width="1.2"/>
+  <rect x="97" y="136" width="58" height="5" rx="2.5" fill="#334155"/>
+  <rect x="97" y="144" width="52" height="3.5" rx="1.75" fill="#cbd5e1"/>
+
+  <!-- Regular list row below -->
+  <rect x="40" y="164" width="160" height="38" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+  <circle cx="55" cy="177" r="6" fill="#e2e8f0"/>
+  <rect x="68" y="173" width="84" height="5.5" rx="2.75" fill="#475569"/>
+  <rect x="68" y="185" width="64" height="4" rx="2" fill="#94a3b8"/>
+
+  <!-- CENTER PANEL: Sent Attachments Sitting Above the Text Bubble -->
+  <g filter="url(#cardShadow)">
+    <rect x="228" y="26" width="194" height="188" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.25"/>
+  </g>
+  <!-- Incoming reply line at top-left for context -->
+  <rect x="242" y="40" width="92" height="22" rx="9" fill="#f1f5f9"/>
+  <rect x="252" y="48.5" width="64" height="5" rx="2.5" fill="#94a3b8"/>
+
+  <!-- Sent attachments floating cleanly on the page above the right-aligned text bubble -->
+  <g filter="url(#softShadow)">
+    <!-- Image tile 1 -->
+    <rect x="274" y="72" width="64" height="46" rx="10" fill="url(#imgTileA)" stroke="#bfdbfe" stroke-width="1.2"/>
+    <circle cx="290" cy="86" r="5" fill="#ffffff" fill-opacity="0.85"/>
+    <path d="M280 112 L298 94 L311 105 L321 97 L332 112 Z" fill="#60a5fa" fill-opacity="0.55"/>
+    <!-- Image tile 2 -->
+    <rect x="344" y="72" width="64" height="46" rx="10" fill="url(#imgTileB)" stroke="#a7f3d0" stroke-width="1.2"/>
+    <circle cx="360" cy="86" r="5" fill="#ffffff" fill-opacity="0.85"/>
+    <path d="M350 112 L367 95 L379 106 L391 96 L402 112 Z" fill="#34d399" fill-opacity="0.58"/>
+  </g>
+
+  <!-- File chip floating above bubble, right-aligned -->
+  <rect x="308" y="124" width="100" height="22" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/>
+  <rect x="317" y="130" width="10" height="10" rx="2.5" fill="#e0edff" stroke="#3b82f6" stroke-width="1"/>
+  <rect x="333" y="133" width="62" height="4.5" rx="2.25" fill="#475569"/>
+
+  <!-- Status marker neatly beside the right-aligned text bubble -->
+  <circle cx="272" cy="182" r="6" fill="#ecfdf5" stroke="#10b981" stroke-width="1.4"/>
+  <path d="M269.2 182.1 L271.1 184 L274.9 180.1" fill="none" stroke="#059669" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Right-aligned text bubble below attachments (8px visual gap) -->
+  <rect x="286" y="156" width="122" height="44" rx="13" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.25"/>
+  <rect x="299" y="168" width="88" height="5.5" rx="2.75" fill="#1e40af"/>
+  <rect x="299" y="180" width="64" height="5" rx="2.5" fill="#60a5fa"/>
+
+  <!-- RIGHT TOP FLOATING ACCENT (kept well left of x=524 close button zone) -->
+  <g filter="url(#softShadow)">
+    <rect x="438" y="28" width="66" height="42" rx="12" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.2"/>
+    <circle cx="456" cy="49" r="9" fill="#ecfdf5" stroke="#34d399" stroke-width="1.3"/>
+    <path d="M452.5 47.5 L456 51.2 L459.5 47.5" fill="none" stroke="#059669" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="472" y="43" width="22" height="4.5" rx="2.25" fill="#334155"/>
+    <rect x="472" y="51.5" width="16" height="3.5" rx="1.75" fill="#94a3b8"/>
+  </g>
+
+  <!-- RIGHT BOTTOM PANEL: Steady Latest-Message Follow on Mobile Viewport -->
+  <g filter="url(#cardShadow)">
+    <rect x="438" y="88" width="174" height="126" rx="16" fill="#ffffff" stroke="#e2e8f0" stroke-width="1.25"/>
+  </g>
+  <!-- Previous message -->
+  <rect x="452" y="102" width="96" height="22" rx="9" fill="#f1f5f9"/>
+  <rect x="462" y="110.5" width="68" height="4.5" rx="2.25" fill="#94a3b8"/>
+
+  <!-- Latest sent bubble pinned steadily at the bottom -->
+  <rect x="488" y="132" width="110" height="30" rx="11" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.25"/>
+  <rect x="500" y="141" width="64" height="5" rx="2.5" fill="#065f46"/>
+  <rect x="500" y="150" width="44" height="4" rx="2" fill="#34d399"/>
+  <circle cx="583" cy="147" r="7" fill="#10b981"/>
+  <path d="M579.8 147.1 L582.1 149.4 L586.4 144.9" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Compact bottom composer bar with pinned indicator -->
+  <rect x="452" y="172" width="146" height="28" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.1"/>
+  <rect x="464" y="183.5" width="76" height="4.5" rx="2.25" fill="#cbd5e1"/>
+  <circle cx="582" cy="186" r="8" fill="#dbeafe"/>
+  <path d="M582 189.5 V182.5 M579.2 185.2 L582 182.4 L584.8 185.2" fill="none" stroke="#2563eb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
