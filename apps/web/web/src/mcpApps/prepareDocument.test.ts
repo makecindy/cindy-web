@@ -992,6 +992,38 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     );
     expect(cssCommentAcrossChildRes.html).toContain(cssCommentAcrossChild);
 
+    const svgImportFiles = new Map<string, Uint8Array>([
+      ['a.css', encoder.encode('.x::after{content:"<b>"}')],
+    ]);
+    const svgImportRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: '<svg><style>@import "a.css";</style><circle/></svg>',
+        files: svgImportFiles,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    const parsedPkgSvgImport = new DOMParser().parseFromString(svgImportRes.html, 'text/html');
+    expect(parsedPkgSvgImport.querySelector('b')).toBeNull();
+    expect(parsedPkgSvgImport.querySelector('svg > circle')).not.toBeNull();
+    expect(parsedPkgSvgImport.querySelector('svg > style')?.textContent).toContain(
+      '.x::after{content:"<b>"}',
+    );
+
+    const unquotedSvgAttrRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: '<svg data-dir=assets/><style/><image href="./logo.svg"/></svg>',
+        files,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    expect(unquotedSvgAttrRes.html).toContain('data:image/svg+xml;base64,');
+
     const svgStyleSplitBreakout =
       '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>';
     const resSvgStyleSplitBreakout = prepareMcpAppPackageSrcdocRender(

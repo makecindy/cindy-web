@@ -838,12 +838,12 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
     }
 
-    // Closed `<svg></svg>` ahead of a huge table and ordinary HTML `<script>` containing `&&` / `<`
-    // must stay on the fast path without parsing the preceding table via `parse5`.
+    // Closed `<svg></svg>` (including nested `<svg>` inside `<foreignObject>`) ahead of a huge
+    // table and ordinary HTML `<script>` containing `&&` / `<` must stay on the fast path.
     resetLastHtmlParseStatsForTest();
     expect(
       hasHtmlLocalAssetRefs(
-        `<svg></svg>${bigTable}<script>if (a < b && c > d) render();</script>`,
+        `<svg><foreignObject><svg></svg></foreignObject></svg>${bigTable}<script>if (a < b && c > d) render();</script>`,
         '/workspace/site',
       ),
     ).toBe(false);
@@ -854,6 +854,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     for (const sample of [
       '<svg><script href="lib.js"/></svg><img src="./logo.svg">',
       '<svg><style/><image href="./logo.svg"/></svg>',
+      '<svg data-dir=assets/><style/><image href="./logo.svg"/></svg>',
       '<svg><style/><title/></svg><style>.x{color:red}</style><img src="./logo.svg">',
       '<svg><textArea/></svg><img src="./logo.svg">',
       '<svg><title><img src="./logo.svg"></title></svg>',
@@ -1073,6 +1074,30 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(fetchedPaths).toEqual(['a&amp;b.js']);
     expect(bundledJsAcrossChild.html).toContain('<g/>');
     expect(bundledJsAcrossChild.html).toContain('data:text/javascript;base64,');
+
+    // Simple foreign `<style>` with `@import` must still escape `<` / `&` introduced by the
+    // inlined CSS so re-parsing never breaks out of the `<svg>`.
+    const importBreakoutFetcher: SiteFileFetcher = async ({ relPath }) => {
+      if (relPath === 'a.css') {
+        return new TextEncoder().encode('.x::after{content:"<b>"}');
+      }
+      return null;
+    };
+    const svgImportStyle = '<svg><style>@import "a.css";</style><circle/></svg>';
+    const bundledSvgImport = await bundleHtmlSiteForPreview({
+      html: svgImportStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: importBreakoutFetcher,
+    });
+    expect(bundledSvgImport.bundledCount).toBe(1);
+    const parsedSvgImport = new DOMParser().parseFromString(bundledSvgImport.html, 'text/html');
+    expect(parsedSvgImport.querySelector('b')).toBeNull();
+    expect(parsedSvgImport.querySelector('svg > circle')).not.toBeNull();
+    expect(parsedSvgImport.querySelector('svg > style')?.textContent).toContain(
+      '.x::after{content:"<b>"}',
+    );
 
     // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
     // span cached during the discovery pass when the rewrite pass runs.

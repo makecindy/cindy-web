@@ -24,6 +24,7 @@ import {
   findHtmlStartTagEnd,
   findHtmlTagNameEnd,
   isHtmlWhitespaceCode,
+  scanHtmlStartTagEnd,
 } from './htmlPrimitives';
 
 export interface HtmlParseStats {
@@ -899,6 +900,7 @@ function findLastForeignScriptOrStyleCandidateStart(
   let lastCandidate = -1;
   let cachedLtIdx = -1;
   let cachedEntityIdx = -1;
+  let cachedCssImportIdx = -1;
   let cachedScriptCloseIdx = -1;
   let cachedStyleCloseIdx = -1;
 
@@ -906,14 +908,14 @@ function findLastForeignScriptOrStyleCandidateStart(
   const scriptCloseRe = /<\/script(?=[\t\n\f\r />])/gi;
   const styleCloseRe = /<\/style(?=[\t\n\f\r />])/gi;
   const entityRe = /&(?:[a-zA-Z]|#)/g;
+  const cssImportRe = /@import\b/gi;
 
   let pos = firstForeignRoot;
-  let foreignDepth = 0;
-  let integrationDepth = 0;
+  const contextStack: string[] = [];
   const len = html.length;
 
   while (pos < len) {
-    if (foreignDepth === 0) {
+    if (contextStack.length === 0) {
       foreignRootRe.lastIndex = pos;
       const rootMatch = foreignRootRe.exec(html);
       if (!rootMatch) break;
@@ -925,7 +927,9 @@ function findLastForeignScriptOrStyleCandidateStart(
       pos = findHtmlCommentEnd(html, lt);
       continue;
     }
-    if (foreignDepth > 0 && html.startsWith('<![CDATA[', lt)) {
+    const topContext = contextStack[contextStack.length - 1];
+    const inForeign = topContext === 'svg' || topContext === 'math';
+    if (inForeign && html.startsWith('<![CDATA[', lt)) {
       const close = html.indexOf(']]>', lt + 9);
       pos = close >= 0 ? close + 3 : len;
       continue;
@@ -941,12 +945,8 @@ function findLastForeignScriptOrStyleCandidateStart(
         endNameEnd >= 0 ? findHtmlStartTagEnd(html, endNameEnd) : html.indexOf('>', lt + 2);
       if (endNameEnd >= 0) {
         const endTagName = html.slice(lt + 2, endNameEnd).toLowerCase();
-        if (endTagName === 'svg' || endTagName === 'math') {
-          if (foreignDepth > 0 && integrationDepth === 0) {
-            foreignDepth -= 1;
-          }
-        } else if (FOREIGN_INTEGRATION_POINT_TAGS.has(endTagName) && integrationDepth > 0) {
-          integrationDepth -= 1;
+        if (topContext === endTagName) {
+          contextStack.pop();
         }
       }
       pos = close >= 0 ? close + 1 : len;
@@ -958,29 +958,28 @@ function findLastForeignScriptOrStyleCandidateStart(
       continue;
     }
     const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
-    const openEnd = findHtmlStartTagEnd(html, nameEnd);
+    const { closeIdx: openEnd, selfClosing: isSelfClosing } = scanHtmlStartTagEnd(html, nameEnd);
     if (openEnd < 0) {
-      if (foreignDepth > 0 && (tagName === 'script' || tagName === 'style')) {
+      if (inForeign && (tagName === 'script' || tagName === 'style')) {
         lastCandidate = Math.max(lastCandidate, lt);
       }
       break;
     }
-    const isSelfClosing = html.charCodeAt(openEnd - 1) === 47 /* '/' */;
     if (tagName === 'svg' || tagName === 'math') {
       if (!isSelfClosing) {
-        foreignDepth += 1;
+        contextStack.push(tagName);
       }
       pos = openEnd + 1;
       continue;
     }
-    if (foreignDepth > 0 && FOREIGN_INTEGRATION_POINT_TAGS.has(tagName)) {
+    if (inForeign && FOREIGN_INTEGRATION_POINT_TAGS.has(tagName)) {
       if (!isSelfClosing) {
-        integrationDepth += 1;
+        contextStack.push(tagName);
       }
       pos = openEnd + 1;
       continue;
     }
-    if (foreignDepth > 0 && (tagName === 'script' || tagName === 'style')) {
+    if (inForeign && (tagName === 'script' || tagName === 'style')) {
       if (openEnd > nameEnd) {
         if (cachedLtIdx < nameEnd) {
           const nextLt = html.indexOf('<', nameEnd);
@@ -1014,8 +1013,9 @@ function findLastForeignScriptOrStyleCandidateStart(
         continue;
       }
       // Inside foreign content, any `<` (comments, CDATA, child/nested tags,
-      // breakout tags, or ancestor end tags) or HTML character reference (`&...`)
-      // requires parse5 to establish exact boundaries and decoded text.
+      // breakout tags, or ancestor end tags), HTML character reference (`&...`),
+      // or CSS `@import` (which can inline `<` or `&` into foreign DATA state)
+      // requires parse5 to establish exact boundaries and foreign-text escaping.
       if (cachedLtIdx < bodyStart) {
         const nextLt = html.indexOf('<', bodyStart);
         cachedLtIdx = nextLt >= 0 ? nextLt : len;
@@ -1034,6 +1034,18 @@ function findLastForeignScriptOrStyleCandidateStart(
         lastCandidate = Math.max(lastCandidate, lt);
         pos = bodyStart;
         continue;
+      }
+      if (!isScript) {
+        if (cachedCssImportIdx < bodyStart) {
+          cssImportRe.lastIndex = bodyStart;
+          const importMatch = cssImportRe.exec(html);
+          cachedCssImportIdx = importMatch ? importMatch.index : len;
+        }
+        if (cachedCssImportIdx < closeIdx) {
+          lastCandidate = Math.max(lastCandidate, lt);
+          pos = bodyStart;
+          continue;
+        }
       }
       pos = closeIdx + 1;
       continue;

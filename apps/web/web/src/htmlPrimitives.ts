@@ -73,54 +73,83 @@ const enum TagScanState {
 }
 
 /**
- * Finds the closing `>` index of an HTML5 start/end tag starting from `from`
- * (either inside the tag name or immediately after it). Follows HTML5 §13.2.5
- * attribute lexing in strict O(n) time so quotes inside unquoted attribute
- * values or attribute names do not enter quoted-string mode.
+ * Scans an HTML5 start/end tag from `from` (either inside the tag name or
+ * immediately after it) and returns both the closing `>` index (`-1` if
+ * unclosed before EOF) and whether the HTML5 tokenizer sets the token's
+ * self-closing flag (false when `/` is part of an unquoted attribute value
+ * such as `<svg data-dir=assets/>`). Follows HTML5 §13.2.5 attribute lexing in
+ * strict O(n) time so quotes inside unquoted attribute values or attribute
+ * names do not enter quoted-string mode.
  *
  * Do NOT use for `<!doctype ...>` or bogus comments (`<!...`, `<?...`), which
  * close at the first `>` per HTML5.
  */
-export function findHtmlStartTagEnd(html: string, from: number): number {
+export function scanHtmlStartTagEnd(
+  html: string,
+  from: number,
+): { closeIdx: number; selfClosing: boolean } {
   let state = TagScanState.TagName;
+  let selfClosing = false;
   for (let i = from; i < html.length; i += 1) {
     const code = html.charCodeAt(i);
     if (code === 62 /* '>' */) {
-      return i;
+      return { closeIdx: i, selfClosing };
     }
     switch (state) {
       case TagScanState.TagName:
-        if (isHtmlWhitespaceCode(code) || code === 47 /* '/' */) {
+        if (isHtmlWhitespaceCode(code)) {
           state = TagScanState.BeforeAttrName;
+          selfClosing = false;
+        } else if (code === 47 /* '/' */) {
+          state = TagScanState.BeforeAttrName;
+          selfClosing = true;
+        } else {
+          selfClosing = false;
         }
         break;
       case TagScanState.BeforeAttrName:
-        if (!isHtmlWhitespaceCode(code) && code !== 47 /* '/' */) {
+        if (code === 47 /* '/' */) {
+          selfClosing = true;
+        } else if (!isHtmlWhitespaceCode(code)) {
           state = TagScanState.AttrName;
+          selfClosing = false;
+        } else {
+          selfClosing = false;
         }
         break;
       case TagScanState.AttrName:
         if (code === 61 /* '=' */) {
           state = TagScanState.BeforeAttrValue;
+          selfClosing = false;
         } else if (isHtmlWhitespaceCode(code)) {
           state = TagScanState.AfterAttrName;
+          selfClosing = false;
         } else if (code === 47 /* '/' */) {
           state = TagScanState.BeforeAttrName;
+          selfClosing = true;
+        } else {
+          selfClosing = false;
         }
         break;
       case TagScanState.AfterAttrName:
         if (code === 61 /* '=' */) {
           state = TagScanState.BeforeAttrValue;
+          selfClosing = false;
         } else if (code === 47 /* '/' */) {
           state = TagScanState.BeforeAttrName;
+          selfClosing = true;
         } else if (!isHtmlWhitespaceCode(code)) {
           state = TagScanState.AttrName;
+          selfClosing = false;
+        } else {
+          selfClosing = false;
         }
         break;
       case TagScanState.BeforeAttrValue:
+        selfClosing = false;
         if (code === 34 /* '"' */ || code === 39 /* "'" */) {
           const close = html.indexOf(code === 34 ? '"' : "'", i + 1);
-          if (close < 0) return -1;
+          if (close < 0) return { closeIdx: -1, selfClosing: false };
           i = close;
           state = TagScanState.BeforeAttrName;
         } else if (!isHtmlWhitespaceCode(code)) {
@@ -128,13 +157,22 @@ export function findHtmlStartTagEnd(html: string, from: number): number {
         }
         break;
       case TagScanState.UnquotedAttrValue:
+        selfClosing = false;
         if (isHtmlWhitespaceCode(code)) {
           state = TagScanState.BeforeAttrName;
         }
         break;
     }
   }
-  return -1;
+  return { closeIdx: -1, selfClosing: false };
+}
+
+/**
+ * Finds the closing `>` index of an HTML5 start/end tag starting from `from`
+ * (either inside the tag name or immediately after it).
+ */
+export function findHtmlStartTagEnd(html: string, from: number): number {
+  return scanHtmlStartTagEnd(html, from).closeIdx;
 }
 
 /**
