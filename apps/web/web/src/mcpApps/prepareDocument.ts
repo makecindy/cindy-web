@@ -7,11 +7,8 @@ import {
   MCP_APP_RESOURCE_PRESENTED_SCRIPT,
   type McpAppDocument,
 } from '@cindy/maker-shared/mcp-apps';
-import {
-  insertAtHtmlHeadEnd,
-  insertAtHtmlHeadStart,
-  safeJsonForScript,
-} from '../htmlPrimitives';
+import { insertAtHtmlHeadEnd, insertAtHtmlHeadStart } from '../htmlHeadInsert';
+import { safeJsonForScript } from '../htmlPrimitives';
 import { jsDataModuleUrl, rewriteViewPackageToInlineHtml } from './packageSrcdoc';
 import type { BrowserViewPackage } from './viewPackage';
 

@@ -1,5 +1,6 @@
 import type { PluginPageAsset, PluginPageDocument } from '@cindy/device-link';
-import { insertAtHtmlHeadStart, safeJsonForScript } from '../htmlPrimitives';
+import { insertAtHtmlHeadStart } from '../htmlHeadInsert';
+import { safeJsonForScript } from '../htmlPrimitives';
 import {
   rewriteHtmlBundleToInlineHtml,
 } from '../mcpApps/packageSrcdoc';

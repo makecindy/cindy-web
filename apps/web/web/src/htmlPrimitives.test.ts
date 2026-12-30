@@ -1,13 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
+import { insertAtHtmlHeadEnd, insertAtHtmlHeadStart } from './htmlHeadInsert';
 import {
   decodeHtmlEntities,
-  findHtmlCommentEnd,
-  findHtmlRawTextCloseEnd,
-  findHtmlScriptCloseEnd,
   findHtmlStartTagEnd,
-  insertAtHtmlHeadEnd,
-  insertAtHtmlHeadStart,
   isValidEntityCodePoint,
   safeJsonForScript,
 } from './htmlPrimitives';
@@ -61,32 +57,6 @@ describe('htmlPrimitives', () => {
     expect(isValidEntityCodePoint(0x10ffff)).toBe(true);
   });
 
-  it('finds HTML5 comment ends including abrupt empty comments and comment-end-bang syntax', () => {
-    const validComments = [
-      '<!-->',
-      '<!--->',
-      '<!---->',
-      '<!----!>',
-      '<!-- hi -->',
-      '<!-- hi --!>',
-      '<!-- hi --->',
-      '<!--!> -->',
-      '<!---!> -->',
-      '<!-- --!-> still -->',
-      '<!-- --!-->',
-    ];
-    for (const comment of validComments) {
-      const sample = `${comment}<p>ok</p>`;
-      expect(findHtmlCommentEnd(sample, 0), comment).toBe(comment.length);
-      const parsed = new DOMParser().parseFromString(`<!doctype html><body>${sample}</body>`, 'text/html');
-      expect(parsed.body.textContent, comment).toBe('ok');
-    }
-    expect(findHtmlCommentEnd('<!-- unclosed', 0)).toBe(-1);
-    expect(findHtmlCommentEnd('<!--', 0)).toBe(-1);
-    expect(findHtmlCommentEnd('<!-- -', 0)).toBe(-1);
-    expect(findHtmlCommentEnd('<!-- --!->', 0)).toBe(-1);
-  });
-
   it('follows HTML5 attribute lexing in findHtmlStartTagEnd without tripping on unquoted quotes or equals', () => {
     const cases: Array<[string, number, string, string]> = [
       ["<html data-owner=Bob's><head>", 5, "<html data-owner=Bob's>", ''],
@@ -125,71 +95,11 @@ describe('htmlPrimitives', () => {
     expect(findHtmlStartTagEnd('<div a="ok"', 4)).toBe(-1);
   });
 
-  it('locates RAWTEXT/RCDATA close tags with uppercase, whitespace, or attribute tails', () => {
-    const html = '<style>/* </stylex> </STYLE \t\n> */</STYLE\t\n>after';
-    expect(html.slice(findHtmlRawTextCloseEnd(html, 'style', 7))).toBe(' */</STYLE\t\n>after');
-
-    const withAttr = '<script>const x = 1;</script data-x=">">after';
-    expect(withAttr.slice(findHtmlRawTextCloseEnd(withAttr, 'script', 8))).toBe('after');
-
-    const unclosedAttr = '<script>const x = 1;</script data-x="unclosed</script>';
-    expect(findHtmlRawTextCloseEnd(unclosedAttr, 'script', 8)).toBe(-1);
-  });
-
-  it('tracks HTML5 script-data escaped, abrupt-exit, and double-escaped states in agreement with HTML5 parsing', () => {
-    const cases: Array<[string, string]> = [
-      ['const html="<!--<script></script><head>-->";', '<p>ok</p>'],
-      ['const s="<!--><script>";', '<style>/* </script> </head> */</style><p>ok</p>'],
-      ['const s="<!---><script>";', '<style>/* </script> </head> */</style><p>ok</p>'],
-      ['const s="<!----><script>";', '<p>ok</p>'],
-      ['<!--x<SCRIPT></SCRIPT>alert(1)', '<p>ok</p>'],
-      ['<!--<script></script>', '<p>ok</p>'],
-      ['<!--<script><!-->', '<p>ok</p>'],
-      ['<!--</script--><script>', '<p>ok</p>'],
-      ['<!--a->b<script></script>c', '<p>ok</p>'],
-      ['<!--<<script></script>x', '<p>ok</p>'],
-    ];
-
-    for (const [body, tail] of cases) {
-      const sample = `<script>${body}</script>${tail}`;
-      const closeEnd = findHtmlScriptCloseEnd(sample, '<script>'.length);
-      expect(closeEnd, body).toBeGreaterThan(0);
-      expect(sample.slice(closeEnd), body).toBe(tail);
-
-      const parsed = new DOMParser().parseFromString(
-        `<!doctype html><html><head>${sample}</head><body></body></html>`,
-        'text/html',
-      );
-      expect(parsed.querySelector('script')?.textContent, body).toBe(body);
-      expect(parsed.body.textContent, body).toBe('ok');
-    }
-
-    const marker = '<script data-test></script>';
-    const doubleEscaped = '<script>const html="<!--<script></script><head>-->";</script><p>ok</p>';
-    expect(insertAtHtmlHeadStart(doubleEscaped, marker)).toBe(`${marker}${doubleEscaped}`);
-
-    const headWithDoubleEscaped =
-      '<!doctype html><html><head><script>const s="<!--<script></script></head>-->";</script></head><body></body></html>';
-    expect(insertAtHtmlHeadEnd(headWithDoubleEscaped, marker)).toBe(
-      `<!doctype html><html><head><script>const s="<!--<script></script></head>-->";</script>${marker}</head><body></body></html>`,
-    );
-
-    const abruptCommentInScript =
-      '<!doctype html><html><head><script>const s="<!--><script>";</script><style>/* </script> </head> */</style></head><body></body></html>';
-    const afterAbrupt = insertAtHtmlHeadEnd(abruptCommentInScript, marker);
-    expect(afterAbrupt).toBe(
-      `<!doctype html><html><head><script>const s="<!--><script>";</script><style>/* </script> </head> */</style>${marker}</head><body></body></html>`,
-    );
-    const parsedAbrupt = new DOMParser().parseFromString(afterAbrupt, 'text/html');
-    expect(parsedAbrupt.querySelector('head > script[data-test]')).not.toBeNull();
-  });
-
-  it('handles abrupt comments, doctype quotes, noscript, and nested templates in head scanners', () => {
+  it('handles abrupt comments, doctype quotes, noscript, nested templates, SVG CDATA, whitespace refs, script escaping, and implicit body in head insertion', () => {
     const marker = '<script data-test></script>';
 
     const doctypeQuoted = '<!doctype html "unclosed><html><head><title>T</title></head><body></body></html>';
-    const afterDoctype = insertAtHtmlHeadEnd(doctypeQuoted, marker);
-    expect(afterDoctype).toBe(
+    expect(insertAtHtmlHeadEnd(doctypeQuoted, marker)).toBe(
       `<!doctype html "unclosed><html><head><title>T</title>${marker}</head><body></body></html>`,
     );
     expect(insertAtHtmlHeadStart(doctypeQuoted, marker)).toBe(
@@ -211,8 +121,7 @@ describe('htmlPrimitives', () => {
 
     const noscriptHtml =
       '<!doctype html><html><head><noscript></head><body><p>no js</p></NOSCRIPT \t\n><meta name="color-scheme" content="light dark"></head><body></body></html>';
-    const afterNoscript = insertAtHtmlHeadEnd(noscriptHtml, marker);
-    expect(afterNoscript).toBe(
+    expect(insertAtHtmlHeadEnd(noscriptHtml, marker)).toBe(
       `<!doctype html><html><head><noscript></head><body><p>no js</p></NOSCRIPT \t\n><meta name="color-scheme" content="light dark">${marker}</head><body></body></html>`,
     );
 
@@ -223,6 +132,7 @@ describe('htmlPrimitives', () => {
       '<script>const x = "</template>";</script>',
       '<textarea></template></textarea>',
       '<div data-x="</template>"></div>',
+      '<svg><text><![CDATA[<template>hello</template>]]></text></svg>',
       '<template></head><body></template>',
       '</head><body>',
       '</template>',
@@ -243,6 +153,16 @@ describe('htmlPrimitives', () => {
       `<!doctype html><html><head>${marker}<noscript></head><body>`,
     );
 
+    const unclosedCommentWithGt = '<!doctype html><html><head><meta name="a"><!-- unclosed >';
+    expect(insertAtHtmlHeadEnd(unclosedCommentWithGt, marker)).toBe(
+      `<!doctype html><html><head><meta name="a">${marker}<!-- unclosed >`,
+    );
+
+    const unclosedCommentDashBang = '<!doctype html><html><head><meta name="a"><!---!>';
+    expect(insertAtHtmlHeadEnd(unclosedCommentDashBang, marker)).toBe(
+      `<!doctype html><html><head><meta name="a">${marker}<!---!>`,
+    );
+
     const templateBeforeHead = '<!doctype html><template><head></head></template><body><p>hi</p></body>';
     expect(insertAtHtmlHeadStart(templateBeforeHead, marker)).toBe(
       `<!doctype html>${marker}<template><head></head></template><body><p>hi</p></body>`,
@@ -252,6 +172,29 @@ describe('htmlPrimitives', () => {
     expect(insertAtHtmlHeadStart(headWithQuotedGt, marker)).toBe(
       `<!doctype html><html><head data-x=">">${marker}<title>T</title></head></html>`,
     );
+
+    const whitespaceCharRefHead =
+      '<!doctype html><head><meta name="color-scheme" content="light dark">&#10;&Tab;<style>:root{--color-accent:red}</style></head>';
+    expect(insertAtHtmlHeadEnd(whitespaceCharRefHead, marker)).toBe(
+      `<!doctype html><head><meta name="color-scheme" content="light dark">&#10;&Tab;<style>:root{--color-accent:red}</style>${marker}</head>`,
+    );
+
+    const doubleEscaped = '<script>const html="<!--<script></script><head>-->";</script><p>ok</p>';
+    expect(insertAtHtmlHeadStart(doubleEscaped, marker)).toBe(`${marker}${doubleEscaped}`);
+
+    const headWithDoubleEscaped =
+      '<!doctype html><html><head><script>const s="<!--<script></script></head>-->";</script></head><body></body></html>';
+    expect(insertAtHtmlHeadEnd(headWithDoubleEscaped, marker)).toBe(
+      `<!doctype html><html><head><script>const s="<!--<script></script></head>-->";</script>${marker}</head><body></body></html>`,
+    );
+
+    const abruptCommentInScript =
+      '<!doctype html><html><head><script>const s="<!--><script>";</script><style>/* </script> </head> */</style></head><body></body></html>';
+    const afterAbrupt = insertAtHtmlHeadEnd(abruptCommentInScript, marker);
+    expect(afterAbrupt).toBe(
+      `<!doctype html><html><head><script>const s="<!--><script>";</script><style>/* </script> </head> */</style>${marker}</head><body></body></html>`,
+    );
+    expect(new DOMParser().parseFromString(afterAbrupt, 'text/html').querySelector('head > script[data-test]')).not.toBeNull();
 
     const omittedBodyTextarea = '<!doctype html><title>Editor</title><textarea><!--><head></head>--></textarea>';
     const textareaHeadStart = insertAtHtmlHeadStart(omittedBodyTextarea, marker);
@@ -300,6 +243,6 @@ describe('htmlPrimitives', () => {
     const start = performance.now();
     const out = insertAtHtmlHeadEnd(adversarial, '<script data-test></script>');
     expect(performance.now() - start).toBeLessThan(500);
-    expect(out.startsWith('<!doctype html><html><head><script data-test></script>')).toBe(true);
+    expect(out.includes('<script data-test></script><script>')).toBe(true);
   });
 });

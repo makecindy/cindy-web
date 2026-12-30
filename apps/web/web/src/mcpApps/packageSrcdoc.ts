@@ -6,10 +6,10 @@ import {
   HOST_APP_SDK_PATH,
   pluginAssetType,
 } from '@cindy/maker-shared/mcp-apps';
+import { insertAtHtmlHeadStart } from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
   findHtmlStartTagEnd,
-  insertAtHtmlHeadStart,
   isAsciiLetterCode,
   safeJsonForScript,
 } from '../htmlPrimitives';
@@ -1193,6 +1193,14 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     if (rawHtml.startsWith('<!--', i)) {
       const end = rawHtml.indexOf('-->', i + 4);
+      const nextPos = end >= 0 ? end + 3 : len;
+      out += rawHtml.slice(i, nextPos);
+      i = nextPos;
+      continue;
+    }
+
+    if (rawHtml.startsWith('<![CDATA[', i)) {
+      const end = rawHtml.indexOf(']]>', i + 9);
       const nextPos = end >= 0 ? end + 3 : len;
       out += rawHtml.slice(i, nextPos);
       i = nextPos;
