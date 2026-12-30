@@ -245,6 +245,22 @@ describe('htmlPrimitives', () => {
     expect(afterLargeTemplate.indexOf(marker)).toBe(
       largeTemplateInHead.indexOf('</head>'),
     );
+
+    const implicitHeadExplicitClose =
+      '<!doctype html><meta name="color-scheme" content="light dark"></head><script>boot()</script><body>hi';
+    expect(insertAtHtmlHeadEnd(implicitHeadExplicitClose, marker)).toBe(
+      `<!doctype html><meta name="color-scheme" content="light dark">${marker}</head><script>boot()</script><body>hi`,
+    );
+
+    const implicitHtmlExplicitClose = '<!doctype html><html></head><script>boot()</script><body>hi';
+    expect(insertAtHtmlHeadEnd(implicitHtmlExplicitClose, marker)).toBe(
+      `<!doctype html><html>${marker}</head><script>boot()</script><body>hi`,
+    );
+
+    const strayCloseInBody = '<!doctype html><body></head><p>hi</p>';
+    expect(insertAtHtmlHeadEnd(strayCloseInBody, marker)).toBe(
+      `<!doctype html>${marker}<body></head><p>hi</p>`,
+    );
   });
 
   it('stops early before large inlined body assets and stays linear on adversarial inputs', () => {

@@ -747,4 +747,66 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     const parsed = new DOMParser().parseFromString(prepared.html, 'text/html');
     expect(parsed.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
   });
+
+  it('inserts theme and escape scripts before explicit </head> even when opening <head> is omitted', () => {
+    const doc: McpAppDocument = {
+      viewId: 'v-implicit-head-explicit-close',
+      html: '<!doctype html><meta name="color-scheme" content="light dark"></head><script>window.__boot=1;</script><body>hi</body>',
+      csp: "default-src 'none'; script-src 'unsafe-inline'",
+      prefersBorder: false,
+    };
+    const prepared = prepareMcpAppSrcdocRender(doc, { theme: 'dark' });
+    const escapeIdx = prepared.html.indexOf('<script data-cindy-escape>');
+    const themeIdx = prepared.html.indexOf('<script data-cindy-theme>');
+    const headCloseIdx = prepared.html.indexOf('</head>');
+    const bootIdx = prepared.html.indexOf('window.__boot=1;');
+    expect(escapeIdx).toBeGreaterThan(-1);
+    expect(themeIdx).toBeGreaterThan(escapeIdx);
+    expect(themeIdx).toBeLessThan(headCloseIdx);
+    expect(headCloseIdx).toBeLessThan(bootIdx);
+  });
+
+  it('scopes packageSrcdoc CDATA skipping to foreign SVG/MathML content and stays linear on repeated unterminated CDATA', () => {
+    const encoder = new TextEncoder();
+    const doc: McpAppDocument = {
+      viewId: 'v-pkg-cdata-scope',
+      html: '',
+      csp: "default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      prefersBorder: false,
+    };
+    const files = new Map<string, Uint8Array>([
+      ['logo.svg', encoder.encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')],
+    ]);
+
+    const mixedHtml =
+      '<textarea><![CDATA[</textarea><img src="./logo.svg"><svg><text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>';
+    const mixed = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: mixedHtml, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(mixed.html).toContain('</textarea><img src="data:image/svg+xml;base64,');
+    expect(mixed.html).toContain('<svg><text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>');
+
+    const repeatedNoSvg = `${'<textarea><![CDATA[</textarea>'.repeat(8_000)}<img src="./logo.svg">`;
+    const t0 = performance.now();
+    const resNoSvg = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: repeatedNoSvg, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(performance.now() - t0).toBeLessThan(250);
+    expect(resNoSvg.html).toContain('<img src="data:image/svg+xml;base64,');
+
+    const repeatedWithSvg = `${'<textarea><![CDATA[</textarea>'.repeat(8_000)}<img src="./logo.svg"><svg><text><![CDATA[foo]]></text></svg>`;
+    const t1 = performance.now();
+    const resWithSvg = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: repeatedWithSvg, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(performance.now() - t1).toBeLessThan(500);
+    expect(resWithSvg.html).toContain('<img src="data:image/svg+xml;base64,');
+    expect(resWithSvg.html).toContain('<svg><text><![CDATA[foo]]></text></svg>');
+  });
 });

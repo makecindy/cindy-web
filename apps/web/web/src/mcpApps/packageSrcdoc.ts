@@ -6,7 +6,7 @@ import {
   HOST_APP_SDK_PATH,
   pluginAssetType,
 } from '@cindy/maker-shared/mcp-apps';
-import { insertAtHtmlHeadStart } from '../htmlHeadInsert';
+import { collectForeignCdataEnds, insertAtHtmlHeadStart } from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
   findHtmlStartTagEnd,
@@ -1176,6 +1176,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
   }
 
   const rawHtml = bundle.html;
+  const foreignCdataEnds = collectForeignCdataEnds(rawHtml);
   const entryPath = bundle.entry;
   let mergedImportMap = false;
   let out = '';
@@ -1199,14 +1200,11 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       continue;
     }
 
-    if (rawHtml.startsWith('<![CDATA[', i)) {
-      const end = rawHtml.indexOf(']]>', i + 9);
-      if (end >= 0) {
-        const nextPos = end + 3;
-        out += rawHtml.slice(i, nextPos);
-        i = nextPos;
-        continue;
-      }
+    const foreignCdataEnd = foreignCdataEnds?.get(i);
+    if (foreignCdataEnd !== undefined) {
+      out += rawHtml.slice(i, foreignCdataEnd);
+      i = foreignCdataEnd;
+      continue;
     }
 
     if (rawHtml.startsWith('<!', i) || rawHtml.startsWith('<?', i)) {

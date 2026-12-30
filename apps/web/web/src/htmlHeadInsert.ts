@@ -11,6 +11,7 @@
  */
 import {
   defaultTreeAdapter,
+  parse,
   Parser,
   type DefaultTreeAdapterMap,
   type DefaultTreeAdapterTypes,
@@ -35,6 +36,7 @@ function isClosedCommentSlice(raw: string): boolean {
 }
 
 class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
+  explicitHeadCloseAt = -1;
   private readonly stopAtHeadOpen: boolean;
   private readonly hasEnteredBody: () => boolean;
 
@@ -72,7 +74,11 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
       return;
     }
     if (this.tmplInsertionModeStack.length > 0) return;
-    if (this.headElement?.sourceCodeLocation?.endTag || this.hasEnteredBody()) {
+    if (
+      this.explicitHeadCloseAt >= 0 ||
+      this.headElement?.sourceCodeLocation?.endTag ||
+      this.hasEnteredBody()
+    ) {
       this.tokenizer.pause();
     }
   }
@@ -83,7 +89,21 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   override onEndTag(token: Parameters<Parser<DefaultTreeAdapterMap>['onEndTag']>[0]): void {
+    const hadHeadBefore = this.headElement !== null;
+    const inHeadBefore = hadHeadBefore && this.openElements.current === this.headElement;
     super.onEndTag(token);
+    if (
+      this.explicitHeadCloseAt < 0 &&
+      this.tmplInsertionModeStack.length === 0 &&
+      token.tagName === 'head' &&
+      this.headElement !== null &&
+      this.openElements.current !== this.headElement &&
+      (inHeadBefore || !hadHeadBefore) &&
+      !this.hasEnteredBody() &&
+      token.location
+    ) {
+      this.explicitHeadCloseAt = token.location.startOffset;
+    }
     this.maybePause();
   }
 
@@ -119,7 +139,7 @@ function findHeadInsertionOffsets(
   let doctypeEnd = -1;
   let htmlOpenEnd = -1;
   let headOpenEnd = -1;
-  let headCloseAt = -1;
+  let headCloseAt = parser.explicitHeadCloseAt;
   let bodyOpenAt = -1;
   let lastClosedHeadChildEnd = -1;
 
@@ -142,7 +162,7 @@ function findHeadInsertionOffsets(
       if (child.tagName === 'head') {
         const headLoc = child.sourceCodeLocation;
         if (headLoc?.startTag) headOpenEnd = headLoc.startTag.endOffset;
-        if (headLoc?.endTag) headCloseAt = headLoc.endTag.startOffset;
+        if (headCloseAt < 0 && headLoc?.endTag) headCloseAt = headLoc.endTag.startOffset;
         for (const headChild of child.childNodes) {
           // Never use trailing whitespace #text offsets as an insertion point:
           // parse5 can report a head text node ending inside a following body
@@ -203,4 +223,48 @@ export function insertAtHtmlHeadEnd(rawHtml: string, marker: string): string {
   const offset = rawHtml.startsWith('\ufeff') ? 1 : 0;
   const { endAt } = findHeadInsertionOffsets(rawHtml.slice(offset), false);
   return rawHtml.slice(0, offset + endAt) + marker + rawHtml.slice(offset + endAt);
+}
+
+const FOREIGN_ROOT_RE = /<(?:svg|math)(?=[\t\n\f\r />])/i;
+
+/**
+ * Returns a map from `<![CDATA[` start offset to exclusive end offset for real
+ * foreign-content (SVG/MathML) CDATA sections in `html`, or `null` when the
+ * document cannot contain one. Uses `parse5` (`scriptingEnabled: true`) so
+ * `<![CDATA[` inside HTML RCDATA/RAWTEXT/script or HTML integration points
+ * (`foreignObject`, SVG `title`/`desc`, MathML `mtext`/`annotation-xml`) is
+ * never misclassified as CDATA, and lookup during linear scanning stays O(1).
+ */
+export function collectForeignCdataEnds(html: string): ReadonlyMap<number, number> | null {
+  if (!html.includes('<![CDATA[') || !FOREIGN_ROOT_RE.test(html)) return null;
+  const doc = parse(html, { sourceCodeLocationInfo: true, scriptingEnabled: true });
+  const cdataEnds = new Map<number, number>();
+  const stack: DefaultTreeAdapterTypes.Node[] = [doc];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (
+      node.nodeName === '#text' &&
+      node.sourceCodeLocation &&
+      node.parentNode &&
+      'namespaceURI' in node.parentNode &&
+      node.parentNode.namespaceURI !== HTML_NAMESPACE
+    ) {
+      const { startOffset, endOffset } = node.sourceCodeLocation;
+      let cursor = html.indexOf('<![CDATA[', startOffset);
+      while (cursor >= 0 && cursor < endOffset) {
+        const close = html.indexOf(']]>', cursor + 9);
+        const end = close >= 0 && close + 3 <= endOffset ? close + 3 : endOffset;
+        cdataEnds.set(cursor, end);
+        cursor = html.indexOf('<![CDATA[', end);
+      }
+      continue;
+    }
+    if ('childNodes' in node && node.childNodes) {
+      for (const child of node.childNodes) stack.push(child);
+    }
+    if ('content' in node && node.content) {
+      stack.push(node.content);
+    }
+  }
+  return cdataEnds.size > 0 ? cdataEnds : null;
 }
