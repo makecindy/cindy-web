@@ -14,7 +14,7 @@ import { I18nProvider } from '../../i18n';
 import { GhostCardForm } from './GhostCardForm';
 import { GhostToolCard } from './GhostToolCard';
 import { MailHtmlPreview } from './MailHtmlPreview';
-import { mailBodySerializer } from './mailBodyEditing';
+import { collectTrustedSourceCids, mailBodySerializer } from './mailBodyEditing';
 import { followMailPreviewTheme } from './mailPreviewAppearance';
 import { PluginCardActions } from './PluginCardActions';
 
@@ -2314,23 +2314,35 @@ describe('MailCardView & PluginCardActions mail states', () => {
   });
 
   it('handles unquoted apostrophe attributes and rejects NUL/surrogate numeric entities in mail CIDs', () => {
+    const rawSerialized =
+      '<p><img alt=Bob\'s data-cindy-mail-cid="chart-1"><img data-cindy-mail-cid="bad&#0;cid"><img data-cindy-mail-cid="bad&#xD800;cid">It\'s fine</p>';
+    const collected = collectTrustedSourceCids(rawSerialized);
+    expect(collected.get('chart-1')).toBe('chart-1');
+    expect(collected.has('bad\0cid')).toBe(false);
+    expect(collected.has('bad\uD800cid')).toBe(false);
+    expect(collected.get('bad&#0;cid')).toBe('bad&#0;cid');
+    expect(collected.get('bad&#xD800;cid')).toBe('bad&#xD800;cid');
+
     const source =
-      '<p><img alt=Bob\'s src="cid:chart-1"><img src="cid:bad&#0;cid"><img src="cid:bad&#xD800;cid">It\'s fine</p>';
+      '<p><img alt=Bob\'s src="cid:chart-1"><img src="cid:a&amp;#0;b"><img src="cid:a&amp;#xD800;b">It\'s fine</p>';
     const doc = new DOMParser().parseFromString(
-      [
-        '<html><body>',
-        '<p><img data-cindy-mail-cid="chart-1" src="data:image/png;base64,iVBORw0KGgo=" alt="Bob\'s">',
-        '<img data-cindy-mail-cid="bad\0cid" alt="Nul">',
-        '<img data-cindy-mail-cid="bad\uD800cid" alt="Surrogate"></p>',
-        '</body></html>',
-      ].join(''),
+      '<html><body><p><img alt="Bob\'s"><img alt="LiteralNulRef"><img alt="RawNul"><img alt="RawSurrogate"></p></body></html>',
       'text/html',
     );
+    const [okImg, literalRefImg, rawNulImg, rawSurrogateImg] = [...doc.querySelectorAll('img')];
+    okImg!.setAttribute('data-cindy-mail-cid', 'chart-1');
+    okImg!.setAttribute('src', 'data:image/png;base64,iVBORw0KGgo=');
+    literalRefImg!.setAttribute('data-cindy-mail-cid', 'a&#0;b');
+    rawNulImg!.setAttribute('data-cindy-mail-cid', 'a\0b');
+    rawSurrogateImg!.setAttribute('data-cindy-mail-cid', 'a\uD800b');
+
     const serialize = mailBodySerializer(doc, source);
     const result = serialize();
     expect(result).not.toBeNull();
-    expect(result!.html).toContain('src="cid:chart-1"');
-    expect(result!.html).not.toContain('bad\0cid');
-    expect(result!.html).not.toContain('bad\uD800cid');
+    const outDoc = new DOMParser().parseFromString(result!.html, 'text/html');
+    expect(outDoc.querySelector('img[alt="Bob\'s"]')?.getAttribute('src')).toBe('cid:chart-1');
+    expect(outDoc.querySelector('img[alt="LiteralNulRef"]')?.getAttribute('src')).toBe('cid:a&#0;b');
+    expect(outDoc.querySelector('img[alt="RawNul"]')?.getAttribute('src')).toBeNull();
+    expect(outDoc.querySelector('img[alt="RawSurrogate"]')?.getAttribute('src')).toBeNull();
   });
 });

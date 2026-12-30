@@ -203,9 +203,90 @@ export function findHtmlStartTagEnd(html: string, from: number): number {
 }
 
 /**
- * Finds the index immediately after the closing tag of an HTML5 RAWTEXT,
- * RCDATA, or script-data element (`</tagName...>`), scanning linearly without
- * lowercasing the full document. Returns -1 if unclosed.
+ * Finds the index immediately after the closing `</script...>` tag following
+ * HTML5 §13.2.5 script-data, script-data-escaped (`<!--`), and
+ * script-data-double-escaped (`<!--<script>`) states in strict O(n) time.
+ * Returns -1 if unclosed.
+ */
+export function findHtmlScriptCloseEnd(html: string, from: number): number {
+  const len = html.length;
+  let state: 0 | 1 | 2 = 0; // 0 = normal, 1 = escaped, 2 = double-escaped
+  let i = from;
+
+  while (i < len) {
+    if (state === 0) {
+      const lt = html.indexOf('<', i);
+      if (lt < 0) return -1;
+      if (html.startsWith('<!--', lt)) {
+        state = 1;
+        i = lt + 4;
+        continue;
+      }
+      if (
+        startsWithAsciiIgnoreCase(html, lt, '</script') &&
+        isHtmlTagNameBoundary(html[lt + 8])
+      ) {
+        const gt = findHtmlStartTagEnd(html, lt + 8);
+        return gt >= 0 ? gt + 1 : -1;
+      }
+      i = lt + 1;
+      continue;
+    }
+
+    const code = html.charCodeAt(i);
+    if (code === 45 /* '-' */) {
+      if (i + 1 < len && html.charCodeAt(i + 1) === 45 /* '-' */) {
+        let j = i + 2;
+        while (j < len && html.charCodeAt(j) === 45 /* '-' */) j += 1;
+        if (j < len && html.charCodeAt(j) === 62 /* '>' */) {
+          state = 0;
+          i = j + 1;
+          continue;
+        }
+        i = j;
+        continue;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (code === 60 /* '<' */) {
+      if (state === 1) {
+        if (
+          startsWithAsciiIgnoreCase(html, i, '</script') &&
+          isHtmlTagNameBoundary(html[i + 8])
+        ) {
+          const gt = findHtmlStartTagEnd(html, i + 8);
+          return gt >= 0 ? gt + 1 : -1;
+        }
+        if (
+          startsWithAsciiIgnoreCase(html, i, '<script') &&
+          isHtmlTagNameBoundary(html[i + 7])
+        ) {
+          state = 2;
+          i += 8;
+          continue;
+        }
+      } else if (
+        startsWithAsciiIgnoreCase(html, i, '</script') &&
+        isHtmlTagNameBoundary(html[i + 8])
+      ) {
+        state = 1;
+        i += 9;
+        continue;
+      }
+    }
+
+    i += 1;
+  }
+
+  return -1;
+}
+
+/**
+ * Finds the index immediately after the closing tag of an HTML5 RAWTEXT or
+ * RCDATA element (`</tagName...>`), scanning linearly without lowercasing the
+ * full document. Returns -1 if unclosed.
  */
 export function findHtmlRawTextCloseEnd(
   html: string,
@@ -354,7 +435,10 @@ export function scanHtmlHeadLandmarks(
       if (afterName >= 0) {
         const openEnd = findHtmlStartTagEnd(content, afterName);
         if (openEnd < 0) return { headCloseAt, bodyOpenAt, headOpenEnd, htmlOpenEnd, doctypeEnd };
-        const closeEnd = findHtmlRawTextCloseEnd(content, rawTag, openEnd + 1);
+        const closeEnd =
+          rawTag === 'script'
+            ? findHtmlScriptCloseEnd(content, openEnd + 1)
+            : findHtmlRawTextCloseEnd(content, rawTag, openEnd + 1);
         if (closeEnd < 0) return { headCloseAt, bodyOpenAt, headOpenEnd, htmlOpenEnd, doctypeEnd };
         cursor = closeEnd;
         skippedRawTag = true;

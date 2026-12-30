@@ -13,7 +13,7 @@ import { restoreMailPreviewPaint } from './mailPreviewAppearance';
 
 const VALID_MAIL_CID_RE = /^[^\r\n\0\s<>]{1,256}$/;
 
-function collectTrustedSourceCids(safeSource: string): Map<string, string> {
+export function collectTrustedSourceCids(safeSource: string): Map<string, string> {
   const cids = new Map<string, string>();
   let pos = 0;
   while (pos < safeSource.length) {

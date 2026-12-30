@@ -4,6 +4,7 @@ import {
   decodeHtmlEntities,
   findHtmlCommentEnd,
   findHtmlRawTextCloseEnd,
+  findHtmlScriptCloseEnd,
   findHtmlStartTagEnd,
   insertAtHtmlHeadEnd,
   insertAtHtmlHeadStart,
@@ -125,6 +126,31 @@ describe('htmlPrimitives', () => {
 
     const unclosedAttr = '<script>const x = 1;</script data-x="unclosed</script>';
     expect(findHtmlRawTextCloseEnd(unclosedAttr, 'script', 8)).toBe(-1);
+  });
+
+  it('tracks HTML5 script-data escaped and double-escaped states when locating </script>', () => {
+    const doubleEscaped = '<script>const html="<!--<script></script><head>-->";</script><p>ok</p>';
+    expect(doubleEscaped.slice(findHtmlScriptCloseEnd(doubleEscaped, 8))).toBe('<p>ok</p>');
+
+    const abruptInsideScript = '<script><!--><SCRIPT></SCRIPT>alert(1)</script>tail';
+    expect(abruptInsideScript.slice(findHtmlScriptCloseEnd(abruptInsideScript, 8))).toBe('tail');
+
+    const emptyCommentInScript = '<script><!----></script>after';
+    expect(emptyCommentInScript.slice(findHtmlScriptCloseEnd(emptyCommentInScript, 8))).toBe('after');
+
+    const escapedCloseWithoutEndComment = '<script><!--<script></script></script>after';
+    expect(escapedCloseWithoutEndComment.slice(findHtmlScriptCloseEnd(escapedCloseWithoutEndComment, 8))).toBe(
+      'after',
+    );
+
+    const marker = '<script data-test></script>';
+    expect(insertAtHtmlHeadStart(doubleEscaped, marker)).toBe(`${marker}${doubleEscaped}`);
+
+    const headWithDoubleEscaped =
+      '<!doctype html><html><head><script>const s="<!--<script></script></head>-->";</script></head><body></body></html>';
+    expect(insertAtHtmlHeadEnd(headWithDoubleEscaped, marker)).toBe(
+      `<!doctype html><html><head><script>const s="<!--<script></script></head>-->";</script>${marker}</head><body></body></html>`,
+    );
   });
 
   it('handles abrupt comments, doctype quotes, noscript, and nested templates in head scanners', () => {
