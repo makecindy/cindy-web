@@ -859,11 +859,22 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(hasHtmlLocalAssetRefs(largeSvgWithCdataStyle, '/workspace/site')).toBe(true);
     expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
 
-    // Direct SVG CDATA ahead of a 4 MB inlined image stops at `]]>` without tokenizing the image.
+    // Direct SVG CDATA ahead of a 4 MB inlined image stops at `<![CDATA[` without tokenizing the image.
     const directSvgCdataImg = `<svg><![CDATA[foo]]><image href="data:image/png;base64,${'A'.repeat(4_000_000)}"/></svg>`;
     resetLastHtmlParseStatsForTest();
     expect(hasHtmlLocalAssetRefs(directSvgCdataImg, '/workspace/site')).toBe(false);
     expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(64);
+
+    // Leading SVG CDATA `<style>` ahead of a local image, a 60k-row table, and a second
+    // SVG CDATA `<style>` short-circuits right after the first `</style>` without parsing the table.
+    const twoSvgCdataAroundTable =
+      '<svg><style><![CDATA[.a {fill: red}]]></style></svg>' +
+      '<img src="a.png">' +
+      bigTable +
+      '<svg><style><![CDATA[.b {fill: blue}]]></style></svg>';
+    resetLastHtmlParseStatsForTest();
+    expect(hasHtmlLocalAssetRefs(twoSvgCdataAroundTable, '/workspace/site')).toBe(true);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
 
     // Self-closing SVG `<script/>` before CDATA containing `</script>` still discovers and bundles trailing assets.
     const selfClosingSvgScript =

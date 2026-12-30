@@ -515,6 +515,7 @@ describe('htmlPrimitives', () => {
     expect(doubleEscapedSpans?.scriptCloseRanges.get('<script>'.length)).toEqual({
       bodyEnd: doubleEscaped.lastIndexOf('</script>'),
       afterTag: doubleEscaped.length,
+      foreign: false,
     });
 
     const manyOrdinaryScripts = `${'<script>x()</script>'.repeat(8_000)}<!-- footer -->`;
@@ -539,10 +540,12 @@ describe('htmlPrimitives', () => {
     expect(selfClosingNoCdataSpans?.scriptCloseRanges.get(scriptEndOffset)).toEqual({
       bodyEnd: scriptEndOffset,
       afterTag: scriptEndOffset,
+      foreign: true,
     });
     expect(selfClosingNoCdataSpans?.scriptCloseRanges.get(styleEndOffset)).toEqual({
       bodyEnd: styleEndOffset,
       afterTag: styleEndOffset,
+      foreign: true,
     });
     expect(collectProtectedHtmlSpans('<svg/><script href="lib.js"/>foo</script>')).toBeNull();
 
@@ -551,6 +554,7 @@ describe('htmlPrimitives', () => {
     expect(svgBreakoutSpans?.scriptCloseRanges.get('<svg><script>'.length)).toEqual({
       bodyEnd: svgBreakoutScript.indexOf('<br>'),
       afterTag: svgBreakoutScript.indexOf('<br>'),
+      foreign: true,
     });
 
     const svgAncestorEndScript = '<svg><g><script>foo</g><image href=a.png/></script></svg>';
@@ -558,6 +562,7 @@ describe('htmlPrimitives', () => {
     expect(svgAncestorSpans?.scriptCloseRanges.get('<svg><g><script>'.length)).toEqual({
       bodyEnd: svgAncestorEndScript.indexOf('</g>'),
       afterTag: svgAncestorEndScript.indexOf('</g>'),
+      foreign: true,
     });
 
     // Direct CDATA child of `<svg>` stops at `]]>` before tokenizing a following 4 MB `<image>` tag,

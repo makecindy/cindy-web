@@ -896,18 +896,24 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     );
     expect(resSvgBreakoutNoCdata.html).toContain('<br><img src="data:image/svg+xml;base64,');
 
-    // Ordinary HTML `<script src>` ending right at EOF (no closing tag) still inlines its script asset.
+    // Ordinary HTML `<script src>` ending right at EOF (no closing tag) still inlines its script asset,
+    // even when protected-span parsing ran for an attribute comment or double-escaped script.
     const filesWithAppJs = new Map<string, Uint8Array>([
       ...files,
       ['app.js', new TextEncoder().encode('window.__ok = 1;')],
     ]);
-    const eofScriptHtml = '<script src="./app.js">';
-    const resEofScript = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: eofScriptHtml, files: filesWithAppJs, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resEofScript.html).toContain('src="data:text/javascript;base64,');
-    expect(resEofScript.html).toContain('</script>');
+    for (const eofScriptHtml of [
+      '<script src="./app.js">',
+      '<script data-html="<!--banner-->" src="./app.js">',
+      '<script>const x="<!--<script></script>-->";</script><script src="./app.js">',
+    ]) {
+      const resEofScript = prepareMcpAppPackageSrcdocRender(
+        doc,
+        { entry: 'index.html', html: eofScriptHtml, files: filesWithAppJs, size: 128 },
+        { theme: 'light' },
+      );
+      expect(resEofScript.html).toContain('src="data:text/javascript;base64,');
+      expect(resEofScript.html).toContain('</script>');
+    }
   });
 });

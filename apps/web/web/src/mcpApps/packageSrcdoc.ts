@@ -1276,7 +1276,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
           /<\/script(?:[\t\n\f\r /][^>]*)?>/gi,
           protectedSpans?.cdataRanges,
         );
-      if (parsedScriptClose && parsedScriptClose.afterTag === bodyStart) {
+      if (parsedScriptClose?.foreign && parsedScriptClose.afterTag === bodyStart) {
         out += rawHtml.slice(i, afterScript);
         i = afterScript;
         continue;
@@ -1434,7 +1434,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
           /<\/style(?:[\t\n\f\r /][^>]*)?>/gi,
           protectedSpans?.cdataRanges,
         );
-      if (parsedStyleClose && parsedStyleClose.afterTag === bodyStart) {
+      if (parsedStyleClose?.foreign && parsedStyleClose.afterTag === bodyStart) {
         out += rawHtml.slice(i, afterStyle);
         i = afterStyle;
         continue;

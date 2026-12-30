@@ -7,11 +7,9 @@ import {
   isFilePreviewOversizeRefusal,
 } from './filePreview';
 import {
-  collectProtectedHtmlSpans,
-  findCloseTagOutsideCdata,
-  findFirstForeignRootOffset,
+  createIncrementalProtectedSpanResolver,
   mayBreakOutOfForeignScriptOrStyle,
-  type ProtectedHtmlSpans,
+  type IncrementalProtectedSpanResolver,
 } from './htmlHeadInsert';
 import {
   decodeHtmlEntities,
@@ -619,61 +617,62 @@ function isExecutableJsScriptType(typeAttr: string | null | undefined): boolean 
   );
 }
 
-interface LazySiteProtectedSpans {
-  get: () => ProtectedHtmlSpans | null;
-  peek: () => ProtectedHtmlSpans | null | undefined;
-  firstForeignRoot: () => number;
+interface SiteScanState {
+  spans: IncrementalProtectedSpanResolver;
+  closeCache: Record<'style' | 'script', { from: number; match: { start: number; end: number } | null } | null>;
 }
 
-function createLazySiteProtectedSpans(html: string): LazySiteProtectedSpans {
-  let computed = false;
-  let cached: ProtectedHtmlSpans | null = null;
-  let foreignRootComputed = false;
-  let cachedForeignRoot = -1;
+function createSiteScanState(html: string): SiteScanState {
   return {
-    get: () => {
-      if (!computed) {
-        computed = true;
-        cached = collectProtectedHtmlSpans(html, { includeRcdata: false });
-      }
-      return cached;
-    },
-    peek: () => (computed ? cached : undefined),
-    firstForeignRoot: () => {
-      if (!foreignRootComputed) {
-        foreignRootComputed = true;
-        cachedForeignRoot = findFirstForeignRootOffset(html);
-      }
-      return cachedForeignRoot;
-    },
+    spans: createIncrementalProtectedSpanResolver(html),
+    closeCache: { style: null, script: null },
   };
+}
+
+function findCachedCloseTag(
+  html: string,
+  tagName: 'style' | 'script',
+  bodyStart: number,
+  scanState: SiteScanState,
+): { start: number; end: number } | null {
+  const cached = scanState.closeCache[tagName];
+  if (
+    cached &&
+    bodyStart >= cached.from &&
+    (cached.match === null || cached.match.start >= bodyStart)
+  ) {
+    return cached.match;
+  }
+  const match = findCloseTag(html, tagName, bodyStart);
+  scanState.closeCache[tagName] = { from: bodyStart, match };
+  return match;
 }
 
 function resolveSiteStyleOrScriptClose(
   html: string,
   tagName: 'style' | 'script',
   closeIdx: number,
-  protectedSpans: LazySiteProtectedSpans,
+  scanState: SiteScanState,
 ): { start: number; end: number } | null {
+  const protectedSpans = scanState.spans;
   const bodyStart = closeIdx + 1;
   // Reuse already-computed parsed boundaries before scanning the tail so
   // repeated implicitly closed SVG `<script>`/`<style>` blocks stay linear O(n).
-  const alreadyParsed = protectedSpans.peek()?.scriptCloseRanges.get(bodyStart);
+  const alreadyParsed = protectedSpans.peekScriptOrStyleAt(bodyStart);
   if (alreadyParsed) {
     return { start: alreadyParsed.bodyEnd, end: alreadyParsed.afterTag };
   }
-  const resolveWithSpans = (): { start: number; end: number } | null => {
-    const spans = protectedSpans.get();
-    const parsedClose = spans?.scriptCloseRanges.get(bodyStart);
+  const resolveWithSpans = (
+    hintEnd?: number,
+    fallback?: { start: number; end: number } | null,
+  ): { start: number; end: number } | null => {
+    const parsedClose = protectedSpans.resolveScriptOrStyleAt(bodyStart, hintEnd);
     if (parsedClose) {
       return { start: parsedClose.bodyEnd, end: parsedClose.afterTag };
     }
-    const closeRe =
-      tagName === 'style'
-        ? /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi
-        : /<\/script(?=[ \t\n\f\r/>])[^>]*>/gi;
-    const closeInfo = findCloseTagOutsideCdata(html, bodyStart, closeRe, spans?.cdataRanges);
-    return closeInfo.found ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag } : null;
+    return fallback !== undefined
+      ? fallback
+      : findCachedCloseTag(html, tagName, bodyStart, scanState);
   };
   const isAfterForeignRoot = (): boolean => {
     const root = protectedSpans.firstForeignRoot();
@@ -682,11 +681,13 @@ function resolveSiteStyleOrScriptClose(
   // Check parsed foreign self-closing ranges before running a tail scan so
   // repeated self-closing `<svg><script/>`/`<style/>` elements stay linear O(n).
   if (html[closeIdx - 1] === '/') {
-    return isAfterForeignRoot() ? resolveWithSpans() : findCloseTag(html, tagName, bodyStart);
+    return isAfterForeignRoot()
+      ? resolveWithSpans(bodyStart)
+      : findCachedCloseTag(html, tagName, bodyStart, scanState);
   }
-  const simpleClose = findCloseTag(html, tagName, bodyStart);
+  const simpleClose = findCachedCloseTag(html, tagName, bodyStart, scanState);
   if (!simpleClose) {
-    return isAfterForeignRoot() ? resolveWithSpans() : null;
+    return isAfterForeignRoot() ? resolveWithSpans(undefined, null) : null;
   }
   const simpleBody = html.slice(bodyStart, simpleClose.start);
   const commentPos = simpleBody.indexOf('<!--');
@@ -695,7 +696,7 @@ function resolveSiteStyleOrScriptClose(
     commentPos >= 0 &&
     /<script(?=[\t\n\f\r />])/i.test(simpleBody.slice(commentPos + 4));
   if (mayDoubleEscape) {
-    return resolveWithSpans();
+    return resolveWithSpans(simpleClose.end, simpleClose);
   }
   const hasUnclosedComment =
     commentPos >= 0 && simpleBody.indexOf('-->', simpleBody.lastIndexOf('<!--') + 2) < 0;
@@ -705,7 +706,7 @@ function resolveSiteStyleOrScriptClose(
       mayBreakOutOfForeignScriptOrStyle(simpleBody, tagName)) &&
     isAfterForeignRoot()
   ) {
-    return resolveWithSpans();
+    return resolveWithSpans(simpleClose.end, simpleClose);
   }
   return simpleClose;
 }
@@ -713,7 +714,7 @@ function resolveSiteStyleOrScriptClose(
 function collectHtmlRootRefs(
   html: string,
   stopOnFirst = false,
-  protectedSpans: LazySiteProtectedSpans = createLazySiteProtectedSpans(html),
+  scanState: SiteScanState = createSiteScanState(html),
 ): ResolvedSiteAsset[] {
   const refs: ResolvedSiteAsset[] = [];
   const seen = new Set<string>();
@@ -747,7 +748,7 @@ function collectHtmlRootRefs(
       continue;
     }
     if (html.startsWith('<![CDATA[', lt)) {
-      const foreignCdataEnd = protectedSpans.get()?.cdataEnds.get(lt);
+      const foreignCdataEnd = scanState.spans.resolveCdataAt(lt);
       if (foreignCdataEnd !== undefined) {
         i = foreignCdataEnd;
         continue;
@@ -773,7 +774,7 @@ function collectHtmlRootRefs(
 
     if (tagName === 'style') {
       const bodyStart = closeIdx + 1;
-      const closeTag = resolveSiteStyleOrScriptClose(html, 'style', closeIdx, protectedSpans);
+      const closeTag = resolveSiteStyleOrScriptClose(html, 'style', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(bodyStart, bodyEnd);
       const { imports, assets } = collectCssRefs(body, '', stopOnFirst);
@@ -789,7 +790,7 @@ function collectHtmlRootRefs(
       if (src) push(src, 'text/javascript');
       if (stopOnFirst && refs.length > 0) break;
       const bodyStart = closeIdx + 1;
-      const closeTag = resolveSiteStyleOrScriptClose(html, 'script', closeIdx, protectedSpans);
+      const closeTag = resolveSiteStyleOrScriptClose(html, 'script', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
       if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
         appendMany(collectJsModuleRefs(html.slice(bodyStart, bodyEnd), '', stopOnFirst));
@@ -908,8 +909,8 @@ export async function bundleHtmlSiteForPreview(params: {
     };
   }
 
-  const protectedSpans = createLazySiteProtectedSpans(html);
-  const rootRefs = collectHtmlRootRefs(html, false, protectedSpans);
+  const scanState = createSiteScanState(html);
+  const rootRefs = collectHtmlRootRefs(html, false, scanState);
   if (!baseDir || !normalizeAbsolutePath(baseDir) || rootRefs.length === 0) {
     return { html, bundledCount: 0, failedCount: 0, transientFailedCount: 0, skippedCount: 0 };
   }
@@ -1431,7 +1432,7 @@ export async function bundleHtmlSiteForPreview(params: {
       continue;
     }
     if (html.startsWith('<![CDATA[', lt)) {
-      const foreignCdataEnd = protectedSpans.get()?.cdataEnds.get(lt);
+      const foreignCdataEnd = scanState.spans.resolveCdataAt(lt);
       if (foreignCdataEnd !== undefined) {
         out += html.slice(lt, foreignCdataEnd);
         i = foreignCdataEnd;
@@ -1524,7 +1525,7 @@ export async function bundleHtmlSiteForPreview(params: {
 
     if (tagName === 'style') {
       const bodyStart = closeIdx + 1;
-      const closeTag = resolveSiteStyleOrScriptClose(html, 'style', closeIdx, protectedSpans);
+      const closeTag = resolveSiteStyleOrScriptClose(html, 'style', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(bodyStart, bodyEnd);
       out += emitOpenTag();
@@ -1553,7 +1554,7 @@ export async function bundleHtmlSiteForPreview(params: {
         workingAttrs.find((a) => a.lowerName === 'type')?.value ?? null,
       );
       const bodyStart = closeIdx + 1;
-      const closeTag = resolveSiteStyleOrScriptClose(html, 'script', closeIdx, protectedSpans);
+      const closeTag = resolveSiteStyleOrScriptClose(html, 'script', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(closeIdx + 1, bodyEnd);
       if (srcIdx >= 0 && workingAttrs[srcIdx]!.value !== null) {

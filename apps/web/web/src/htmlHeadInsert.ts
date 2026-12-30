@@ -89,6 +89,18 @@ class ProbeTokenizer extends Tokenizer {
     return this.state === TokenizerMode.DATA && !this.currentToken;
   }
 
+  isForeignCdataEntry(): boolean {
+    return this.inForeignNode && this.state === TokenizerMode.DATA && !this.currentToken;
+  }
+
+  canSafelyFlushText(): boolean {
+    return !this.inForeignNode;
+  }
+
+  getPendingCharacterStartOffset(): number {
+    return this.currentCharacterToken?.location?.startOffset ?? -1;
+  }
+
   getCharsConsumed(): number {
     return Math.max(0, this.preprocessor.droppedBufferSize + this.preprocessor.pos + 1);
   }
@@ -481,6 +493,15 @@ export function mayBreakOutOfForeignScriptOrStyle(
 export interface ScriptCloseRange {
   bodyEnd: number;
   afterTag: number;
+  /** True when the `<script>` or `<style>` element belongs to SVG/MathML foreign content. */
+  foreign?: boolean;
+}
+
+export interface IncrementalProtectedSpanResolver {
+  firstForeignRoot: () => number;
+  peekScriptOrStyleAt: (bodyStart: number) => ScriptCloseRange | undefined;
+  resolveScriptOrStyleAt: (bodyStart: number, hintEnd?: number) => ScriptCloseRange | undefined;
+  resolveCdataAt: (cdataStart: number) => number | undefined;
 }
 
 export interface ProtectedHtmlSpans {
@@ -780,7 +801,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   readonly scriptCloseRanges = new Map<number, ScriptCloseRange>();
   readonly probeTokenizer: ProbeTokenizer;
   private readonly rawHtml: string;
-  private readonly lastCandidateStart: number;
+  private stopTargetOffset: number;
   private readonly trackCdata: boolean;
   private readonly trackRcdata: boolean;
   private readonly trackHtmlScripts: boolean;
@@ -792,7 +813,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
 
   constructor(
     rawHtml: string,
-    lastCandidateStart: number,
+    stopTargetOffset: number,
     trackCdata: boolean,
     trackRcdata: boolean,
     trackHtmlScripts: boolean,
@@ -812,7 +833,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     this.probeTokenizer = new ProbeTokenizer(this.options, this);
     this.tokenizer = this.probeTokenizer;
     this.rawHtml = rawHtml;
-    this.lastCandidateStart = lastCandidateStart;
+    this.stopTargetOffset = stopTargetOffset;
     this.trackCdata = trackCdata;
     this.trackRcdata = trackRcdata;
     this.trackHtmlScripts = trackHtmlScripts;
@@ -822,6 +843,14 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       lastAppended = null;
       return node;
     };
+  }
+
+  setStopTarget(offset: number): void {
+    this.stopTargetOffset = offset;
+  }
+
+  isOpenProtectedEmpty(): boolean {
+    return this.openProtected === 0;
   }
 
   canFinishAtSliceBoundary(): boolean {
@@ -860,13 +889,31 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
   }
 
-  private flushOpenForeignTexts(): void {
+  flushOpenForeignTexts(): void {
     if (!this.trackCdata) return;
     for (let i = 0; i <= this.openElements.stackTop; i += 1) {
       const el = this.openElements.items[i];
       if (el && 'tagName' in el && el.namespaceURI !== HTML_NAMESPACE) {
         this.recordForeignTexts(el);
       }
+    }
+  }
+
+  recordPendingForeignText(): void {
+    if (!this.trackCdata) return;
+    const current = this.openElements.current;
+    if (!current || !('tagName' in current) || current.namespaceURI === HTML_NAMESPACE) return;
+    const chStart = this.probeTokenizer.getPendingCharacterStartOffset();
+    if (chStart < 0) return;
+    const chEnd = Math.min(this.rawHtml.length, this.probeTokenizer.getCharsConsumed());
+    if (chEnd <= chStart) return;
+    const slice = this.rawHtml.slice(chStart, chEnd);
+    let local = slice.indexOf('<![CDATA[');
+    while (local >= 0) {
+      const close = slice.indexOf(']]>', local + 9);
+      const end = close >= 0 ? close + 3 : slice.length;
+      this.cdataEnds.set(chStart + local, chStart + end);
+      local = slice.indexOf('<![CDATA[', end);
     }
   }
 
@@ -893,7 +940,11 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
           bodyEnd = this.rawHtml.length;
           afterTag = this.rawHtml.length;
         }
-        this.scriptCloseRanges.set(bodyStart, { bodyEnd, afterTag });
+        this.scriptCloseRanges.set(bodyStart, {
+          bodyEnd,
+          afterTag,
+          foreign: node.namespaceURI !== HTML_NAMESPACE,
+        });
       }
     }
     if (
@@ -915,7 +966,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   private maybePause(offset: number): void {
-    if (offset > this.lastCandidateStart && this.openProtected === 0) {
+    if (offset > this.stopTargetOffset && this.openProtected === 0) {
       this.flushOpenForeignTexts();
       this.tokenizer.pause();
     }
@@ -998,7 +1049,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         appended.sourceCodeLocation?.startTag
       ) {
         const endAt = appended.sourceCodeLocation.startTag.endOffset;
-        this.scriptCloseRanges.set(endAt, { bodyEnd: endAt, afterTag: endAt });
+        this.scriptCloseRanges.set(endAt, { bodyEnd: endAt, afterTag: endAt, foreign: true });
       }
       this.pruneElement(appended);
     }
@@ -1020,6 +1071,25 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     if (token.location) {
       this.maybePause(token.location.endOffset);
     }
+  }
+
+  override onCharacter(token: Parameters<Parser<DefaultTreeAdapterMap>['onCharacter']>[0]): void {
+    if (token.chars.length === 0) return;
+    super.onCharacter(token);
+  }
+
+  override onNullCharacter(
+    token: Parameters<Parser<DefaultTreeAdapterMap>['onNullCharacter']>[0],
+  ): void {
+    if (token.chars.length === 0) return;
+    super.onNullCharacter(token);
+  }
+
+  override onWhitespaceCharacter(
+    token: Parameters<Parser<DefaultTreeAdapterMap>['onWhitespaceCharacter']>[0],
+  ): void {
+    if (token.chars.length === 0) return;
+    super.onWhitespaceCharacter(token);
   }
 
   override onEof(token: Parameters<Parser<DefaultTreeAdapterMap>['onEof']>[0]): void {
@@ -1128,5 +1198,135 @@ export function collectProtectedHtmlSpans(
     cdataRanges,
     rcdataBodyEnds: parser.rcdataBodyEnds,
     scriptCloseRanges: parser.scriptCloseRanges,
+  };
+}
+
+/**
+ * Creates a single-pass streaming `parse5` resolver that advances only as far as
+ * each queried `<![CDATA[` or `<script>`/`<style>` boundary requires. Used by
+ * `htmlSitePreview.ts` so `hasHtmlLocalAssetRefs` (`stopOnFirst`) never parses
+ * past the first discovered local asset even when later SVG CDATA blocks exist.
+ */
+export function createIncrementalProtectedSpanResolver(
+  html: string,
+): IncrementalProtectedSpanResolver {
+  let foreignRootComputed = false;
+  let cachedForeignRoot = -1;
+  let parser: ProtectedSpanParser | null = null;
+  let cursor = 0;
+  let eofFed = false;
+  let finished = false;
+
+  const firstForeignRoot = (): number => {
+    if (!foreignRootComputed) {
+      foreignRootComputed = true;
+      cachedForeignRoot = findFirstForeignRootOffset(html);
+    }
+    return cachedForeignRoot;
+  };
+
+  const ensureParser = (): ProtectedSpanParser => {
+    if (!parser) {
+      lastParseStats.protectedRan = true;
+      const hasForeign = firstForeignRoot() >= 0;
+      parser = new ProtectedSpanParser(html, 0, hasForeign, false, true, hasForeign);
+    }
+    return parser;
+  };
+
+  const advanceUntil = (
+    stopTarget: number,
+    hardMaxCursor?: number,
+    preferredLimit?: number,
+  ): void => {
+    const p = ensureParser();
+    p.setStopTarget(stopTarget);
+    if (p.probeTokenizer.isPaused()) {
+      p.probeTokenizer.resume();
+    }
+    let step = HEAD_PROBE_INITIAL_STEP;
+    while (!finished && !p.probeTokenizer.isPaused()) {
+      if (hardMaxCursor !== undefined && cursor >= hardMaxCursor) {
+        break;
+      }
+      if (cursor >= html.length) {
+        if (!eofFed) {
+          eofFed = true;
+          p.probeTokenizer.write('', true);
+        }
+        if (!p.probeTokenizer.isPaused()) {
+          finished = true;
+        }
+        break;
+      }
+      const ceiling =
+        hardMaxCursor !== undefined ? Math.min(html.length, hardMaxCursor) : html.length;
+      let nextEnd: number;
+      if (preferredLimit !== undefined && cursor < preferredLimit) {
+        nextEnd = Math.min(ceiling, preferredLimit, cursor + HEAD_PROBE_MAX_STEP);
+      } else if (hardMaxCursor !== undefined) {
+        nextEnd = Math.min(ceiling, cursor + HEAD_PROBE_MAX_STEP);
+      } else {
+        nextEnd = Math.min(ceiling, cursor + step);
+        step = Math.min(HEAD_PROBE_MAX_STEP, step * 4);
+      }
+      const isLast = nextEnd >= html.length;
+      if (isLast) eofFed = true;
+      p.probeTokenizer.write(html.slice(cursor, nextEnd), isLast);
+      cursor = nextEnd;
+      if (!isLast && p.probeTokenizer.canSafelyFlushText()) {
+        p.probeTokenizer.flushCurrentCharacterToken();
+      }
+      if (isLast && !p.probeTokenizer.isPaused()) {
+        finished = true;
+      }
+    }
+    lastParseStats.protectedCharsConsumed = p.probeTokenizer.getCharsConsumed();
+  };
+
+  return {
+    firstForeignRoot,
+    peekScriptOrStyleAt: (bodyStart) => parser?.scriptCloseRanges.get(bodyStart),
+    resolveScriptOrStyleAt: (bodyStart, hintEnd) => {
+      const existing = parser?.scriptCloseRanges.get(bodyStart);
+      if (existing) return existing;
+      if (
+        parser &&
+        parser.probeTokenizer.getCharsConsumed() > bodyStart &&
+        parser.isOpenProtectedEmpty()
+      ) {
+        return parser.scriptCloseRanges.get(bodyStart);
+      }
+      advanceUntil(bodyStart - 1, undefined, hintEnd);
+      return parser?.scriptCloseRanges.get(bodyStart);
+    },
+    resolveCdataAt: (cdataStart) => {
+      const root = firstForeignRoot();
+      if (root < 0 || cdataStart <= root) return undefined;
+      if (parser?.cdataEnds.has(cdataStart)) {
+        return parser.cdataEnds.get(cdataStart);
+      }
+      const p = ensureParser();
+      const consumedBefore = p.probeTokenizer.getCharsConsumed();
+      if (consumedBefore > cdataStart) {
+        p.flushOpenForeignTexts();
+        p.recordPendingForeignText();
+        return p.cdataEnds.get(cdataStart);
+      }
+      if (consumedBefore < cdataStart) {
+        advanceUntil(cdataStart, cdataStart);
+      }
+      const consumedNow = p.probeTokenizer.getCharsConsumed();
+      if (consumedNow === cdataStart) {
+        if (!p.probeTokenizer.isForeignCdataEntry()) return undefined;
+        const close = html.indexOf(']]>', cdataStart + 9);
+        const end = close >= 0 ? close + 3 : html.length;
+        p.cdataEnds.set(cdataStart, end);
+        return end;
+      }
+      p.flushOpenForeignTexts();
+      p.recordPendingForeignText();
+      return p.cdataEnds.get(cdataStart);
+    },
   };
 }
