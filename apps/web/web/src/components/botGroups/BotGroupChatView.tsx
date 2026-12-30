@@ -297,8 +297,15 @@ export function BotGroupChatView({
   const scrollBaselineRef = useRef<ScrollBaseline>(EMPTY_BASELINE);
   const [scrollIntent] = useState(createScrollIntent);
   const upwardScrollTravelRef = useRef(0);
-  const commitTopRef = useRef(0);
+  const commitTopRef = useRef<number | null>(null);
   const clampedByCommitRef = useRef(false);
+  const committedGroupKeyRef = useRef(`${accountScope ?? ''}\u0000${groupId}`);
+  const isLiveTailActiveRef = useRef(false);
+  isLiveTailActiveRef.current = Boolean(
+    pendingSends.length > 0 ||
+      group?.round.status === 'running' ||
+      (group?.round.speakers.length ?? 0) > 0,
+  );
   const readAnchorRef = useRef<TranscriptScrollSnapshot | null>(null);
   const [programmaticScroll] = useState(createProgrammaticScrollGuard);
   const isTouchingRef = useRef(false);
@@ -329,6 +336,9 @@ export function BotGroupChatView({
     isNearBottomRef.current = true;
     scrollBaselineRef.current = EMPTY_BASELINE;
     upwardScrollTravelRef.current = 0;
+    commitTopRef.current = null;
+    clampedByCommitRef.current = false;
+    committedGroupKeyRef.current = `${accountScope ?? ''}\u0000${groupId}`;
     readAnchorRef.current = null;
     programmaticScroll.clear();
     isTouchingRef.current = false;
@@ -963,24 +973,47 @@ export function BotGroupChatView({
   ]);
 
   const handleBeforeGroupCommit = useCallback((): TranscriptScrollSnapshot | null => {
+    commitTopRef.current = null;
+    const currentGroupKey = `${accountScopeRef.current ?? ''}\u0000${groupIdRef.current}`;
+    if (committedGroupKeyRef.current !== currentGroupKey) return null;
     const el = scrollRef.current;
-    commitTopRef.current = el?.scrollTop ?? 0;
-    if (!el || isNearBottomRef.current || visitRef.current.holdId !== null) return null;
+    if (!el || visitRef.current.holdId !== null) return null;
+    if (isNearBottomRef.current) {
+      const { scrollTop, ...prevHeights } = scrollBaselineRef.current;
+      const upwardDelta = scrollIntent.isLayoutShift()
+        ? 0
+        : detectPendingUpwardScrollDelta(el, scrollTop, prevHeights);
+      if (upwardDelta === 0) {
+        commitTopRef.current = el.scrollTop;
+      } else {
+        clampedByCommitRef.current = false;
+      }
+      return null;
+    }
     return readAnchorRef.current ?? captureLiveAnchor(el);
-  }, [captureLiveAnchor]);
+  }, [captureLiveAnchor, scrollIntent]);
 
   const handleAfterGroupCommit = useCallback(
     (snapshot: TranscriptScrollSnapshot | null) => {
+      const beforeTop = commitTopRef.current;
+      commitTopRef.current = null;
+      const currentGroupKey = `${accountScopeRef.current ?? ''}\u0000${groupIdRef.current}`;
+      if (committedGroupKeyRef.current !== currentGroupKey) {
+        committedGroupKeyRef.current = currentGroupKey;
+        clampedByCommitRef.current = false;
+        return;
+      }
       const el = scrollRef.current;
       if (!el || visitRef.current.holdId !== null) return;
       if (isNearBottomRef.current) {
-        if (el.scrollTop < commitTopRef.current) {
+        if (beforeTop !== null && el.scrollTop < beforeTop) {
           // The commit shortened the transcript and the browser clamped `scrollTop`. Record it, or
           // a commit that grows it back makes the clamp look like the reader scrolling up.
           clampedByCommitRef.current = true;
           scrollBaselineRef.current = readScrollBaseline(el);
           visitRef.current.placedTop = el.scrollTop;
         } else if (
+          beforeTop !== null &&
           clampedByCommitRef.current &&
           !isPaused() &&
           el.scrollHeight - el.clientHeight - el.scrollTop > 1
@@ -1059,6 +1092,19 @@ export function BotGroupChatView({
           : detectPendingUpwardScrollDelta(scrollEl, scrollTop, prevHeights);
         if (upwardDelta > 0) {
           detachFromBottom(scrollEl, upwardDelta);
+          return;
+        }
+        const openedByReader =
+          grew &&
+          !viewportChanged &&
+          !smooth &&
+          !isLiveTailActiveRef.current &&
+          visitRef.current.autoScroll === null &&
+          !isTouchingRef.current &&
+          scrollIntent.mayHaveOpened() &&
+          maxTop - scrollEl.scrollTop > 120;
+        if (openedByReader) {
+          detachFromBottom(scrollEl);
           return;
         }
         if ((grew || viewportChanged) && !isPaused()) {
@@ -1594,6 +1640,7 @@ export function BotGroupChatView({
             className="nara-bg-jump-pill"
             onClick={() => {
               visitRef.current.settled = true;
+              scrollIntent.clearUserScroll();
               scrollToBottom(false);
             }}
             aria-label={t('botGroup.timeline.jumpLatest')}

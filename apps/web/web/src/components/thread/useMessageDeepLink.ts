@@ -82,6 +82,8 @@ export function useMessageDeepLink({
   const anchorContinuationTimerRef = useRef<number | null>(null);
   const hashHighlightTimerRef = useRef<{ timer: number; node: HTMLElement } | null>(null);
   const activeAnchorKeyRef = useRef<string | null>(null);
+  const pendingCoveredJumpHashRef = useRef<string | null>(null);
+  const prevThreadIdRef = useRef(activeThread.id);
   const [anchorBatchSeq, setAnchorBatchSeq] = useState(0);
   const onLoadMessageAroundClientIdRef = useRef(onLoadMessageAroundClientId);
   onLoadMessageAroundClientIdRef.current = onLoadMessageAroundClientId;
@@ -99,19 +101,107 @@ export function useMessageDeepLink({
     [bottomRequestsRef],
   );
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const syncHash = (forceJump = false) => {
-      const targeted = doesUrlTargetThread(
+  const threadId = activeThread.id;
+  const executorId = activeThread.executorId;
+  const sessionId = activeThread.sessionId;
+  const orcaLeadSessionId = activeThread.orcaLeadSessionId;
+  const orcaRemoteLeadDeviceId = activeThread.orcaRemoteLead?.leadDeviceId;
+  const orcaRemoteLeadSessionId = activeThread.orcaRemoteLead?.leadSessionId;
+
+  const readTargetingHash = useCallback(
+    () =>
+      typeof window !== 'undefined' &&
+      doesUrlTargetThread(
         window.location.pathname,
         window.location.search,
-        activeThread,
+        {
+          id: threadId,
+          executorId,
+          sessionId,
+          orcaLeadSessionId,
+          orcaRemoteLead:
+            orcaRemoteLeadDeviceId && orcaRemoteLeadSessionId
+              ? {
+                  leadDeviceId: orcaRemoteLeadDeviceId,
+                  leadSessionId: orcaRemoteLeadSessionId,
+                }
+              : null,
+        },
         embedded,
         urlAnchorContext,
-      );
-      const next = targeted ? window.location.hash : '';
+      )
+        ? window.location.hash
+        : '',
+    [
+      threadId,
+      executorId,
+      sessionId,
+      orcaLeadSessionId,
+      orcaRemoteLeadDeviceId,
+      orcaRemoteLeadSessionId,
+      embedded,
+      urlAnchorContext,
+    ],
+  );
+
+  useEffect(() => {
+    if (prevThreadIdRef.current === activeThread.id) return;
+    prevThreadIdRef.current = activeThread.id;
+    activeAnchorKeyRef.current = null;
+    locatingHashTargetRef.current = false;
+    locateStartRef.current = null;
+    lastAnchoredHashRef.current = null;
+    fetchedAnchorHashRef.current = null;
+    anchorFetchInFlightRef.current = null;
+    hashOpenedFoldRef.current = null;
+    pendingCoveredJumpHashRef.current = null;
+    if (anchorContinuationTimerRef.current !== null) {
+      window.clearTimeout(anchorContinuationTimerRef.current);
+      anchorContinuationTimerRef.current = null;
+    }
+  }, [activeThread.id, locatingHashTargetRef]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (covered) {
+      // Preserve all `#msg=` refs while covered on the same thread, but remember an explicit
+      // `#msg=` navigation targeting this thread (e.g. clicking a sender/message link from Worker
+      // or Settings) dispatched before `covered` flips false. History traversal (`history.back()`)
+      // fires `popstate` alongside `hashchange` and must NOT be treated as an explicit jump.
+      let poppedHref: string | null = null;
+      const onPopState = () => {
+        poppedHref = window.location.href;
+        pendingCoveredJumpHashRef.current = null;
+      };
+      const recordHashChange = () => {
+        if (poppedHref === window.location.href) return;
+        const next = readTargetingHash();
+        if (next.startsWith('#msg=')) {
+          pendingCoveredJumpHashRef.current = `${activeThread.id}::${next}`;
+        }
+      };
+      const recordExplicitJump = () => {
+        const next = readTargetingHash();
+        if (next.startsWith('#msg=')) {
+          pendingCoveredJumpHashRef.current = `${activeThread.id}::${next}`;
+        }
+      };
+      window.addEventListener('popstate', onPopState);
+      window.addEventListener('hashchange', recordHashChange);
+      window.addEventListener(NARA_HASH_ANCHOR_JUMP_EVENT, recordExplicitJump);
+      return () => {
+        window.removeEventListener('popstate', onPopState);
+        window.removeEventListener('hashchange', recordHashChange);
+        window.removeEventListener(NARA_HASH_ANCHOR_JUMP_EVENT, recordExplicitJump);
+      };
+    }
+    const syncHash = (forceJump = false) => {
+      const next = readTargetingHash();
       const nextKey = `${activeThread.id}::${next}`;
-      if (forceJump && next.startsWith('#msg=')) {
+      const shouldForce =
+        forceJump || (next.startsWith('#msg=') && pendingCoveredJumpHashRef.current === nextKey);
+      pendingCoveredJumpHashRef.current = null;
+      if (shouldForce && next.startsWith('#msg=')) {
         locateStartRef.current = null;
         lastAnchoredHashRef.current = null;
         fetchedAnchorHashRef.current = null;
@@ -127,7 +217,7 @@ export function useMessageDeepLink({
         locatingHashTargetRef.current = false;
       }
       setUrlHash(next);
-      if (forceJump && next.startsWith('#msg=')) {
+      if (shouldForce && next.startsWith('#msg=')) {
         setHashJumpSeq((seq) => seq + 1);
       }
     };
@@ -144,17 +234,12 @@ export function useMessageDeepLink({
     };
   }, [
     activeThread.id,
-    activeThread.executorId,
-    activeThread.sessionId,
-    activeThread.orcaLeadSessionId,
-    activeThread.orcaRemoteLead?.leadDeviceId,
-    activeThread.orcaRemoteLead?.leadSessionId,
-    embedded,
+    covered,
     isChatTabActive,
     isLocateSuperseded,
     locatingHashTargetRef,
     nearBottomRef,
-    urlAnchorContext,
+    readTargetingHash,
   ]);
 
   useEffect(() => {
@@ -172,8 +257,9 @@ export function useMessageDeepLink({
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !isChatTabActive) return;
-    if (!urlHash.startsWith('#msg=')) {
+    if (typeof window === 'undefined' || !isChatTabActive || covered) return;
+    const currentHash = readTargetingHash();
+    if (!currentHash.startsWith('#msg=')) {
       activeAnchorKeyRef.current = null;
       locatingHashTargetRef.current = false;
       locateStartRef.current = null;
@@ -185,8 +271,7 @@ export function useMessageDeepLink({
       }
       return;
     }
-    if (covered) return;
-    const anchorKey = `${activeThread.id}::${urlHash}`;
+    const anchorKey = `${activeThread.id}::${currentHash}`;
     activeAnchorKeyRef.current = anchorKey;
     if (lastAnchoredHashRef.current === anchorKey) {
       locatingHashTargetRef.current = false;
@@ -199,7 +284,7 @@ export function useMessageDeepLink({
     }
     let targetClientId = '';
     try {
-      targetClientId = decodeURIComponent(urlHash.slice('#msg='.length));
+      targetClientId = decodeURIComponent(currentHash.slice('#msg='.length));
     } catch {
       locatingHashTargetRef.current = false;
       lastAnchoredHashRef.current = anchorKey;
@@ -345,6 +430,7 @@ export function useMessageDeepLink({
     loadingMessages,
     locatingHashTargetRef,
     nearBottomRef,
+    readTargetingHash,
     scrollRef,
     setExpandedWorkKeys,
     transcriptItemsLength,

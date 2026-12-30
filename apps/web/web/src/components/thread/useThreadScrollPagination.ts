@@ -83,6 +83,7 @@ export interface UseThreadScrollPaginationParams {
   urlAnchorContext?: ThreadUrlAnchorContext;
   isChatTabActive: boolean;
   isChatTabActiveRef: MutableRefObject<boolean>;
+  covered?: boolean;
   messages: RawMessage[];
   messagesRef: MutableRefObject<RawMessage[]>;
   visibleMessagesRef: MutableRefObject<RawMessage[]>;
@@ -107,6 +108,7 @@ export function useThreadScrollPagination({
   urlAnchorContext,
   isChatTabActive,
   isChatTabActiveRef,
+  covered = false,
   messages,
   messagesRef,
   visibleMessagesRef,
@@ -142,13 +144,19 @@ export function useThreadScrollPagination({
   const nearBottomRef = useRef(!hasInitialMsgHash);
   const locatingHashTargetRef = useRef(hasInitialMsgHash);
   const scrollBaselineRef = useRef<ScrollBaseline>(EMPTY_BASELINE);
+  const baselineWidthRef = useRef(0);
   const [scrollIntent] = useState(createScrollIntent);
-  const commitBaselineRef = useRef<ScrollBaseline | null>(null);
+  const commitBaselineRef = useRef<(ScrollBaseline & { clientWidth: number }) | null>(null);
+  const committedMessagesRef = useRef<RawMessage[]>(messages);
   const upwardScrollTravelRef = useRef(0);
   const smoothScrollingToBottomRef = useRef(false);
+  const smoothScrollTargetTopRef = useRef(0);
   const smoothScrollTimerRef = useRef<number | null>(null);
   const msgHashAnchoredRef = useRef(hasInitialMsgHash);
-  const hashAnchorDismissedRef = useRef(false);
+  const dismissedMsgHashRef = useRef<string | null>(null);
+  const pendingCoveredJumpHashRef = useRef<string | null>(null);
+  const coveredRef = useRef(covered);
+  coveredRef.current = covered;
   const findActiveRef = useRef(false);
   const holdDetachedCheckRef = useRef<(() => boolean) | null>(null);
   const anchoredMessagesRef = useRef<RawMessage[] | null>(null);
@@ -228,6 +236,7 @@ export function useThreadScrollPagination({
         el,
         programmaticScroll.apply(el, nextTop, scrollBaselineRef.current.scrollTop),
       );
+      baselineWidthRef.current = el.clientWidth;
     },
     [clearSmoothScrollTimer, programmaticScroll],
   );
@@ -298,23 +307,43 @@ export function useThreadScrollPagination({
   );
 
   const hasActiveMsgHash = useCallback((): boolean => {
-    if (hashAnchorDismissedRef.current) return false;
-    if (isUrlTargetingThisThread()) {
-      const hasHash = typeof window !== 'undefined' && window.location.hash.startsWith('#msg=');
-      msgHashAnchoredRef.current = hasHash;
-      return hasHash;
+    if (coveredRef.current) {
+      return msgHashAnchoredRef.current && dismissedMsgHashRef.current === null;
     }
-    return msgHashAnchoredRef.current;
+    if (isUrlTargetingThisThread()) {
+      const hash = typeof window !== 'undefined' ? window.location.hash : '';
+      const hasHash = hash.startsWith('#msg=');
+      msgHashAnchoredRef.current = hasHash;
+      if (!hasHash) {
+        dismissedMsgHashRef.current = null;
+        return false;
+      }
+      return dismissedMsgHashRef.current !== hash;
+    }
+    return msgHashAnchoredRef.current && dismissedMsgHashRef.current === null;
   }, [isUrlTargetingThisThread]);
+
+  const dismissActiveMsgHash = useCallback(() => {
+    if (!hasActiveMsgHash()) return;
+    const hash =
+      !coveredRef.current &&
+      isUrlTargetingThisThread() &&
+      typeof window !== 'undefined' &&
+      window.location.hash.startsWith('#msg=')
+        ? window.location.hash
+        : '__dismissed__';
+    dismissedMsgHashRef.current = hash;
+  }, [hasActiveMsgHash, isUrlTargetingThisThread]);
 
   const reattachAtBottom = useCallback(
     (opts?: { dismissHash?: boolean }) => {
       const el = scrollRef.current;
       if (el) {
         scrollBaselineRef.current = readScrollBaseline(el);
+        baselineWidthRef.current = el.clientWidth;
       }
-      if (opts?.dismissHash && hasActiveMsgHash()) {
-        hashAnchorDismissedRef.current = true;
+      if (opts?.dismissHash) {
+        dismissActiveMsgHash();
       }
       holdDetachedCheckRef.current = null;
       nearBottomRef.current = true;
@@ -322,7 +351,7 @@ export function useThreadScrollPagination({
       readAnchorRef.current = null;
       setShowScrollToBottom(false);
     },
-    [hasActiveMsgHash],
+    [dismissActiveMsgHash],
   );
 
   const hasActiveHeldDetachedTarget = useCallback((): boolean => {
@@ -382,6 +411,23 @@ export function useThreadScrollPagination({
     [captureLiveReadAnchor, clearSmoothScrollTimer],
   );
 
+  const isReaderOpenedGrowth = useCallback(
+    (el: HTMLDivElement, viewportChanged = false): boolean => {
+      if (viewportChanged) return false;
+      const baselineHeight = scrollBaselineRef.current.clientHeight;
+      if (baselineHeight > 0 && el.clientHeight !== baselineHeight) return false;
+      if (baselineWidthRef.current > 0 && el.clientWidth !== baselineWidthRef.current) return false;
+      return (
+        scrollIntent.mayHaveOpened() &&
+        !isLiveTailActive() &&
+        !smoothScrollingToBottomRef.current &&
+        !isTouchingRef.current &&
+        el.scrollHeight - el.scrollTop - el.clientHeight > 120
+      );
+    },
+    [isLiveTailActive, scrollIntent],
+  );
+
   const followBottomIfAllowed = useCallback(
     (el: HTMLDivElement): boolean => {
       if (holdBottomThroughShift(el)) return true;
@@ -408,10 +454,36 @@ export function useThreadScrollPagination({
     if (!smoothScrollingToBottomRef.current) return;
     smoothScrollingToBottomRef.current = false;
     const el = scrollRef.current;
-    if (!el || !canPinToBottom()) return;
+    if (!el) return;
+    const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    const gap = Math.max(0, maxTop - el.scrollTop);
+    const targetTop = Math.min(smoothScrollTargetTopRef.current, maxTop);
+    const reachedTarget = el.scrollTop >= targetTop - NON_OVERFLOW_TOLERANCE_PX;
+    const stoppedByReader =
+      scrollIntent.isUserScroll() && !scrollIntent.isEditing() && !reachedTarget;
+    if (stoppedByReader) {
+      if (gap > NON_OVERFLOW_TOLERANCE_PX) {
+        scrollBaselineRef.current = readScrollBaseline(el);
+        baselineWidthRef.current = el.clientWidth;
+        detachFromBottom(el);
+      } else if (canPinToBottom()) {
+        setScrollTopProgrammatically(el, el.scrollHeight, { resetUpwardTravel: true });
+        setShowScrollToBottom(false);
+        maybeTrimRef.current(el, { nearBottom: true, scrolledUp: false });
+      }
+      return;
+    }
+    if (!canPinToBottom()) return;
     setScrollTopProgrammatically(el, el.scrollHeight, { resetUpwardTravel: true });
     setShowScrollToBottom(false);
-  }, [canPinToBottom, clearSmoothScrollTimer, setScrollTopProgrammatically]);
+    maybeTrimRef.current(el, { nearBottom: true, scrolledUp: false });
+  }, [
+    canPinToBottom,
+    clearSmoothScrollTimer,
+    detachFromBottom,
+    scrollIntent,
+    setScrollTopProgrammatically,
+  ]);
 
   const scheduleSmoothScrollSettle = useCallback(() => {
     clearSmoothScrollTimer();
@@ -585,9 +657,8 @@ export function useThreadScrollPagination({
       bottomRequestsRef.current += 1;
       const el = scrollRef.current;
       if (!el) return;
-      if (hasActiveMsgHash()) {
-        hashAnchorDismissedRef.current = true;
-      }
+      scrollIntent.clearUserScroll();
+      dismissActiveMsgHash();
       locatingHashTargetRef.current = false;
       const pendingAnchor = pendingPrependAnchorRef.current;
       if (pendingAnchor) {
@@ -606,6 +677,7 @@ export function useThreadScrollPagination({
         behavior === 'smooth' && !reducedMotion ? 'smooth' : 'auto';
       if (effectiveBehavior === 'smooth' && typeof el.scrollTo === 'function') {
         smoothScrollingToBottomRef.current = true;
+        smoothScrollTargetTopRef.current = Math.max(0, el.scrollHeight - el.clientHeight);
         el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
         scheduleSmoothScrollSettle();
       } else {
@@ -615,9 +687,10 @@ export function useThreadScrollPagination({
       }
     },
     [
-      hasActiveMsgHash,
+      dismissActiveMsgHash,
       maybeTrimToRecentWindow,
       scheduleSmoothScrollSettle,
+      scrollIntent,
       setScrollTopProgrammatically,
     ],
   );
@@ -998,10 +1071,12 @@ export function useThreadScrollPagination({
     if (holdBottomThroughShift(el)) return;
     if (programmaticScroll.consume(el.scrollTop)) {
       scrollBaselineRef.current = readScrollBaseline(el);
+      baselineWidthRef.current = el.clientWidth;
       return;
     }
     const prevScrollTop = baseline.scrollTop;
     scrollBaselineRef.current = readScrollBaseline(el);
+    baselineWidthRef.current = el.clientWidth;
 
     const existingAnchor = readAnchorRef.current;
     if (
@@ -1059,9 +1134,7 @@ export function useThreadScrollPagination({
     nearBottomRef.current = nearBottom;
     if (nearBottom) {
       holdDetachedCheckRef.current = null;
-      if (hasActiveMsgHash()) {
-        hashAnchorDismissedRef.current = true;
-      }
+      dismissActiveMsgHash();
     }
     readAnchorRef.current = nearBottom ? null : captureLiveReadAnchor(el);
     setShowScrollToBottom(!nearBottom && el.scrollHeight - el.clientHeight > 120);
@@ -1077,7 +1150,7 @@ export function useThreadScrollPagination({
   }, [
     captureLiveReadAnchor,
     clearSmoothScrollTimer,
-    hasActiveMsgHash,
+    dismissActiveMsgHash,
     holdBottomThroughShift,
     isPaused,
     maybeTriggerLoadOlder,
@@ -1102,7 +1175,16 @@ export function useThreadScrollPagination({
         return;
       }
       if (nearBottomRef.current) {
-        followBottomIfAllowed(el);
+        const baselineHeight = scrollBaselineRef.current.clientHeight;
+        const viewportChanged =
+          (baselineHeight > 0 && el.clientHeight !== baselineHeight) ||
+          (baselineWidthRef.current > 0 && el.clientWidth !== baselineWidthRef.current);
+        if (viewportChanged) scrollIntent.noteLayoutShift();
+        if (grewBy > 0 && isReaderOpenedGrowth(el, viewportChanged)) {
+          detachFromBottom(el);
+        } else {
+          followBottomIfAllowed(el);
+        }
         return;
       }
       if (grewBy === 0) return;
@@ -1120,9 +1202,12 @@ export function useThreadScrollPagination({
     },
     [
       captureLiveReadAnchor,
+      detachFromBottom,
       followBottomIfAllowed,
       isChatTabActiveRef,
+      isReaderOpenedGrowth,
       restoreReadingAnchor,
+      scrollIntent,
       setScrollTopProgrammatically,
     ],
   );
@@ -1139,7 +1224,9 @@ export function useThreadScrollPagination({
     const el = scrollRef.current;
     if (!el) return null;
     if (nearBottomRef.current) {
-      if (pendingUpwardDelta(el) === 0) commitBaselineRef.current = readScrollBaseline(el);
+      if (pendingUpwardDelta(el) === 0) {
+        commitBaselineRef.current = { ...readScrollBaseline(el), clientWidth: el.clientWidth };
+      }
       return null;
     }
     return readAnchorRef.current ?? captureLiveReadAnchor(el);
@@ -1149,6 +1236,8 @@ export function useThreadScrollPagination({
     (snapshot: TranscriptScrollSnapshot | null) => {
       const before = commitBaselineRef.current;
       commitBaselineRef.current = null;
+      const messagesChanged = committedMessagesRef.current !== messagesRef.current;
+      committedMessagesRef.current = messagesRef.current;
       const following = scrollRef.current;
       if (before && following && nearBottomRef.current && !smoothScrollingToBottomRef.current) {
         // A commit that briefly shortens the transcript (a sent row handing over to history) makes
@@ -1158,8 +1247,21 @@ export function useThreadScrollPagination({
           following.scrollTop !== before.scrollTop ||
           following.scrollHeight !== before.scrollHeight
         ) {
-          if (canPinToBottom()) setScrollTopProgrammatically(following, following.scrollHeight);
-          else scrollBaselineRef.current = readScrollBaseline(following);
+          const viewportChanged =
+            following.clientHeight !== before.clientHeight ||
+            following.clientWidth !== before.clientWidth;
+          if (
+            !messagesChanged &&
+            following.scrollHeight > before.scrollHeight &&
+            isReaderOpenedGrowth(following, viewportChanged)
+          ) {
+            detachFromBottom(following);
+          } else if (canPinToBottom()) {
+            setScrollTopProgrammatically(following, following.scrollHeight);
+          } else {
+            scrollBaselineRef.current = readScrollBaseline(following);
+            baselineWidthRef.current = following.clientWidth;
+          }
         }
         return;
       }
@@ -1176,7 +1278,15 @@ export function useThreadScrollPagination({
       if (!el) return;
       restoreReadingAnchor(el, snapshot, 'none');
     },
-    [canPinToBottom, isChatTabActiveRef, restoreReadingAnchor, setScrollTopProgrammatically],
+    [
+      canPinToBottom,
+      detachFromBottom,
+      isChatTabActiveRef,
+      isReaderOpenedGrowth,
+      messagesRef,
+      restoreReadingAnchor,
+      setScrollTopProgrammatically,
+    ],
   );
 
   const resetForThreadSwitch = useCallback(
@@ -1184,11 +1294,15 @@ export function useThreadScrollPagination({
       const hasDeepLink = hasTargetingMsgHash();
       nearBottomRef.current = !hasDeepLink;
       msgHashAnchoredRef.current = hasDeepLink;
-      hashAnchorDismissedRef.current = false;
+      dismissedMsgHashRef.current = null;
+      pendingCoveredJumpHashRef.current = null;
+      commitBaselineRef.current = null;
+      committedMessagesRef.current = messagesRef.current;
       findActiveRef.current = false;
       holdDetachedCheckRef.current = null;
       locatingHashTargetRef.current = hasDeepLink;
       scrollBaselineRef.current = EMPTY_BASELINE;
+      baselineWidthRef.current = 0;
       upwardScrollTravelRef.current = 0;
       smoothScrollingToBottomRef.current = false;
       anchoredMessagesRef.current = null;
@@ -1222,6 +1336,7 @@ export function useThreadScrollPagination({
       clearProgrammaticScrollRaf,
       hasTargetingMsgHash,
       isChatTabActiveRef,
+      messagesRef,
       setScrollTopProgrammatically,
     ],
   );
@@ -1312,24 +1427,63 @@ export function useThreadScrollPagination({
 
   useEffect(() => {
     if (
-      isChatTabActive &&
-      isUrlTargetingThisThread() &&
-      typeof window !== 'undefined' &&
-      !window.location.hash.startsWith('#msg=')
+      !isChatTabActive ||
+      covered ||
+      typeof window === 'undefined' ||
+      !isUrlTargetingThisThread()
     ) {
+      return;
+    }
+    const hash = window.location.hash;
+    const explicitJump = pendingCoveredJumpHashRef.current;
+    pendingCoveredJumpHashRef.current = null;
+    if (hash.startsWith('#msg=')) {
+      msgHashAnchoredRef.current = true;
+      if (explicitJump === hash || dismissedMsgHashRef.current !== hash) {
+        dismissedMsgHashRef.current = null;
+        holdDetachedCheckRef.current = null;
+      }
+    } else {
       msgHashAnchoredRef.current = false;
+      dismissedMsgHashRef.current = null;
       locatingHashTargetRef.current = false;
       reattachIfNonOverflowingUnlocked();
     }
-  }, [isChatTabActive, isUrlTargetingThisThread, reattachIfNonOverflowingUnlocked]);
+  }, [covered, isChatTabActive, isUrlTargetingThisThread, reattachIfNonOverflowingUnlocked]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (covered) {
+      let poppedHref: string | null = null;
+      const onPopState = () => {
+        poppedHref = window.location.href;
+        pendingCoveredJumpHashRef.current = null;
+      };
+      const recordHashChange = () => {
+        if (poppedHref === window.location.href) return;
+        if (hasTargetingMsgHash()) {
+          pendingCoveredJumpHashRef.current = window.location.hash;
+        }
+      };
+      const recordExplicitJump = () => {
+        if (hasTargetingMsgHash()) {
+          pendingCoveredJumpHashRef.current = window.location.hash;
+        }
+      };
+      window.addEventListener('popstate', onPopState);
+      window.addEventListener('hashchange', recordHashChange);
+      window.addEventListener(NARA_HASH_ANCHOR_JUMP_EVENT, recordExplicitJump);
+      return () => {
+        window.removeEventListener('popstate', onPopState);
+        window.removeEventListener('hashchange', recordHashChange);
+        window.removeEventListener(NARA_HASH_ANCHOR_JUMP_EVENT, recordExplicitJump);
+      };
+    }
     const onHashOrRouteChange = () => {
       if (!isUrlTargetingThisThread()) {
         return;
       }
-      hashAnchorDismissedRef.current = false;
+      dismissedMsgHashRef.current = null;
       if (window.location.hash.startsWith('#msg=')) {
         msgHashAnchoredRef.current = true;
         holdDetachedCheckRef.current = null;
@@ -1344,7 +1498,7 @@ export function useThreadScrollPagination({
         return;
       }
       msgHashAnchoredRef.current = true;
-      hashAnchorDismissedRef.current = false;
+      dismissedMsgHashRef.current = null;
       holdDetachedCheckRef.current = null;
     };
     window.addEventListener('hashchange', onHashOrRouteChange);
@@ -1355,7 +1509,7 @@ export function useThreadScrollPagination({
       window.removeEventListener('popstate', onHashOrRouteChange);
       window.removeEventListener(NARA_HASH_ANCHOR_JUMP_EVENT, onExplicitJump);
     };
-  }, [hasTargetingMsgHash, isUrlTargetingThisThread, reattachIfNonOverflowingUnlocked]);
+  }, [covered, hasTargetingMsgHash, isUrlTargetingThisThread, reattachIfNonOverflowingUnlocked]);
 
   useEffect(
     () =>
@@ -1376,6 +1530,7 @@ export function useThreadScrollPagination({
     const contentEl = contentRef.current;
     let prevHeight = el.clientHeight;
     let prevWidth = el.clientWidth;
+    if (prevWidth > 0) baselineWidthRef.current = prevWidth;
     let prevContentHeight = contentEl ? contentEl.getBoundingClientRect().height : el.scrollHeight;
     const observer = new ResizeObserver(() => {
       const nextHeight = el.clientHeight;
@@ -1391,18 +1546,12 @@ export function useThreadScrollPagination({
       }
       prevHeight = nextHeight;
       prevWidth = nextWidth;
+      if (nextWidth > 0) baselineWidthRef.current = nextWidth;
       prevContentHeight = nextContentHeight;
       if (!isChatTabActive || locatingHashTargetRef.current || el.clientHeight <= 0) return;
       if (viewportChanged && isTranscriptNonOverflowing(el)) maybeTriggerLoadOlder('auto');
       if (nearBottomRef.current) {
-        const openedByReader =
-          scrollIntent.mayHaveOpened() &&
-          !viewportChanged &&
-          !isLiveTailActive() &&
-          !smoothScrollingToBottomRef.current &&
-          !isTouchingRef.current &&
-          el.scrollHeight - el.scrollTop - el.clientHeight > 120;
-        if (openedByReader) detachFromBottom(el);
+        if (isReaderOpenedGrowth(el, viewportChanged)) detachFromBottom(el);
         else if (followBottomIfAllowed(el)) setShowScrollToBottom(false);
         else if (viewportChanged) scrollIntent.keepEditedInView();
         return;
@@ -1424,7 +1573,7 @@ export function useThreadScrollPagination({
     detachFromBottom,
     followBottomIfAllowed,
     isChatTabActive,
-    isLiveTailActive,
+    isReaderOpenedGrowth,
     maybeTriggerLoadOlder,
     reattachAtBottom,
     restoreReadingAnchor,
@@ -1472,6 +1621,7 @@ export function useThreadScrollPagination({
   ]);
 
   useLayoutEffect(() => {
+    committedMessagesRef.current = messages;
     if (!isChatTabActiveRef.current || locatingHashTargetRef.current) return;
     const el = scrollRef.current;
     if (!el) return;
@@ -1507,19 +1657,27 @@ export function useThreadScrollPagination({
   useEffect(() => {
     if (
       !isChatTabActive ||
+      covered ||
       locatingHashTargetRef.current ||
       hasScrolledThreadRef.current === activeThread.id
     ) {
       return;
     }
-    if (hasTargetingMsgHash()) {
+    if (hasTargetingMsgHash() || hasActiveMsgHash()) {
       return;
     }
     const el = scrollRef.current;
     if (!el) return;
     setScrollTopProgrammatically(el, el.scrollHeight);
     hasScrolledThreadRef.current = activeThread.id;
-  }, [activeThread.id, hasTargetingMsgHash, isChatTabActive, setScrollTopProgrammatically]);
+  }, [
+    activeThread.id,
+    covered,
+    hasActiveMsgHash,
+    hasTargetingMsgHash,
+    isChatTabActive,
+    setScrollTopProgrammatically,
+  ]);
 
   const effectiveAutoBackfillPaused = autoBackfillPaused || backfillHeld;
 
