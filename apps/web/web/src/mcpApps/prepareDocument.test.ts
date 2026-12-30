@@ -779,7 +779,8 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     ]);
 
     const mixedHtml =
-      '<head><title><img src="./logo.svg"></title></head>' +
+      `<script>const tag = '<title lang="';</script>` +
+      `<head><title>How to use <img alt=Bob's src="./logo.svg"></title></head>` +
       '<textarea><![CDATA[const html = "<div><img src=./logo.svg></div>";]]></textarea>' +
       '<textarea><![CDATA[</textarea><img src="./logo.svg">' +
       '<svg><title><img src="./logo.svg"></title><text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>';
@@ -788,7 +789,7 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       { entry: 'index.html', html: mixedHtml, files, size: 128 },
       { theme: 'light' },
     );
-    expect(mixed.html).toContain('<title><img src="./logo.svg"></title>');
+    expect(mixed.html).toContain(`<title>How to use <img alt=Bob's src="./logo.svg"></title>`);
     expect(mixed.html).toContain(
       '<textarea><![CDATA[const html = "<div><img src=./logo.svg></div>";]]></textarea>',
     );

@@ -265,6 +265,12 @@ describe('htmlPrimitives', () => {
     expect(insertAtHtmlHeadEnd(strayCloseInBody, marker)).toBe(
       `<!doctype html>${marker}<body></head><p>hi</p>`,
     );
+
+    const unclosedNestedTemplate = '<head><template><template>Hi</template>';
+    const afterUnclosedNestedTpl = insertAtHtmlHeadEnd(unclosedNestedTemplate, marker);
+    expect(afterUnclosedNestedTpl).toBe(`<head>${marker}<template><template>Hi</template>`);
+    const parsedUnclosedTpl = new DOMParser().parseFromString(afterUnclosedNestedTpl, 'text/html');
+    expect(parsedUnclosedTpl.querySelector('head > script[data-test]')).not.toBeNull();
   });
 
   it('stops early before large inlined body assets and stays linear on adversarial inputs', () => {
@@ -344,5 +350,21 @@ describe('htmlPrimitives', () => {
     expect(bodySlices).toContain('<img src=a.svg>');
     expect(bodySlices).toContain('unterminated <img src=c.svg>');
     expect(bodySlices).toHaveLength(2);
+
+    const fakeTitleBeforeReal =
+      `<script>const tag = '<title lang="';</script><title>How to use <img alt=Bob's src=a.png></title>`;
+    const fakeTitleSpans = collectProtectedHtmlSpans(fakeTitleBeforeReal);
+    const fakeTitleBodies = [...(fakeTitleSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) =>
+      fakeTitleBeforeReal.slice(s, e),
+    );
+    expect(fakeTitleBodies).toEqual([`How to use <img alt=Bob's src=a.png>`]);
+
+    const fakeTitleClosedLater =
+      `<script>const a = '<title x="';</script><title><img src=a.png></title><script>const b = '"';</script>`;
+    const fakeClosedSpans = collectProtectedHtmlSpans(fakeTitleClosedLater);
+    const fakeClosedBodies = [...(fakeClosedSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) =>
+      fakeTitleClosedLater.slice(s, e),
+    );
+    expect(fakeClosedBodies).toEqual(['<img src=a.png>']);
   });
 });

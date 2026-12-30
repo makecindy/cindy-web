@@ -38,6 +38,7 @@ function isClosedCommentSlice(raw: string): boolean {
 
 class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   explicitHeadCloseAt = -1;
+  readonly unclosedAtEof = new Set<DefaultTreeAdapterTypes.Node>();
   private readonly stopAtHeadOpen: boolean;
   private readonly hasEnteredBody: () => boolean;
 
@@ -126,6 +127,14 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
     super.onWhitespaceCharacter(token);
     this.maybePause();
   }
+
+  override onEof(token: Parameters<Parser<DefaultTreeAdapterMap>['onEof']>[0]): void {
+    for (let i = 0; i <= this.openElements.stackTop; i += 1) {
+      const el = this.openElements.items[i];
+      if (el) this.unclosedAtEof.add(el);
+    }
+    super.onEof(token);
+  }
 }
 
 function findHeadInsertionOffsets(
@@ -179,7 +188,7 @@ function findHeadInsertionOffsets(
           if (
             'tagName' in headChild &&
             HEAD_CONTAINERS.has((headChild as DefaultTreeAdapterTypes.Element).tagName) &&
-            !('endTag' in loc && loc.endTag)
+            (parser.unclosedAtEof.has(headChild) || !('endTag' in loc && loc.endTag))
           ) {
             break;
           }
@@ -241,7 +250,9 @@ function hasTitleWithInnerMarkup(html: string): boolean {
   let match: RegExpExecArray | null;
   while ((match = titleRe.exec(html)) !== null) {
     const openEnd = findHtmlStartTagEnd(html, match.index + 6);
-    if (openEnd < 0) return false;
+    if (openEnd < 0) return true;
+    const skippedLt = html.indexOf('<', match.index + 6);
+    if (skippedLt >= 0 && skippedLt < openEnd) return true;
     const nextLt = html.indexOf('<', openEnd + 1);
     if (nextLt < 0) return false;
     const nextCloseDelim = html.charCodeAt(nextLt + 7);
