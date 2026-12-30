@@ -838,6 +838,17 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
     }
 
+    // Closed `<svg></svg>` ahead of a huge table and ordinary HTML `<script>` containing `&&` / `<`
+    // must stay on the fast path without parsing the preceding table via `parse5`.
+    resetLastHtmlParseStatsForTest();
+    expect(
+      hasHtmlLocalAssetRefs(
+        `<svg></svg>${bigTable}<script>if (a < b && c > d) render();</script>`,
+        '/workspace/site',
+      ),
+    ).toBe(false);
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
+
     // Self-closing, implicitly closed, breakout-exited, and commented SVG `<script>`/`<style>`
     // plus self-closing/integration-point SVG `<title>`/`<textArea>` work independently of CDATA.
     for (const sample of [
@@ -859,6 +870,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<select><iframe></select><img src="./logo.svg"></iframe>',
       '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style></svg>',
       '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style><style/></svg>',
+      '<svg><g data-x="</svg>"><style>.x{background:url(&quot;./logo.svg&quot;)}</style></g></svg>',
       '<!--><img src="./logo.svg">',
       '<svg><script href="lib.js"></svg><img src="./logo.svg">',
       '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
@@ -1027,6 +1039,40 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       fetchFile: fetcher,
     });
     expect(bundledNestedForeignStyle.html).toBe(nestedForeignStyle);
+
+    // Foreign `<style>` and `<script>` preserve CSS/JS lexer state (strings and block comments)
+    // across interspersed SVG child elements while keeping those child elements in the output.
+    const cssStringAcrossChild =
+      '<svg><style>.a::before{content:"<g/>";background:url(./logo.svg)}</style></svg>';
+    expect(hasHtmlLocalAssetRefs(cssStringAcrossChild, '/workspace/site')).toBe(true);
+    const bundledCssAcrossChild = await bundleHtmlSiteForPreview({
+      html: cssStringAcrossChild,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledCssAcrossChild.bundledCount).toBe(1);
+    expect(bundledCssAcrossChild.html).toContain('<g/>');
+    expect(bundledCssAcrossChild.html).toContain('data:image/svg+xml;base64,');
+
+    const cssCommentAcrossChild = '<svg><style>/* <g/> url(./logo.svg) */</style></svg>';
+    expect(hasHtmlLocalAssetRefs(cssCommentAcrossChild, '/workspace/site')).toBe(false);
+
+    const jsAcrossChild =
+      '<svg><script type="module">const s = "<g/>"; import("./a&amp;amp;b.js");</script></svg>';
+    fetchedPaths.length = 0;
+    const bundledJsAcrossChild = await bundleHtmlSiteForPreview({
+      html: jsAcrossChild,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledJsAcrossChild.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.js']);
+    expect(bundledJsAcrossChild.html).toContain('<g/>');
+    expect(bundledJsAcrossChild.html).toContain('data:text/javascript;base64,');
 
     // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
     // span cached during the discovery pass when the rewrite pass runs.

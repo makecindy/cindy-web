@@ -971,6 +971,27 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     );
     expect(entityQuotedForeignStyleRes.html).toContain('data:image/svg+xml;base64,');
 
+    const cssAcrossChildRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: '<svg><style>.a::before{content:"<g/>";background:url(./logo.svg)}</style></svg>',
+        files,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    expect(cssAcrossChildRes.html).toContain('<g/>');
+    expect(cssAcrossChildRes.html).toContain('data:image/svg+xml;base64,');
+
+    const cssCommentAcrossChild = '<svg><style>/* <g/> url(./logo.svg) */</style></svg>';
+    const cssCommentAcrossChildRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: cssCommentAcrossChild, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(cssCommentAcrossChildRes.html).toContain(cssCommentAcrossChild);
+
     const svgStyleSplitBreakout =
       '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>';
     const resSvgStyleSplitBreakout = prepareMcpAppPackageSrcdocRender(

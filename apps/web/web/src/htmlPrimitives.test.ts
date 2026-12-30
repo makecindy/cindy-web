@@ -576,6 +576,15 @@ describe('htmlPrimitives', () => {
     });
     expect(collectProtectedHtmlSpans('<svg/><script href="lib.js"/>foo</script>')).toBeNull();
 
+    // Closed `<svg></svg>` ahead of a large table and ordinary HTML `<script>` with `<` and `&&`
+    // must not trigger `parse5` via the foreign-content prefilter.
+    const closedSvgBigTableHtmlScript =
+      `<svg></svg><table>${'<tr><td>1</td><td>val</td></tr>'.repeat(60_000)}</table>` +
+      `<script>if (a < b && c > d) render();</script>`;
+    resetLastHtmlParseStatsForTest();
+    expect(collectProtectedHtmlSpans(closedSvgBigTableHtmlScript)).toBeNull();
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
+
     const svgBreakoutScript = '<svg><script>foo<br><img src=a.png></script></svg>';
     const svgBreakoutSpans = collectProtectedHtmlSpans(svgBreakoutScript);
     expect(svgBreakoutSpans?.scriptCloseRanges.get('<svg><script>'.length)).toEqual({

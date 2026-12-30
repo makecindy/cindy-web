@@ -7,11 +7,13 @@ import {
   pluginAssetType,
 } from '@cindy/maker-shared/mcp-apps';
 import {
+  applyEditsToForeignSegments,
   collectProtectedHtmlSpans,
-  escapeForeignHtmlText,
   findCloseTagOutsideCdata,
   getForeignActiveTextSegments,
   insertAtHtmlHeadStart,
+  joinForeignActiveTextSegments,
+  type ForeignTextEdit,
 } from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
@@ -451,9 +453,10 @@ function tokenizeJs(source: string): JsToken[] {
 export function rewriteEsModuleSpecifiers(
   source: string,
   resolve: (specifier: string, kind: 'static' | 'dynamic') => string | null,
+  editsOut?: ForeignTextEdit[],
 ): string {
   const tokens = tokenizeJs(source);
-  const edits: Array<{ start: number; end: number; replacement: string }> = [];
+  const edits: ForeignTextEdit[] = [];
 
   const maybeEditString = (token: JsToken | undefined, kind: 'static' | 'dynamic') => {
     if (!token || token.kind !== 'string') return;
@@ -553,6 +556,7 @@ export function rewriteEsModuleSpecifiers(
   let cursor = 0;
   for (const edit of edits) {
     if (edit.start < cursor) continue;
+    if (editsOut) editsOut.push(edit);
     out += source.slice(cursor, edit.start) + edit.replacement;
     cursor = edit.end;
   }
@@ -791,6 +795,7 @@ function rewriteCssText(
   cssFilePath: string,
   ctx: PackageRewriteContext,
   visiting: Set<string>,
+  editsOut?: ForeignTextEdit[],
 ): string {
   const decoder = new TextDecoder('utf-8');
   let out = '';
@@ -875,7 +880,11 @@ function rewriteCssText(
             visiting.add(resolved);
             const nestedCss = rewriteCssText(decoder.decode(nestedBytes), resolved, ctx, visiting);
             visiting.delete(resolved);
-            out += wrapInlinedCssImport(nestedCss, qualifiers);
+            const wrapped = wrapInlinedCssImport(nestedCss, qualifiers);
+            if (editsOut) {
+              editsOut.push({ start: i, end: semi + 1, replacement: wrapped });
+            }
+            out += wrapped;
             i = semi + 1;
             continue;
           }
@@ -923,7 +932,11 @@ function rewriteCssText(
         );
         const dataUrl = resolved ? getAssetDataUrl(ctx, resolved) : null;
         if (dataUrl) {
-          out += `url("${dataUrl}")`;
+          const replacement = `url("${dataUrl}")`;
+          if (editsOut) {
+            editsOut.push({ start: i, end: closePos + 1, replacement });
+          }
+          out += replacement;
           i = closePos + 1;
           continue;
         }
@@ -1398,32 +1411,26 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             parsedScriptClose,
           );
           if (foreignSegments !== null) {
-            let rewrittenBody = '';
-            let pos = bodyStart;
-            let anyChanged = false;
-            for (const seg of foreignSegments) {
-              if (seg.rawStart > pos) {
-                rewrittenBody += rawHtml.slice(pos, seg.rawStart);
-              }
-              const rewrittenSeg = seg.text.trim()
-                ? rewriteEsModuleSpecifiers(seg.text, (spec) =>
-                    resolveModuleSpecifier(entryPath, spec),
-                  )
-                : seg.text;
-              if (rewrittenSeg !== seg.text) {
-                anyChanged = true;
-                rewrittenBody += escapeForeignHtmlText(rewrittenSeg);
-              } else {
-                rewrittenBody += rawHtml.slice(seg.rawStart, seg.rawEnd);
-              }
-              pos = seg.rawEnd;
+            const combined = joinForeignActiveTextSegments(foreignSegments);
+            const edits: ForeignTextEdit[] = [];
+            if (combined.trim()) {
+              rewriteEsModuleSpecifiers(
+                combined,
+                (spec) => resolveModuleSpecifier(entryPath, spec),
+                edits,
+              );
             }
-            if (pos < bodyEnd) {
-              rewrittenBody += rawHtml.slice(pos, bodyEnd);
-            }
-            out += anyChanged
-              ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, afterScript)}`
-              : rawHtml.slice(i, afterScript);
+            const rewrittenBody = applyEditsToForeignSegments(
+              rawHtml,
+              bodyStart,
+              bodyEnd,
+              foreignSegments,
+              edits,
+            );
+            out +=
+              rewrittenBody !== null
+                ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, afterScript)}`
+                : rawHtml.slice(i, afterScript);
           } else {
             const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) =>
               resolveModuleSpecifier(entryPath, spec),
@@ -1478,28 +1485,22 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       }
       const foreignSegments = getForeignActiveTextSegments(bodyStart, bodyEnd, parsedStyleClose);
       if (foreignSegments !== null) {
-        let rewrittenBody = '';
-        let pos = bodyStart;
-        let anyChanged = false;
-        for (const seg of foreignSegments) {
-          if (seg.rawStart > pos) {
-            rewrittenBody += rawHtml.slice(pos, seg.rawStart);
-          }
-          const rewrittenSeg = rewriteCssText(seg.text, entryPath, ctx, new Set());
-          if (rewrittenSeg !== seg.text) {
-            anyChanged = true;
-            rewrittenBody += escapeForeignHtmlText(rewrittenSeg);
-          } else {
-            rewrittenBody += rawHtml.slice(seg.rawStart, seg.rawEnd);
-          }
-          pos = seg.rawEnd;
+        const combined = joinForeignActiveTextSegments(foreignSegments);
+        const edits: ForeignTextEdit[] = [];
+        if (combined.length > 0) {
+          rewriteCssText(combined, entryPath, ctx, new Set(), edits);
         }
-        if (pos < bodyEnd) {
-          rewrittenBody += rawHtml.slice(pos, bodyEnd);
-        }
-        out += anyChanged
-          ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, afterStyle)}`
-          : rawHtml.slice(i, afterStyle);
+        const rewrittenBody = applyEditsToForeignSegments(
+          rawHtml,
+          bodyStart,
+          bodyEnd,
+          foreignSegments,
+          edits,
+        );
+        out +=
+          rewrittenBody !== null
+            ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, afterStyle)}`
+            : rawHtml.slice(i, afterStyle);
       } else {
         const rewrittenCss = sanitizeInlineStyleText(
           rewriteCssText(rawHtml.slice(bodyStart, bodyEnd), entryPath, ctx, new Set()),

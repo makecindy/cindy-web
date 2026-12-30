@@ -19,7 +19,12 @@ import {
   type DefaultTreeAdapterMap,
   type DefaultTreeAdapterTypes,
 } from 'parse5';
-import { findHtmlStartTagEnd, isHtmlWhitespaceCode } from './htmlPrimitives';
+import {
+  findHtmlCommentEnd,
+  findHtmlStartTagEnd,
+  findHtmlTagNameEnd,
+  isHtmlWhitespaceCode,
+} from './htmlPrimitives';
 
 export interface HtmlParseStats {
   headCharsConsumed: number;
@@ -99,6 +104,18 @@ export const HTML_OPAQUE_TEXT_TAGS: ReadonlySet<string> = new Set([
   'noscript',
   'xmp',
   'plaintext',
+]);
+
+export const FOREIGN_INTEGRATION_POINT_TAGS: ReadonlySet<string> = new Set([
+  'foreignobject',
+  'desc',
+  'title',
+  'annotation-xml',
+  'mi',
+  'mo',
+  'mn',
+  'ms',
+  'mtext',
 ]);
 
 class ProbeTokenizer extends Tokenizer {
@@ -544,7 +561,6 @@ const FOREIGN_ROOT_RE = /<(?:svg|math)(?=[\t\n\f\r />])/i;
 const RCDATA_TAG_RE =
   /<(title|textarea|iframe|noembed|noframes|noscript|xmp|plaintext)(?=[\t\n\f\r />])/gi;
 const SCRIPT_TAG_RE = /<script(?=[\t\n\f\r />])/gi;
-const FOREIGN_SCRIPT_STYLE_TAG_RE = /<(script|style)(?=[\t\n\f\r />])/gi;
 
 export function findFirstForeignRootOffset(html: string): number {
   const match = FOREIGN_ROOT_RE.exec(html);
@@ -558,6 +574,12 @@ export interface ForeignTextSegment {
   rawEnd: number;
   /** Decoded active text in this span (comments excluded, CDATA unwrapped, entities decoded once). */
   text: string;
+}
+
+export interface ForeignTextEdit {
+  start: number;
+  end: number;
+  replacement: string;
 }
 
 export interface ScriptCloseRange {
@@ -574,8 +596,8 @@ export interface ScriptCloseRange {
   /**
    * Direct-text segments of a mixed-content foreign `<script>`/`<style>`
    * element that contains child element nodes (e.g. `<desc>` or nested
-   * `<style>`), allowing rewriters to update active CSS/JS text while
-   * preserving child markup verbatim.
+   * `<style>`), allowing rewriters to lex combined active CSS/JS text and map
+   * edits back while preserving child markup verbatim.
    */
   foreignTextSegments?: ReadonlyArray<ForeignTextSegment>;
 }
@@ -602,12 +624,101 @@ export function getForeignActiveTextSegments(
 }
 
 /**
+ * Concatenates all active direct text segments of a foreign `<script>` or
+ * `<style>` element so CSS/JS lexers preserve string and comment state across
+ * interspersed SVG child elements.
+ */
+export function joinForeignActiveTextSegments(
+  segments: ReadonlyArray<ForeignTextSegment>,
+): string {
+  if (segments.length === 0) return '';
+  if (segments.length === 1) return segments[0]!.text;
+  let out = '';
+  for (const seg of segments) {
+    out += seg.text;
+  }
+  return out;
+}
+
+/**
  * Escapes `&` and `<` when serializing rewritten active text back into a foreign
  * (SVG/MathML) `<style>` or `<script>` element so re-parsing in HTML5 DATA state
  * restores the exact `textContent` without introducing tags, comments, or CDATA.
  */
 export function escapeForeignHtmlText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+}
+
+/**
+ * Maps sorted, non-overlapping `edits` computed against
+ * `joinForeignActiveTextSegments(segments)` back onto the raw foreign element
+ * body, escaping modified segments with `escapeForeignHtmlText` while keeping
+ * untouched segments and interspersed child markup verbatim. Returns `null`
+ * when `edits` is empty.
+ */
+export function applyEditsToForeignSegments(
+  rawHtml: string,
+  bodyStart: number,
+  bodyEnd: number,
+  segments: ReadonlyArray<ForeignTextSegment>,
+  edits: ReadonlyArray<ForeignTextEdit>,
+): string | null {
+  if (edits.length === 0) return null;
+  let out = '';
+  let rawPos = bodyStart;
+  let textPos = 0;
+  let editIdx = 0;
+  let activeStraddleEnd = -1;
+
+  for (const seg of segments) {
+    if (seg.rawStart > rawPos) {
+      out += rawHtml.slice(rawPos, seg.rawStart);
+    }
+    const segStart = textPos;
+    const segEnd = segStart + seg.text.length;
+
+    while (editIdx < edits.length && edits[editIdx]!.end <= segStart) {
+      editIdx += 1;
+    }
+
+    const touchedByStraddle = activeStraddleEnd > segStart;
+    const hasEditInSeg = editIdx < edits.length && edits[editIdx]!.start < segEnd;
+    if (!touchedByStraddle && !hasEditInSeg) {
+      out += rawHtml.slice(seg.rawStart, seg.rawEnd);
+    } else {
+      let localOut = '';
+      let localPos = touchedByStraddle ? Math.min(segEnd, activeStraddleEnd) : segStart;
+      while (editIdx < edits.length && edits[editIdx]!.start < segEnd) {
+        const edit = edits[editIdx]!;
+        if (edit.start > localPos) {
+          localOut += seg.text.slice(localPos - segStart, edit.start - segStart);
+        }
+        if (edit.start >= localPos) {
+          localOut += edit.replacement;
+        }
+        if (edit.end > segEnd) {
+          activeStraddleEnd = Math.max(activeStraddleEnd, edit.end);
+          localPos = segEnd;
+          editIdx += 1;
+          break;
+        }
+        localPos = Math.max(localPos, edit.end);
+        editIdx += 1;
+      }
+      if (localPos < segEnd) {
+        localOut += seg.text.slice(localPos - segStart);
+      }
+      out += escapeForeignHtmlText(localOut);
+    }
+
+    rawPos = seg.rawEnd;
+    textPos = segEnd;
+  }
+
+  if (rawPos < bodyEnd) {
+    out += rawHtml.slice(rawPos, bodyEnd);
+  }
+  return out;
 }
 
 export interface IncrementalProtectedSpanResolver {
@@ -786,85 +897,148 @@ function findLastForeignScriptOrStyleCandidateStart(
   firstForeignRoot: number,
 ): number {
   let lastCandidate = -1;
-  let scanCursor = firstForeignRoot;
   let cachedLtIdx = -1;
-  let cachedAmpIdx = -1;
+  let cachedEntityIdx = -1;
   let cachedScriptCloseIdx = -1;
   let cachedStyleCloseIdx = -1;
 
+  const foreignRootRe = /<(?:svg|math)(?=[\t\n\f\r />])/gi;
   const scriptCloseRe = /<\/script(?=[\t\n\f\r />])/gi;
   const styleCloseRe = /<\/style(?=[\t\n\f\r />])/gi;
+  const entityRe = /&(?:[a-zA-Z]|#)/g;
 
-  FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = firstForeignRoot;
-  let match: RegExpExecArray | null;
-  while ((match = FOREIGN_SCRIPT_STYLE_TAG_RE.exec(html)) !== null) {
-    const tagName = match[1]!.toLowerCase();
-    const afterName = match.index + 1 + tagName.length;
-    if (afterName < scanCursor) {
-      lastCandidate = Math.max(lastCandidate, match.index);
+  let pos = firstForeignRoot;
+  let foreignDepth = 0;
+  let integrationDepth = 0;
+  const len = html.length;
+
+  while (pos < len) {
+    if (foreignDepth === 0) {
+      foreignRootRe.lastIndex = pos;
+      const rootMatch = foreignRootRe.exec(html);
+      if (!rootMatch) break;
+      pos = rootMatch.index;
+    }
+    const lt = html.indexOf('<', pos);
+    if (lt < 0) break;
+    if (html.startsWith('<!--', lt)) {
+      pos = findHtmlCommentEnd(html, lt);
       continue;
     }
-    const openEnd = findHtmlStartTagEnd(html, afterName);
+    if (foreignDepth > 0 && html.startsWith('<![CDATA[', lt)) {
+      const close = html.indexOf(']]>', lt + 9);
+      pos = close >= 0 ? close + 3 : len;
+      continue;
+    }
+    if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
+      const gt = html.indexOf('>', lt + 2);
+      pos = gt >= 0 ? gt + 1 : len;
+      continue;
+    }
+    if (html.startsWith('</', lt)) {
+      const endNameEnd = findHtmlTagNameEnd(html, lt + 2);
+      const close =
+        endNameEnd >= 0 ? findHtmlStartTagEnd(html, endNameEnd) : html.indexOf('>', lt + 2);
+      if (endNameEnd >= 0) {
+        const endTagName = html.slice(lt + 2, endNameEnd).toLowerCase();
+        if (endTagName === 'svg' || endTagName === 'math') {
+          if (foreignDepth > 0 && integrationDepth === 0) {
+            foreignDepth -= 1;
+          }
+        } else if (FOREIGN_INTEGRATION_POINT_TAGS.has(endTagName) && integrationDepth > 0) {
+          integrationDepth -= 1;
+        }
+      }
+      pos = close >= 0 ? close + 1 : len;
+      continue;
+    }
+    const nameEnd = findHtmlTagNameEnd(html, lt + 1);
+    if (nameEnd < 0) {
+      pos = lt + 1;
+      continue;
+    }
+    const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
+    const openEnd = findHtmlStartTagEnd(html, nameEnd);
     if (openEnd < 0) {
-      lastCandidate = Math.max(lastCandidate, match.index);
-      scanCursor = html.length;
+      if (foreignDepth > 0 && (tagName === 'script' || tagName === 'style')) {
+        lastCandidate = Math.max(lastCandidate, lt);
+      }
+      break;
+    }
+    const isSelfClosing = html.charCodeAt(openEnd - 1) === 47 /* '/' */;
+    if (tagName === 'svg' || tagName === 'math') {
+      if (!isSelfClosing) {
+        foreignDepth += 1;
+      }
+      pos = openEnd + 1;
       continue;
     }
-    if (openEnd > afterName) {
-      if (cachedLtIdx < afterName) {
-        const nextLt = html.indexOf('<', afterName);
-        cachedLtIdx = nextLt >= 0 ? nextLt : html.length;
+    if (foreignDepth > 0 && FOREIGN_INTEGRATION_POINT_TAGS.has(tagName)) {
+      if (!isSelfClosing) {
+        integrationDepth += 1;
       }
-      if (cachedLtIdx < openEnd) {
-        lastCandidate = Math.max(lastCandidate, openEnd);
-        scanCursor = openEnd + 1;
+      pos = openEnd + 1;
+      continue;
+    }
+    if (foreignDepth > 0 && (tagName === 'script' || tagName === 'style')) {
+      if (openEnd > nameEnd) {
+        if (cachedLtIdx < nameEnd) {
+          const nextLt = html.indexOf('<', nameEnd);
+          cachedLtIdx = nextLt >= 0 ? nextLt : len;
+        }
+        if (cachedLtIdx < openEnd) {
+          lastCandidate = Math.max(lastCandidate, openEnd);
+          pos = openEnd + 1;
+          continue;
+        }
+        if (isSelfClosing) {
+          lastCandidate = Math.max(lastCandidate, lt);
+          pos = openEnd + 1;
+          continue;
+        }
+      }
+      const bodyStart = openEnd + 1;
+      const isScript = tagName === 'script';
+      let closeIdx = isScript ? cachedScriptCloseIdx : cachedStyleCloseIdx;
+      if (closeIdx < bodyStart) {
+        const closeRe = isScript ? scriptCloseRe : styleCloseRe;
+        closeRe.lastIndex = bodyStart;
+        const closeMatch = closeRe.exec(html);
+        closeIdx = closeMatch ? closeMatch.index : len;
+        if (isScript) cachedScriptCloseIdx = closeIdx;
+        else cachedStyleCloseIdx = closeIdx;
+      }
+      if (closeIdx >= len) {
+        lastCandidate = Math.max(lastCandidate, lt);
+        pos = bodyStart;
         continue;
       }
-      // Self-closing `<script .../>` / `<style .../>` is valid in SVG/MathML.
-      if (html.charCodeAt(openEnd - 1) === 47 /* '/' */) {
-        lastCandidate = Math.max(lastCandidate, match.index);
-        FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = openEnd + 1;
+      // Inside foreign content, any `<` (comments, CDATA, child/nested tags,
+      // breakout tags, or ancestor end tags) or HTML character reference (`&...`)
+      // requires parse5 to establish exact boundaries and decoded text.
+      if (cachedLtIdx < bodyStart) {
+        const nextLt = html.indexOf('<', bodyStart);
+        cachedLtIdx = nextLt >= 0 ? nextLt : len;
+      }
+      if (cachedLtIdx < closeIdx) {
+        lastCandidate = Math.max(lastCandidate, lt);
+        pos = bodyStart;
         continue;
       }
-    }
-    const bodyStart = openEnd + 1;
-    const isScript = tagName === 'script';
-    let closeIdx = isScript ? cachedScriptCloseIdx : cachedStyleCloseIdx;
-    if (closeIdx < bodyStart) {
-      const closeRe = isScript ? scriptCloseRe : styleCloseRe;
-      closeRe.lastIndex = bodyStart;
-      const closeMatch = closeRe.exec(html);
-      closeIdx = closeMatch ? closeMatch.index : html.length;
-      if (isScript) cachedScriptCloseIdx = closeIdx;
-      else cachedStyleCloseIdx = closeIdx;
-    }
-    if (closeIdx >= html.length) {
-      lastCandidate = Math.max(lastCandidate, match.index);
-      FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
+      if (cachedEntityIdx < bodyStart) {
+        entityRe.lastIndex = bodyStart;
+        const entityMatch = entityRe.exec(html);
+        cachedEntityIdx = entityMatch ? entityMatch.index : len;
+      }
+      if (cachedEntityIdx < closeIdx) {
+        lastCandidate = Math.max(lastCandidate, lt);
+        pos = bodyStart;
+        continue;
+      }
+      pos = closeIdx + 1;
       continue;
     }
-    // Any `<` (comments, CDATA, child/nested tags, breakout tags, or ancestor end
-    // tags) or `&` (character references decoded in foreign DATA state) inside the
-    // body requires parse5 to establish exact boundaries and decoded text.
-    if (cachedLtIdx < bodyStart) {
-      const nextLt = html.indexOf('<', bodyStart);
-      cachedLtIdx = nextLt >= 0 ? nextLt : html.length;
-    }
-    if (cachedLtIdx < closeIdx) {
-      lastCandidate = Math.max(lastCandidate, match.index);
-      FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
-      continue;
-    }
-    if (cachedAmpIdx < bodyStart) {
-      const nextAmp = html.indexOf('&', bodyStart);
-      cachedAmpIdx = nextAmp >= 0 ? nextAmp : html.length;
-    }
-    if (cachedAmpIdx < closeIdx) {
-      lastCandidate = Math.max(lastCandidate, match.index);
-      FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
-      continue;
-    }
-    FOREIGN_SCRIPT_STYLE_TAG_RE.lastIndex = bodyStart;
+    pos = openEnd + 1;
   }
   return lastCandidate;
 }
