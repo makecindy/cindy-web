@@ -1,5 +1,6 @@
 import pako from 'pako';
 import { TABLE_MAX_CELLS, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS } from './fileTable';
+import { isValidEntityCodePoint } from './htmlPrimitives';
 
 export const XLSX_MAX_ZIP_ENTRIES = 512;
 export const XLSX_MAX_ENTRY_UNCOMPRESSED_BYTES = 32 * 1024 * 1024;
@@ -589,30 +590,34 @@ function parseStyleFormats(xml: string | null): NumFmtKind[] {
 }
 
 function decodeXmlEntities(text: string): string {
-  return text.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (match, hex, dec, named) => {
-    if (hex) {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-    }
-    if (dec) {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-    }
-    switch (named) {
-      case 'amp':
-        return '&';
-      case 'lt':
-        return '<';
-      case 'gt':
-        return '>';
-      case 'quot':
-        return '"';
-      case 'apos':
-        return "'";
-      default:
-        return match;
-    }
-  });
+  if (!text.includes('&')) return text;
+  return text.replace(
+    /&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g,
+    (match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
+      if (hex) {
+        const code = Number.parseInt(hex, 16);
+        return isValidEntityCodePoint(code) ? String.fromCodePoint(code) : match;
+      }
+      if (dec) {
+        const code = Number.parseInt(dec, 10);
+        return isValidEntityCodePoint(code) ? String.fromCodePoint(code) : match;
+      }
+      switch (named) {
+        case 'amp':
+          return '&';
+        case 'lt':
+          return '<';
+        case 'gt':
+          return '>';
+        case 'quot':
+          return '"';
+        case 'apos':
+          return "'";
+        default:
+          return match;
+      }
+    },
+  );
 }
 
 const SI_NEXT_RE =

@@ -2312,4 +2312,25 @@ describe('MailCardView & PluginCardActions mail states', () => {
     expect(result!.html).not.toContain('data-cindy-mail-cid');
     expect(result!.html).not.toContain('<div src=');
   });
+
+  it('handles unquoted apostrophe attributes and rejects NUL/surrogate numeric entities in mail CIDs', () => {
+    const source =
+      '<p><img alt=Bob\'s src="cid:chart-1"><img src="cid:bad&#0;cid"><img src="cid:bad&#xD800;cid">It\'s fine</p>';
+    const doc = new DOMParser().parseFromString(
+      [
+        '<html><body>',
+        '<p><img data-cindy-mail-cid="chart-1" src="data:image/png;base64,iVBORw0KGgo=" alt="Bob\'s">',
+        '<img data-cindy-mail-cid="bad\0cid" alt="Nul">',
+        '<img data-cindy-mail-cid="bad\uD800cid" alt="Surrogate"></p>',
+        '</body></html>',
+      ].join(''),
+      'text/html',
+    );
+    const serialize = mailBodySerializer(doc, source);
+    const result = serialize();
+    expect(result).not.toBeNull();
+    expect(result!.html).toContain('src="cid:chart-1"');
+    expect(result!.html).not.toContain('bad\0cid');
+    expect(result!.html).not.toContain('bad\uD800cid');
+  });
 });

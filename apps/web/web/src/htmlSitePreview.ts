@@ -7,6 +7,11 @@ import {
   isFilePreviewOversizeRefusal,
 } from './filePreview';
 import {
+  decodeHtmlEntities,
+  findHtmlCommentEnd,
+  findHtmlStartTagEnd,
+} from './htmlPrimitives';
+import {
   encodeBytesBase64,
   jsDataModuleUrl,
   rewriteEsModuleSpecifiers,
@@ -79,33 +84,6 @@ export function siteAssetMimeFor(relPath: string): string | null {
   const slash = Math.max(relPath.lastIndexOf('/'), relPath.lastIndexOf('\\'));
   if (dot < slash) return null;
   return SITE_ASSET_MIME_BY_EXT[relPath.slice(dot).toLowerCase()] ?? null;
-}
-
-function decodeHtmlEntities(value: string): string {
-  if (!value.includes('&')) return value;
-  return value.replace(/&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body: string) => {
-    if (body.startsWith('#')) {
-      const hex = body[1] === 'x' || body[1] === 'X';
-      const code = Number.parseInt(hex ? body.slice(2) : body.slice(1), hex ? 16 : 10);
-      if (!Number.isInteger(code) || code <= 0 || code > 0x10ffff) return whole;
-      if (code >= 0xd800 && code <= 0xdfff) return whole;
-      return String.fromCodePoint(code);
-    }
-    switch (body.toLowerCase()) {
-      case 'amp':
-        return '&';
-      case 'lt':
-        return '<';
-      case 'gt':
-        return '>';
-      case 'quot':
-        return '"';
-      case 'apos':
-        return "'";
-      default:
-        return whole;
-    }
-  });
 }
 
 function escapeHtmlAttr(value: string): string {
@@ -270,21 +248,6 @@ function minSerializedTagLength(
 
 function dataUrlLength(entry: { mimeType: string; bytes: Uint8Array }): number {
   return 13 + entry.mimeType.length + Math.ceil(entry.bytes.byteLength / 3) * 4;
-}
-
-function findTagClose(html: string, start: number): number {
-  let quote: '"' | "'" | null = null;
-  for (let i = start; i < html.length; i += 1) {
-    const ch = html[i]!;
-    if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '>') {
-      return i;
-    }
-  }
-  return -1;
 }
 
 function findCloseTag(html: string, tagName: string, from: number): { start: number; end: number } | null {
@@ -678,8 +641,13 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
     const lt = html.indexOf('<', i);
     if (lt < 0) break;
     if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 4);
-      i = end >= 0 ? end + 3 : len;
+      const end = findHtmlCommentEnd(html, lt);
+      i = end >= 0 ? end : len;
+      continue;
+    }
+    if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
+      const close = html.indexOf('>', lt + 2);
+      i = close >= 0 ? close + 1 : len;
       continue;
     }
     const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
@@ -688,7 +656,7 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
       continue;
     }
     const tagName = openMatch[1]!.toLowerCase();
-    const closeIdx = findTagClose(html, lt + openMatch[0].length);
+    const closeIdx = findHtmlStartTagEnd(html, lt + openMatch[0].length);
     if (closeIdx < 0) break;
     const { attrs } = parseTagAttrs(html.slice(lt + openMatch[0].length, closeIdx));
     const attrVal = (name: string) => attrs.find((a) => a.lowerName === name)?.value;
@@ -1348,8 +1316,15 @@ export async function bundleHtmlSiteForPreview(params: {
     }
     out += html.slice(i, lt);
     if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 4);
-      const nextPos = end >= 0 ? end + 3 : len;
+      const end = findHtmlCommentEnd(html, lt);
+      const nextPos = end >= 0 ? end : len;
+      out += html.slice(lt, nextPos);
+      i = nextPos;
+      continue;
+    }
+    if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
+      const close = html.indexOf('>', lt + 2);
+      const nextPos = close >= 0 ? close + 1 : len;
       out += html.slice(lt, nextPos);
       i = nextPos;
       continue;
@@ -1362,7 +1337,7 @@ export async function bundleHtmlSiteForPreview(params: {
     }
     const rawTagName = openMatch[1]!;
     const tagName = rawTagName.toLowerCase();
-    const closeIdx = findTagClose(html, lt + openMatch[0].length);
+    const closeIdx = findHtmlStartTagEnd(html, lt + openMatch[0].length);
     if (closeIdx < 0) {
       out += html.slice(lt);
       break;

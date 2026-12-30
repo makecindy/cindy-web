@@ -393,7 +393,7 @@ describe('xlsxParser', () => {
       '  <!-- <si><t>ignored comment</t></si> -->',
       '  <si/>',
       '  <si><t>Skipped unreferenced</t></si>',
-      '  <si><r><t/></r><r><t>A &amp; &#x20AC; &#65; </t></r><r><t><![CDATA[<!-- keep --> </si> & </t>]]></t></r><rPh sb="0" eb="1"><t>phonetic</t></rPh></si>',
+      '  <si><r><t/></r><r><t>A &amp; &#x20AC; &#65; &#0; &#x0; &#xD800; &#xDFFF; &#55296; </t></r><r><t><![CDATA[<!-- keep --> </si> & </t>]]></t></r><rPh sb="0" eb="1"><t>phonetic</t></rPh></si>',
       '  <si><t>Second sheet value</t></si>',
       '</sst>',
     ].join('');
@@ -423,7 +423,9 @@ describe('xlsxParser', () => {
 
     try {
       const wb = parseXlsxWorkbook(zip);
-      expect(wb.readSheet(0).rows).toEqual([['', 'A & € A <!-- keep --> </si> & </t>']]);
+      expect(wb.readSheet(0).rows).toEqual([
+        ['', 'A & € A &#0; &#x0; &#xD800; &#xDFFF; &#55296; <!-- keep --> </si> & </t>'],
+      ]);
       expect(wb.readSheet(1).rows).toEqual([['Second sheet value']]);
       const parsedDocs = parseSpy.mock.calls.map(([xml]) => String(xml));
       expect(parsedDocs.some((doc) => doc.includes('<sst'))).toBe(false);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import pako from 'pako';
 import { ChevronLeft, ChevronRight, Code2, Download, Maximize2, Minus, Plus, RotateCcw } from 'lucide-react';
 import drawioCgzUrl from '../../assets/drawio/viewer.cgz?url';
+import { safeJsonForScript } from '../../htmlPrimitives';
 import { useI18n } from '../../i18n';
 import { useDarkTheme } from '../../mermaidDiagram';
 import { FileGlyph } from '../FileGlyph';
@@ -100,14 +101,6 @@ export function looksLikeDrawioXml(source: string): boolean {
   const trimmed = source.trim();
   if (!trimmed) return false;
   return /<(?:mxfile|mxGraphModel|diagram)\b/i.test(trimmed) || (/<svg\b/i.test(trimmed) && /\bcontent=/i.test(trimmed));
-}
-
-function safeJsonForScript(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
 }
 
 export function buildDrawioPreviewSrcDoc(

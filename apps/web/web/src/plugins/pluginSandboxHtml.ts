@@ -1,4 +1,5 @@
 import type { PluginPageAsset, PluginPageDocument } from '@cindy/device-link';
+import { insertAtHtmlHeadStart, safeJsonForScript } from '../htmlPrimitives';
 import {
   rewriteHtmlBundleToInlineHtml,
 } from '../mcpApps/packageSrcdoc';
@@ -13,14 +14,6 @@ export const PLUGIN_SANDBOX_CSP =
 
 export const PLUGIN_PAGE_SANDBOX_CSP =
   "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'";
-
-function safeJsonForInlineScript(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
 
 function escapeHtmlAttr(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
@@ -75,26 +68,6 @@ function insertAfterDoctype(html: string, snippet: string): string {
     return html.slice(0, pos) + snippet + html.slice(pos);
   }
   return html.slice(0, offset) + snippet + content;
-}
-
-function insertAtHeadStart(html: string, snippet: string): string {
-  const offset = html.startsWith('\ufeff') ? 1 : 0;
-  const content = html.slice(offset);
-  const scan = /<!--[\s\S]*?-->|(<head\b[^>]*>)|(<html\b[^>]*>)|(<!doctype\b[^>]*>)/gi;
-  let headEnd = -1;
-  let htmlEnd = -1;
-  let doctypeEnd = -1;
-  let match: RegExpExecArray | null;
-  while ((match = scan.exec(content)) !== null) {
-    if (match[1] && headEnd < 0) {
-      headEnd = match.index + match[0].length;
-      break;
-    }
-    if (match[2] && htmlEnd < 0) htmlEnd = match.index + match[0].length;
-    if (match[3] && doctypeEnd < 0) doctypeEnd = match.index + match[0].length;
-  }
-  const at = headEnd >= 0 ? headEnd : htmlEnd >= 0 ? htmlEnd : doctypeEnd >= 0 ? doctypeEnd : 0;
-  return html.slice(0, offset + at) + snippet + html.slice(offset + at);
 }
 
 function createGhostRefNormalizer(allowedHosts: readonly string[]): (rawRef: string) => string {
@@ -153,7 +126,7 @@ function buildPluginPageBootstrapScript(config: {
   assets: Record<string, PluginPageAsset>;
   theme: PluginSandboxTheme;
 }): string {
-  const json = safeJsonForInlineScript(config);
+  const json = safeJsonForScript(config);
   const method = JSON.stringify(PLUGIN_SANDBOX_BRIDGE_METHOD);
   return `<script data-cindy-plugin-page>
 (()=>{
@@ -582,7 +555,7 @@ function buildPluginSettingsBootstrapScript(config: {
   assets: Record<string, PluginPageAsset>;
   theme: PluginSandboxTheme;
 }): string {
-  const json = safeJsonForInlineScript(config);
+  const json = safeJsonForScript(config);
   const method = JSON.stringify(PLUGIN_SANDBOX_BRIDGE_METHOD);
   return `<script data-cindy-plugin-settings>
 (()=>{
@@ -995,7 +968,7 @@ export function preparePluginPageSrcdoc(
   });
 
   let html = rewritten.html;
-  html = insertAtHeadStart(html, bootstrap + themeStyle);
+  html = insertAtHtmlHeadStart(html, bootstrap + themeStyle);
   html = insertAfterDoctype(html, cspMeta);
   return html;
 }
@@ -1030,7 +1003,7 @@ export function preparePluginSettingsSrcdoc(
   });
 
   let html = rewritten.html;
-  html = insertAtHeadStart(html, bootstrap + defaultsStyle);
+  html = insertAtHtmlHeadStart(html, bootstrap + defaultsStyle);
   html = insertAfterDoctype(html, cspMeta);
   return html;
 }

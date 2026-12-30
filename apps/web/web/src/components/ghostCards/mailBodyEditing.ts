@@ -4,53 +4,14 @@ import {
   safeMailDocument,
   type MailInlineImage,
 } from '@cindy/maker-shared/mail-text-edit';
+import {
+  decodeHtmlEntities,
+  findHtmlCommentEnd,
+  findHtmlStartTagEnd,
+} from '../../htmlPrimitives';
 import { restoreMailPreviewPaint } from './mailPreviewAppearance';
 
 const VALID_MAIL_CID_RE = /^[^\r\n\0\s<>]{1,256}$/;
-
-function decodeBasicHtmlEntities(value: string): string {
-  return value.replace(
-    /&(?:#x([0-9a-f]+)|#(\d+)|(amp|quot|apos|lt|gt));/gi,
-    (match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
-      if (hex) {
-        const code = parseInt(hex, 16);
-        return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-      }
-      if (dec) {
-        const code = Number(dec);
-        return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-      }
-      switch (named?.toLowerCase()) {
-        case 'amp':
-          return '&';
-        case 'quot':
-          return '"';
-        case 'apos':
-          return "'";
-        case 'lt':
-          return '<';
-        case 'gt':
-          return '>';
-        default:
-          return match;
-      }
-    },
-  );
-}
-
-function findSerializedHtmlTagEnd(html: string, from: number): number {
-  for (let i = from; i < html.length; i += 1) {
-    const ch = html[i];
-    if (ch === '"' || ch === "'") {
-      const close = html.indexOf(ch, i + 1);
-      if (close < 0) return -1;
-      i = close;
-      continue;
-    }
-    if (ch === '>') return i;
-  }
-  return -1;
-}
 
 function collectTrustedSourceCids(safeSource: string): Map<string, string> {
   const cids = new Map<string, string>();
@@ -58,15 +19,27 @@ function collectTrustedSourceCids(safeSource: string): Map<string, string> {
   while (pos < safeSource.length) {
     const lt = safeSource.indexOf('<', pos);
     if (lt < 0) break;
+    if (safeSource.startsWith('<!--', lt)) {
+      const end = findHtmlCommentEnd(safeSource, lt);
+      if (end < 0) break;
+      pos = end;
+      continue;
+    }
+    if (safeSource.startsWith('<!', lt) || safeSource.startsWith('<?', lt)) {
+      const end = safeSource.indexOf('>', lt + 2);
+      if (end < 0) break;
+      pos = end + 1;
+      continue;
+    }
     if (safeSource.startsWith('<style', lt) && (safeSource[lt + 6] === '>' || safeSource[lt + 6] === ' ')) {
-      const openEnd = findSerializedHtmlTagEnd(safeSource, lt + 6);
+      const openEnd = findHtmlStartTagEnd(safeSource, lt + 6);
       if (openEnd < 0) break;
       const closeEnd = safeSource.indexOf('</style>', openEnd + 1);
       if (closeEnd < 0) break;
       pos = closeEnd + 8;
       continue;
     }
-    const tagEnd = findSerializedHtmlTagEnd(safeSource, lt + 1);
+    const tagEnd = findHtmlStartTagEnd(safeSource, lt + 1);
     if (tagEnd < 0) break;
     if (safeSource.startsWith('<img', lt) && safeSource[lt + 4] === ' ') {
       let cursor = lt + 5;
@@ -93,7 +66,7 @@ function collectTrustedSourceCids(safeSource: string): Map<string, string> {
           }
         }
         if (attrName === 'data-cindy-mail-cid' && attrValue !== null) {
-          const cid = decodeBasicHtmlEntities(attrValue);
+          const cid = decodeHtmlEntities(attrValue);
           if (VALID_MAIL_CID_RE.test(cid)) {
             cids.set(cid, cid);
           }

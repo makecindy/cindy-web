@@ -570,13 +570,147 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(parsed.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
   });
 
-  it('decodes HTML entities in a single pass without double-unescaping or throwing on out-of-range code points', () => {
+  it('decodes HTML entities in a single pass without double-unescaping, NUL, lone surrogates, or out-of-range code points', () => {
     expect(decodeHtmlEntities('&amp;lt;&amp;gt;&amp;#39;&amp;quot;&amp;apos;')).toBe(
       '&lt;&gt;&#39;&quot;&apos;',
     );
     expect(decodeHtmlEntities('&lt;a&gt; &quot;hi&quot; &apos;ok&apos; &#65; &#x42;')).toBe(
       '<a> "hi" \'ok\' A B',
     );
+    expect(decodeHtmlEntities('&#0; &#x0; &#xD800; &#xDFFF; &#55296; &#57343;')).toBe(
+      '&#0; &#x0; &#xD800; &#xDFFF; &#55296; &#57343;',
+    );
     expect(decodeHtmlEntities('&#999999999; &#x110000;')).toBe('&#999999999; &#x110000;');
+  });
+
+  it('keeps head marker injection accurate with unquoted apostrophes, abrupt comments, doctype quotes, noscript, and nested templates', () => {
+    const unquotedHtmlDoc: McpAppDocument = {
+      viewId: 'v-unquoted-html',
+      html: "<!doctype html><html data-owner=Bob's><head><title>T</title></head><body><p>It's ok</p></body></html>",
+      csp: "default-src 'none'; script-src 'unsafe-inline'",
+      prefersBorder: false,
+    };
+    const prepared1 = prepareMcpAppSrcdocRender(unquotedHtmlDoc, { theme: 'light' }, false);
+    const parsed1 = new DOMParser().parseFromString(prepared1.html, 'text/html');
+    expect(parsed1.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
+    expect(parsed1.querySelector('body script[data-cindy-escape]')).toBeNull();
+    expect(parsed1.body.querySelector('p')?.textContent).toBe("It's ok");
+
+    const unquotedMetaDoc: McpAppDocument = {
+      viewId: 'v-unquoted-meta',
+      html: '<!doctype html><html><head><meta name=author content=O\'Brien><meta name="color-scheme" content="light dark"></head><body><p>It\'s ok</p></body></html>',
+      csp: "default-src 'none'; script-src 'unsafe-inline'",
+      prefersBorder: false,
+    };
+    const prepared2 = prepareMcpAppSrcdocRender(unquotedMetaDoc, { theme: 'dark' }, false);
+    const colorSchemeMetaIdx = prepared2.html.indexOf('<meta name="color-scheme" content="light dark">');
+    const themeScriptIdx = prepared2.html.indexOf('<script data-cindy-theme>');
+    const headCloseIdx = prepared2.html.indexOf('</head>');
+    expect(colorSchemeMetaIdx).toBeGreaterThan(-1);
+    expect(themeScriptIdx).toBeGreaterThan(colorSchemeMetaIdx);
+    expect(themeScriptIdx).toBeLessThan(headCloseIdx);
+
+    const containerDoc: McpAppDocument = {
+      viewId: 'v-containers',
+      html: [
+        '<!doctype html "unclosed><!--><!--->',
+        '<html><head>',
+        '<noscript></head><body>fallback</noscript>',
+        '<template><template></head></template></head><body><p>inert</p></body></template>',
+        '<meta name="color-scheme" content="light dark">',
+        '</head><body><main>ok</main></body></html>',
+      ].join(''),
+      csp: "default-src 'none'; script-src 'unsafe-inline'",
+      prefersBorder: false,
+    };
+    const prepared3 = prepareMcpAppSrcdocRender(containerDoc, { theme: 'dark' }, true);
+    const metaAfterContainersIdx = prepared3.html.indexOf('<meta name="color-scheme" content="light dark">');
+    const escapeIdx = prepared3.html.indexOf('<script data-cindy-escape>');
+    const presentedIdx = prepared3.html.indexOf('data-cindy-resource-presented');
+    const themeIdx = prepared3.html.indexOf('<script data-cindy-theme>');
+    const finalHeadCloseIdx = prepared3.html.lastIndexOf('</head><body><main>ok</main>');
+    expect(metaAfterContainersIdx).toBeGreaterThan(prepared3.html.indexOf('</template>'));
+    expect(escapeIdx).toBeGreaterThan(metaAfterContainersIdx);
+    expect(presentedIdx).toBeGreaterThan(escapeIdx);
+    expect(themeIdx).toBeGreaterThan(presentedIdx);
+    expect(themeIdx).toBeLessThan(finalHeadCloseIdx);
+
+    // DOMParser parses with scripting disabled (so <noscript> is not RAWTEXT there);
+    // verify <template> + abrupt comments + quoted doctype separately with DOMParser too.
+    const templateOnlyDoc: McpAppDocument = {
+      viewId: 'v-template-dom',
+      html: [
+        '<!doctype html "unclosed><!--><!--->',
+        '<html><head>',
+        '<template><template></head></template></head><body><p>inert</p></body></template>',
+        '<meta name="color-scheme" content="light dark">',
+        '</head><body><main>ok</main></body></html>',
+      ].join(''),
+      csp: "default-src 'none'; script-src 'unsafe-inline'",
+      prefersBorder: false,
+    };
+    const preparedTpl = prepareMcpAppSrcdocRender(templateOnlyDoc, { theme: 'dark' }, true);
+    const parsedTpl = new DOMParser().parseFromString(preparedTpl.html, 'text/html');
+    expect(parsedTpl.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
+    expect(parsedTpl.querySelector('head > script[data-cindy-resource-presented]')).not.toBeNull();
+    expect(parsedTpl.querySelector('head > script[data-cindy-theme]')).not.toBeNull();
+    const tpl = parsedTpl.querySelector('template') as HTMLTemplateElement | null;
+    expect(tpl?.content.querySelector('script[data-cindy-escape]')).toBeNull();
+  });
+
+  it('escapes >, U+2028, and U+2029 in theme script JSON payload', () => {
+    const doc: McpAppDocument = {
+      viewId: 'v-theme-json-escape',
+      html: '<!doctype html><html><head><meta name="color-scheme" content="light dark"></head><body></body></html>',
+      csp: "default-src 'none'; script-src 'unsafe-inline'",
+      prefersBorder: false,
+    };
+    const prepared = prepareMcpAppSrcdocRender(doc, {
+      theme: 'dark',
+      styles: {
+        variables: {
+          '--color-accent': '</script><!-->\u2028\u2029',
+        },
+      },
+    });
+    const scriptMatch = /<script data-cindy-theme>([\s\S]*?)<\/script>/.exec(prepared.html);
+    expect(scriptMatch).not.toBeNull();
+    const scriptBody = scriptMatch![1]!;
+    expect(scriptBody).not.toContain('</script>');
+    expect(scriptBody).not.toContain('<!-->');
+    expect(scriptBody).not.toContain('\u2028');
+    expect(scriptBody).not.toContain('\u2029');
+    expect(scriptBody).toContain('\\u003c/script\\u003e\\u003c!--\\u003e\\u2028\\u2029');
+  });
+
+  it('rewrites packaged HTML assets even after unquoted apostrophe attributes, abrupt comments, and quoted doctypes', () => {
+    const encoder = new TextEncoder();
+    const doc: McpAppDocument = {
+      viewId: 'v-pkg-unquoted',
+      html: '',
+      csp: "default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data:",
+      prefersBorder: false,
+    };
+    const prepared = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: [
+          '<!doctype html "unclosed><!--><!--->',
+          "<html data-owner=Bob's><head></head><body>",
+          "<img data-owner=Bob's src=\"./logo.svg\"><p>It's ok</p>",
+          '</body></html>',
+        ].join(''),
+        files: new Map<string, Uint8Array>([
+          ['logo.svg', encoder.encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')],
+        ]),
+        size: 256,
+      },
+      { theme: 'light' },
+    );
+    expect(prepared.html).toContain('src="data:image/svg+xml;base64,');
+    expect(prepared.html).not.toContain('src="./logo.svg"');
+    const parsed = new DOMParser().parseFromString(prepared.html, 'text/html');
+    expect(parsed.querySelector('head > script[data-cindy-escape]')).not.toBeNull();
   });
 });

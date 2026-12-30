@@ -6,7 +6,17 @@ import {
   HOST_APP_SDK_PATH,
   pluginAssetType,
 } from '@cindy/maker-shared/mcp-apps';
+import {
+  decodeHtmlEntities,
+  findHtmlCommentEnd,
+  findHtmlStartTagEnd,
+  insertAtHtmlHeadStart,
+  isAsciiLetterCode,
+  safeJsonForScript,
+} from '../htmlPrimitives';
 import type { BrowserViewPackage } from './viewPackage';
+
+export { decodeHtmlEntities };
 
 const PACKAGE_ASSET_PREFIX = '/__cindy/assets/';
 
@@ -109,46 +119,8 @@ function encodePathSegments(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 
-function safeJsonForScript(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
-
 function sanitizeInlineStyleText(cssText: string): string {
   return cssText.replace(/<(?=\/style(?:[\t\n\f\r />]|$))/gi, '\\3c ');
-}
-
-export function decodeHtmlEntities(value: string): string {
-  return value.replace(
-    /&(?:#x([0-9a-f]+)|#(\d+)|(amp|quot|apos|lt|gt));/gi,
-    (match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
-      if (hex) {
-        const code = parseInt(hex, 16);
-        return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-      }
-      if (dec) {
-        const code = Number(dec);
-        return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-      }
-      switch (named?.toLowerCase()) {
-        case 'amp':
-          return '&';
-        case 'quot':
-          return '"';
-        case 'apos':
-          return "'";
-        case 'lt':
-          return '<';
-        case 'gt':
-          return '>';
-        default:
-          return match;
-      }
-    },
-  );
 }
 
 function escapeHtmlAttr(value: string): string {
@@ -1024,21 +996,6 @@ function serializeHtmlTag(tagName: string, attrs: readonly ParsedAttr[], selfClo
   return `<${tagName}${body}${selfClosing ? ' /' : ''}>`;
 }
 
-function findTagClose(html: string, startIndex: number): number {
-  let quote: '"' | "'" | null = null;
-  for (let i = startIndex; i < html.length; i += 1) {
-    const ch = html[i]!;
-    if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '>') {
-      return i;
-    }
-  }
-  return -1;
-}
-
 function rewriteSrcsetValue(srcset: string, entryPath: string, ctx: PackageRewriteContext): string {
   const parts: string[] = [];
   let i = 0;
@@ -1067,28 +1024,6 @@ function rewriteSrcsetValue(srcset: string, entryPath: string, ctx: PackageRewri
     parts.push(descriptor ? `${finalUrl} ${descriptor}` : finalUrl);
   }
   return parts.join(', ');
-}
-
-function insertAtHeadStart(html: string, snippet: string): string {
-  if (!snippet) return html;
-  const offset = html.startsWith('\ufeff') ? 1 : 0;
-  const content = html.slice(offset);
-  const scan = /<!--[\s\S]*?-->|(<head\b[^>]*>)|(<html\b[^>]*>)|(<!doctype\b[^>]*>)/gi;
-  let headOpenEnd = -1;
-  let htmlOpenEnd = -1;
-  let doctypeEnd = -1;
-  let match: RegExpExecArray | null;
-  while ((match = scan.exec(content)) !== null) {
-    if (match[1] && headOpenEnd < 0) {
-      headOpenEnd = match.index + match[0].length;
-      break;
-    }
-    if (match[2] && htmlOpenEnd < 0) htmlOpenEnd = match.index + match[0].length;
-    if (match[3] && doctypeEnd < 0) doctypeEnd = match.index + match[0].length;
-  }
-  const insertAt =
-    headOpenEnd >= 0 ? headOpenEnd : htmlOpenEnd >= 0 ? htmlOpenEnd : doctypeEnd >= 0 ? doctypeEnd : 0;
-  return html.slice(0, offset + insertAt) + snippet + html.slice(offset + insertAt);
 }
 
 function buildPackageFetchShim(
@@ -1258,15 +1193,26 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     i = lt;
 
     if (rawHtml.startsWith('<!--', i)) {
-      const end = rawHtml.indexOf('-->', i + 4);
-      const nextPos = end >= 0 ? end + 3 : len;
+      const end = findHtmlCommentEnd(rawHtml, i);
+      const nextPos = end >= 0 ? end : len;
       out += rawHtml.slice(i, nextPos);
       i = nextPos;
       continue;
     }
 
-    if (rawHtml.startsWith('<!', i) || rawHtml.startsWith('<?', i) || rawHtml.startsWith('</', i)) {
-      const close = findTagClose(rawHtml, i + 2);
+    if (rawHtml.startsWith('<!', i) || rawHtml.startsWith('<?', i)) {
+      const close = rawHtml.indexOf('>', i + 2);
+      const nextPos = close >= 0 ? close + 1 : len;
+      out += rawHtml.slice(i, nextPos);
+      i = nextPos;
+      continue;
+    }
+
+    if (rawHtml.startsWith('</', i)) {
+      const close =
+        i + 2 < len && isAsciiLetterCode(rawHtml.charCodeAt(i + 2))
+          ? findHtmlStartTagEnd(rawHtml, i + 2)
+          : rawHtml.indexOf('>', i + 2);
       const nextPos = close >= 0 ? close + 1 : len;
       out += rawHtml.slice(i, nextPos);
       i = nextPos;
@@ -1282,7 +1228,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     const tagName = nameMatch[1]!;
     const lowerTag = tagName.toLowerCase();
-    const closeIdx = findTagClose(rawHtml, i + nameMatch[0].length);
+    const closeIdx = findHtmlStartTagEnd(rawHtml, i + nameMatch[0].length);
     if (closeIdx < 0) {
       out += rawHtml.slice(i);
       break;
@@ -1583,7 +1529,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
   if (Object.keys(packageImports).length > 0 && !mergedImportMap) {
     const importMapTag = `<script type="importmap">${safeJsonForScript({ imports: packageImports })}</script>`;
-    out = insertAtHeadStart(out, importMapTag);
+    out = insertAtHtmlHeadStart(out, importMapTag);
   }
 
   const fetchShimScript =
