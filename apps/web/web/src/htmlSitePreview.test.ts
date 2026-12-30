@@ -854,6 +854,21 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       expect(bundledSample.html).toContain('data:image/svg+xml;base64,');
     }
 
+    // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
+    // span cached during the discovery pass when the rewrite pass runs.
+    const svgCdataThenBogusCdata =
+      '<svg><text><![CDATA[<img src="./logo.svg">]]></text></svg><![CDATA[xyz]]><img src="./logo.svg">';
+    const bundledMixedCdata = await bundleHtmlSiteForPreview({
+      html: svgCdataThenBogusCdata,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledMixedCdata.bundledCount).toBe(1);
+    expect(bundledMixedCdata.html).toContain('<text><![CDATA[<img src="./logo.svg">]]></text>');
+    expect(bundledMixedCdata.html).toContain('xyz]]><img src="data:image/svg+xml;base64,');
+
     // Large SVG drawing with a leading CDATA `<style>` and trailing paths pauses
     // protected-span parsing immediately after `</style>` instead of parsing the SVG tail.
     const largeSvgWithCdataStyle =

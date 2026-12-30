@@ -477,14 +477,34 @@ describe('htmlPrimitives', () => {
       [...(truncSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) => truncatedTextarea.slice(s, e)),
     ).toEqual(['<![CDATA[']);
 
-    // Large table preceding a protected textarea still parses cleanly and resolves the textarea span.
+    // Large table preceding a protected textarea still parses cleanly and resolves the textarea span
+    // while keeping retained child nodes bounded (including sibling tables, templates, and comments).
     const tableBeforeTextarea = `<table>${'<tr><td>1</td><td>val</td></tr>'.repeat(40_000)}</table><textarea><img src=a.png></textarea>`;
     const tableBeforeSpans = collectProtectedHtmlSpans(tableBeforeTextarea);
+    expect(getLastHtmlParseStatsForTest().maxProtectedRetainedChildren).toBeLessThan(16);
     expect(
       [...(tableBeforeSpans?.rcdataBodyEnds.entries() ?? [])].map(([s, e]) =>
         tableBeforeTextarea.slice(s, e),
       ),
     ).toEqual(['<img src=a.png>']);
+
+    for (const repeatedSibling of [
+      `${'<table><tr><td>hi</td></tr></table>'.repeat(10_000)}<textarea><p></textarea>`,
+      `${'<template><span>hi</span></template>'.repeat(10_000)}<textarea><p></textarea>`,
+      `${'<!-- comment -->'.repeat(10_000)}<textarea><p></textarea>`,
+    ]) {
+      const siblingSpans = collectProtectedHtmlSpans(repeatedSibling);
+      expect(siblingSpans?.rcdataBodyEnds.size).toBe(1);
+      expect(getLastHtmlParseStatsForTest().maxProtectedRetainedChildren).toBeLessThan(16);
+    }
+
+    // Foreign comments between two CDATA sections do not merge fake CDATA inside the comment.
+    const commentBetweenCdata =
+      '<svg><text><![CDATA[a]]><!-- <![CDATA[fake]]> --><![CDATA[b]]></text></svg>';
+    const commentBetweenSpans = collectProtectedHtmlSpans(commentBetweenCdata);
+    expect(
+      commentBetweenSpans?.cdataRanges.map(([s, e]) => commentBetweenCdata.slice(s, e)),
+    ).toEqual(['<![CDATA[a]]>', '<![CDATA[b]]>']);
 
     // Unmatched RCDATA lookalike in a script string or self-closing SVG `<textArea/>` ahead of a
     // large table stops as soon as the lookalike's context closes without parsing the table.

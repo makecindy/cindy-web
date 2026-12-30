@@ -25,6 +25,7 @@ export interface HtmlParseStats {
   headCharsConsumed: number;
   protectedCharsConsumed: number;
   maxProtectedBufferChars: number;
+  maxProtectedRetainedChildren: number;
   protectedRan: boolean;
 }
 
@@ -32,6 +33,7 @@ const lastParseStats: HtmlParseStats = {
   headCharsConsumed: 0,
   protectedCharsConsumed: 0,
   maxProtectedBufferChars: 0,
+  maxProtectedRetainedChildren: 0,
   protectedRan: false,
 };
 
@@ -45,6 +47,7 @@ export function resetLastHtmlParseStatsForTest(): void {
   lastParseStats.headCharsConsumed = 0;
   lastParseStats.protectedCharsConsumed = 0;
   lastParseStats.maxProtectedBufferChars = 0;
+  lastParseStats.maxProtectedRetainedChildren = 0;
   lastParseStats.protectedRan = false;
 }
 
@@ -81,7 +84,7 @@ const PRE_BODY_MODES = new Set<InsertionMode>([
 ]);
 const HEAD_PROBE_INITIAL_STEP = 4_096;
 const HEAD_PROBE_MAX_STEP = 262_144;
-const KEEP_PRUNED_TAGS = new Set(['html', 'head', 'body', 'frameset', 'table', 'template']);
+const KEEP_PRUNED_TAGS = new Set(['html', 'head', 'body', 'frameset']);
 
 class ProbeTokenizer extends Tokenizer {
   isPaused(): boolean {
@@ -177,6 +180,9 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
     const treeAdapter: typeof defaultTreeAdapter = {
       ...defaultTreeAdapter,
       appendChild(parentNode, newNode) {
+        if (parserRef && parserRef.tmplInsertionModeStack.length > 0 && newNode.nodeName === '#comment') {
+          return;
+        }
         defaultTreeAdapter.appendChild(parentNode, newNode);
         if (!parserRef) return;
         if (parserRef.tmplInsertionModeStack.length > 0) {
@@ -254,6 +260,9 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
     if (node.tagName === 'template' && 'content' in node && node.content) {
       node.content.childNodes.length = 0;
       this.pendingTemplatePrune.length = 0;
+      if (this.tmplInsertionModeStack.length > 0) {
+        this.pruneTemplateElement(node);
+      }
       return;
     }
     if (this.tmplInsertionModeStack.length === 0 || KEEP_PRUNED_TAGS.has(node.tagName)) {
@@ -843,6 +852,8 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     trackForeignScriptStyle: boolean,
   ) {
     let lastAppended: DefaultTreeAdapterTypes.Element | null = null;
+    // eslint-disable-next-line prefer-const -- assigned right after super()
+    let parserRef: ProtectedSpanParser | null = null;
     const dirtyForeignElements = new Set<DefaultTreeAdapterTypes.Element>();
     const markForeignDirty = (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
       if (trackCdata && 'tagName' in parentNode && parentNode.namespaceURI !== HTML_NAMESPACE) {
@@ -852,7 +863,24 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     const treeAdapter: typeof defaultTreeAdapter = {
       ...defaultTreeAdapter,
       appendChild(parentNode, newNode) {
+        if (newNode.nodeName === '#comment') {
+          if (
+            trackCdata &&
+            parserRef &&
+            'tagName' in parentNode &&
+            parentNode.namespaceURI !== HTML_NAMESPACE
+          ) {
+            // Flush and clear preceding foreign text so subsequent text nodes
+            // never merge across a dropped comment (e.g. `<!-- <![CDATA[fake]]> -->`).
+            parserRef.recordForeignTexts(parentNode);
+            parentNode.childNodes.length = 0;
+          }
+          return;
+        }
         defaultTreeAdapter.appendChild(parentNode, newNode);
+        if ('childNodes' in parentNode && parentNode.childNodes.length > lastParseStats.maxProtectedRetainedChildren) {
+          lastParseStats.maxProtectedRetainedChildren = parentNode.childNodes.length;
+        }
         if ('tagName' in newNode) {
           lastAppended = newNode as DefaultTreeAdapterTypes.Element;
         }
@@ -867,6 +895,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       },
     };
     super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
+    parserRef = this;
     this.probeTokenizer = new ProbeTokenizer(this.options, this);
     this.tokenizer = this.probeTokenizer;
     this.rawHtml = rawHtml;
@@ -1076,6 +1105,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     this.recordElement(node, false);
     if (node.tagName === 'template' && 'content' in node && node.content) {
       node.content.childNodes.length = 0;
+      this.pruneElement(node);
       return;
     }
     if (KEEP_PRUNED_TAGS.has(node.tagName)) {
@@ -1188,6 +1218,7 @@ export function collectProtectedHtmlSpans(
 ): ProtectedHtmlSpans | null {
   lastParseStats.protectedRan = false;
   lastParseStats.protectedCharsConsumed = 0;
+  lastParseStats.maxProtectedRetainedChildren = 0;
   const firstForeignRoot = findFirstForeignRootOffset(html);
   const lastCdataIdx = firstForeignRoot >= 0 ? html.lastIndexOf('<![CDATA[') : -1;
   const lastCdataStart = lastCdataIdx > firstForeignRoot ? lastCdataIdx : -1;
@@ -1280,7 +1311,8 @@ export function createIncrementalProtectedSpanResolver(
   let cursor = 0;
   let eofFed = false;
   let finished = false;
-  let bogusCommentSkipUntil = -1;
+  let bogusCommentStart = -1;
+  let bogusCommentEnd = -1;
 
   const firstForeignRoot = (): number => {
     if (!foreignRootComputed) {
@@ -1381,12 +1413,14 @@ export function createIncrementalProtectedSpanResolver(
       return parser?.scriptCloseRanges.get(bodyStart);
     },
     resolveCdataAt: (cdataStart) => {
-      if (cdataStart < bogusCommentSkipUntil) return undefined;
-      const root = firstForeignRoot();
-      if (root < 0 || cdataStart <= root) return undefined;
       if (parser?.cdataEnds.has(cdataStart)) {
         return parser.cdataEnds.get(cdataStart);
       }
+      if (cdataStart >= bogusCommentStart && cdataStart < bogusCommentEnd) {
+        return undefined;
+      }
+      const root = firstForeignRoot();
+      if (root < 0 || cdataStart <= root) return undefined;
       const p = ensureParser();
       const cdataOpenEnd = Math.min(html.length, cdataStart + 9);
       const consumedBefore = p.probeTokenizer.getCharsConsumed();
@@ -1420,7 +1454,8 @@ export function createIncrementalProtectedSpanResolver(
         // it without feeding 9-char chunks into the unfinished comment token.
         if (p.probeTokenizer.getActiveCommentStartOffset() === cdataStart) {
           const gt = html.indexOf('>', cdataOpenEnd);
-          bogusCommentSkipUntil = gt >= 0 ? gt + 1 : html.length;
+          bogusCommentStart = cdataStart;
+          bogusCommentEnd = gt >= 0 ? gt + 1 : html.length;
         }
         return undefined;
       }
