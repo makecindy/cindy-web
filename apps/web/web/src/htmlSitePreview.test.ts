@@ -764,6 +764,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       `<svg><text><![CDATA[<img alt=Bob's src=a.png>]]></text></svg>`,
       `<svg><text>AT&T<![CDATA[<img alt=Bob's src="a.png">]]></text></svg>`,
       `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg>`,
+      `<svg><script><![CDATA[const x="</script>";]]></script><text><![CDATA[<!--${'x'.repeat(6_000)}<img src=a.png>-->]]></text></svg>`,
       `<script>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
       `<script data-dir=assets/>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
     ];

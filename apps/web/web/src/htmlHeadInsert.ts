@@ -820,6 +820,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private readonly trackHtmlScripts: boolean;
   private readonly trackForeignScriptStyle: boolean;
   private readonly takeLastAppended: () => DefaultTreeAdapterTypes.Element | null;
+  private readonly dirtyForeignElements: Set<DefaultTreeAdapterTypes.Element>;
   private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
   private openProtected = 0;
   private finalized = false;
@@ -833,6 +834,12 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     trackForeignScriptStyle: boolean,
   ) {
     let lastAppended: DefaultTreeAdapterTypes.Element | null = null;
+    const dirtyForeignElements = new Set<DefaultTreeAdapterTypes.Element>();
+    const markForeignDirty = (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
+      if (trackCdata && 'tagName' in parentNode && parentNode.namespaceURI !== HTML_NAMESPACE) {
+        dirtyForeignElements.add(parentNode);
+      }
+    };
     const treeAdapter: typeof defaultTreeAdapter = {
       ...defaultTreeAdapter,
       appendChild(parentNode, newNode) {
@@ -840,6 +847,14 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
         if ('tagName' in newNode) {
           lastAppended = newNode as DefaultTreeAdapterTypes.Element;
         }
+      },
+      insertText(parentNode, text) {
+        defaultTreeAdapter.insertText(parentNode, text);
+        markForeignDirty(parentNode);
+      },
+      insertTextBefore(parentNode, text, referenceNode) {
+        defaultTreeAdapter.insertTextBefore(parentNode, text, referenceNode);
+        markForeignDirty(parentNode);
       },
     };
     super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
@@ -851,6 +866,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     this.trackRcdata = trackRcdata;
     this.trackHtmlScripts = trackHtmlScripts;
     this.trackForeignScriptStyle = trackForeignScriptStyle;
+    this.dirtyForeignElements = dirtyForeignElements;
     this.takeLastAppended = () => {
       const node = lastAppended;
       lastAppended = null;
@@ -888,6 +904,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
 
   private recordForeignTexts(node: DefaultTreeAdapterTypes.ParentNode): void {
     if (!this.trackCdata || !('tagName' in node) || node.namespaceURI === HTML_NAMESPACE) return;
+    this.dirtyForeignElements.delete(node);
     for (const child of node.childNodes) {
       if (child.nodeName !== '#text' || !child.sourceCodeLocation) continue;
       const { startOffset, endOffset } = child.sourceCodeLocation;
@@ -903,16 +920,14 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   flushOpenForeignTexts(clearChildren = false): void {
-    if (!this.trackCdata) return;
-    for (let i = 0; i <= this.openElements.stackTop; i += 1) {
-      const el = this.openElements.items[i];
-      if (el && 'tagName' in el && el.namespaceURI !== HTML_NAMESPACE) {
-        this.recordForeignTexts(el);
-        if (clearChildren) {
-          el.childNodes.length = 0;
-        }
+    if (!this.trackCdata || this.dirtyForeignElements.size === 0) return;
+    for (const el of this.dirtyForeignElements) {
+      this.recordForeignTexts(el);
+      if (clearChildren) {
+        el.childNodes.length = 0;
       }
     }
+    this.dirtyForeignElements.clear();
   }
 
   recordPendingForeignText(): void {
@@ -926,10 +941,15 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     const slice = this.rawHtml.slice(chStart, chEnd);
     let local = slice.indexOf('<![CDATA[');
     while (local >= 0) {
-      const close = slice.indexOf(']]>', local + 9);
-      const end = close >= 0 ? close + 3 : slice.length;
-      this.cdataEnds.set(chStart + local, chStart + end);
-      local = slice.indexOf('<![CDATA[', end);
+      const absStart = chStart + local;
+      // Search `rawHtml` (not just the buffered slice) for the closing `]]>`
+      // so a CDATA section straddling a tokenizer chunk boundary is never
+      // truncated at `chEnd`.
+      const absClose = this.rawHtml.indexOf(']]>', absStart + 9);
+      const absEnd = absClose >= 0 ? absClose + 3 : this.rawHtml.length;
+      this.cdataEnds.set(absStart, absEnd);
+      if (absEnd >= chEnd) break;
+      local = slice.indexOf('<![CDATA[', absEnd - chStart);
     }
   }
 
