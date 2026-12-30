@@ -859,5 +859,14 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       { theme: 'light' },
     );
     expect(resImplicitSvgScript.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
+    const selfClosingSvgScript =
+      '<svg><script href="lib.js"/><text><![CDATA[</script>]]></text></svg><img src="./logo.svg">';
+    const resSelfClosingSvgScript = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: selfClosingSvgScript, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resSelfClosingSvgScript.html).toContain('</svg><img src="data:image/svg+xml;base64,');
   });
 });

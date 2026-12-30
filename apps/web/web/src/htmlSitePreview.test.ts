@@ -800,5 +800,28 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     const t0 = performance.now();
     expect(hasHtmlLocalAssetRefs(hugeTableTrailingTextarea, '/workspace/site')).toBe(true);
     expect(performance.now() - t0).toBeLessThan(50);
+
+    // Local `<script src>` also short-circuits before parsing trailing SVG CDATA/tables.
+    const scriptFirstHugeTable =
+      '<script src="./app.js"></script><table>' +
+      '<tr><td>1</td><td>val</td></tr>'.repeat(60_000) +
+      '</table><svg><text><![CDATA[ok]]></text></svg>';
+    const t1 = performance.now();
+    expect(hasHtmlLocalAssetRefs(scriptFirstHugeTable, '/workspace/site')).toBe(true);
+    expect(performance.now() - t1).toBeLessThan(50);
+
+    // Self-closing SVG `<script/>` before CDATA containing `</script>` still discovers and bundles trailing assets.
+    const selfClosingSvgScript =
+      '<svg><script href="lib.js"/><text><![CDATA[</script>]]></text></svg><img src="./logo.svg">';
+    expect(hasHtmlLocalAssetRefs(selfClosingSvgScript, '/workspace/site')).toBe(true);
+    const bundledSelfClosing = await bundleHtmlSiteForPreview({
+      html: selfClosingSvgScript,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledSelfClosing.bundledCount).toBe(1);
+    expect(bundledSelfClosing.html).toContain('</svg><img src="data:image/svg+xml;base64,');
   });
 });

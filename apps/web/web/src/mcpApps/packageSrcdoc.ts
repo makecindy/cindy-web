@@ -1419,12 +1419,19 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     if (lowerTag === 'style') {
       const bodyStart = closeIdx + 1;
-      const { bodyEnd, afterTag: afterStyle } = findCloseTagOutsideCdata(
-        rawHtml,
-        bodyStart,
-        /<\/style(?:[\t\n\f\r /][^>]*)?>/gi,
-        protectedSpans?.cdataRanges,
-      );
+      const { bodyEnd, afterTag: afterStyle } =
+        protectedSpans?.scriptCloseRanges.get(bodyStart) ??
+        findCloseTagOutsideCdata(
+          rawHtml,
+          bodyStart,
+          /<\/style(?:[\t\n\f\r /][^>]*)?>/gi,
+          protectedSpans?.cdataRanges,
+        );
+      if (afterStyle === bodyStart) {
+        out += rawHtml.slice(i, afterStyle);
+        i = afterStyle;
+        continue;
+      }
       const body = rawHtml.slice(bodyStart, bodyEnd);
       const rewrittenCss = sanitizeInlineStyleText(rewriteCssText(body, entryPath, ctx, new Set()));
       out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;

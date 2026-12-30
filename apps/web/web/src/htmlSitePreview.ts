@@ -687,15 +687,19 @@ function collectHtmlRootRefs(
     if (styleAttr) {
       const { assets } = collectCssRefs(styleAttr, '', stopOnFirst);
       appendMany(assets);
+      if (stopOnFirst && refs.length > 0) break;
     }
 
     if (tagName === 'style') {
-      const closeTag = findCloseTagOutsideCdata(
-        html,
-        closeIdx + 1,
-        /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
-        getProtectedSpans()?.cdataRanges,
-      );
+      const spans = getProtectedSpans();
+      const closeTag =
+        spans?.scriptCloseRanges.get(closeIdx + 1) ??
+        findCloseTagOutsideCdata(
+          html,
+          closeIdx + 1,
+          /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
+          spans?.cdataRanges,
+        );
       const bodyEnd = closeTag.bodyEnd;
       const body = html.slice(closeIdx + 1, bodyEnd);
       const { imports, assets } = collectCssRefs(body, '', stopOnFirst);
@@ -709,6 +713,7 @@ function collectHtmlRootRefs(
       const src = attrVal('src');
       const isExecutableJs = isExecutableJsScriptType(attrVal('type'));
       if (src) push(src, 'text/javascript');
+      if (stopOnFirst && refs.length > 0) break;
       const spans = getProtectedSpans();
       const closeTag =
         spans?.scriptCloseRanges.get(closeIdx + 1) ??
@@ -1451,15 +1456,21 @@ export async function bundleHtmlSiteForPreview(params: {
     }
 
     if (tagName === 'style') {
-      const closeInfo = findCloseTagOutsideCdata(
-        html,
-        closeIdx + 1,
-        /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
-        getProtectedSpans()?.cdataRanges,
-      );
-      const closeTag = closeInfo.found
-        ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }
-        : null;
+      const spans = getProtectedSpans();
+      const parsedClose = spans?.scriptCloseRanges.get(closeIdx + 1);
+      const closeTag = parsedClose
+        ? { start: parsedClose.bodyEnd, end: parsedClose.afterTag }
+        : (() => {
+            const closeInfo = findCloseTagOutsideCdata(
+              html,
+              closeIdx + 1,
+              /<\/style(?=[ \t\n\f\r/>])[^>]*>/gi,
+              spans?.cdataRanges,
+            );
+            return closeInfo.found
+              ? { start: closeInfo.bodyEnd, end: closeInfo.afterTag }
+              : null;
+          })();
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(closeIdx + 1, bodyEnd);
       out += emitOpenTag();

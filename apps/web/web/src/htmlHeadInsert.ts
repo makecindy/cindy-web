@@ -570,26 +570,27 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private recordElement(node: DefaultTreeAdapterTypes.ParentNode, atEof: boolean): void {
     if (!('tagName' in node)) return;
     if (
-      (this.trackScripts || this.trackCdata) &&
-      node.tagName === 'script' &&
-      node.sourceCodeLocation?.startTag
+      ((this.trackScripts || this.trackCdata) && node.tagName === 'script') ||
+      (this.trackCdata && node.tagName === 'style' && node.namespaceURI !== HTML_NAMESPACE)
     ) {
-      const bodyStart = node.sourceCodeLocation.startTag.endOffset;
-      let bodyEnd: number;
-      let afterTag: number;
-      if (node.sourceCodeLocation.endTag) {
-        bodyEnd = node.sourceCodeLocation.endTag.startOffset;
-        afterTag = node.sourceCodeLocation.endTag.endOffset;
-      } else if (!atEof && node.namespaceURI !== HTML_NAMESPACE) {
-        // Foreign `<script>` implicitly closed before EOF (e.g. by `<br>` breaking out of `<svg>`).
-        const closeAt = Math.max(bodyStart, node.sourceCodeLocation.endOffset);
-        bodyEnd = closeAt;
-        afterTag = closeAt;
-      } else {
-        bodyEnd = this.rawHtml.length;
-        afterTag = this.rawHtml.length;
+      if (node.sourceCodeLocation?.startTag) {
+        const bodyStart = node.sourceCodeLocation.startTag.endOffset;
+        let bodyEnd: number;
+        let afterTag: number;
+        if (node.sourceCodeLocation.endTag) {
+          bodyEnd = node.sourceCodeLocation.endTag.startOffset;
+          afterTag = node.sourceCodeLocation.endTag.endOffset;
+        } else if (!atEof && node.namespaceURI !== HTML_NAMESPACE) {
+          // Foreign `<script>`/`<style>` implicitly closed before EOF (e.g. by `<br>` breaking out of `<svg>`).
+          const closeAt = Math.max(bodyStart, node.sourceCodeLocation.endOffset);
+          bodyEnd = closeAt;
+          afterTag = closeAt;
+        } else {
+          bodyEnd = this.rawHtml.length;
+          afterTag = this.rawHtml.length;
+        }
+        this.scriptCloseRanges.set(bodyStart, { bodyEnd, afterTag });
       }
-      this.scriptCloseRanges.set(bodyStart, { bodyEnd, afterTag });
     }
     if (
       this.trackRcdata &&
@@ -637,14 +638,13 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
     node.childNodes.length = 0;
     const parent = node.parentNode;
-    if (
-      parent &&
-      'namespaceURI' in parent &&
-      parent.namespaceURI === HTML_NAMESPACE &&
-      parent.childNodes.length > 0 &&
-      parent.childNodes[parent.childNodes.length - 1] === node
-    ) {
-      parent.childNodes.pop();
+    if (parent && 'tagName' in parent) {
+      if (parent.namespaceURI !== HTML_NAMESPACE) {
+        this.recordForeignTexts(parent);
+        parent.childNodes.length = 0;
+      } else if (parent.childNodes[parent.childNodes.length - 1] === node) {
+        parent.childNodes.pop();
+      }
     }
   }
 
@@ -653,8 +653,9 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     super.onStartTag(token);
     // Release self-closing foreign elements (e.g. `<path/>`) and HTML void
     // elements (`<img>`, `<br>`) that are appended without being pushed onto
-    // `openElements`, recording any preceding foreign `#text` first so
-    // subsequent text nodes never merge across the dropped element.
+    // `openElements`, recording any self-closing foreign script/style boundary
+    // and flushing preceding foreign `#text` first so subsequent text nodes
+    // never merge across the dropped element.
     const appended = this.takeLastAppended();
     if (
       appended &&
@@ -662,6 +663,15 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
       !KEEP_PRUNED_TAGS.has(appended.tagName) &&
       !this.activeFormattingElements.getElementEntry(appended)
     ) {
+      if (
+        (this.trackScripts || this.trackCdata) &&
+        appended.namespaceURI !== HTML_NAMESPACE &&
+        (appended.tagName === 'script' || appended.tagName === 'style') &&
+        appended.sourceCodeLocation?.startTag
+      ) {
+        const endAt = appended.sourceCodeLocation.startTag.endOffset;
+        this.scriptCloseRanges.set(endAt, { bodyEnd: endAt, afterTag: endAt });
+      }
       const parent = appended.parentNode;
       if (parent && 'tagName' in parent) {
         if (parent.namespaceURI !== HTML_NAMESPACE) {
