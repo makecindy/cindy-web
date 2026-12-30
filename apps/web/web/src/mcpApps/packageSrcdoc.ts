@@ -1329,7 +1329,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
         findCloseTagOutsideCdata(
           rawHtml,
           bodyStart,
-          /<\/script(?:[\t\n\f\r /][^>]*)?>/gi,
+          /<\/script(?=[\t\n\f\r />])/gi,
           protectedSpans?.cdataRanges,
         );
       const bodyEnd = Math.min(rangeEnd, rawBodyEnd);
@@ -1542,7 +1542,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
         findCloseTagOutsideCdata(
           rawHtml,
           bodyStart,
-          /<\/style(?:[\t\n\f\r /][^>]*)?>/gi,
+          /<\/style(?=[\t\n\f\r />])/gi,
           protectedSpans?.cdataRanges,
         );
       const bodyEnd = Math.min(rangeEnd, rawBodyEnd);

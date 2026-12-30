@@ -272,11 +272,13 @@ function dataUrlLength(entry: { mimeType: string; bytes: Uint8Array }): number {
 }
 
 function findCloseTag(html: string, tagName: string, from: number): { start: number; end: number } | null {
-  const re = new RegExp(`</${tagName}(?=[\\s/>])[^>]*>`, 'gi');
+  const re = new RegExp(`</${tagName}(?=[\\t\\n\\f\\r />])`, 'gi');
   re.lastIndex = from;
   const match = re.exec(html);
   if (!match) return null;
-  return { start: match.index, end: match.index + match[0].length };
+  const gt = html.indexOf('>', match.index + match[0].length);
+  if (gt < 0) return null;
+  return { start: match.index, end: gt + 1 };
 }
 
 function decodeCssString(raw: string): string {

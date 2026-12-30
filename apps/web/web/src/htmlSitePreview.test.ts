@@ -1215,5 +1215,23 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     expect(bundledMathMglyph.bundledCount).toBe(1);
     expect(bundledMathMglyph.html).toContain(mathMglyphCdata);
     expect(bundledMathMglyph.html).toContain('</math><img src="data:image/svg+xml;base64,');
+
+    // Truncated opaque-text close tags (`</iframe ` with no `>`) stay linear O(n).
+    const truncatedIframeClose = `<iframe>${'</iframe '.repeat(8_000)}`;
+    expect(hasHtmlLocalAssetRefs(truncatedIframeClose, '/workspace/site')).toBe(false);
+
+    // Unclosed `<title>` inside `<svg><style><desc>` triggers parse5 `onEof` re-entry
+    // and must still discover and inline assets from the outer foreign `<style>`.
+    const unclosedDescTitle = '<svg><style>p{background:url(./logo.svg)}<desc><title>foo';
+    expect(hasHtmlLocalAssetRefs(unclosedDescTitle, '/workspace/site')).toBe(true);
+    const bundledUnclosedDescTitle = await bundleHtmlSiteForPreview({
+      html: unclosedDescTitle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledUnclosedDescTitle.bundledCount).toBe(1);
+    expect(bundledUnclosedDescTitle.html).toContain('background:url("data:image/svg+xml;base64,');
   });
 });

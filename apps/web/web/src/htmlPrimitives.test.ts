@@ -753,5 +753,27 @@ describe('htmlPrimitives', () => {
         mathMglyphStyle.indexOf('<mi/>'),
       ),
     ).toMatchObject({ foreign: true });
+
+    // `HeadStopParser` releases completed `<head>` children incrementally so
+    // large metadata heads retain O(1) children instead of accumulating DOM nodes.
+    const manyMetaHead = `<head>${'<meta name="x" content="y">\n'.repeat(20_000)}</head><body>hi</body>`;
+    resetLastHtmlParseStatsForTest();
+    const insertedManyMeta = insertAtHtmlHeadEnd(manyMetaHead, '<!--m-->');
+    expect(insertedManyMeta).toContain('<!--m--></head>');
+    expect(getLastHtmlParseStatsForTest().maxHeadRetainedChildren).toBeLessThanOrEqual(2);
+
+    // EOF unwinding of an unclosed `<title>` inside `<svg><style><desc>` must
+    // preserve the outer foreign `<style>` segments when parse5 re-enters `onEof`.
+    const unclosedDescTitleStyle = '<svg><style>p{background:url(a.png)}<desc><title>foo';
+    const eofSpans = collectProtectedHtmlSpans(unclosedDescTitleStyle);
+    const eofRange = eofSpans?.scriptCloseRanges.get(unclosedDescTitleStyle.indexOf('p{'));
+    expect(eofRange?.foreign).toBe(true);
+    expect(eofRange?.foreignTextSegments).toEqual([
+      {
+        rawStart: unclosedDescTitleStyle.indexOf('p{'),
+        rawEnd: unclosedDescTitleStyle.indexOf('<desc>'),
+        text: 'p{background:url(a.png)}',
+      },
+    ]);
   });
 });

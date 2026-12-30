@@ -1070,6 +1070,31 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(deepNestedPkgRes.html).toContain('<image href="data:image/svg+xml;base64,');
     expect(deepNestedPkgRes.html).not.toContain('href="./logo.svg"');
 
+    const unclosedDescTitlePkgRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: '<svg><style>p{background:url(./logo.svg)}<desc><title>foo',
+        files,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    expect(unclosedDescTitlePkgRes.html).toContain('background:url("data:image/svg+xml;base64,');
+    expect(unclosedDescTitlePkgRes.html).not.toContain('url(./logo.svg)');
+
+    const truncatedScriptCloseRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: `<script>${'</script '.repeat(8_000)}`,
+        files,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    expect(truncatedScriptCloseRes.html).toContain('<script>');
+
     const nestedDescStyleRes = prepareMcpAppPackageSrcdocRender(
       doc,
       {
