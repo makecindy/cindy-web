@@ -20,6 +20,7 @@ import {
   type DefaultTreeAdapterTypes,
 } from 'parse5';
 import {
+  decodeHtmlEntities,
   findHtmlCommentEnd,
   findHtmlStartTagEnd,
   findHtmlTagNameEnd,
@@ -107,17 +108,102 @@ export const HTML_OPAQUE_TEXT_TAGS: ReadonlySet<string> = new Set([
   'plaintext',
 ]);
 
-export const FOREIGN_INTEGRATION_POINT_TAGS: ReadonlySet<string> = new Set([
+const SVG_HTML_INTEGRATION_POINTS: ReadonlySet<string> = new Set([
   'foreignobject',
   'desc',
   'title',
-  'annotation-xml',
+]);
+
+const MATHML_TEXT_INTEGRATION_POINTS: ReadonlySet<string> = new Set([
   'mi',
   'mo',
   'mn',
   'ms',
   'mtext',
 ]);
+
+const MATHML_HTML_INTEGRATION_ENCODINGS: ReadonlySet<string> = new Set([
+  'text/html',
+  'application/xhtml+xml',
+]);
+
+function extractAttrValueFromSlice(attrSlice: string, targetLower: string): string | null {
+  let i = 0;
+  const len = attrSlice.length;
+  while (i < len) {
+    while (
+      i < len &&
+      (isHtmlWhitespaceCode(attrSlice.charCodeAt(i)) || attrSlice.charCodeAt(i) === 47 /* '/' */)
+    ) {
+      i += 1;
+    }
+    if (i >= len) break;
+    const nameStart = i;
+    while (i < len) {
+      const c = attrSlice.charCodeAt(i);
+      if (isHtmlWhitespaceCode(c) || c === 61 /* '=' */ || c === 47 /* '/' */ || c === 62 /* '>' */) {
+        break;
+      }
+      i += 1;
+    }
+    const name = attrSlice.slice(nameStart, i).toLowerCase();
+    while (i < len && isHtmlWhitespaceCode(attrSlice.charCodeAt(i))) i += 1;
+    let value: string | null = null;
+    if (i < len && attrSlice.charCodeAt(i) === 61 /* '=' */) {
+      i += 1;
+      while (i < len && isHtmlWhitespaceCode(attrSlice.charCodeAt(i))) i += 1;
+      if (i < len && (attrSlice.charCodeAt(i) === 34 /* '"' */ || attrSlice.charCodeAt(i) === 39 /* "'" */)) {
+        const quote = attrSlice[i]!;
+        const start = i + 1;
+        const close = attrSlice.indexOf(quote, start);
+        if (close >= 0) {
+          value = attrSlice.slice(start, close);
+          i = close + 1;
+        } else {
+          value = attrSlice.slice(start);
+          i = len;
+        }
+      } else {
+        const start = i;
+        while (
+          i < len &&
+          !isHtmlWhitespaceCode(attrSlice.charCodeAt(i)) &&
+          attrSlice.charCodeAt(i) !== 62 /* '>' */
+        ) {
+          i += 1;
+        }
+        value = attrSlice.slice(start, i);
+      }
+    }
+    if (name === targetLower) {
+      return value === null ? '' : decodeHtmlEntities(value);
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns true when `tagName` opened directly inside `foreignRoot` (`'svg'` or
+ * `'math'`) creates a WHATWG HTML5 §13.2.6.5 HTML or MathML text integration
+ * point (including checking MathML `<annotation-xml encoding>`).
+ */
+export function isForeignIntegrationPointTag(
+  foreignRoot: 'svg' | 'math',
+  tagName: string,
+  attrSlice: string,
+): boolean {
+  if (foreignRoot === 'svg') {
+    return SVG_HTML_INTEGRATION_POINTS.has(tagName);
+  }
+  if (MATHML_TEXT_INTEGRATION_POINTS.has(tagName)) {
+    return true;
+  }
+  if (tagName === 'annotation-xml') {
+    const encoding = extractAttrValueFromSlice(attrSlice, 'encoding');
+    return encoding !== null && MATHML_HTML_INTEGRATION_ENCODINGS.has(encoding.toLowerCase());
+  }
+  return false;
+}
 
 class ProbeTokenizer extends Tokenizer {
   isPaused(): boolean {
@@ -651,11 +737,51 @@ export function escapeForeignHtmlText(text: string): string {
 }
 
 /**
+ * Returns true when `segments` leaves any raw child-markup gaps within
+ * `[bodyStart, bodyEnd)` (e.g. `<desc>` or nested `<style>` inside SVG `<style>`).
+ */
+export function hasForeignChildGaps(
+  bodyStart: number,
+  bodyEnd: number,
+  segments: ReadonlyArray<ForeignTextSegment>,
+): boolean {
+  let pos = bodyStart;
+  for (const seg of segments) {
+    if (seg.rawStart > pos) return true;
+    pos = seg.rawEnd;
+  }
+  return pos < bodyEnd;
+}
+
+/**
+ * Invokes `visit` for every non-empty child-markup gap within `[bodyStart, bodyEnd)`
+ * outside `segments`, in strictly increasing offset order.
+ */
+export function forEachForeignChildGap(
+  bodyStart: number,
+  bodyEnd: number,
+  segments: ReadonlyArray<ForeignTextSegment>,
+  visit: (gapStart: number, gapEnd: number) => void,
+): void {
+  let pos = bodyStart;
+  for (const seg of segments) {
+    if (seg.rawStart > pos) {
+      visit(pos, seg.rawStart);
+    }
+    pos = seg.rawEnd;
+  }
+  if (pos < bodyEnd) {
+    visit(pos, bodyEnd);
+  }
+}
+
+/**
  * Maps sorted, non-overlapping `edits` computed against
  * `joinForeignActiveTextSegments(segments)` back onto the raw foreign element
  * body, escaping modified segments with `escapeForeignHtmlText` while keeping
- * untouched segments and interspersed child markup verbatim. Returns `null`
- * when `edits` is empty.
+ * untouched segments verbatim and optionally rewriting interspersed child
+ * markup gaps via `rewriteGap`. Returns `null` when neither `edits` nor any
+ * gap changed.
  */
 export function applyEditsToForeignSegments(
   rawHtml: string,
@@ -663,17 +789,32 @@ export function applyEditsToForeignSegments(
   bodyEnd: number,
   segments: ReadonlyArray<ForeignTextSegment>,
   edits: ReadonlyArray<ForeignTextEdit>,
+  rewriteGap?: (gapStart: number, gapEnd: number) => string,
 ): string | null {
-  if (edits.length === 0) return null;
+  if (edits.length === 0 && !rewriteGap) return null;
   let out = '';
   let rawPos = bodyStart;
   let textPos = 0;
   let editIdx = 0;
   let activeStraddleEnd = -1;
+  let anyChanged = edits.length > 0;
+
+  const appendGap = (gapStart: number, gapEnd: number) => {
+    const rawGap = rawHtml.slice(gapStart, gapEnd);
+    if (!rewriteGap) {
+      out += rawGap;
+      return;
+    }
+    const nextGap = rewriteGap(gapStart, gapEnd);
+    if (nextGap !== rawGap) {
+      anyChanged = true;
+    }
+    out += nextGap;
+  };
 
   for (const seg of segments) {
     if (seg.rawStart > rawPos) {
-      out += rawHtml.slice(rawPos, seg.rawStart);
+      appendGap(rawPos, seg.rawStart);
     }
     const segStart = textPos;
     const segEnd = segStart + seg.text.length;
@@ -717,9 +858,9 @@ export function applyEditsToForeignSegments(
   }
 
   if (rawPos < bodyEnd) {
-    out += rawHtml.slice(rawPos, bodyEnd);
+    appendGap(rawPos, bodyEnd);
   }
-  return out;
+  return anyChanged ? out : null;
 }
 
 export interface IncrementalProtectedSpanResolver {
@@ -963,7 +1104,10 @@ function findLastForeignScriptOrStyleCandidateStart(
       if (inForeign && (tagName === 'script' || tagName === 'style')) {
         lastCandidate = Math.max(lastCandidate, lt);
       }
-      break;
+      // Advance past the tag name instead of stopping, so a script-embedded
+      // lookalike such as `"<svg width='"` never suppresses real SVG later.
+      pos = nameEnd;
+      continue;
     }
     if (tagName === 'svg' || tagName === 'math') {
       if (!isSelfClosing) {
@@ -972,7 +1116,10 @@ function findLastForeignScriptOrStyleCandidateStart(
       pos = openEnd + 1;
       continue;
     }
-    if (inForeign && FOREIGN_INTEGRATION_POINT_TAGS.has(tagName)) {
+    if (
+      inForeign &&
+      isForeignIntegrationPointTag(topContext, tagName, html.slice(nameEnd, openEnd))
+    ) {
       if (!isSelfClosing) {
         contextStack.push(tagName);
       }

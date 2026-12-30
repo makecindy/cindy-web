@@ -872,6 +872,8 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style></svg>',
       '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style><style/></svg>',
       '<svg><g data-x="</svg>"><style>.x{background:url(&quot;./logo.svg&quot;)}</style></g></svg>',
+      '<math><annotation-xml encoding="text/html"><![CDATA[x > <img src="./logo.svg">]]></annotation-xml></math>',
+      '<svg><style><desc><style>p{color:red;background:url(./logo.svg)}</style></desc></style></svg><p>Hi</p>',
       '<!--><img src="./logo.svg">',
       '<svg><script href="lib.js"></svg><img src="./logo.svg">',
       '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
@@ -932,6 +934,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<svg></svg><xmp><textarea><img src="./logo.svg"></textarea></xmp>',
       '<svg></svg><noscript><title><img src="./logo.svg"></title></noscript>',
       '<svg><title><plaintext><img src="./logo.svg"></title></svg><img src="./logo.svg">',
+      '<math><annotation-xml encoding="application/xml"><![CDATA[x > <img src="./logo.svg">]]></annotation-xml></math>',
     ]) {
       expect(hasHtmlLocalAssetRefs(rawtextSample, '/workspace/site')).toBe(false);
     }

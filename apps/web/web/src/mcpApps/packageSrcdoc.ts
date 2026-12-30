@@ -11,6 +11,7 @@ import {
   collectProtectedHtmlSpans,
   findCloseTagOutsideCdata,
   getForeignActiveTextSegments,
+  hasForeignChildGaps,
   insertAtHtmlHeadStart,
   joinForeignActiveTextSegments,
   type ForeignTextEdit,
@@ -1200,72 +1201,75 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
   const protectedSpans = collectProtectedHtmlSpans(rawHtml);
   const entryPath = bundle.entry;
   let mergedImportMap = false;
-  let out = '';
-  let i = 0;
-  const len = rawHtml.length;
 
-  while (i < len) {
-    const rcdataBodyEnd = protectedSpans?.rcdataBodyEnds.get(i);
-    if (rcdataBodyEnd !== undefined) {
-      out += rawHtml.slice(i, rcdataBodyEnd);
-      i = rcdataBodyEnd;
-      continue;
-    }
-    const lt = rawHtml.indexOf('<', i);
-    if (lt < 0) {
-      out += rawHtml.slice(i);
-      break;
-    }
-    out += rawHtml.slice(i, lt);
-    i = lt;
+  const rewriteHtmlRange = (rangeStart: number, rangeEnd: number): string => {
+    let out = '';
+    let i = rangeStart;
 
-    if (rawHtml.startsWith('<!--', i)) {
-      const nextPos = findHtmlCommentEnd(rawHtml, i);
-      out += rawHtml.slice(i, nextPos);
-      i = nextPos;
-      continue;
-    }
+    while (i < rangeEnd) {
+      const rcdataBodyEnd = protectedSpans?.rcdataBodyEnds.get(i);
+      if (rcdataBodyEnd !== undefined) {
+        const nextPos = Math.min(rangeEnd, rcdataBodyEnd);
+        out += rawHtml.slice(i, nextPos);
+        i = nextPos;
+        continue;
+      }
+      const lt = rawHtml.indexOf('<', i);
+      if (lt < 0 || lt >= rangeEnd) {
+        out += rawHtml.slice(i, rangeEnd);
+        break;
+      }
+      out += rawHtml.slice(i, lt);
+      i = lt;
 
-    const foreignCdataEnd = protectedSpans?.cdataEnds.get(i);
-    if (foreignCdataEnd !== undefined) {
-      out += rawHtml.slice(i, foreignCdataEnd);
-      i = foreignCdataEnd;
-      continue;
-    }
+      if (rawHtml.startsWith('<!--', i)) {
+        const nextPos = Math.min(rangeEnd, findHtmlCommentEnd(rawHtml, i));
+        out += rawHtml.slice(i, nextPos);
+        i = nextPos;
+        continue;
+      }
 
-    if (rawHtml.startsWith('<!', i) || rawHtml.startsWith('<?', i)) {
-      const close = rawHtml.indexOf('>', i + 2);
-      const nextPos = close >= 0 ? close + 1 : len;
-      out += rawHtml.slice(i, nextPos);
-      i = nextPos;
-      continue;
-    }
+      const foreignCdataEnd = protectedSpans?.cdataEnds.get(i);
+      if (foreignCdataEnd !== undefined) {
+        const nextPos = Math.min(rangeEnd, foreignCdataEnd);
+        out += rawHtml.slice(i, nextPos);
+        i = nextPos;
+        continue;
+      }
 
-    if (rawHtml.startsWith('</', i)) {
-      const close =
-        i + 2 < len && isAsciiLetterCode(rawHtml.charCodeAt(i + 2))
-          ? findHtmlStartTagEnd(rawHtml, i + 2)
-          : rawHtml.indexOf('>', i + 2);
-      const nextPos = close >= 0 ? close + 1 : len;
-      out += rawHtml.slice(i, nextPos);
-      i = nextPos;
-      continue;
-    }
+      if (rawHtml.startsWith('<!', i) || rawHtml.startsWith('<?', i)) {
+        const close = rawHtml.indexOf('>', i + 2);
+        const nextPos = close >= 0 && close < rangeEnd ? close + 1 : rangeEnd;
+        out += rawHtml.slice(i, nextPos);
+        i = nextPos;
+        continue;
+      }
 
-    const nameEnd = findHtmlTagNameEnd(rawHtml, i + 1);
-    if (nameEnd < 0) {
-      out += '<';
-      i += 1;
-      continue;
-    }
+      if (rawHtml.startsWith('</', i)) {
+        const close =
+          i + 2 < rangeEnd && isAsciiLetterCode(rawHtml.charCodeAt(i + 2))
+            ? findHtmlStartTagEnd(rawHtml, i + 2)
+            : rawHtml.indexOf('>', i + 2);
+        const nextPos = close >= 0 && close < rangeEnd ? close + 1 : rangeEnd;
+        out += rawHtml.slice(i, nextPos);
+        i = nextPos;
+        continue;
+      }
 
-    const tagName = rawHtml.slice(i + 1, nameEnd);
-    const lowerTag = tagName.toLowerCase();
-    const closeIdx = findHtmlStartTagEnd(rawHtml, nameEnd);
-    if (closeIdx < 0) {
-      out += rawHtml.slice(i);
-      break;
-    }
+      const nameEnd = findHtmlTagNameEnd(rawHtml, i + 1);
+      if (nameEnd < 0 || nameEnd > rangeEnd) {
+        out += '<';
+        i += 1;
+        continue;
+      }
+
+      const tagName = rawHtml.slice(i + 1, nameEnd);
+      const lowerTag = tagName.toLowerCase();
+      const closeIdx = findHtmlStartTagEnd(rawHtml, nameEnd);
+      if (closeIdx < 0 || closeIdx >= rangeEnd) {
+        out += rawHtml.slice(i, rangeEnd);
+        break;
+      }
 
     const attrSlice = rawHtml.slice(nameEnd, closeIdx);
     const { attrs, selfClosing } = parseHtmlTagAttributes(attrSlice);
@@ -1284,7 +1288,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     if (lowerTag === 'script') {
       const bodyStart = closeIdx + 1;
       const parsedScriptClose = protectedSpans?.scriptCloseRanges.get(bodyStart);
-      const { bodyEnd, afterTag: afterScript } =
+      const { bodyEnd: rawBodyEnd, afterTag: rawAfterScript } =
         parsedScriptClose ??
         findCloseTagOutsideCdata(
           rawHtml,
@@ -1292,6 +1296,8 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
           /<\/script(?:[\t\n\f\r /][^>]*)?>/gi,
           protectedSpans?.cdataRanges,
         );
+      const bodyEnd = Math.min(rangeEnd, rawBodyEnd);
+      const afterScript = Math.min(rangeEnd, rawAfterScript);
       if (parsedScriptClose?.foreign && parsedScriptClose.afterTag === bodyStart) {
         out += rawHtml.slice(i, afterScript);
         i = afterScript;
@@ -1426,18 +1432,21 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
               bodyEnd,
               foreignSegments,
               edits,
+              hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments)
+                ? (gapStart, gapEnd) => rewriteHtmlRange(gapStart, gapEnd)
+                : undefined,
             );
             out +=
               rewrittenBody !== null
-                ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, afterScript)}`
-                : rawHtml.slice(i, afterScript);
+                ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}${rawHtml.slice(bodyEnd, Math.min(rangeEnd, afterScript))}`
+                : rawHtml.slice(i, Math.min(rangeEnd, afterScript));
           } else {
             const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) =>
               resolveModuleSpecifier(entryPath, spec),
             );
             out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`;
           }
-          i = afterScript;
+          i = Math.min(rangeEnd, afterScript);
           continue;
         }
       } else if (CLASSIC_SCRIPT_TYPES.has(normalizedType) && srcAttr?.value) {
@@ -1456,21 +1465,44 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
               .filter((a) => a.lowerName !== 'integrity' && a.lowerName !== 'crossorigin')
               .map((a) => (a.lowerName === 'src' ? { ...a, value: dataUrl } : a));
             out += `${serializeHtmlTag(tagName, kept, false)}${body}</script>`;
-            i = afterScript;
+            i = Math.min(rangeEnd, afterScript);
             continue;
           }
         }
       }
 
-      out += rawHtml.slice(i, afterScript);
-      i = afterScript;
+      const fallbackForeignSegments = getForeignActiveTextSegments(
+        bodyStart,
+        bodyEnd,
+        parsedScriptClose,
+      );
+      if (
+        fallbackForeignSegments !== null &&
+        hasForeignChildGaps(bodyStart, bodyEnd, fallbackForeignSegments)
+      ) {
+        const rewrittenGaps = applyEditsToForeignSegments(
+          rawHtml,
+          bodyStart,
+          bodyEnd,
+          fallbackForeignSegments,
+          [],
+          (gapStart, gapEnd) => rewriteHtmlRange(gapStart, gapEnd),
+        );
+        out +=
+          rewrittenGaps !== null
+            ? `${serializeHtmlTag(tagName, attrs, false)}${rewrittenGaps}${rawHtml.slice(bodyEnd, Math.min(rangeEnd, afterScript))}`
+            : rawHtml.slice(i, Math.min(rangeEnd, afterScript));
+      } else {
+        out += rawHtml.slice(i, Math.min(rangeEnd, afterScript));
+      }
+      i = Math.min(rangeEnd, afterScript);
       continue;
     }
 
     if (lowerTag === 'style') {
       const bodyStart = closeIdx + 1;
       const parsedStyleClose = protectedSpans?.scriptCloseRanges.get(bodyStart);
-      const { bodyEnd, afterTag: afterStyle } =
+      const { bodyEnd: rawBodyEnd, afterTag: rawAfterStyle } =
         parsedStyleClose ??
         findCloseTagOutsideCdata(
           rawHtml,
@@ -1478,6 +1510,8 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
           /<\/style(?:[\t\n\f\r /][^>]*)?>/gi,
           protectedSpans?.cdataRanges,
         );
+      const bodyEnd = Math.min(rangeEnd, rawBodyEnd);
+      const afterStyle = Math.min(rangeEnd, rawAfterStyle);
       if (parsedStyleClose?.foreign && parsedStyleClose.afterTag === bodyStart) {
         out += rawHtml.slice(i, afterStyle);
         i = afterStyle;
@@ -1496,6 +1530,9 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
           bodyEnd,
           foreignSegments,
           edits,
+          hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments)
+            ? (gapStart, gapEnd) => rewriteHtmlRange(gapStart, gapEnd)
+            : undefined,
         );
         out +=
           rewrittenBody !== null
@@ -1624,7 +1661,12 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
 
     out += tagModified ? serializeHtmlTag(tagName, updatedAttrs, selfClosing) : rawHtml.slice(i, closeIdx + 1);
     i = closeIdx + 1;
-  }
+    }
+
+    return out;
+  };
+
+  let out = rewriteHtmlRange(0, rawHtml.length);
 
   if (Object.keys(packageImports).length > 0 && !mergedImportMap) {
     const importMapTag = `<script type="importmap">${safeJsonForScript({ imports: packageImports })}</script>`;

@@ -1024,6 +1024,36 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     );
     expect(unquotedSvgAttrRes.html).toContain('data:image/svg+xml;base64,');
 
+    const scriptFakeSvgImportRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: `<script>const start = "<svg width='";</script><svg><style>@import "a.css";</style><circle/></svg>`,
+        files: svgImportFiles,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    const parsedScriptFakeSvgImport = new DOMParser().parseFromString(
+      scriptFakeSvgImportRes.html,
+      'text/html',
+    );
+    expect(parsedScriptFakeSvgImport.querySelector('b')).toBeNull();
+    expect(parsedScriptFakeSvgImport.querySelector('svg > circle')).not.toBeNull();
+
+    const nestedDescStyleRes = prepareMcpAppPackageSrcdocRender(
+      doc,
+      {
+        entry: 'index.html',
+        html: '<svg><style><desc><style>p{color:red;background:url(./logo.svg)}</style></desc></style></svg><p>Hi</p>',
+        files,
+        size: 128,
+      },
+      { theme: 'light' },
+    );
+    expect(nestedDescStyleRes.html).toContain('data:image/svg+xml;base64,');
+    expect(nestedDescStyleRes.html).not.toContain('url(./logo.svg)');
+
     const svgStyleSplitBreakout =
       '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>';
     const resSvgStyleSplitBreakout = prepareMcpAppPackageSrcdocRender(
