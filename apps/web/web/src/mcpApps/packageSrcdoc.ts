@@ -10,7 +10,7 @@ import {
   collectProtectedHtmlSpans,
   findCloseTagOutsideCdata,
   insertAtHtmlHeadStart,
-  transformTextOutsideRanges,
+  joinTextOutsideRanges,
 } from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
@@ -1390,14 +1390,20 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             continue;
           }
         } else if (body.trim()) {
-          const rewrittenBody = transformTextOutsideRanges(
-            rawHtml,
-            bodyStart,
-            bodyEnd,
-            parsedScriptClose?.commentRanges,
-            (seg) => rewriteEsModuleSpecifiers(seg, (spec) => resolveModuleSpecifier(entryPath, spec)),
-          );
-          out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`;
+          const hasComments = Boolean(parsedScriptClose?.commentRanges?.length);
+          const activeBody = hasComments
+            ? joinTextOutsideRanges(rawHtml, bodyStart, bodyEnd, parsedScriptClose?.commentRanges)
+            : body;
+          const rewrittenBody = activeBody.trim()
+            ? rewriteEsModuleSpecifiers(activeBody, (spec) =>
+                resolveModuleSpecifier(entryPath, spec),
+              )
+            : activeBody;
+          if (hasComments && rewrittenBody === activeBody) {
+            out += rawHtml.slice(i, afterScript);
+          } else {
+            out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`;
+          }
           i = afterScript;
           continue;
         }
@@ -1444,14 +1450,16 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
         i = afterStyle;
         continue;
       }
-      const rewrittenCss = transformTextOutsideRanges(
-        rawHtml,
-        bodyStart,
-        bodyEnd,
-        parsedStyleClose?.commentRanges,
-        (seg) => sanitizeInlineStyleText(rewriteCssText(seg, entryPath, ctx, new Set())),
-      );
-      out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;
+      const hasComments = Boolean(parsedStyleClose?.commentRanges?.length);
+      const activeCss = hasComments
+        ? joinTextOutsideRanges(rawHtml, bodyStart, bodyEnd, parsedStyleClose?.commentRanges)
+        : rawHtml.slice(bodyStart, bodyEnd);
+      const rewrittenCss = sanitizeInlineStyleText(rewriteCssText(activeCss, entryPath, ctx, new Set()));
+      if (hasComments && rewrittenCss === activeCss) {
+        out += rawHtml.slice(i, afterStyle);
+      } else {
+        out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;
+      }
       i = afterStyle;
       continue;
     }

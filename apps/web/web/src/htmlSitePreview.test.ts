@@ -769,7 +769,10 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       `<svg><script><![CDATA[const x="</script>";]]></script><text><![CDATA[${'word <![CDATA[ '.repeat(400)}<img src=a.png>]]></text></svg>`,
       `<svg><style><!-- </style> .a{background:url(a.png)} --></style></svg>`,
       `<svg><style><!-- .a{background:url(a.png)} --></style></svg>`,
+      `<svg><style>/* a <!--note--> background:url(a.png) */</style></svg>`,
       `<svg><script type="module"><!-- import "./a.js"; --></script></svg>`,
+      `<svg><script type="module">/* <!--note--> import "./a.js"; */</script></svg>`,
+      `<svg><foreignObject><table><img>x</table></foreignObject><text><![CDATA[Hi]]></text></svg>`,
       `<script>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
       `<script data-dir=assets/>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
     ];
@@ -844,6 +847,7 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
       '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
       '<svg><g><script>foo</g><image href="./logo.svg"/></script></svg>',
       '<svg><style><!-- </style> --></style><image href="./logo.svg"/></svg>',
+      '<svg><style>.a:before{content:"<!--note-->";background:url(./logo.svg)}</style></svg>',
     ]) {
       expect(hasHtmlLocalAssetRefs(sample, '/workspace/site')).toBe(true);
       const bundledSample = await bundleHtmlSiteForPreview({

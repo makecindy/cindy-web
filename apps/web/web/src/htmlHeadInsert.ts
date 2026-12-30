@@ -548,48 +548,19 @@ export interface ScriptCloseRange {
 }
 
 /**
- * Slices `rawHtml[bodyStart..bodyEnd)` into active text segments outside
- * `excludedRanges` (such as HTML comments inside foreign `<style>`/`<script>`).
+ * Concatenates active text in `rawHtml[bodyStart..bodyEnd)` outside
+ * `excludedRanges` (such as HTML comment nodes inside foreign `<style>`/`<script>`),
+ * matching the exact `textContent` a browser's CSS/JS parser sees without
+ * splitting quotes or comments across excluded ranges.
  */
-export function sliceTextOutsideRanges(
+export function joinTextOutsideRanges(
   rawHtml: string,
   bodyStart: number,
   bodyEnd: number,
   excludedRanges: ReadonlyArray<readonly [number, number]> | undefined,
-): string[] {
-  if (!excludedRanges || excludedRanges.length === 0) {
-    return [rawHtml.slice(bodyStart, bodyEnd)];
-  }
-  const segments: string[] = [];
-  let pos = bodyStart;
-  for (const [start, end] of excludedRanges) {
-    if (end <= pos) continue;
-    if (start >= bodyEnd) break;
-    if (start > pos) {
-      segments.push(rawHtml.slice(pos, start));
-    }
-    pos = Math.min(end, bodyEnd);
-  }
-  if (pos < bodyEnd) {
-    segments.push(rawHtml.slice(pos, bodyEnd));
-  }
-  return segments;
-}
-
-/**
- * Transforms active segments of `rawHtml[bodyStart..bodyEnd)` while copying
- * `excludedRanges` (e.g. HTML comments inside foreign `<style>`/`<script>`)
- * verbatim.
- */
-export function transformTextOutsideRanges(
-  rawHtml: string,
-  bodyStart: number,
-  bodyEnd: number,
-  excludedRanges: ReadonlyArray<readonly [number, number]> | undefined,
-  transform: (segment: string) => string,
 ): string {
   if (!excludedRanges || excludedRanges.length === 0) {
-    return transform(rawHtml.slice(bodyStart, bodyEnd));
+    return rawHtml.slice(bodyStart, bodyEnd);
   }
   let out = '';
   let pos = bodyStart;
@@ -597,14 +568,12 @@ export function transformTextOutsideRanges(
     if (end <= pos) continue;
     if (start >= bodyEnd) break;
     if (start > pos) {
-      out += transform(rawHtml.slice(pos, start));
+      out += rawHtml.slice(pos, start);
     }
-    const clampedEnd = Math.min(end, bodyEnd);
-    out += rawHtml.slice(Math.max(pos, start), clampedEnd);
-    pos = clampedEnd;
+    pos = Math.min(end, bodyEnd);
   }
   if (pos < bodyEnd) {
-    out += transform(rawHtml.slice(pos, bodyEnd));
+    out += rawHtml.slice(pos, bodyEnd);
   }
   return out;
 }
@@ -958,10 +927,10 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
             'tagName' in parentNode &&
             parentNode.namespaceURI !== HTML_NAMESPACE
           ) {
-            // Flush and clear preceding foreign text so subsequent text nodes
-            // never merge across a dropped comment (e.g. `<!-- <![CDATA[fake]]> -->`).
-            parserRef.recordForeignTexts(parentNode);
-            parentNode.childNodes.length = 0;
+            // Flush and drop only `#text` children so subsequent text nodes
+            // never merge across a dropped comment while preserving open
+            // child elements (e.g. `<table>` inside `<foreignObject>`).
+            parserRef.flushAndDropForeignTexts(parentNode);
           }
           return;
         }
@@ -1083,12 +1052,27 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
   }
 
+  private flushAndDropForeignTexts(parent: DefaultTreeAdapterTypes.ParentNode): void {
+    this.recordForeignTexts(parent);
+    if (!('childNodes' in parent) || parent.childNodes.length === 0) return;
+    let write = 0;
+    for (let read = 0; read < parent.childNodes.length; read += 1) {
+      const child = parent.childNodes[read]!;
+      if (child.nodeName !== '#text') {
+        parent.childNodes[write] = child;
+        write += 1;
+      }
+    }
+    parent.childNodes.length = write;
+  }
+
   flushOpenForeignTexts(clearChildren = false): void {
     if (!this.trackCdata || this.dirtyForeignElements.size === 0) return;
     for (const el of this.dirtyForeignElements) {
-      this.recordForeignTexts(el);
       if (clearChildren) {
-        el.childNodes.length = 0;
+        this.flushAndDropForeignTexts(el);
+      } else {
+        this.recordForeignTexts(el);
       }
     }
     this.dirtyForeignElements.clear();
@@ -1176,22 +1160,22 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     const parent = node.parentNode;
     if (parent && 'childNodes' in parent) {
       if ('tagName' in parent && parent.namespaceURI !== HTML_NAMESPACE) {
-        this.recordForeignTexts(parent);
-        parent.childNodes.length = 0;
+        // Drop only `#text` children (not open elements such as `<table>`
+        // inside `<foreignObject>`), then detach `node` itself.
+        this.flushAndDropForeignTexts(parent);
+      }
+      const children = parent.childNodes;
+      const last = children.length - 1;
+      if (children[last] === node) {
+        children.pop();
+      } else if (last >= 1 && children[last - 1] === node) {
+        // Foster-parented node inserted directly before the open `<table>`.
+        children[last - 1] = children[last]!;
+        children.pop();
       } else {
-        const children = parent.childNodes;
-        const last = children.length - 1;
-        if (children[last] === node) {
-          children.pop();
-        } else if (last >= 1 && children[last - 1] === node) {
-          // Foster-parented node inserted directly before the open `<table>`.
-          children[last - 1] = children[last]!;
-          children.pop();
-        } else {
-          const idx = children.lastIndexOf(node);
-          if (idx >= 0) {
-            children.splice(idx, 1);
-          }
+        const idx = children.lastIndexOf(node);
+        if (idx >= 0) {
+          children.splice(idx, 1);
         }
       }
     }

@@ -9,8 +9,7 @@ import {
 import {
   createForeignBreakoutTagRegex,
   createIncrementalProtectedSpanResolver,
-  sliceTextOutsideRanges,
-  transformTextOutsideRanges,
+  joinTextOutsideRanges,
   type IncrementalProtectedSpanResolver,
 } from './htmlHeadInsert';
 import {
@@ -955,12 +954,10 @@ function collectHtmlRootRefs(
       const bodyStart = closeIdx + 1;
       const closeTag = resolveSiteStyleOrScriptClose(html, 'style', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
-      for (const seg of sliceTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges)) {
-        const { imports, assets } = collectCssRefs(seg, '', stopOnFirst);
-        appendMany(imports);
-        appendMany(assets);
-        if (stopOnFirst && refs.length > 0) break;
-      }
+      const activeBody = joinTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges);
+      const { imports, assets } = collectCssRefs(activeBody, '', stopOnFirst);
+      appendMany(imports);
+      appendMany(assets);
       i = closeTag ? closeTag.end : len;
       continue;
     }
@@ -974,10 +971,8 @@ function collectHtmlRootRefs(
       const closeTag = resolveSiteStyleOrScriptClose(html, 'script', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
       if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
-        for (const seg of sliceTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges)) {
-          appendMany(collectJsModuleRefs(seg, '', stopOnFirst));
-          if (stopOnFirst && refs.length > 0) break;
-        }
+        const activeBody = joinTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges);
+        appendMany(collectJsModuleRefs(activeBody, '', stopOnFirst));
       }
       i = closeTag ? closeTag.end : len;
       continue;
@@ -1718,17 +1713,12 @@ export async function bundleHtmlSiteForPreview(params: {
       const closeTag = resolveSiteStyleOrScriptClose(html, 'style', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(bodyStart, bodyEnd);
+      const activeBody = joinTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges);
       out += emitOpenTag();
       const bodyBudget = createSubBudget(Math.max(0, maxAddedChars - emittedAddedChars));
-      const rewrittenBody = transformTextOutsideRanges(
-        html,
-        bodyStart,
-        bodyEnd,
-        closeTag?.commentRanges,
-        (seg) => sanitizeInlineStyleText(rewriteCss(seg, '', new Set(), bodyBudget)),
-      );
+      const rewrittenBody = sanitizeInlineStyleText(rewriteCss(activeBody, '', new Set(), bodyBudget));
       const exactBodyDelta = rewrittenBody.length - body.length;
-      if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
+      if (rewrittenBody !== activeBody && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
         emittedAddedChars += exactBodyDelta;
         for (const dep of bodyBudget.emitted) emittedAssets.add(dep);
         out += rewrittenBody;
@@ -1753,6 +1743,7 @@ export async function bundleHtmlSiteForPreview(params: {
       const closeTag = resolveSiteStyleOrScriptClose(html, 'script', closeIdx, scanState);
       const bodyEnd = closeTag ? closeTag.start : len;
       const body = html.slice(closeIdx + 1, bodyEnd);
+      const activeBody = joinTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges);
       if (srcIdx >= 0 && workingAttrs[srcIdx]!.value !== null) {
         const srcVal = workingAttrs[srcIdx]!.value!;
         const resolved = resolveSiteRelativeAssetPath('', srcVal);
@@ -1795,40 +1786,28 @@ export async function bundleHtmlSiteForPreview(params: {
         }
         out += emitOpenTag();
         out += body;
-      } else if (
-        isExecutableJs &&
-        sliceTextOutsideRanges(html, bodyStart, bodyEnd, closeTag?.commentRanges).some(
-          mayContainLocalJsImports,
-        )
-      ) {
+      } else if (isExecutableJs && mayContainLocalJsImports(activeBody)) {
         out += emitOpenTag();
         const bodyBudgetMax = Math.max(0, maxAddedChars - emittedAddedChars);
         let bodyAdded = 0;
         const bodyDeps = new Set<string>();
-        const rewrittenBody = transformTextOutsideRanges(
-          html,
-          bodyStart,
-          bodyEnd,
-          closeTag?.commentRanges,
-          (seg) =>
-            rewriteEsModuleSpecifiers(seg, (specifier) => {
-              const resolved = resolveSiteRelativeAssetPath('', specifier);
-              if (!resolved || resolved.mimeType !== 'text/javascript') return null;
-              const modEntry = resolveModuleEntry(
-                resolved.relPath,
-                new Set(),
-                Math.max(0, bodyBudgetMax - bodyAdded),
-              );
-              if (!modEntry) return null;
-              const delta = modEntry.url.length - specifier.length;
-              if (bodyAdded + delta > bodyBudgetMax) return null;
-              bodyAdded += delta;
-              for (const item of modEntry.deps) bodyDeps.add(item);
-              return modEntry.url;
-            }),
-        );
+        const rewrittenBody = rewriteEsModuleSpecifiers(activeBody, (specifier) => {
+          const resolved = resolveSiteRelativeAssetPath('', specifier);
+          if (!resolved || resolved.mimeType !== 'text/javascript') return null;
+          const modEntry = resolveModuleEntry(
+            resolved.relPath,
+            new Set(),
+            Math.max(0, bodyBudgetMax - bodyAdded),
+          );
+          if (!modEntry) return null;
+          const delta = modEntry.url.length - specifier.length;
+          if (bodyAdded + delta > bodyBudgetMax) return null;
+          bodyAdded += delta;
+          for (const item of modEntry.deps) bodyDeps.add(item);
+          return modEntry.url;
+        });
         const exactBodyDelta = rewrittenBody.length - body.length;
-        if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
+        if (rewrittenBody !== activeBody && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
           emittedAddedChars += exactBodyDelta;
           for (const dep of bodyDeps) emittedAssets.add(dep);
           out += rewrittenBody;

@@ -887,16 +887,45 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       '<svg><script href="lib.js"/></svg><img src="data:image/svg+xml;base64,',
     );
 
-    // Foreign HTML comments inside SVG `<style>`/`<script>` are preserved verbatim without
-    // rewriting commented-out asset URLs, while active rules outside the comment still rewrite.
-    const svgStyleWithComment =
+    // Foreign HTML comments inside SVG `<style>`/`<script>` are excluded before CSS/JS lexing
+    // so CSS quotes and block comments spanning an HTML comment keep exact browser semantics.
+    const svgStyleCommentOnly =
+      '<svg><style><!-- </style> .a{background:url(./logo.svg)} --></style></svg>';
+    const resSvgStyleCommentOnly = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: svgStyleCommentOnly, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resSvgStyleCommentOnly.html).toContain(svgStyleCommentOnly);
+
+    const svgStyleCssCommentSpanningHtmlComment =
+      '<svg><style>/* a <!--note--> background:url(./logo.svg) */</style></svg>';
+    const resSvgStyleCssComment = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: svgStyleCssCommentSpanningHtmlComment, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resSvgStyleCssComment.html).toContain(svgStyleCssCommentSpanningHtmlComment);
+
+    const svgStyleQuotedHtmlComment =
+      '<svg><style>.a:before{content:"<!--note-->";background:url(./logo.svg)}</style></svg>';
+    const resSvgStyleQuoted = prepareMcpAppPackageSrcdocRender(
+      doc,
+      { entry: 'index.html', html: svgStyleQuotedHtmlComment, files, size: 128 },
+      { theme: 'light' },
+    );
+    expect(resSvgStyleQuoted.html).toContain(
+      '.a:before{content:"";background:url("data:image/svg+xml;base64,',
+    );
+
+    const svgStyleWithCommentAndActiveRule =
       '<svg><style><!-- </style> .a{background:url(./logo.svg)} -->.b{background:url(./logo.svg)}</style></svg>';
     const resSvgStyleComment = prepareMcpAppPackageSrcdocRender(
       doc,
-      { entry: 'index.html', html: svgStyleWithComment, files, size: 128 },
+      { entry: 'index.html', html: svgStyleWithCommentAndActiveRule, files, size: 128 },
       { theme: 'light' },
     );
-    expect(resSvgStyleComment.html).toContain('<!-- </style> .a{background:url(./logo.svg)} -->');
+    expect(resSvgStyleComment.html).not.toContain('.a{background:url("data:');
     expect(resSvgStyleComment.html).toContain('.b{background:url("data:image/svg+xml;base64,');
 
     // Nested SVG `<tspan>` popping before `<text>` must preserve `<text>`'s earlier CDATA section.
