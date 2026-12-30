@@ -60,6 +60,8 @@ export interface TooLateWithdrawal {
 type FallbackRoute = (scope: string, id: string) => OutboxRoute | null;
 
 const conversationKey = (scope: string, id: string): string => `${scope}\u0000${id}`;
+const attemptKey = (scope: string, id: string, clientId: string): string =>
+  `${conversationKey(scope, id)}\u0000${clientId}`;
 
 const routes = new Map<string, OutboxRoute[]>();
 let fallbackRoute: FallbackRoute | null = null;
@@ -105,10 +107,11 @@ export function onTooLateWithdrawal(listener: (event: TooLateWithdrawal) => void
   return () => void tooLateListeners.delete(listener);
 }
 
+const rawRouteOf = (scope: string, id: string): OutboxRoute | null =>
+  routes.get(conversationKey(scope, id))?.at(-1) ?? fallbackRoute?.(scope, id) ?? null;
+
 const routeOf = (scope: string, id: string): OutboxRoute | null =>
-  paused.has(conversationKey(scope, id))
-    ? null
-    : (routes.get(conversationKey(scope, id))?.at(-1) ?? fallbackRoute?.(scope, id) ?? null);
+  paused.has(conversationKey(scope, id)) ? null : rawRouteOf(scope, id);
 
 export function pauseOutbox(scope: string, id: string): () => void {
   const key = conversationKey(scope, id);
@@ -139,7 +142,15 @@ export function registerOutboxRoute(scope: string, id: string, route: OutboxRout
 export function setFallbackOutboxRoute(resolve: FallbackRoute): () => void {
   fallbackRoute = resolve;
   return () => {
-    if (fallbackRoute === resolve) fallbackRoute = null;
+    if (fallbackRoute === resolve) {
+      fallbackRoute = null;
+      for (const [key, timer] of [...timers.entries()]) {
+        if (!routes.has(key)) {
+          clearTimeout(timer);
+          timers.delete(key);
+        }
+      }
+    }
   };
 }
 
@@ -168,21 +179,31 @@ function discardUploads(scope: string, entry: OutboxEntry): void {
 }
 
 function retryLater(scope: string, id: string, clientId: string, unanswered: boolean): number {
-  const previous = attempts.get(clientId) ?? { failures: 0, unanswered: 0, retryAt: 0 };
+  const key = attemptKey(scope, id, clientId);
+  const previous = attempts.get(key) ?? { failures: 0, unanswered: 0, retryAt: 0 };
   const delay = RETRY_DELAYS_MS[Math.min(previous.failures, RETRY_DELAYS_MS.length - 1)]!;
   const next = {
     failures: previous.failures + 1,
     unanswered: previous.unanswered + (unanswered ? 1 : 0),
     retryAt: Date.now() + delay,
   };
-  attempts.set(clientId, next);
+  attempts.set(key, next);
   scheduleDrain(scope, id, delay);
   return next.unanswered;
 }
 
+function clearDrainTimer(scope: string, id: string): void {
+  const key = conversationKey(scope, id);
+  const timer = timers.get(key);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    timers.delete(key);
+  }
+}
+
 function scheduleDrain(scope: string, id: string, delay: number): void {
   const key = conversationKey(scope, id);
-  clearTimeout(timers.get(key));
+  clearDrainTimer(scope, id);
   timers.set(
     key,
     setTimeout(() => {
@@ -196,12 +217,12 @@ const find = (scope: string, id: string, clientId: string): OutboxEntry | undefi
   listOutbox(scope, id).find((entry) => entry.clientId === clientId);
 
 const drop = (scope: string, id: string, clientId: string): void => {
-  attempts.delete(clientId);
+  attempts.delete(attemptKey(scope, id, clientId));
   removeOutboxEntries(scope, id, new Set([clientId]));
 };
 
 function fail(scope: string, id: string, clientId: string, patch: Partial<OutboxEntry>): void {
-  attempts.delete(clientId);
+  attempts.delete(attemptKey(scope, id, clientId));
   updateOutboxEntry(scope, id, clientId, { state: 'failed', ...patch });
   holdOutboxAfter(scope, id, clientId);
 }
@@ -351,19 +372,29 @@ async function attempt(
 }
 
 async function drain(scope: string, id: string): Promise<void> {
+  const key = conversationKey(scope, id);
   for (;;) {
     const entries = listOutbox(scope, id);
     const next = entries.findIndex((entry) => entry.state !== 'failed');
     const head = entries[next];
-    if (!head) return;
-    const route = routeOf(scope, id);
-    if (!route?.ready(head)) return;
+    if (!head) {
+      clearDrainTimer(scope, id);
+      return;
+    }
+    if (paused.has(key)) return;
+    const route = rawRouteOf(scope, id);
+    if (!route) {
+      clearDrainTimer(scope, id);
+      return;
+    }
+    if (!route.ready(head)) return;
+    clearDrainTimer(scope, id);
     const unanswered = entries.slice(0, next).findLast((entry) => entry.uncertain);
     if (unanswered && route.asksBeforeRetry?.(head)) {
       holdOutboxAfter(scope, id, unanswered.clientId);
       return;
     }
-    const wait = (attempts.get(head.clientId)?.retryAt ?? 0) - Date.now();
+    const wait = (attempts.get(attemptKey(scope, id, head.clientId))?.retryAt ?? 0) - Date.now();
     if (wait > 0) {
       scheduleDrain(scope, id, wait);
       return;
@@ -415,8 +446,18 @@ export function kickOutbox(scope: string, id: string): void {
     running.again = true;
     return;
   }
+  if (paused.has(key)) return;
+  const route = rawRouteOf(scope, id);
+  if (!route) {
+    clearDrainTimer(scope, id);
+    return;
+  }
   const head = listOutbox(scope, id).find((entry) => entry.state !== 'failed');
-  if (!head || !routeOf(scope, id)?.ready(head)) return;
+  if (!head) {
+    clearDrainTimer(scope, id);
+    return;
+  }
+  if (!route.ready(head)) return;
   const state = { again: false };
   draining.set(key, state);
   void withConversationLock(scope, id, () => drain(scope, id))
@@ -446,7 +487,7 @@ export function withdrawOutboxEntry(
   if (!entry || entry.state === 'withdrawn') return null;
   const mayHaveArrived = !entry.hostKept && entry.uncertain === true;
   if (mayHaveArrived) {
-    attempts.delete(clientId);
+    attempts.delete(attemptKey(scope, id, clientId));
     updateOutboxEntry(scope, id, clientId, { state: 'withdrawn' });
   } else {
     drop(scope, id, clientId);
