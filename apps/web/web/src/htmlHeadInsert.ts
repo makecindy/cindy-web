@@ -822,6 +822,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
   private readonly takeLastAppended: () => DefaultTreeAdapterTypes.Element | null;
   private readonly dirtyForeignElements: Set<DefaultTreeAdapterTypes.Element>;
   private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
+  private lastRecordedCdataEnd = -1;
   private openProtected = 0;
   private finalized = false;
 
@@ -902,20 +903,39 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     );
   }
 
+  recordCdataSpan(startOffset: number, endOffset: number): void {
+    this.cdataEnds.set(startOffset, endOffset);
+    if (endOffset > this.lastRecordedCdataEnd) {
+      this.lastRecordedCdataEnd = endOffset;
+    }
+  }
+
+  private recordCdataInRange(startOffset: number, endOffset: number): void {
+    const effectiveStart = Math.max(startOffset, this.lastRecordedCdataEnd);
+    if (endOffset <= effectiveStart) return;
+    const slice = this.rawHtml.slice(effectiveStart, endOffset);
+    let local = slice.indexOf('<![CDATA[');
+    while (local >= 0) {
+      const absStart = effectiveStart + local;
+      // Search `rawHtml` (not just the slice) for the closing `]]>` so a CDATA
+      // section split across whitespace/chunk text flushes is never truncated.
+      const absClose = this.rawHtml.indexOf(']]>', absStart + 9);
+      const absEnd = absClose >= 0 ? absClose + 3 : this.rawHtml.length;
+      this.recordCdataSpan(absStart, absEnd);
+      if (absEnd >= endOffset) break;
+      local = slice.indexOf('<![CDATA[', absEnd - effectiveStart);
+    }
+  }
+
   private recordForeignTexts(node: DefaultTreeAdapterTypes.ParentNode): void {
     if (!this.trackCdata || !('tagName' in node) || node.namespaceURI === HTML_NAMESPACE) return;
     this.dirtyForeignElements.delete(node);
     for (const child of node.childNodes) {
       if (child.nodeName !== '#text' || !child.sourceCodeLocation) continue;
-      const { startOffset, endOffset } = child.sourceCodeLocation;
-      const slice = this.rawHtml.slice(startOffset, endOffset);
-      let local = slice.indexOf('<![CDATA[');
-      while (local >= 0) {
-        const close = slice.indexOf(']]>', local + 9);
-        const end = close >= 0 ? close + 3 : slice.length;
-        this.cdataEnds.set(startOffset + local, startOffset + end);
-        local = slice.indexOf('<![CDATA[', end);
-      }
+      this.recordCdataInRange(
+        child.sourceCodeLocation.startOffset,
+        child.sourceCodeLocation.endOffset,
+      );
     }
   }
 
@@ -937,20 +957,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     const chStart = this.probeTokenizer.getPendingCharacterStartOffset();
     if (chStart < 0) return;
     const chEnd = Math.min(this.rawHtml.length, this.probeTokenizer.getCharsConsumed());
-    if (chEnd <= chStart) return;
-    const slice = this.rawHtml.slice(chStart, chEnd);
-    let local = slice.indexOf('<![CDATA[');
-    while (local >= 0) {
-      const absStart = chStart + local;
-      // Search `rawHtml` (not just the buffered slice) for the closing `]]>`
-      // so a CDATA section straddling a tokenizer chunk boundary is never
-      // truncated at `chEnd`.
-      const absClose = this.rawHtml.indexOf(']]>', absStart + 9);
-      const absEnd = absClose >= 0 ? absClose + 3 : this.rawHtml.length;
-      this.cdataEnds.set(absStart, absEnd);
-      if (absEnd >= chEnd) break;
-      local = slice.indexOf('<![CDATA[', absEnd - chStart);
-    }
+    this.recordCdataInRange(chStart, chEnd);
   }
 
   private recordElement(node: DefaultTreeAdapterTypes.ParentNode, atEof: boolean): void {
@@ -1382,7 +1389,7 @@ export function createIncrementalProtectedSpanResolver(
         if (!p.probeTokenizer.isInCdataSection()) return undefined;
         const close = html.indexOf(']]>', cdataStart + 9);
         const end = close >= 0 ? close + 3 : html.length;
-        p.cdataEnds.set(cdataStart, end);
+        p.recordCdataSpan(cdataStart, end);
         return end;
       }
       p.flushOpenForeignTexts();
