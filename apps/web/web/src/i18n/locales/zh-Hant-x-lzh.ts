@@ -2119,6 +2119,14 @@ const zhHantLzh: MessageCatalog = {
   'orca.action.archiveWorker': "歸檔 Worker",
   'orca.action.archiveConfirmTitle': "歸檔「{name}」乎？",
   'orca.action.archiveConfirmDesc': "此 Worker 將退此協同之列。",
+  'orca.action.idleWorker': '置閒',
+  'orca.action.idleConfirmTitle': '置 {name} 於閒乎？',
+  'orca.workerIdle.gone': '此 Worker 已不存，列表已重整。',
+  'orca.workerIdle.unsupported': '電腦端版本過舊，暫不能協同',
+  'orca.action.idleConfirmDesc': '若其方作，則止此輪，Lead 不得此輪之報。語錄仍存，後可複派。',
+  'orca.action.idleQueuedDesc': '列中之訊仍存，或令其復作。',
+  'orca.workerIdle.unconfirmed': '未能確知 {name} 已置閒否。請先察其狀，再試之。',
+  'orca.workerIdle.failed': '{name} 置閒未果。{reason}',
   'orca.workerArchiveRefused.busy': "Worker 仍存：其猶在行，或其狀方變，少頃再試。",
   'orca.workerArchiveRefused.unsupported': "Worker 仍存：請更相關之器上之 Cindy，而後再試。",
   'orca.workerArchiveRefused.unconfirmed': "Worker 仍存：未能確知其已止。請察其所用之器在線且已更新，或於諸器重啟 Cindy。",
@@ -3044,6 +3052,7 @@ const zhHantLzh: MessageCatalog = {
   'queueEdit.taken': '此語方於他處修改。',
   'queueEdit.failed': '此語暫不可改，請再試。',
   'threadBar.prompts': '所問',
+  'threadBar.idle': '閒',
 };
 
 export default zhHantLzh;

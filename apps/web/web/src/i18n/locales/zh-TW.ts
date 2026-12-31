@@ -2119,6 +2119,14 @@ const zhTW: MessageCatalog = {
   'orca.action.archiveWorker': "封存 Worker",
   'orca.action.archiveConfirmTitle': "封存「{name}」？",
   'orca.action.archiveConfirmDesc': "此 Worker 將退出目前的協同團隊。",
+  'orca.action.idleWorker': '設為閒置',
+  'orca.action.idleConfirmTitle': '將 {name} 設為閒置？',
+  'orca.workerIdle.gone': '這個 Worker 已不存在，列表已重新整理。',
+  'orca.workerIdle.unsupported': '電腦端版本過舊，暫不支援協同',
+  'orca.action.idleConfirmDesc': '如果它正在工作，這一輪會停止，Lead 不會收到這一輪的回報。對話記錄保留，之後可繼續派發任務。',
+  'orca.action.idleQueuedDesc': '排隊中的訊息會保留，並可能讓它再次開始工作。',
+  'orca.workerIdle.unconfirmed': '無法確認 {name} 是否已設為閒置。請先查看它的狀態，再決定是否重試。',
+  'orca.workerIdle.failed': '無法將 {name} 設為閒置。{reason}',
   'orca.workerArchiveRefused.busy': "Worker 已保留：它仍在執行或狀態剛剛變化，請稍後重試。",
   'orca.workerArchiveRefused.unsupported': "Worker 已保留：請更新相關裝置上的 Cindy 後重試。",
   'orca.workerArchiveRefused.unconfirmed': "Worker 已保留：無法確認它已停止。請確認它使用的裝置在線且已更新，或在這些裝置上重新啟動 Cindy。",
@@ -3044,6 +3052,7 @@ const zhTW: MessageCatalog = {
   'queueEdit.taken': '這則訊息正在別處編輯。',
   'queueEdit.failed': '暫時無法編輯這則訊息，請重試。',
   'threadBar.prompts': '提問',
+  'threadBar.idle': '閒置',
 };
 
 export default zhTW;

@@ -324,6 +324,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   acknowledgeOrcaWorkerDone: 1,
   updateOrcaWorker: 1,
   archiveOrcaWorker: 1,
+  idleOrcaWorker: 1,
   listBackgroundCommands: 1,
   readBackgroundCommandOutput: 1,
   stopBackgroundCommand: 1,

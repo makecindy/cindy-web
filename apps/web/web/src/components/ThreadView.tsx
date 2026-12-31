@@ -302,6 +302,7 @@ export function ThreadView({
   headerTitle,
   leadingControl,
   headerExtraAction,
+  taskActions,
   rightSidebar,
   executorDevice = null,
   knownDevices = NO_KNOWN_DEVICES,
@@ -2265,6 +2266,7 @@ export function ThreadView({
         headerTitle={headerTitle}
         leadingControl={leadingControl}
         headerExtraAction={headerExtraAction}
+        taskActions={taskActions}
         rightSidebarButton={rightSidebarButton}
         prEntries={prEntries}
         onOpenPr={handleOpenPr}

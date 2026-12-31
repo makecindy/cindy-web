@@ -1213,6 +1213,14 @@ export const HOST_ENDPOINTS = {
       });
     },
   }),
+  idleOrcaWorker: threadEndpoint<[leadThreadId: string, workerId: string], void, unknown>({
+    channel: 'maker:worker:idle',
+    payload: (leadSessionId, workerId) => [{ leadSessionId, workerId }],
+    timeout: 'orcaWorkerArchiveRpc',
+    invokeTimeout: 'orcaWorkerArchiveInvoke',
+    parse: toVoid,
+    onFinally: (ctx) => emitOrcaWorkersChanged(ctx),
+  }),
   listBackgroundCommands: threadEndpoint<[threadId: string], unknown>({
     channel: 'maker:session-background-tasks:list',
     timeout: 'runnerInvoke',

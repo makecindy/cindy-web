@@ -2122,6 +2122,14 @@ const de: MessageCatalog = {
   'orca.action.archiveWorker': "Worker archivieren",
   'orca.action.archiveConfirmTitle': "{name} archivieren?",
   'orca.action.archiveConfirmDesc': "Dieser Worker verlässt das aktive Team.",
+  'orca.action.idleWorker': 'In Leerlauf setzen',
+  'orca.action.idleConfirmTitle': '{name} in den Leerlauf setzen?',
+  'orca.workerIdle.gone': 'Dieser Worker existiert nicht mehr. Die Liste wurde aktualisiert.',
+  'orca.workerIdle.unsupported': 'Die Version auf dem Computer ist zu alt für die Zusammenarbeit',
+  'orca.action.idleConfirmDesc': 'Ein laufender Durchlauf wird gestoppt und der Lead erhält keinen Bericht darüber. Die Unterhaltung bleibt erhalten, und du kannst ihm wieder Aufgaben geben.',
+  'orca.action.idleQueuedDesc': 'Nachrichten in seiner Warteschlange bleiben erhalten und können ihn wieder starten.',
+  'orca.workerIdle.unconfirmed': 'Es konnte nicht bestätigt werden, dass {name} in den Leerlauf gesetzt wurde. Prüfe den Status, bevor du es erneut versuchst.',
+  'orca.workerIdle.failed': '{name} konnte nicht in den Leerlauf gesetzt werden. {reason}',
   'orca.workerArchiveRefused.busy': "Worker behalten: läuft noch oder sein Status hat sich gerade geändert. Bitte gleich erneut versuchen.",
   'orca.workerArchiveRefused.unsupported': "Worker behalten: Cindy auf den beteiligten Geräten aktualisieren und erneut versuchen.",
   'orca.workerArchiveRefused.unconfirmed': "Worker behalten: Stopp nicht bestätigt. Prüfe, ob die beteiligten Geräte online und aktuell sind, oder starte Cindy dort neu.",
@@ -3047,6 +3055,7 @@ const de: MessageCatalog = {
   'queueEdit.taken': 'Diese Nachricht wird gerade anderswo bearbeitet.',
   'queueEdit.failed': 'Die Nachricht ließ sich nicht bearbeiten. Bitte erneut versuchen.',
   'threadBar.prompts': 'Fragen',
+  'threadBar.idle': 'Inaktiv',
 };
 
 export default de;

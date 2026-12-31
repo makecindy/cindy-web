@@ -36,6 +36,7 @@ import type {
   UnifiedSchedule,
   UnifiedThread,
 } from '../../types';
+import type { ThreadHeaderTaskAction } from './ThreadHeader';
 
 export interface ThreadSendOptions {
   clientId?: string;
@@ -100,6 +101,7 @@ export interface ThreadViewProps {
   headerTitle?: string;
   leadingControl?: ReactNode;
   headerExtraAction?: ReactNode;
+  taskActions?: readonly ThreadHeaderTaskAction[];
   rightSidebar?: ThreadRightSidebarController;
   executorDevice?: RunnerDevice | null;
   knownDevices?: readonly RunnerDevice[];

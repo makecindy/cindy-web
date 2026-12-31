@@ -2122,6 +2122,14 @@ const ko: MessageCatalog = {
   'orca.action.archiveWorker': "Worker 보관",
   'orca.action.archiveConfirmTitle': "{name} 보관할까요?",
   'orca.action.archiveConfirmDesc': "이 Worker는 현재 협업 팀에서 제외됩니다.",
+  'orca.action.idleWorker': '대기 상태로 전환',
+  'orca.action.idleConfirmTitle': '{name}을(를) 대기 상태로 전환할까요?',
+  'orca.workerIdle.gone': '이 Worker는 더 이상 없습니다. 목록을 새로 고쳤습니다.',
+  'orca.workerIdle.unsupported': '컴퓨터 버전이 오래되어 협업을 지원하지 않습니다',
+  'orca.action.idleConfirmDesc': '진행 중인 턴이 있으면 중지되며 Lead는 이 턴의 보고를 받지 않습니다. 대화는 유지되고 나중에 다시 작업을 맡길 수 있습니다.',
+  'orca.action.idleQueuedDesc': '대기열의 메시지는 그대로 남아 Worker를 다시 시작시킬 수 있습니다.',
+  'orca.workerIdle.unconfirmed': '{name}이(가) 대기 상태로 전환되었는지 확인하지 못했습니다. 상태를 확인한 뒤 다시 시도하세요.',
+  'orca.workerIdle.failed': '{name}을(를) 대기 상태로 전환하지 못했습니다. {reason}',
   'orca.workerArchiveRefused.busy': "Worker가 유지되었습니다: 아직 실행 중이거나 상태가 방금 바뀌었습니다. 잠시 후 다시 시도하세요.",
   'orca.workerArchiveRefused.unsupported': "Worker가 유지되었습니다: 관련 기기의 Cindy를 업데이트한 뒤 다시 시도하세요.",
   'orca.workerArchiveRefused.unconfirmed': "Worker가 유지되었습니다: 중지를 확인하지 못했습니다. 사용하는 기기가 온라인이고 최신인지 확인하거나 해당 기기에서 Cindy를 다시 시작하세요.",
@@ -3047,6 +3055,7 @@ const ko: MessageCatalog = {
   'queueEdit.taken': '다른 곳에서 편집 중인 메시지입니다.',
   'queueEdit.failed': '메시지를 편집하지 못했습니다. 다시 시도하세요.',
   'threadBar.prompts': '질문',
+  'threadBar.idle': '대기',
 };
 
 export default ko;

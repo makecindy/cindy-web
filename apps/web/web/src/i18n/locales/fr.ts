@@ -2122,6 +2122,14 @@ const fr: MessageCatalog = {
   'orca.action.archiveWorker': "Archiver le Worker",
   'orca.action.archiveConfirmTitle': "Archiver {name} ?",
   'orca.action.archiveConfirmDesc': "Ce Worker quittera l’équipe de collaboration active.",
+  'orca.action.idleWorker': 'Mettre en veille',
+  'orca.action.idleConfirmTitle': 'Mettre {name} en veille ?',
+  'orca.workerIdle.gone': 'Ce Worker n\'existe plus. La liste a été actualisée.',
+  'orca.workerIdle.unsupported': 'La version de l\'ordinateur est trop ancienne pour la collaboration',
+  'orca.action.idleConfirmDesc': 'S’il a un tour en cours, celui-ci s’arrête et le Lead ne reçoit aucun rapport à ce sujet. La conversation est conservée et vous pouvez lui confier d’autres tâches.',
+  'orca.action.idleQueuedDesc': 'Les messages en file d’attente sont conservés et peuvent le relancer.',
+  'orca.workerIdle.unconfirmed': 'Impossible de confirmer la mise en veille de {name}. Vérifiez son état avant de réessayer.',
+  'orca.workerIdle.failed': 'Impossible de mettre {name} en veille. {reason}',
   'orca.workerArchiveRefused.busy': "Worker conservé : il s’exécute encore ou son état vient de changer. Réessayez dans un instant.",
   'orca.workerArchiveRefused.unsupported': "Worker conservé : mettez à jour Cindy sur ses appareils, puis réessayez.",
   'orca.workerArchiveRefused.unconfirmed': "Worker conservé : impossible de confirmer son arrêt. Vérifiez que les appareils qu’il utilise sont en ligne et à jour, ou redémarrez-y Cindy.",
@@ -3047,6 +3055,7 @@ const fr: MessageCatalog = {
   'queueEdit.taken': 'Ce message est en cours de modification ailleurs.',
   'queueEdit.failed': 'Impossible de modifier ce message. Réessayez.',
   'threadBar.prompts': 'Questions',
+  'threadBar.idle': 'Inactif',
 };
 
 export default fr;

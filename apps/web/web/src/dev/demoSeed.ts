@@ -574,6 +574,12 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
     },
     inTurn: !allOffline,
     pendingInteractions: [],
+    inputProjection: {
+      sessionId: 'sess-orca-w-design',
+      pendingQueue: [{ clientId: 'demo-queued-design', text: '再核对一遍火计伤害系数。' }],
+      queuePaused: false,
+      queueSnapshot: { host: 'demo', sequence: 1 },
+    },
     messages: [
       {
         id: 'm-orca-w-design-1',
