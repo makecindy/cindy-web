@@ -83,7 +83,7 @@ export function FailedScheduleNotice({
   const reason = describeScheduleRunFailure(run, t, locale);
   const message = reason ?? t('thread.scheduleFailure.text');
   const detail =
-    describeScheduleRunPrecheck(run, t)?.replace('\n', ' · ') ??
+    describeScheduleRunPrecheck(run, t)?.replaceAll('\n', ' · ') ??
     ((!reason || run.preRunBlocked) && snapshot.errorMsg
       ? localizeCodedError(stripScheduleAutoResumePrefix(snapshot.errorMsg), t, { locale })
       : null);
