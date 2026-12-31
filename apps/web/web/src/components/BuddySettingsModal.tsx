@@ -78,6 +78,7 @@ import {
 } from './BuddyAvatar';
 import { BuddyHomeRow, BuddyMoveProgress } from './BuddyHomeRow';
 import { MEMORY_TYPE_LABEL_KEYS } from './memoryTypeLabels';
+import { BuddyProjects } from './BuddyProjects';
 import { BuddySkills } from './BuddySkills';
 import { ModelPicker } from './ModelPicker';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
@@ -2156,6 +2157,24 @@ export function BuddySettingsModal({
                   )}
                 </>
               )
+            )}
+
+            {snapshot.capabilities.canLinkProjects && (
+              <div hidden={section !== 'permissions'}>
+                <div className="nara-settings-stack">
+                  <BuddyProjects
+                    key={targetKey}
+                    executorId={targetExecutorId}
+                    botId={targetBotId}
+                    buddyName={snapshot.profile.name}
+                    deviceName={targetDeviceName}
+                    active={section === 'permissions'}
+                    online={targetOnline}
+                    describeError={describeError}
+                    trackWork={trackListWork}
+                  />
+                </div>
+              </div>
             )}
 
             {section === 'lifecycle' && (

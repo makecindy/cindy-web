@@ -62,7 +62,14 @@ interface DemoBotRecord {
   permissions: BuddyPermissionMode;
   memories: DemoBotMemory[];
   skills: BuddySkillDetail[];
+  linkedProjects: string[];
 }
+
+const DEMO_BUDDY_PROJECTS = [
+  { id: 'runcindy', name: 'RunCindy docs' },
+  { id: 'invoices', name: 'invoices' },
+  { id: 'website', name: 'website' },
+];
 
 const DEFAULT_MODEL_ROUTE: CompanionModelRoute = {
   harness: 'claude',
@@ -140,6 +147,7 @@ function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
           updatedAt: iso(36 * HOUR),
         },
       ],
+      linkedProjects: ['runcindy'],
       skills: [
         {
           slug: 'daily-recap',
@@ -199,6 +207,7 @@ function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
           updatedAt: iso(48 * HOUR),
         },
       ],
+      linkedProjects: ['runcindy'],
       skills: [
         {
           slug: 'invoice-check',
@@ -236,6 +245,7 @@ function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
           updatedAt: iso(5 * HOUR),
         },
       ],
+      linkedProjects: [],
       skills: [],
     },
   ];
@@ -338,7 +348,7 @@ export function createDemoBuddySettings(
     string,
     {
       botId: string;
-      op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove';
+      op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove' | 'project';
       filename?: string;
     }
   >();
@@ -349,7 +359,7 @@ export function createDemoBuddySettings(
 
   const issueGrant = (
     botId: string,
-    op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove',
+    op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove' | 'project',
     filename?: string,
   ): string => {
     const id = `demo-grant-${nextGrantSeq++}`;
@@ -571,6 +581,51 @@ export function createDemoBuddySettings(
           actions: [{ id: removeId, label: 'Delete Skill', tone: 'destructive' }],
         };
       }
+      if (bot && sub === 'projects') {
+        const base = { ref: request.ref, revision: bot.linkedProjects.join(), links: [] };
+        const project = DEMO_BUDDY_PROJECTS.find((item) => item.id === entry);
+        if (!project) {
+          return {
+            ...base,
+            display: { title: 'Linked Projects' },
+            blocks: [
+              {
+                id: 'projects',
+                primitive: 'list',
+                fallbackMarkdown: '',
+                data: {
+                  entries: DEMO_BUDDY_PROJECTS.map(({ id, name }) => ({
+                    id,
+                    title: bot.linkedProjects.includes(id) ? `✓ ${name}` : name,
+                    resourceId: `settings:${bot.id}/projects/${id}`,
+                  })),
+                },
+              },
+            ],
+          };
+        }
+        const actionId = issueGrant(bot.id, 'project', project.id);
+        return {
+          ...base,
+          display: { title: project.name },
+          blocks: [
+            {
+              id: 'project',
+              primitive: 'form',
+              fallbackMarkdown: '',
+              data: { actionId, values: { linked: bot.linkedProjects.includes(project.id) } },
+            },
+          ],
+          actions: [
+            {
+              id: actionId,
+              label: 'Linked Projects',
+              disabled: bot.status !== 'active',
+              fields: [{ id: 'linked', label: 'Link This Project', kind: 'toggle' }],
+            },
+          ],
+        };
+      }
       if (!bot || sub !== 'memory') return null;
       if (!entry) {
         const query = (request.query ?? '').trim().toLowerCase();
@@ -784,6 +839,20 @@ export function createDemoBuddySettings(
         },
       },
       {
+        id: 'projects',
+        primitive: 'list',
+        fallbackMarkdown: '',
+        data: {
+          entries: [
+            {
+              id: 'projects',
+              title: 'Linked Projects',
+              resourceId: `settings:${bot.id}/projects`,
+            },
+          ],
+        },
+      },
+      {
         id: 'memories',
         primitive: 'list',
         fallbackMarkdown: '',
@@ -897,6 +966,7 @@ export function createDemoBuddySettings(
           userContextSource: '',
           memories: [],
           skills: [],
+          linkedProjects: [],
           sessions: [],
           canonicalSessionId: '',
         };
@@ -1293,6 +1363,11 @@ export function createDemoBuddySettings(
         if (typeof input.body === 'string') mem.body = input.body;
         mem.updatedAt = new Date().toISOString();
       }
+      return { effects: [] };
+    }
+    if (grant.op === 'project' && grant.filename) {
+      bot.linkedProjects = bot.linkedProjects.filter((id) => id !== grant.filename);
+      if (input.linked === true) bot.linkedProjects.push(grant.filename);
       return { effects: [] };
     }
     if (grant.op === 'skill-remove') {

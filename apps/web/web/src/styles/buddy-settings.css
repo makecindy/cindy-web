@@ -596,6 +596,67 @@
   margin-top: 1px;
 }
 
+.nara-buddy-list-note {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--nara-border);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--nara-fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.nara-buddy-projects {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nara-buddy-projects li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 10px 4px 14px;
+  font-size: 0.8125rem;
+  color: var(--nara-fg);
+}
+
+.nara-buddy-projects li + li {
+  border-top: 1px solid var(--nara-border);
+}
+
+.nara-buddy-projects li > svg {
+  flex-shrink: 0;
+  color: var(--nara-fg-muted);
+}
+
+.nara-buddy-projects li > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .nara-buddy-projects .nara-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.nara-buddy-projects-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--nara-border);
+}
+
+.nara-buddy-projects-add > select {
+  flex: 1;
+  min-width: 0;
+}
+
 .nara-buddy-inline-confirm {
   display: inline-flex;
   align-items: center;
