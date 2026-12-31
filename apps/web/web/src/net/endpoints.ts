@@ -20,9 +20,12 @@ import {
   parseCompanionCloudRemoteTargets,
   parseMachineStatus,
   parsePeerAppUpdateInstallAccepted,
+  WOL_WAKE_CHANNEL,
   parsePeerAppUpdateStatus,
   type CompanionCloudRemoteActionResult,
   type CompanionCloudRemoteTarget,
+  parseWolPowerReply,
+  parseWolProbeReply,
   type DesktopVideoIceConfig,
   type MachineStatus,
   type PeerAppUpdateInstallAccepted,
@@ -37,6 +40,9 @@ import {
   type RemoteResourceManifestRequest,
   type RemoteResourceManifestResponse,
   type Topic,
+  type WolPowerAction,
+  type WolPowerReply,
+  type WolProbeReply,
 } from '@cindy/device-link';
 import { BOT_GROUP_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/botGroupChat';
 import {
@@ -935,6 +941,27 @@ export const HOST_ENDPOINTS = {
     channel: PEER_APP_UPDATE_CHANNEL,
     payload: (expectedVersion) => [{ action: 'install', expectedVersion }],
     parse: (raw) => parsePeerAppUpdateInstallAccepted(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  readDevicePower: deviceEndpoint<[deviceId: string], WolProbeReply | null, unknown>({
+    channel: WOL_WAKE_CHANNEL,
+    retryOnFailover: true,
+    payload: () => [{ op: 'probe' }],
+    parse: (raw) => parseWolProbeReply(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  requestDevicePower: deviceEndpoint<
+    [deviceId: string, action: WolPowerAction],
+    WolPowerReply,
+    unknown
+  >({
+    channel: WOL_WAKE_CHANNEL,
+    payload: (action) => [{ op: 'power', action }],
+    parse: (raw, { args: [, action] }) => {
+      const reply = parseWolPowerReply(raw);
+      if (reply?.action !== action) throw new Error('[WOL_UNAVAILABLE]');
+      return reply;
+    },
     invokeOptions: () => ({ noResultCache: true }),
   }),
   getScheduleInflightCount: threadEndpoint<[scheduleKey: string], number, unknown>({

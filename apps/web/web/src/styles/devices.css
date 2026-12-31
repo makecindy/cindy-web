@@ -647,3 +647,23 @@
     transition: none;
   }
 }
+
+.nara-device-power-note {
+  max-width: 248px;
+  margin: 0;
+  padding: 5px 9px 7px;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.nara-device-power-note.is-error {
+  color: var(--nara-red);
+}
+
+.nara-device-power-loading {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+  color: var(--nara-fg-muted);
+}

@@ -16,20 +16,27 @@ export function useAnchoredMenu(align: 'left' | 'right') {
     const trigger = triggerRef.current;
     const menu = menuRef.current;
     if (!trigger || !menu) return;
-    const tRect = trigger.getBoundingClientRect();
-    const mRect = menu.getBoundingClientRect();
-    const anchorX = align === 'right' ? tRect.right - mRect.width : tRect.left;
-    const belowY = tRect.bottom + 4;
-    const fitsBelow = belowY + mRect.height + 8 <= window.innerHeight;
-    const anchorY = fitsBelow ? belowY : Math.max(8, tRect.top - mRect.height - 4);
-    setCoords(
-      computeContextMenuPosition(
+    const place = () => {
+      const tRect = trigger.getBoundingClientRect();
+      const mRect = menu.getBoundingClientRect();
+      const anchorX = align === 'right' ? tRect.right - mRect.width : tRect.left;
+      const belowY = tRect.bottom + 4;
+      const fitsBelow = belowY + mRect.height + 8 <= window.innerHeight;
+      const anchorY = fitsBelow ? belowY : Math.max(8, tRect.top - mRect.height - 4);
+      const next = computeContextMenuPosition(
         { x: anchorX, y: anchorY },
         { width: mRect.width, height: mRect.height },
         { width: window.innerWidth, height: window.innerHeight },
         8,
-      ),
-    );
+      );
+      setCoords((prev) => (prev?.x === next.x && prev.y === next.y ? prev : next));
+    };
+    place();
+    // Items can arrive after the menu opened.
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(place);
+    observer.observe(menu);
+    return () => observer.disconnect();
   }, [menuOpen, align]);
 
   useDismissableLayer({
@@ -59,12 +66,14 @@ export function useAnchoredMenu(align: 'left' | 'right') {
     };
   }, [menuOpen]);
 
+  // Only once per opening: a menu that moves must not take the focus back to its first item.
+  const placed = coords !== null;
   useEffect(() => {
-    if (!menuOpen || !coords) return;
+    if (!menuOpen || !placed) return;
     menuRef.current
       ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
       ?.focus();
-  }, [menuOpen, coords]);
+  }, [menuOpen, placed]);
 
   const menuStyle: CSSProperties = {
     left: coords?.x ?? 0,

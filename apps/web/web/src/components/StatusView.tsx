@@ -33,6 +33,7 @@ import type { AuthRegion } from '@cindy/auth-client';
 import { getActiveSyncErrorCount, type SyncDiagnosticsState } from '../syncDiagnostics';
 import type { DiagnosticsReporterStatus } from '../diagnosticsReporter';
 import type { ControllerStatus, LogEntry, RunnerDevice } from '../types';
+import { DevicePowerMenu } from './DevicePowerMenu';
 import { DeviceUpdateNote } from './DeviceUpdate';
 import { DeviceActivity, DeviceVitalsMeters } from './DeviceVitals';
 import {
@@ -768,6 +769,7 @@ export function StatusView({
                                       <Trash2 size={12} />
                                     </button>
                                   )}
+                                  {canReadVitals(r) && <DevicePowerMenu device={r} />}
                                   <button
                                     ref={getRenameButtonRef(r.deviceId)}
                                     type="button"
