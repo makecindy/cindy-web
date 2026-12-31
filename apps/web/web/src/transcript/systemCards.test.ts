@@ -200,7 +200,19 @@ describe('parseSystemCardMessage', () => {
           role: 'assistant',
           content: '',
           agentMeta: {
-            botAuthorization: { v: 1, sessionId: 's1', target: 'GitHub', snapshot: { pluginName: 'GitHub', status: 'approved' } },
+            botAuthorization: {
+              v: 1,
+              sessionId: 's1',
+              target: { kind: 'plugin', id: 'github' },
+              createdAt: 1,
+              snapshot: {
+                kind: 'plugin_setup',
+                requestId: 'r1',
+                revision: 0,
+                ghost: { id: 'github', name: 'GitHub' },
+                steps: [{ id: 'a', groupId: 'a', groupMode: 'any_of', title: 'Account', description: '', phase: 'pending' }],
+              },
+            },
           },
         },
       },
@@ -234,6 +246,33 @@ describe('parseSystemCardMessage', () => {
         expect(items[0].card.cardType).toBe(expected);
       }
     }
+  });
+
+  it('shows the message text when an authorization payload is not one it knows', () => {
+    const items = buildTranscriptItems([
+      {
+        id: 'auth-unknown',
+        role: 'assistant',
+        content: 'GitHub · Pending',
+        agentMeta: { botAuthorization: { v: 2, sessionId: 's1', snapshot: { status: 'approved' } } },
+      },
+    ]);
+    expect(items).toMatchObject([{ kind: 'assistant', text: 'GitHub · Pending' }]);
+  });
+
+  it('does not take an authorization card from message content', () => {
+    const [item] = buildTranscriptItems([
+      {
+        id: 'auth-content',
+        role: 'assistant',
+        content: JSON.stringify({
+          systemCardType: 'bot-authorization',
+          text: 'Connect',
+          data: { v: 1, sessionId: 's1' },
+        }),
+      },
+    ]);
+    expect(item).toMatchObject({ kind: 'system_card', card: { cardType: 'generic' } });
   });
 
   it('does not hijack existing Nara-handled card types', () => {

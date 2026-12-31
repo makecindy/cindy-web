@@ -319,6 +319,35 @@ describe('pendingThreadCreation helpers', () => {
     expect(upsertPushedMessage(updated, done)).toBe(updated);
   });
 
+  it('moves an account connection request to newer revisions only', () => {
+    const request = (revision: number, extra: Record<string, unknown> = {}): RawMessage => ({
+      id: 'm1',
+      clientId: 'bot-authorization:r1',
+      role: 'assistant',
+      content: `revision ${revision}`,
+      agentMeta: {
+        botAuthorization: {
+          v: 1,
+          sessionId: 's1',
+          target: { kind: 'plugin', id: 'github' },
+          snapshot: {
+            kind: 'plugin_setup',
+            requestId: 'r1',
+            revision,
+            ghost: { id: 'github', name: 'GitHub' },
+            steps: [{ id: 'account', title: 'Account', phase: 'pending' }],
+            ...extra,
+          },
+        },
+      },
+    });
+    const done = request(5, { terminal: true });
+    const updated = upsertPushedMessage([request(3)], done);
+    expect(updated).toEqual([done]);
+    expect(upsertPushedMessage(updated, request(4))).toBe(updated);
+    expect(upsertPushedMessage(updated, request(6, { requestId: 'r2' }))).toBe(updated);
+  });
+
   it('applies a projected MCP App result to the card already shown', () => {
     const card = (text: string): RawMessage => ({
       id: 'm2',

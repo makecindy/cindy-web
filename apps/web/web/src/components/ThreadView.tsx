@@ -88,6 +88,7 @@ import { useSlashCommands } from '../useSlashCommands';
 import { useThreadPrStatus } from '../useThreadPrStatus';
 import { useTurnChangeSets } from '../useTurnChangeSets';
 import { useAutoContinueWait } from './AutoContinueWaitLabel';
+import { AuthorizationCardHostContext } from './BotAuthorizationCard';
 import {
   ImageLightbox,
   useComposerAttachments,
@@ -2050,6 +2051,22 @@ export function ThreadView({
     ],
   );
 
+  const openRemoteDesktop = useMemo(
+    () =>
+      onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
+        ? () => onOpenFeatureTab({ id: 'remote-desktop', kind: 'remote-desktop' })
+        : undefined,
+    [executorDevice?.platform, onOpenFeatureTab],
+  );
+  const authorizationCardHost = useMemo(
+    () => ({
+      authIdentity,
+      active: chatSurfaceVisible && !panelCovered,
+      onOpenRemoteDesktop: openRemoteDesktop,
+    }),
+    [authIdentity, chatSurfaceVisible, openRemoteDesktop, panelCovered],
+  );
+
   const rightSidebarButton = useMemo(
     () =>
       isPluginPage
@@ -2234,11 +2251,7 @@ export function ThreadView({
                 setInteractionsCollapsed={setInteractionsCollapsed}
                 onResolveInteraction={onResolveInteraction}
                 authIdentity={authIdentity}
-                onOpenRemoteDesktop={
-                  onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
-                    ? () => onOpenFeatureTab({ id: 'remote-desktop', kind: 'remote-desktop' })
-                    : undefined
-                }
+                onOpenRemoteDesktop={openRemoteDesktop}
                 onOpenHandoffLiveView={
                   onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
                     ? (requestId, title) => {
@@ -2252,6 +2265,7 @@ export function ThreadView({
           </>
         ) : (
           <>
+            <AuthorizationCardHostContext.Provider value={authorizationCardHost}>
             {messageTools.wrap(<ThreadTranscriptPane
           activeThread={activeThread}
           accountScope={accountScope}
@@ -2308,6 +2322,7 @@ export function ThreadView({
           scroll={scroll}
           overlay={transcriptOverlay}
         />)}
+            </AuthorizationCardHostContext.Provider>
 
         <SessionResourceCards state={sessionResources} />
 
@@ -2335,11 +2350,7 @@ export function ThreadView({
           setInteractionsCollapsed={setInteractionsCollapsed}
           onResolveInteraction={onResolveInteraction}
           authIdentity={authIdentity}
-          onOpenRemoteDesktop={
-            onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
-              ? () => onOpenFeatureTab({ id: 'remote-desktop', kind: 'remote-desktop' })
-              : undefined
-          }
+          onOpenRemoteDesktop={openRemoteDesktop}
           onOpenHandoffLiveView={
             onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
               ? (requestId, title) => {

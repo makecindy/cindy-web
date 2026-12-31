@@ -183,6 +183,25 @@ describe('question answers the computer no longer waits for', () => {
     ).rejects.toMatchObject({ code: INTERACTION_NOT_ACCEPTED_ERROR_CODE });
   });
 
+  it('reports other refused decisions only to callers that ask, also through another tab', async () => {
+    const cancel = { kind: 'plugin_setup', action: 'cancel', expectedRevision: 1 };
+    await runtime.resolveInteraction('dev-1', 'setup-1', cancel);
+    await expect(
+      runtime.resolveInteraction('dev-1', 'setup-1', cancel, { requireAccepted: true }),
+    ).rejects.toMatchObject({ code: INTERACTION_NOT_ACCEPTED_ERROR_CODE });
+
+    vi.spyOn(
+      runtime.state as unknown as { isFollowerProxy: () => boolean },
+      'isFollowerProxy',
+    ).mockReturnValue(true);
+    const callRpc = vi.spyOn(runtime.state.tabHub, 'callRpc').mockResolvedValue(undefined as never);
+    await runtime.resolveInteraction('dev-1', 'setup-1', cancel, { requireAccepted: true });
+    expect(callRpc.mock.lastCall?.slice(0, 2)).toEqual([
+      'resolveInteraction',
+      ['dev-1', 'setup-1', cancel, { requireAccepted: true }],
+    ]);
+  });
+
   it('leaves the queue paused when Stop is pressed while sending', async () => {
     setLive({ inTurn: false, queuePaused: true });
     vi.mocked(runtime.controller.invoke).mockImplementation(async (_device, channel, args) => {

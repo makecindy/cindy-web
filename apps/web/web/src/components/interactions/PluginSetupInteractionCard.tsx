@@ -324,6 +324,11 @@ export function PluginSetupInteractionCard({
   }, [loopbackFallbackActionId, presentation.terminal, req.steps]);
   const loopbackFallback = activeLoopbackActionId !== null;
 
+  const allSteps = presentation.groups.flatMap((group) => group.steps);
+  const stepsRef = useRef(allSteps);
+  stepsRef.current = allSteps;
+  const activeOauthRef = useRef(activeOauth);
+  activeOauthRef.current = activeOauth;
   const oauthOpenRejectRef = useRef<((err: Error) => void) | null>(null);
   const oauthExpiryTimerRef = useRef<number | null>(null);
 
@@ -375,7 +380,17 @@ export function PluginSetupInteractionCard({
     if (req.terminal === true) {
       cancelLocalAction();
       setLoopbackFallbackActionId(null);
+      setLocalError(null);
       return;
+    }
+    const prompt = activeOauthRef.current;
+    if (prompt) {
+      const phase = stepsRef.current.find((step) => step.id === prompt.stepId)?.phase;
+      const ended =
+        phase === 'failed' ||
+        phase === 'cancelled' ||
+        (!prompt.opened && (phase === undefined || phase === 'satisfied'));
+      if (ended) cancelLocalAction();
     }
     if (!runningRef.current) {
       setValidationError({});
@@ -395,7 +410,6 @@ export function PluginSetupInteractionCard({
 
   const canRunRemote = Boolean(executorId && authIdentity && executorOnline);
   const hasRemoteSteps = remoteCapableStepIds.size > 0;
-  const allSteps = presentation.groups.flatMap((group) => group.steps);
   const hasDesktopOnlySteps =
     !presentation.terminal &&
     allSteps.some(
@@ -662,7 +676,7 @@ export function PluginSetupInteractionCard({
       badge={badge}
       queueMeta={queueMeta}
       onCollapse={onCollapse}
-      busy={cardBusy}
+      busy={submitting || runningStepId !== null}
       error={combinedError}
       footer={
         !presentation.terminal && (cancelDecision || (onOpenRemoteDesktop && (hasDesktopOnlySteps || loopbackFallback))) ? (

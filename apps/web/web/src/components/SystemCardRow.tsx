@@ -21,7 +21,6 @@ import {
   Phone,
   Plug,
   SearchCheck,
-  ShieldCheck,
   Sparkles,
   Target,
   Terminal,
@@ -58,6 +57,7 @@ import {
   readVoiceCallFromCardData,
   type TranscriptSystemCard,
 } from '../transcript/systemCards';
+import { BotAuthorizationCard } from './BotAuthorizationCard';
 import { MarkdownProse, type MarkdownMediaContext } from './MarkdownProse';
 import { NaraLink } from './NaraLink';
 
@@ -1205,31 +1205,6 @@ function BotDirectMessageCard({ card }: { card: TranscriptSystemCard }) {
   );
 }
 
-function BotAuthorizationCard({ card }: { card: TranscriptSystemCard }) {
-  const { t } = useI18n();
-  const snapshot = asRecord(card.data.snapshot);
-  const pluginName =
-    readStr(snapshot?.pluginName) ||
-    readStr(snapshot?.name) ||
-    readStr(card.data.pluginName) ||
-    t('systemCard.botAuth.title');
-  const status = readStr(snapshot?.status) || readStr(card.data.status);
-  const detail = readStr(snapshot?.description) || readStr(snapshot?.message) || card.fallbackText || '';
-  const target = readStr(card.data.target);
-
-  return (
-    <div className="nara-syscard">
-      <div className="nara-syscard-head">
-        <ShieldCheck size={13} className="nara-syscard-icon" aria-hidden="true" />
-        <span className="nara-syscard-title">{pluginName}</span>
-        {status && <span className="nara-syscard-badge">{status}</span>}
-      </div>
-      {target && <div className="nara-syscard-submeta">{target}</div>}
-      {detail && <div className="nara-syscard-text">{detail}</div>}
-    </div>
-  );
-}
-
 const MAKE_PHASES = [
   'environment',
   'source',
@@ -1780,7 +1755,14 @@ export function SystemCardRow({
       body = <BotDirectMessageCard card={card} />;
       break;
     case 'bot-authorization':
-      body = <BotAuthorizationCard card={card} />;
+      body = (
+        <BotAuthorizationCard
+          card={card}
+          executorId={executorId}
+          executorOnline={executorOnline}
+          sessionId={sessionId}
+        />
+      );
       break;
     case 'cindy-make':
     case 'cindy-make-doctor':

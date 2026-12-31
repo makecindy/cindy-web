@@ -7,6 +7,7 @@ import { readToolProcessMedia } from '@cindy/maker-shared/tool-process-media';
 import type { api } from './api';
 import { stringifyPersistedUserContent, type NaraSerializedAttachment } from './attachments';
 import type { ModelSelectionState } from './modelPicker';
+import { readBotAuthorization } from './transcript/botAuthorization';
 import type { CreateThreadPayload, RawMessage, UnifiedThread } from './types';
 
 export interface PreservedDraftAttachment {
@@ -413,6 +414,22 @@ function replaceWithBackgroundTaskEndRow(
   return next;
 }
 
+/** The computer re-sends an account connection request with a higher revision each time it changes. */
+function replaceWithAuthorizationRow(
+  prev: readonly RawMessage[],
+  incoming: RawMessage,
+): RawMessage[] | null {
+  const latest = readBotAuthorization(incoming.agentMeta?.botAuthorization)?.request;
+  if (!incoming.id || !latest) return null;
+  const heldIdx = prev.findIndex((m) => m.id === incoming.id);
+  const held = prev[heldIdx];
+  const known = readBotAuthorization(held?.agentMeta?.botAuthorization)?.request;
+  if (known?.requestId !== latest.requestId || known.revision! >= latest.revision!) return null;
+  const next = [...prev];
+  next[heldIdx] = { ...held, ...incoming };
+  return next;
+}
+
 export function replaceWithSettledRow(prev: readonly RawMessage[], incoming: RawMessage): RawMessage[] | null {
   return (
     replaceWithClosingPlanRow(prev, incoming) ??
@@ -420,14 +437,15 @@ export function replaceWithSettledRow(prev: readonly RawMessage[], incoming: Raw
     replaceWithMcpAppResultRow(prev, incoming) ??
     replaceWithAgentSwitchRow(prev, incoming) ??
     replaceWithToolProcessMediaRow(prev, incoming) ??
-    replaceWithBackgroundTaskEndRow(prev, incoming)
+    replaceWithBackgroundTaskEndRow(prev, incoming) ??
+    replaceWithAuthorizationRow(prev, incoming)
   );
 }
 
 /**
  * Merges a pushed authoritative message into the current transcript, replacing any
  * optimistic placeholder that shares the same `clientId` (optimistic items lack `id`).
- * A row already held is kept as is, except for a plan row's closing version.
+ * A row already held is kept as is, except for the later versions `replaceWithSettledRow` knows.
  */
 export function upsertPushedMessage(
   prev: readonly RawMessage[],
