@@ -23,6 +23,19 @@ describe('pull request card order', () => {
     expect(numbers(arrangePrEntries(next, layOutPrCards(next)))).toEqual([9, 3, 1]);
   });
 
+  it('follows an order set by hand even while held', () => {
+    const cards = [pr(1), pr(2, { conflicts: true }), pr(3), pr(4)];
+    const held = layOutPrCards(cards);
+    expect(held.showsLead).toBe(true);
+    const next = [2, 1, 3, 4].map((number, index) => {
+      const entry = cards[number - 1]!;
+      return { ...entry, ref: { ...entry.ref, priority: 4 - index } };
+    });
+    const layout = keepPrCardLayout(held, next);
+    expect(numbers(arrangePrEntries(next, layout))).toEqual([2, 1, 3, 4]);
+    expect(layout.showsLead).toBe(false);
+  });
+
   it('does not fold a card away while held', () => {
     const merged = { status: 'merged' };
     const before = [pr(1), pr(2, merged), pr(3, merged), pr(4, merged)];

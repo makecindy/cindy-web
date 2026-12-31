@@ -18,7 +18,7 @@ export function createDemoPrLinks(refuse: (code: string, message: string) => Err
   const edited = new Map<string, SessionPrRef[]>();
   const all = (key: string, base: readonly SessionPrRef[]) => edited.get(key) ?? [...base];
   const active = (key: string, base: readonly SessionPrRef[]) =>
-    all(key, base).filter((ref) => ref.removedAt == null);
+    all(key, base).filter((ref) => ref.removedAt == null && ref.associationSource !== 'legacy');
 
   const change = (key: string, base: readonly SessionPrRef[], request: DemoPrLinkAction): void => {
     const refs = all(key, base);
@@ -34,7 +34,7 @@ export function createDemoPrLinks(refuse: (code: string, message: string) => Err
         if (parsed.prNumber === 403) throw refuse('PRECONDITION_FAILED', 'Unable to verify PR or MR');
         const existing = refs.find((ref) => prStatusKey(ref) === prStatusKey(parsed));
         if (existing?.removedAt != null) throw refuse('ALREADY_EXISTS', 'Restore the removed PR first');
-        if (existing) return;
+        if (existing) return patch(existing.id, { associationSource: 'explicit' });
         const now = Date.now();
         const sessionId = key.slice(key.indexOf('::') + 2);
         edited.set(key, [
@@ -46,7 +46,7 @@ export function createDemoPrLinks(refuse: (code: string, message: string) => Err
       case 'remove':
         return patch(request.id, { removedAt: Date.now(), pinned: false });
       case 'restore':
-        return patch(request.id, { removedAt: null });
+        return patch(request.id, { removedAt: null, associationSource: 'explicit' });
       case 'pin':
         if (active(key, base).filter((ref) => ref.pinned).length >= MAX_PINNED_PR_LINKS) {
           throw refuse('INVALID_PARAMS', 'At most three pinned PRs');
@@ -54,6 +54,20 @@ export function createDemoPrLinks(refuse: (code: string, message: string) => Err
         return patch(request.id, { pinned: true });
       case 'unpin':
         return patch(request.id, { pinned: false });
+      case 'reorder': {
+        const { ids } = request;
+        const pinned = Boolean(refs.find((ref) => ref.id === ids[0])?.pinned);
+        const group = active(key, base).filter((ref) => Boolean(ref.pinned) === pinned);
+        if (group.length !== ids.length || !group.every((ref) => ids.includes(ref.id))) {
+          throw refuse('INVALID_PARAMS', 'Reorder requires every active PR in one pin group');
+        }
+        edited.set(
+          key,
+          refs.map((ref) =>
+            ids.includes(ref.id) ? { ...ref, priority: ids.length - ids.indexOf(ref.id) } : ref,
+          ),
+        );
+      }
     }
   };
 
@@ -63,7 +77,7 @@ export function createDemoPrLinks(refuse: (code: string, message: string) => Err
       ...refs.filter((ref) => !edited.has(makeThreadKey(deviceId, ref.sessionId))),
       ...[...edited]
         .filter(([key]) => parseThreadKey(key)?.executorId === deviceId)
-        .flatMap(([, links]) => links.filter((ref) => ref.removedAt == null)),
+        .flatMap(([, links]) => links.filter((ref) => ref.removedAt == null && ref.associationSource !== 'legacy')),
     ],
     async manage(
       key: string,

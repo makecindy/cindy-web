@@ -6,15 +6,21 @@ export const PR_LEAD_SHOWN_ABOVE = 3;
 
 export interface PrCardLayout {
   order: readonly string[];
+  /** The place each card was given by hand. */
+  ranks: ReadonlyMap<string, number>;
   folded: ReadonlySet<string>;
   showsLead: boolean;
 }
+
+const ranksOf = (entries: readonly ThreadPrEntry[]) =>
+  new Map(entries.map(({ ref }) => [prStatusKey(ref), ref.priority ?? 0] as const));
 
 export function layOutPrCards(entries: readonly ThreadPrEntry[]): PrCardLayout {
   const lead = mostUrgentPrEntry(entries);
   const tone = lead ? resolvePrSignal(lead.status).tone : 'neutral';
   return {
     order: entries.map((entry) => prStatusKey(entry.ref)),
+    ranks: ranksOf(entries),
     folded: new Set(splitSettledPrEntries(entries).folded.map((entry) => prStatusKey(entry.ref))),
     showsLead:
       entries.length > PR_LEAD_SHOWN_ABOVE &&
@@ -33,13 +39,18 @@ export function keepPrCardLayout(
   const pinned = new Set(
     entries.filter((entry) => entry.ref.pinned).map((entry) => prStatusKey(entry.ref)),
   );
+  const ranks = ranksOf(entries);
+  const wasMoved = [...ranks].some(([key, rank]) => (held.ranks.get(key) ?? rank) !== rank);
   return {
-    order: [
-      ...held.order.filter((key) => present.has(key)),
-      ...[...present].filter((key) => !known.has(key)),
-    ],
+    order: wasMoved
+      ? [...present]
+      : [
+          ...held.order.filter((key) => present.has(key)),
+          ...[...present].filter((key) => !known.has(key)),
+        ],
+    ranks,
     folded: new Set([...held.folded].filter((key) => present.has(key) && !pinned.has(key))),
-    showsLead: held.showsLead && entries.length > 1,
+    showsLead: wasMoved ? layOutPrCards(entries).showsLead : held.showsLead && entries.length > 1,
   };
 }
 

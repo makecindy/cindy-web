@@ -584,7 +584,7 @@ export function threadPrLinksDrift(
   if (!links || !cached) return false;
   const name = (refs: readonly SessionPrRef[]) =>
     refs
-      .map((ref) => `${prStatusKey(ref)}${ref.pinned ? '*' : ''}`)
+      .map((ref) => `${prStatusKey(ref)}${ref.pinned ? '*' : ''}:${ref.priority ?? 0}`)
       .sort()
       .join(' ');
   return name(cached.entries.map((entry) => entry.ref)) !== name(activeLinks(links));

@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { parseSessionPrUrl, prStatusKey, type SessionPrRef } from '@cindy/maker-shared';
+import {
+  parseSessionPrUrl,
+  prStatusKey,
+  type SessionPrRef,
+  type SessionPrRefAction,
+} from '@cindy/maker-shared';
 import { api } from './api';
 import type { MessageKey } from './i18n';
 import {
@@ -11,6 +16,7 @@ import {
 import type { ThreadPrEntry } from './prStatus';
 import {
   MAX_PINNED_PR_LINKS,
+  movedPrLinkIds,
   prLinkEditApplied,
   prLinkErrorKey,
   previewPrLinkEdit,
@@ -43,6 +49,8 @@ export interface ThreadPrLinks {
   manageable: boolean;
   entries: readonly ThreadPrEntry[];
   removed: readonly SessionPrRef[];
+  /** Links an older version noted without checking them. */
+  unconfirmed: readonly SessionPrRef[];
   pending: PrLinkEdit | null;
   error: MessageKey | null;
   /** Resolves to the request that ended up linked, or null when it was refused. */
@@ -162,7 +170,15 @@ export function useThreadPrLinks(
       const token = threadPrCache.scope.token();
       let refused: MessageKey | null = null;
       try {
-        const result = await api.manageThreadPrLinks(threadId, next);
+        let request: SessionPrRefAction;
+        if (next.action === 'reorder') {
+          // The computer replaces the whole order, so it is made from the one it has now.
+          const now = await api.manageThreadPrLinks(threadId, { action: 'list' });
+          const ids = token.isCurrent() ? movedPrLinkIds(now, next) : null;
+          if (!ids) throw new Error('The link cannot be moved there any more');
+          request = { action: 'reorder', ids };
+        } else request = next;
+        const result = await api.manageThreadPrLinks(threadId, request);
         if (token.isCurrent()) commitThreadPrLinks(threadId, result);
         else refused = 'pr.link.failed';
       } catch (err) {
@@ -188,7 +204,7 @@ export function useThreadPrLinks(
             readLatestDevicePrStatus(parseThreadKey(threadId)?.executorId ?? '', prStatusKey(link)) ??
             null,
           )
-        : { entries, removed: NO_LINKS },
+        : { entries, removed: NO_LINKS, unconfirmed: NO_LINKS },
     [threadId, entries, links, pending],
   );
 
