@@ -1,4 +1,4 @@
-import { MACHINE_STATUS_CHANNEL, PEER_APP_UPDATE_CHANNEL } from '@cindy/device-link';
+import { MACHINE_STATUS_CHANNEL, PEER_APP_UPDATE_CHANNEL, WOL_WAKE_CHANNEL } from '@cindy/device-link';
 import type { QueuedMessagePayload } from '../net/runtime/helpers';
 import type { UnifiedThread } from '../types';
 
@@ -12,6 +12,7 @@ export const DEMO_TASK_OPS_CHANNELS: ReadonlySet<string> = new Set([
   'local-db:sessions:project-archive',
   MACHINE_STATUS_CHANNEL,
   PEER_APP_UPDATE_CHANNEL,
+  WOL_WAKE_CHANNEL,
 ]);
 
 const FALLBACK_REPO = '/workspace/design-system';
@@ -219,6 +220,22 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
             runningTasks: host
               .threads()
               .filter((thread) => thread.executorId === deviceId && thread.running).length,
+          };
+        }
+        case WOL_WAKE_CHANNEL: {
+          const request = args[0] as { op: string; action?: string };
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          if (request.op === 'power') {
+            // Restarting works; the other two show what a refusal looks like.
+            if (request.action !== 'restart') throw new Error('[WOL_POWER_UNSUPPORTED] demo');
+            return { version: 1, action: request.action, accepted: true, scheduledAt: Date.now() };
+          }
+          return {
+            version: 1,
+            selfSubnets: [],
+            wakeableTargets: [],
+            remotePowerEnabled: deviceId !== 'runner-office',
+            supportedPowerActions: ['sleep', 'restart', 'shutdown'],
           };
         }
         case PEER_APP_UPDATE_CHANNEL: {

@@ -1522,9 +1522,23 @@ function createDemoController(
     return { id: displayId, serial };
   };
 
+  let demoViewersStopped = false;
   const handleRemoteDesktop = async (deviceId: string, request: RemoteDesktopRequest): Promise<unknown> => {
     if (request.op === 'privacyScreen') await new Promise((resolve) => setTimeout(resolve, 1200));
     switch (request.op) {
+      case 'sessions':
+        return {
+          sessions:
+            deviceId === 'runner-studio' && !demoViewersStopped
+              ? [{ peerDeviceId: 'phone-1', displayIds: ['1'], controlling: true, kind: 'desktop' }]
+              : [],
+        };
+      case 'forceStop':
+        demoViewersStopped = true;
+        return { stopped: 1, ...(request.lockScreen ? { locked: true } : {}) };
+      case 'lockScreen':
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return { locked: true };
       case 'capabilities':
         return {
           version: 1,
