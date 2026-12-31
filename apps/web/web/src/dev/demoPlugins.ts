@@ -22,7 +22,7 @@ import {
   type RemoteResourceGetRequest,
 } from '@cindy/device-link';
 import { uint8ArrayToBase64 } from '../net/browserCrypto';
-import { createDemoPluginOperations } from './demoPluginOperations';
+import { createDemoPluginOperations, type DemoPluginUpdate } from './demoPluginOperations';
 import {
   NaraOauthBox,
   encodeOauthBytes,
@@ -86,6 +86,39 @@ See the [guide](https://example.com/guide) and the [change log](CHANGELOG.md).
   },
 };
 
+const GITHUB_UPDATE: DemoPluginUpdate = {
+  pluginId: 'market-github',
+  releaseId: 'rel-gh-250',
+  version: '2.5.0',
+  consent: {
+    initiator: 'user',
+    origin: 'market',
+    runningEngineTurnCount: 1,
+    facts: {
+      kind: 'update',
+      ghostId: 'cindy-github',
+      name: 'GitHub',
+      previousVersion: '2.4.0',
+      version: '2.5.0',
+      added: [
+        { key: 'network:host:uploads.github.com', kind: 'network', labelKey: 'networkHost', labelArgs: { host: 'uploads.github.com' } },
+        { key: 'node:execute', kind: 'node', labelKey: 'nodeRuntime', detailKey: 'nodeRuntimeDetail' },
+        {
+          key: 'network:secret:github',
+          kind: 'network',
+          labelKey: 'networkSecretOauth',
+          labelArgs: { name: 'GitHub', host: 'github.com' },
+          detailKey: 'networkSecretOauthDetail',
+          detail: 'repo, workflow',
+        },
+      ],
+      removed: [{ key: 'notify', kind: 'notify', labelKey: 'notify', detailKey: 'notifyDetail' }],
+      unchangedCount: 6,
+      builtinOauthClientChanged: false,
+    },
+  },
+};
+
 interface DemoPluginRecord {
   id: string;
   manifestId: string;
@@ -96,6 +129,7 @@ interface DemoPluginRecord {
   author: string;
   enabled: boolean;
   builtin?: boolean;
+  update?: DemoPluginUpdate;
   approvalRevision: string;
   iconDataUrl: string;
   statusLabel?: string;
@@ -586,6 +620,7 @@ export function createDemoPluginsHost(opts?: {
           author: 'Cindy',
           enabled: true,
           approvalRevision: 'rev-gh-240',
+          update: GITHUB_UPDATE,
           iconDataUrl: GITHUB_ICON_URL,
           statusLabel: 'Connected',
           statusTone: 'positive',
@@ -645,6 +680,7 @@ export function createDemoPluginsHost(opts?: {
           author: 'Cindy',
           enabled: false,
           approvalRevision: 'rev-ln-120',
+          update: { pluginId: 'market-linear', releaseId: 'rel-ln-130', version: '1.3.0' },
           iconDataUrl: LINEAR_ICON_URL,
           hasSettingsHtml: true,
           surfaces: ['mainView'],
@@ -696,9 +732,16 @@ export function createDemoPluginsHost(opts?: {
   let seq = 1;
 
   const operations = createDemoPluginOperations({
-    approvalOf: (deviceId, pluginId) => {
+    find: (deviceId, pluginId) => {
       const plugin = listFor(deviceId).find((p) => p.id === pluginId);
-      return plugin && !plugin.builtin ? `approved:${plugin.approvalRevision}` : null;
+      return plugin && { ...plugin, approval: `approved:${plugin.approvalRevision}` };
+    },
+    update: (deviceId, pluginId) => {
+      const plugin = listFor(deviceId).find((p) => p.id === pluginId);
+      if (!plugin?.update) return;
+      const { releaseId, version } = plugin.update;
+      Object.assign(plugin, { version, approvalRevision: releaseId, update: undefined });
+      opts?.onCollectionChanged?.(deviceId);
     },
     uninstall: (deviceId, pluginId) => {
       pluginsByDevice.set(deviceId, listFor(deviceId).filter((p) => p.id !== pluginId));
@@ -709,6 +752,27 @@ export function createDemoPluginsHost(opts?: {
   const isHeadlessDevice = (deviceId: string) => deviceId === 'runner-linux';
 
   const listFor = (deviceId: string): DemoPluginRecord[] => pluginsByDevice.get(deviceId) ?? [];
+
+  const toMarketItem = (plugin: DemoPluginRecord) =>
+    plugin.update && {
+      pluginId: plugin.update.pluginId,
+      ghostId: plugin.manifestId,
+      namespace: null,
+      name: plugin.name,
+      description: plugin.description,
+      author: plugin.author,
+      scope: 'public',
+      organizationId: null,
+      defaultInstall: false,
+      releaseId: plugin.update.releaseId,
+      version: plugin.update.version,
+      publishedAt: '2026-12-28T08:00:00.000Z',
+      icon: null,
+      installState: 'update-available',
+      enabled: plugin.enabled,
+      sourceType: 'server',
+      sourceMarketName: null,
+    };
 
   const toCollectionItem = (deviceId: string, plugin: DemoPluginRecord): RemoteCollectionItem => {
     const headless = isHeadlessDevice(deviceId);
@@ -1154,12 +1218,23 @@ export function createDemoPluginsHost(opts?: {
             iconDataUrl: p.iconDataUrl,
           })),
           market: {
-            items: [],
+            items: plugins.flatMap((p) => toMarketItem(p) ?? []),
             unavailableReason: null,
             customSourceNames: [],
             unavailableCustomSourceNames: [],
           },
-          ...(isHeadlessDevice(deviceId) ? {} : { settingsPage: true as const }),
+          ...(isHeadlessDevice(deviceId) ? {} : { settingsPage: true as const, uiCapabilityApproval: true as const }),
+        },
+      };
+    }
+
+    if (request.actionId === 'management:market-detail') {
+      const plugin = plugins.find((p) => p.update?.pluginId === input.pluginId);
+      return {
+        effects: [],
+        result: plugin && {
+          ...toMarketItem(plugin),
+          manifest: { schemaVersion: 3, id: plugin.manifestId, name: plugin.name, version: plugin.update!.version },
         },
       };
     }

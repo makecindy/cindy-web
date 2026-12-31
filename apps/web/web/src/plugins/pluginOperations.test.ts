@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidateAllAccountStores } from '../scopedStorage';
-import { listPluginOperations, lookUpPluginOperation, uninstallPlugin } from './pluginOperations';
+import {
+  answerPluginOperation,
+  listPluginOperations,
+  lookUpPluginOperation,
+  uninstallPlugin,
+  updatePlugin,
+} from './pluginOperations';
+import type { PluginUpdate } from './pluginConsent';
 
 vi.mock('../api', () => ({ api: {} }));
 
@@ -22,7 +29,12 @@ const sent = (actionId: string) =>
   port.remoteResourceInvoke.mock.calls.filter(([, request]) => (request as Request).actionId === actionId);
 const only = () => listPluginOperations(PLACE)[0]!;
 const lookUp = (installed: string[] | null = ['linear']) =>
-  lookUpPluginOperation(PLACE, only().operationId, async () => installed, port);
+  lookUpPluginOperation(
+    PLACE,
+    only().operationId,
+    async () => installed && installed.map((id) => ({ id, version: '1.0.0', approvalToken: 'approved:r1' })),
+    port,
+  );
 
 describe('plugin operations', () => {
   beforeEach(() => {
@@ -136,5 +148,195 @@ describe('plugin operations', () => {
     await uninstallPlugin(PLACE, PLUGIN, port);
     expect(sent('management:cancel')).toHaveLength(1);
     expect(sent('management:answer')).toHaveLength(0);
+  });
+
+  describe('updating', () => {
+    const UPDATE: PluginUpdate = {
+      pluginId: 'market-linear',
+      releaseId: 'rel-2',
+      version: '2.0.0',
+      manifestId: 'linear',
+      sourceType: 'server',
+      source: null,
+    };
+    const DETAIL = { ...UPDATE, ghostId: 'linear', manifest: { id: 'linear', version: '2.0.0' } };
+    const CONSENT = {
+      requestId: 'q1',
+      origin: 'market',
+      runningEngineTurnCount: 2,
+      facts: {
+        kind: 'update',
+        ghostId: 'linear',
+        version: '2.0.0',
+        previousVersion: '1.0.0',
+        added: [{ key: 'notify', kind: 'notify', labelKey: 'notify' }],
+        removed: [],
+        unchangedCount: 0,
+        builtinOauthClientChanged: false,
+      },
+    };
+    const computer = (answers: Partial<Record<string, (input: Record<string, unknown>) => unknown>>) =>
+      answerWith(({ actionId, input }) => {
+        const answer = answers[actionId];
+        if (answer) return answer(input);
+        if (actionId === 'management:market-detail') return DETAIL;
+        if (actionId === 'management:cancel') return { operationId: input.operationId, phase: 'cancelled' };
+        return { operationId: input.operationId, phase: 'confirmation', consent: CONSENT };
+      });
+    const begin = () => updatePlugin(PLACE, PLUGIN, UPDATE, { port });
+
+    it('installs the release that was shown, and waits for the user when the computer asks', async () => {
+      computer({
+        'management:answer': (input) => ({ operationId: input.operationId, phase: 'running' }),
+      });
+      await updatePlugin(PLACE, PLUGIN, UPDATE, { port, pageConsent: true });
+      expect(sent('management:begin')[0]![1]).toMatchObject({
+        resourceRef: { id: 'linear' },
+        input: {
+          kind: 'install',
+          pluginId: 'market-linear',
+          expectedReleaseId: 'rel-2',
+          expectedInstalledApproval: 'approved:r1',
+          expectedManifest: DETAIL.manifest,
+          uiConsentVersion: 1,
+        },
+      });
+      await lookUp();
+      expect(only().question).toMatchObject({ requestId: 'q1', runningTasks: 2 });
+      expect(sent('management:answer')).toHaveLength(0);
+
+      await answerPluginOperation(PLACE, only(), true, port);
+      expect(sent('management:answer')[0]![1]).toMatchObject({
+        input: { operationId: only().operationId, requestId: 'q1', confirmed: true, interruptEngineTurns: true },
+      });
+      // An answer from before the question was settled.
+      await lookUp();
+      expect(only()).toMatchObject({ phase: 'running', question: undefined });
+    });
+
+    it('does not begin with a release other than the one shown', async () => {
+      computer({ 'management:market-detail': () => ({ ...DETAIL, releaseId: 'rel-3' }) });
+      await begin();
+      expect(only()).toMatchObject({ phase: 'failed', code: 'PLUGIN_RELEASE_CHANGED' });
+      expect(sent('management:begin')).toHaveLength(0);
+    });
+
+    it('takes the update back when the user says no', async () => {
+      computer({});
+      await begin();
+      await answerPluginOperation(PLACE, only(), false, port);
+      expect(only().phase).toBe('cancelled');
+      expect(sent('management:answer')).toHaveLength(0);
+    });
+
+    it('asks again when the reply to a yes says nothing', async () => {
+      computer({ 'management:answer': () => null });
+      await begin();
+      await answerPluginOperation(PLACE, only(), true, port);
+      await lookUp();
+      expect(only().question?.requestId).toBe('q1');
+      expect(sent('management:answer')).toHaveLength(1);
+    });
+
+    it('leaves the plugin to another tab that began while the release was looked up', async () => {
+      const other = { operationId: 'other-tab', kind: 'uninstall', pluginId: PLUGIN.id, name: 'x', approval: 'a', beganAt: Date.now() };
+      computer({
+        'management:market-detail': () => {
+          localStorage.setItem(`nara_plugin_operations_v1:${PLACE.scope}:${PLACE.runnerId}`, JSON.stringify([other]));
+          return DETAIL;
+        },
+      });
+      await begin();
+      expect(sent('management:begin')).toHaveLength(0);
+      expect(only().operationId).toBe('other-tab');
+    });
+
+    it('remembers a no whose answer got lost when the page is loaded again', async () => {
+      computer({
+        'management:cancel': () => {
+          throw lost();
+        },
+        'management:operation': (input) => ({ operationId: input.operationId, phase: 'cancelled' }),
+      });
+      await begin();
+      await answerPluginOperation(PLACE, only(), false, port);
+      const key = localStorage.key(0)!;
+      const stored = localStorage.getItem(key)!;
+      invalidateAllAccountStores();
+      expect(listPluginOperations(PLACE)).toEqual([]);
+      localStorage.setItem(key, stored);
+      // Takes over what is stored instead of beginning anything.
+      await begin();
+      await lookUp();
+      expect(sent('management:begin')).toHaveLength(1);
+      expect(only().phase).toBe('cancelled');
+    });
+
+    it('asks again when a yes did not arrive, and never repeats it by itself', async () => {
+      computer({
+        'management:answer': () => {
+          throw lost();
+        },
+      });
+      await begin();
+      await answerPluginOperation(PLACE, only(), true, port);
+      expect(only().question).toBeUndefined();
+      await lookUp();
+      expect(only().question?.requestId).toBe('q1');
+      expect(sent('management:answer')).toHaveLength(1);
+    });
+
+    it('ignores an answer to a question that has been replaced', async () => {
+      let requestId = 'q1';
+      computer({
+        'management:operation': (input) => ({
+          operationId: input.operationId,
+          phase: 'confirmation',
+          consent: { ...CONSENT, requestId },
+        }),
+      });
+      await begin();
+      const old = only();
+      requestId = 'q2';
+      await lookUp();
+      await answerPluginOperation(PLACE, old, true, port);
+      expect(sent('management:answer')).toHaveLength(0);
+      expect(only().question?.requestId).toBe('q2');
+    });
+
+    it('withdraws when the question cannot be read', async () => {
+      computer({
+        'management:begin': (input) => ({
+          operationId: input.operationId,
+          phase: 'confirmation',
+          consent: { ...CONSENT, facts: { ...CONSENT.facts, added: [{ key: 'new' }] } },
+        }),
+        'management:operation': (input) => ({ operationId: input.operationId, phase: 'cancelled' }),
+      });
+      await begin();
+      expect(sent('management:cancel')).toHaveLength(1);
+      await lookUp();
+      expect(only()).toMatchObject({ phase: 'failed', code: 'UNSUPPORTED_QUESTION' });
+    });
+
+    it('tells from the installed version what became of it when the computer no longer knows', async () => {
+      computer({
+        'management:begin': (input) => ({ operationId: input.operationId, phase: 'running' }),
+        'management:operation': () => {
+          throw refusal('NOT_FOUND');
+        },
+      });
+      await begin();
+      await lookUp();
+      expect(only().phase).toBe('unconfirmed');
+      await begin();
+      await lookUpPluginOperation(
+        PLACE,
+        only().operationId,
+        async () => [{ id: 'linear', version: '2.0.0', approvalToken: 'approved:r2' }],
+        port,
+      );
+      expect(only().phase).toBe('succeeded');
+    });
   });
 });
