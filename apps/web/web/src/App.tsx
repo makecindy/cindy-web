@@ -1289,6 +1289,7 @@ export function App() {
     readyPluginPageThreadIdRef,
     onStaleReceipt: (executorId) =>
       sync.scheduleThreadsSync('stale-read-receipt', true, [executorId]),
+    schedules,
   });
 
   useDismissableLayer({

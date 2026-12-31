@@ -232,6 +232,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   getScheduleWriteSupport: 1,
   getScheduleRuntimeState: 1,
   deleteScheduleRun: 1,
+  markScheduleRunRead: 1,
   markAllScheduleRunsRead: 1,
   listPendingAutomationImports: 1,
   approveAutomationImport: 1,

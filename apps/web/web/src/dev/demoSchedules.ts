@@ -51,7 +51,7 @@ export function buildDemoSchedules(
       errorMsg: null,
       resultText: 'Reviewed 3 open PRs; flagged 1 race condition in `browserRuntime.ts`.',
       triggerSource: null,
-      readAt: now - 20 * 60 * 1000,
+      readAt: null,
       totalTokens: 12_400,
       costMoney: { amount: 0.38, currency: 'USD', approximate: false, kind: 'actual-cost' },
     },
@@ -116,8 +116,8 @@ export function buildDemoSchedules(
       id: 'run-ci-2',
       scheduleId: 'sch-ci-watch',
       executorId: 'runner-linux',
-      sessionId: null,
-      threadId: null,
+      sessionId: 'sess-sched',
+      threadId: 'runner-linux::sess-sched',
       firedAt: now - 2 * HOUR,
       finishedAt: now - 2 * HOUR + 42_000,
       status: 'success',
@@ -172,9 +172,14 @@ export function buildDemoSchedules(
     { hoursAgo: 7.4, status: 'success' as const, resultText: 'Sorted 11 new issues.' },
     { hoursAgo: 9.4, status: 'skipped' as const, resultText: null },
     { hoursAgo: 11.4, status: 'success' as const, resultText: 'Sorted 2 new issues.' },
+    ...Array.from({ length: 120 }, (_, index) => ({
+      hoursAgo: 13.4 + index * 2,
+      status: 'success' as const,
+      resultText: 'No new issues since the last pass.',
+    })),
   ].map(
     (run, index): ScheduleRunEntry => ({
-      id: `run-triage-${6 - index}`,
+      id: `run-triage-${126 - index}`,
       scheduleId: 'sch-inbox-triage',
       executorId: 'runner-office',
       sessionId: null,
@@ -188,8 +193,8 @@ export function buildDemoSchedules(
       readAt: now - run.hoursAgo * HOUR + 5 * 60 * 1000,
       ...(run.status === 'success'
         ? {
-            totalTokens: 3_100 + index * 420,
-            costMoney: { amount: 0.05 + index * 0.01, currency: 'USD', approximate: false, kind: 'actual-cost' },
+            totalTokens: 3_100 + (index % 6) * 420,
+            costMoney: { amount: 0.05 + (index % 6) * 0.01, currency: 'USD', approximate: false, kind: 'actual-cost' },
           }
         : {}),
     }),
@@ -413,7 +418,7 @@ export function buildDemoSchedules(
       latestRunAt: sch4Runs[0]!.firedAt,
       latestRunSessionId: null,
       latestRunThreadId: null,
-      recentRuns: sch4Runs.map(({ id, status, firedAt, finishedAt, sessionId, threadId, readAt }) => ({
+      recentRuns: sch4Runs.slice(0, 8).map(({ id, status, firedAt, finishedAt, sessionId, threadId, readAt }) => ({
         id,
         status,
         firedAt,

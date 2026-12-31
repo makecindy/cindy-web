@@ -970,6 +970,11 @@ export interface ScheduleActiveFailures {
   precheck?: ScheduleFailureCursor;
 }
 
+export interface ScheduleTaskRun {
+  id: string;
+  threadId: string;
+}
+
 export interface UnifiedSchedule {
   /** Composite key `${executorId}::${scheduleId}` */
   id: string;
@@ -1017,6 +1022,8 @@ export interface UnifiedSchedule {
   latestRunSessionId: string | null;
   latestRunThreadId: string | null;
   linkedThreadIds?: string[];
+  /** Unread finished runs that belong to a task, so reading the task can mark them read. */
+  unreadTaskRuns?: ScheduleTaskRun[];
   recentRuns: ScheduleRecentRun[];
 }
 

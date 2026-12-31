@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -44,12 +45,14 @@ import {
   onUserInteractionAfterUnattendedSwap,
   restoreUiHandover,
 } from '../shellHost';
+import { unreadRunIdsForThread } from '../schedules';
 import { THREAD_CHAT_TAB_ID, type ThreadTabsMap } from '../threadTabs';
 import { countsTowardAppBadge } from '../orcaWorkerActivity';
 import { pluginPageAttentionPhase, type PluginPageAttentionPhase } from '../pluginPageActivity';
 import { hasBlockingPendingInteraction } from '../threadMarkRead';
+import { sendTaskReadReceipt } from '../taskReadReceipt';
 import type { ThreadSessionStore } from '../threadSessionStore';
-import type { BuddyProfile, InteractionRequest, UnifiedThread } from '../types';
+import type { BuddyProfile, InteractionRequest, UnifiedSchedule, UnifiedThread } from '../types';
 import type { AppSharedState } from './types';
 import type { useActiveThreadSession } from './useActiveThreadSession';
 import type { useAppRouting } from './useAppRouting';
@@ -452,7 +455,10 @@ export interface UsePrimaryReadReceiptsAndBadgeParams {
   readyPluginPageThreadId?: string | null;
   readyPluginPageThreadIdRef?: MutableRefObject<string | null>;
   onStaleReceipt?: (executorId: string) => void;
+  schedules?: readonly UnifiedSchedule[];
 }
+
+const NO_SCHEDULES: readonly UnifiedSchedule[] = [];
 
 export function usePrimaryReadReceiptsAndBadge({
   shared,
@@ -469,6 +475,7 @@ export function usePrimaryReadReceiptsAndBadge({
   readyPluginPageThreadId = null,
   readyPluginPageThreadIdRef,
   onStaleReceipt,
+  schedules = NO_SCHEDULES,
 }: UsePrimaryReadReceiptsAndBadgeParams) {
   const { leadPaneHiddenByCollabRef, threadsRef, deepLinkThreadRef } = shared;
   const { historyLoadsInFlight } = store;
@@ -534,6 +541,10 @@ export function usePrimaryReadReceiptsAndBadge({
       (deepLinkThreadRef?.current?.id === renderedViewedId ? deepLinkThreadRef.current : undefined))
     : undefined;
   const viewedCompletionToken = renderedViewedThread?.activityCompletionToken ?? null;
+  const viewedUnreadRunKey = useMemo(
+    () => (renderedViewedId ? unreadRunIdsForThread(schedules, renderedViewedId).join('\0') : ''),
+    [schedules, renderedViewedId],
+  );
   const currentUnconfirmedKey =
     renderedViewedId && viewedCompletionToken
       ? `${renderedViewedId}\0${viewedCompletionToken}`
@@ -580,6 +591,7 @@ export function usePrimaryReadReceiptsAndBadge({
         !loadingMessages &&
         !historyLoadsInFlight.has(viewedId) &&
         contentVisible;
+    const unreadRunIds = viewedUnreadRunKey ? viewedUnreadRunKey.split('\0') : [];
     const threadId = gate.next({
       threadId: viewedId,
       visible: document.visibilityState === 'visible' && !unattendedSwap,
@@ -587,6 +599,7 @@ export function usePrimaryReadReceiptsAndBadge({
       contentReady,
       needsAttention: Boolean(viewedThread?.needsYou),
       completionToken: viewedThread?.activityCompletionToken ?? null,
+      unreadRunIds,
     });
     if (!threadId) {
       const retryDelay = gate.pendingRetryDelay();
@@ -633,8 +646,15 @@ export function usePrimaryReadReceiptsAndBadge({
         threadsRef.current.find((t) => t.id === threadId) ??
         (deepLinkThreadRef?.current?.id === threadId ? deepLinkThreadRef.current : undefined);
       const expectedCompletionToken = latestViewedThread?.activityCompletionToken ?? undefined;
-      api.clearThreadAttention(threadId, stillReading, expectedCompletionToken).then(
-        (result) => {
+      const accountScope = shared.authScopeKeyRef.current;
+      sendTaskReadReceipt(
+        threadId,
+        unreadRunIds,
+        () => shared.authScopeKeyRef.current === accountScope,
+        stillReading,
+        expectedCompletionToken,
+      ).then(
+        ({ result, runsFailed }) => {
           const stillActiveVisit =
             gate.isCurrent(threadId) &&
             !orcaWorkerViewOpenRef.current &&
@@ -660,7 +680,7 @@ export function usePrimaryReadReceiptsAndBadge({
             settle(false);
             return;
           }
-          settle(true);
+          settle(!runsFailed);
           if (
             stillActiveVisit &&
             (result === 'unconfirmed' || (result === true && expectedCompletionToken))
@@ -721,6 +741,7 @@ export function usePrimaryReadReceiptsAndBadge({
     readReceiptTick,
     setReadReceiptTick,
     viewedCompletionToken,
+    viewedUnreadRunKey,
   ]);
 
   useEffect(() => {

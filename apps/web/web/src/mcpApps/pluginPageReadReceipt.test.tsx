@@ -70,6 +70,7 @@ function Harness({
       threadsRef,
       deepLinkThreadRef,
       leadPaneHiddenByCollabRef,
+      authScopeKeyRef: { current: 'scope-1' },
     } as never,
     store: {
       historyLoadsInFlight: new Set<string>(),

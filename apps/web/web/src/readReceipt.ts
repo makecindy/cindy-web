@@ -26,6 +26,8 @@ export interface ReadReceiptView {
   /** Attention the thread is known to have when the visit starts. */
   needsAttention: boolean;
   completionToken?: string | null;
+  /** Finished automation runs in this thread that the device still counts as unread. */
+  unreadRunIds?: readonly string[];
 }
 
 /**
@@ -46,6 +48,7 @@ export class ReadReceiptGate {
   private failures = 0;
   private retryAt = 0;
   private lastResultToken: string | null = null;
+  private seenRunIds = new Set<string>();
   private visitSeq = 0;
   private holdSeq = 0;
   private manualUnreadHold: ManualUnreadHold | null = null;
@@ -66,8 +69,9 @@ export class ReadReceiptGate {
   }
 
   next(view: ReadReceiptView, now = Date.now()): string | null {
-    const { threadId } = view;
+    const { threadId, unreadRunIds = [] } = view;
     if (threadId !== this.visitThreadId) {
+      this.seenRunIds = new Set(unreadRunIds);
       this.visitThreadId = threadId;
       this.visitSeq += 1;
       this.attention = view.needsAttention;
@@ -87,6 +91,14 @@ export class ReadReceiptGate {
       this.lastResultToken = null;
       this.resetRetries();
       this.owe(threadId);
+    }
+    if (threadId !== null && this.manualUnreadHold === null) {
+      const arrived = unreadRunIds.filter((id) => !this.seenRunIds.has(id));
+      if (arrived.length > 0) {
+        for (const id of arrived) this.seenRunIds.add(id);
+        this.resetRetries();
+        this.owe(threadId);
+      }
     }
     if (!threadId || !this.owed || this.manualUnreadHold !== null) return null;
     if (!view.visible || !view.focused || !view.contentReady) return null;

@@ -512,6 +512,28 @@ describe('declarative host endpoints', () => {
     expect(leader.runOrProxy).toHaveBeenLastCalledWith('ping', ['hi'], expect.any(Function));
   });
 
+  it('marks one automation run read, passes a refusal on, and tolerates computers that cannot', async () => {
+    const mark = createEndpointInvoker('markScheduleRunRead', HOST_ENDPOINTS.markScheduleRunRead as never, timeouts);
+    const ok = makeHost();
+    await expect(mark(ok.host, 'dev-1', 'run-1')).resolves.toBe(true);
+    expect(ok.invoke.mock.calls).toEqual([['dev-1', 'maker:schedule:mark-run-read', ['run-1']]]);
+    expect(ok.emit).toHaveBeenCalledWith({
+      type: 'schedules-changed',
+      data: { reason: 'mark-read', executorId: 'dev-1' },
+    });
+
+    const refusing = makeHost({ invokeImpl: async () => { throw new Error('Request timed out'); } });
+    await expect(mark(refusing.host, 'dev-1', 'run-1')).rejects.toThrow('timed out');
+    expect(refusing.invoke).toHaveBeenCalledTimes(1);
+    expect(refusing.emit).not.toHaveBeenCalled();
+
+    const older = makeHost({
+      invokeImpl: async () => { throw new Error('[CHANNEL_NOT_ALLOWED] maker:schedule:mark-run-read'); },
+    });
+    await expect(mark(older.host, 'dev-1', 'run-1')).resolves.toBe(false);
+    expect(older.emit).not.toHaveBeenCalled();
+  });
+
   it('installs every declarative endpoint on a prototype and registers matching shared hub RPC handlers', async () => {
     class DummyRuntime {
       constructor(readonly host: EndpointHost) {}
