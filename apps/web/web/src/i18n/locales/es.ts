@@ -2562,6 +2562,7 @@ const es: MessageCatalog = {
   'workspace.files.truncated': 'Solo se muestran los primeros resultados',
   'workspace.files.pick': 'Elige un archivo para verlo',
   'workspace.files.openTab': 'Abrir en su propia pestaña',
+  'workspace.files.addToMessage': 'Añadir al chat',
   'workspace.undo.title': '¿Deshacer estos cambios?',
   'workspace.undo.reapplyTitle': '¿Volver a aplicar estos cambios?',
   'workspace.undo.undo': 'Deshacer',

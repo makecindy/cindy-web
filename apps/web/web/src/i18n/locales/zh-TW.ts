@@ -2559,6 +2559,7 @@ const zhTW: MessageCatalog = {
   'workspace.files.truncated': '只顯示前面的相符項目',
   'workspace.files.pick': '選擇檔案即可預覽',
   'workspace.files.openTab': '在獨立分頁中開啟',
+  'workspace.files.addToMessage': '新增到對話',
   'workspace.undo.title': '復原這些變更？',
   'workspace.undo.reapplyTitle': '重新套用這些變更？',
   'workspace.undo.undo': '復原',

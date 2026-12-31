@@ -2562,6 +2562,7 @@ const ptBR: MessageCatalog = {
   'workspace.files.truncated': 'Só os primeiros resultados são mostrados',
   'workspace.files.pick': 'Escolha um arquivo para visualizar',
   'workspace.files.openTab': 'Abrir em aba própria',
+  'workspace.files.addToMessage': 'Adicionar à conversa',
   'workspace.undo.title': 'Desfazer estas alterações?',
   'workspace.undo.reapplyTitle': 'Reaplicar estas alterações?',
   'workspace.undo.undo': 'Desfazer',

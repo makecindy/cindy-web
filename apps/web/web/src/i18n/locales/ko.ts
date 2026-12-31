@@ -2562,6 +2562,7 @@ const ko: MessageCatalog = {
   'workspace.files.truncated': '처음 일치 항목만 표시됩니다',
   'workspace.files.pick': '미리 볼 파일을 선택하세요',
   'workspace.files.openTab': '별도 탭에서 열기',
+  'workspace.files.addToMessage': '대화에 추가',
   'workspace.undo.title': '이 변경 사항을 실행 취소할까요?',
   'workspace.undo.reapplyTitle': '이 변경 사항을 다시 적용할까요?',
   'workspace.undo.undo': '실행 취소',

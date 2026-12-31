@@ -116,6 +116,8 @@ export interface MarkdownComposerHandle {
    * plain line below it. False when the composer cannot take it right now.
    */
   insertQuote: (markdown: string) => boolean;
+  /** Adds plain text after whatever is already written. False when the composer cannot take it. */
+  appendText: (text: string) => boolean;
   insertSlashCommand: (
     trigger: { from: number; query: string },
     command: NaraSlashCommand,
@@ -1050,6 +1052,22 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
           tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView();
           editor.view.dispatch(tr);
           editor.view.focus();
+          return true;
+        },
+        appendText(text) {
+          if (!text || !hasMountedView(editor) || disabledRef.current || isExternalSyncBlocked(editor)) {
+            return false;
+          }
+          const { doc, schema, tr } = editor.state;
+          const last = doc.lastChild;
+          if (last?.type === schema.nodes.paragraph) {
+            const joined = last.content.size === 0 || /\s$/.test(last.textContent);
+            tr.insert(doc.content.size - 1, schema.text(joined ? text : ` ${text}`));
+          } else {
+            tr.insert(doc.content.size, schema.nodes.paragraph!.create(null, schema.text(text)));
+          }
+          tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView();
+          editor.view.dispatch(tr);
           return true;
         },
         insertSlashCommand(trigger, command) {
