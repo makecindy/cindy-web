@@ -41,6 +41,7 @@ export function createDemoDesktopVideo(frame: () => string | null, input: (event
     }, 1000 / settings.fps);
     cleanups.push(() => clearInterval(timer));
     const stream = canvas.captureStream(settings.fps);
+    cleanups.push(() => stream.getTracks().forEach((track) => track.stop()));
     stream.getVideoTracks()[0]!.contentHint = 'detail';
     if (settings.audio) {
       const audio = new AudioContext();

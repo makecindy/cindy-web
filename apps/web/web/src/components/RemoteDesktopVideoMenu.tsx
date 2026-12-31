@@ -60,7 +60,13 @@ export function RemoteDesktopVideoMenu({
             aria-label={t('remoteDesktop.videoSettings')}
             className="nara-ctx-menu"
             style={menuStyle}
-            onKeyDown={handleMenuKeyDown}
+            onKeyDown={(event) => {
+              if (event.key === 'Tab') {
+                event.preventDefault();
+                setMenuOpen(false);
+                triggerRef.current?.focus();
+              } else handleMenuKeyDown(event);
+            }}
           >
             {canHear && (
               <>

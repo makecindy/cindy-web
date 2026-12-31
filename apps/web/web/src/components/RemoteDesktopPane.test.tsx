@@ -200,6 +200,19 @@ describe('RemoteDesktopPane safety', () => {
       expect(document.querySelectorAll('[role="menuitemradio"]')).toHaveLength(5);
     });
 
+    it('closes with Tab and gives the focus back to its button', () => {
+      render();
+      live(0, { videoSettings: true });
+      act(() => trigger()!.click());
+      act(() => {
+        document
+          .querySelector('[role="menuitemradio"]')!
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+    });
+
     it('keeps the picture for later visits, and the sound only for the same computer until the pane closes', () => {
       render();
       expect(viewers[0]!.video).toEqual({ fps: 30, quality: 'auto', audio: false });
