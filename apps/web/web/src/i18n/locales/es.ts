@@ -492,6 +492,8 @@ const es: MessageCatalog = {
   'thread.diagnosePrompt': 'Diagnostica este error: encuentra la causa y dime cómo solucionarlo.\n\nTarea: {sessionUrl}\nError: {message}\nDetalles:\n{details}\n\nSi descubres que es un problema del propio Cindy, avísame para que pueda decidir si abro una incidencia con el equipo de Cindy.',
   'thread.inputDismiss': 'Cerrar',
   'thread.tail.ignore': 'Ignorar',
+  'thread.continueInNew': 'Continuar en una nueva tarea',
+  'thread.continueInNewNote': 'Esta tarea se conserva. La nueva mantiene tu historial de conversación, pero no el razonamiento cifrado del modelo. Reenvía tu último mensaje allí.',
   'thread.tail.interrupted': 'La aplicación salió a mitad de la tarea, por lo que fue interrumpida.',
   'thread.tail.continue': 'Continuar tarea',
   'thread.unsentLabel': 'No enviado',

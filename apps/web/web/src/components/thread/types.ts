@@ -195,6 +195,8 @@ export interface ThreadViewProps {
   buddyId?: string | null;
   forkingMessageClientId?: string | null;
   onForkMessage?: (thread: UnifiedThread, messageClientId: string, draftText?: string) => void;
+  /** Resolves once the new task exists; `stillWanted` tells whether to open it. */
+  onContinueInNewTask?: (thread: UnifiedThread, stillWanted: () => boolean) => Promise<void>;
   onDeleteMessage?: (thread: UnifiedThread, messageClientId: string) => void;
   onLoadMessageAroundClientId?: (
     threadId: string,

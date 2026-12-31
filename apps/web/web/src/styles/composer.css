@@ -43,6 +43,9 @@
 
 .nara-input-error-bar.has-pill-action .nara-input-error-actions,
 .nara-transcript-error-bar.has-pill-action .nara-input-error-actions {
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   margin-left: auto;
 }
 
@@ -56,6 +59,14 @@
 
 .nara-input-error-icon {
   flex-shrink: 0;
+}
+
+.nara-input-error-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  line-height: 17px;
 }
 
 .nara-msg-error.is-auto-continue {

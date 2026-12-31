@@ -961,6 +961,7 @@ export function usePendingThreadCreations({
       res: { threadId: string; executorId: string; sessionId: string },
       originAuthScope?: string,
       originAuthSessionGen?: number,
+      stillWanted?: () => boolean,
     ) => {
       const startAuthScope = originAuthScope ?? shared.authScopeKeyRef.current;
       const startAuthSessionGen = originAuthSessionGen ?? shared.authSessionGenRef.current;
@@ -983,6 +984,7 @@ export function usePendingThreadCreations({
       ) {
         return;
       }
+      if (stillWanted?.() === false) return;
       if (refreshed && !refreshed.cancelled) {
         shared.setThreads(refreshed.threads);
         applyFullRunnerDirectorySnapshot(refreshed, syncOnlineEpoch, syncPresenceEpoch);

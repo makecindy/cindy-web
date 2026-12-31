@@ -195,6 +195,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   dismissThreadError: 1,
   dismissRestoredQuestions: 1,
   ackThreadInterruption: 1,
+  forkReadableHistory: 1,
   removeQueuedInput: 1,
   moveQueuedInput: 1,
   mutateUnsentInput: 1,

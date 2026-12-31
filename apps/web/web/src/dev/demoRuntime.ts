@@ -846,6 +846,7 @@ function createDemoController(
     pendingWindowHint: { id: string; serial: number; expiresAt: number } | null;
     inputs: number;
   } | null = null;
+  const strippedForks = new Map<string, string>();
   let nextSeq = 1;
 
   const favoritesByDevice = new Map<string, RemoteModelFavorite[]>();
@@ -2490,6 +2491,7 @@ function createDemoController(
       case 'maker:input:cancel-usage-limit-wait':
       case 'maker:refresh-plugin-engines':
         return null;
+      case 'maker:fork-strip-encrypted':
       case 'maker:fork': {
         const first = args[0];
         if (first && typeof first === 'object' && (first as { action?: unknown }).action === 'capabilities') {
@@ -2499,6 +2501,11 @@ function createDemoController(
         const messageClientId = typeof args[1] === 'string' ? args[1] : undefined;
         const rec = recOf(sessionId);
         if (!rec) throw demoError('Source session not found', { code: 'NOT_FOUND' });
+        const stripped = channel === 'maker:fork-strip-encrypted';
+        const sourceState = `${rec.thread.id}\u0000${rec.messages.at(-1)?.id}`;
+        const made = stripped ? strippedForks.get(sourceState) : undefined;
+        // Like a real computer, which returns the task it made before while the source has not moved on.
+        if (made && recOf(made)) return { id: made };
         let sliceEnd = rec.messages.length;
         if (messageClientId) {
           const idx = rec.messages.findIndex((m) => m.clientId === messageClientId || m.id === messageClientId);
@@ -2515,6 +2522,7 @@ function createDemoController(
         const newThreadId = makeThreadKey(deviceId, newSessionId);
         const forkedAt = messageClientId ?? rec.messages[sliceEnd - 1]?.clientId ?? rec.messages[sliceEnd - 1]?.id;
         const title = rec.thread.title.startsWith('[Fork') ? rec.thread.title : `[Fork] ${rec.thread.title}`;
+        if (stripped) strippedForks.set(sourceState, newSessionId);
         records.set(newThreadId, {
           thread: {
             ...rec.thread,
@@ -2528,7 +2536,7 @@ function createDemoController(
             needsYou: false,
             waitingOn: 'none',
             pendingInteractionCount: 0,
-            forkOrigin: forkedAt
+            forkOrigin: forkedAt && !stripped
               ? { sessionId, messageClientId: forkedAt, createdAt: now }
               : undefined,
             createdAt: now,

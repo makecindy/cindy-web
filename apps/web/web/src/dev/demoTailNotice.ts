@@ -3,7 +3,7 @@ import type { DemoThreadRecord } from './demoSeed';
 
 const MINUTE = 60_000;
 
-/** One task cut off by the app exiting, and one that ended with a saved error. */
+/** A task cut off by the app exiting, one that ended with a saved error, and one whose history cannot be read. */
 export function buildDemoTailNoticeRecords(now: number, executorOnline: boolean): DemoThreadRecord[] {
   const thread = (sessionId: string, title: string, preview: string, updatedAt: number): UnifiedThread => ({
     id: `runner-studio::${sessionId}`,
@@ -32,6 +32,7 @@ export function buildDemoTailNoticeRecords(now: number, executorOnline: boolean)
   });
   const interruptedAt = now - 42 * MINUTE;
   const failedAt = now - 55 * MINUTE;
+  const unreadableAt = now - 70 * MINUTE;
   return [
     {
       thread: thread(
@@ -101,6 +102,55 @@ export function buildDemoTailNoticeRecords(now: number, executorOnline: boolean)
           role: 'error',
           content: { message: 'API Error: 503 Service Unavailable', reason: 'upstream-server-error' },
           createdAt: failedAt + MINUTE,
+        },
+      ],
+    },
+    {
+      thread: thread(
+        'sess-tail-unreadable',
+        'Tune the retry policy',
+        'The first two cases are covered.',
+        unreadableAt + MINUTE,
+      ),
+      turn: {
+        activeTurnStartedAt: unreadableAt,
+        interruptedTurnStartedAt: null,
+        lastTurnEndedAt: unreadableAt + MINUTE,
+      },
+      inTurn: false,
+      pendingInteractions: [],
+      inputProjection: { pendingQueue: [], turnInProgress: false, error: null },
+      messages: [
+        {
+          id: 'm-tail-unread-1',
+          clientId: 'm-tail-unread-1',
+          role: 'user',
+          content: 'Cover the retry policy with tests.',
+          createdAt: unreadableAt - 5 * MINUTE,
+        },
+        {
+          id: 'm-tail-unread-2',
+          clientId: 'm-tail-unread-2',
+          role: 'assistant',
+          content: 'The first two cases are covered.',
+          createdAt: unreadableAt - 4 * MINUTE,
+        },
+        {
+          id: 'm-tail-unread-3',
+          clientId: 'm-tail-unread-3',
+          role: 'user',
+          content: 'Now add the timeout case.',
+          createdAt: unreadableAt,
+        },
+        {
+          id: 'm-tail-unread-4',
+          clientId: 'm-tail-unread-4',
+          role: 'error',
+          content: {
+            message:
+              'Encrypted content could not be decrypted or parsed. code=invalid_encrypted_content',
+          },
+          createdAt: unreadableAt + MINUTE,
         },
       ],
     },

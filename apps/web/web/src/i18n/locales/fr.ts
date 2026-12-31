@@ -492,6 +492,8 @@ const fr: MessageCatalog = {
   'thread.diagnosePrompt': 'Diagnostique cette erreur, s\'il te plaît : trouve la cause et indique-moi comment la corriger.\n\nTâche : {sessionUrl}\nErreur : {message}\nDétails :\n{details}\n\nSi tu constates qu\'il s\'agit d\'un problème lié à Cindy elle-même, dis-le-moi afin que je puisse décider de signaler ou non une issue à l\'équipe Cindy.',
   'thread.inputDismiss': 'Fermer',
   'thread.tail.ignore': 'Ignorer',
+  'thread.continueInNew': 'Continuer dans une nouvelle tâche',
+  'thread.continueInNewNote': 'Cette tâche est conservée. La nouvelle reprend votre historique de conversation, mais pas le raisonnement chiffré du modèle. Renvoyez-y votre dernier message.',
   'thread.tail.interrupted': 'L\'application s\'est fermée en cours de tâche : celle-ci a donc été interrompue.',
   'thread.tail.continue': 'Poursuivre la tâche',
   'thread.unsentLabel': 'Non envoyé',

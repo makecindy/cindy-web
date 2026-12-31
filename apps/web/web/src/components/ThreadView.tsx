@@ -52,6 +52,7 @@ import type { StartedTask } from '../startedTaskReceipt';
 import { placeStartedTasks } from '../startedTasks';
 import type { StreamingState } from '../streamingReconcile';
 import { isInputQuiet } from '../tailNotice';
+import { formatContinueInNewTaskError } from '../readableHistory';
 import { resolveTaskMoveFence } from '../taskMove';
 import { makeThreadKey } from '../threadKey';
 import { hasReviewableTurnChanges } from '../net/gitReview';
@@ -181,6 +182,7 @@ import { useQueueHold } from './thread/useQueueHold';
 import { parseSessionAction } from './thread/useSessionActions';
 import { useSessionControls } from './thread/useSessionControls';
 import { useTailNotice } from './thread/useTailNotice';
+import { useContinueInNewTask } from './thread/useContinueInNewTask';
 import { useThreadSubmit } from './thread/useThreadSubmit';
 import {
   useThreadTabStrip,
@@ -354,6 +356,7 @@ export function ThreadView({
   buddyId = null,
   forkingMessageClientId = null,
   onForkMessage,
+  onContinueInNewTask,
   onDeleteMessage,
   onLoadMessageAroundClientId,
   onPluginPageReady,
@@ -1185,6 +1188,45 @@ export function ThreadView({
         projection: inputProjection,
       })
     : '';
+  const continueInNewTask = useContinueInNewTask({
+    thread: activeThread,
+    scope: accountScope ?? '',
+    error:
+      inputProjection?.error && !autoContinueWait
+        ? {
+            text: inputProjection.error,
+            reason: inputProjection.errorReason,
+            id:
+              inputProjection.errorInstanceId ??
+              inputProjection.tailRecovery?.id ??
+              inputProjection.errorPersistId,
+          }
+        : tailNotice.notice?.error
+          ? { ...tailNotice.notice.error, id: tailNotice.notice.key }
+          : null,
+    blocked:
+      Boolean(taskMoveFence) ||
+      inTurn ||
+      isStreaming ||
+      awaitingTurnStart ||
+      activeThread.running === true ||
+      activeThread.autoContinuePending === true ||
+      turnTail?.session?.autoContinuePending === true ||
+      outboxEntries.length > 0 ||
+      inputProjection?.turnInProgress === true ||
+      // The copy has the history only, so messages that still wait here would stay behind.
+      pendingQueueCount > 0 ||
+      Boolean(inputProjection?.hasHiddenQueuedInput || inputProjection?.queueSnapshot?.dispatchClientId) ||
+      Boolean(inputProjection?.autoResumePending || inputProjection?.autoResumeRecovery),
+    mountedRef,
+    // Until the computer has been read again, the error on screen may be an old one.
+    onContinueInNewTask: turnTail?.session ? onContinueInNewTask : undefined,
+    reportFailure: (err, movedOn) => {
+      const text = err === null ? null : formatContinueInNewTaskError(err, t, locale);
+      if (text && movedOn) onToast?.(text, 'error');
+      else setSendError(text);
+    },
+  });
 
   const transcriptRows = useMemo(
     () => buildTranscriptRows(transcriptItems, inTurn),
@@ -2579,6 +2621,7 @@ export function ThreadView({
               onError={reportFailure}
             />
           }
+          continueInNewTask={continueInNewTask}
           sendError={sendError}
           setSendError={setSendError}
           taskMoveFence={taskMoveFence}

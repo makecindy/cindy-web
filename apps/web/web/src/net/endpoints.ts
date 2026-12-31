@@ -126,6 +126,7 @@ import type {
   RunnerMetaResponse,
   RunnerProjectAliasesSnapshot,
   RunnerRemoteCatalogsResult,
+  ForkThreadResult,
   SsoDiscovery,
   ThreadInputProjection,
   ThreadModelSwitchIntent,
@@ -864,6 +865,29 @@ export const HOST_ENDPOINTS = {
   ackThreadInterruption: threadEndpoint<[threadId: string], void, unknown>({
     channel: 'local-db:sessions:ack-interrupted',
     parse: () => undefined,
+  }),
+  forkReadableHistory: threadEndpoint<
+    [threadId: string],
+    ForkThreadResult,
+    { id?: unknown; title?: unknown } | null
+  >({
+    channel: 'maker:fork-strip-encrypted',
+    timeout: 'runnerInvoke',
+    parse: (raw, { executorId }) => {
+      const sessionId = typeof raw?.id === 'string' ? raw.id : '';
+      if (!sessionId) {
+        throw Object.assign(new Error('Fork did not return a session id'), { inFlight: true });
+      }
+      const title = typeof raw?.title === 'string' ? raw.title.trim() : '';
+      return {
+        threadId: makeThreadKey(executorId, sessionId),
+        executorId,
+        sessionId,
+        ...(title ? { title } : {}),
+      };
+    },
+    after: ({ threadId }, { host }) =>
+      host.emit({ type: 'threads-changed', data: { reason: 'fork', threadId } }),
   }),
   removeQueuedInput: threadEndpoint<
     [threadId: string, clientId: string],

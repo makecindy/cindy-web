@@ -492,6 +492,8 @@ const zhCN: MessageCatalog = {
   'thread.diagnosePrompt': '请帮我诊断这个错误：找出原因，并告诉我怎么解决。\n\n出错任务：{sessionUrl}\n错误提示：{message}\n错误详情：\n{details}\n\n如果确认是 Cindy 本身的问题，请告诉我，我可以选择向 Cindy 团队提交 issue。',
   'thread.inputDismiss': '关闭',
   'thread.tail.ignore': '忽略',
+  'thread.continueInNew': '在新任务中继续',
+  'thread.continueInNewNote': '原任务保留。新任务带上对话记录，但不含模型的加密推理内容。请在新任务中重新发送刚才的消息。',
   'thread.tail.interrupted': '任务执行到一半时应用退出，已被中断。',
   'thread.tail.continue': '继续任务',
   'thread.unsentLabel': '未发送',
