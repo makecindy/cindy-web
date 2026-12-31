@@ -56,7 +56,7 @@ import {
   sortBotGroupMentionCandidates,
   type BotGroupMentionOption,
 } from '@cindy/maker-shared/botGroupPresentation';
-import type { NaraSerializedAttachment } from '../../attachments';
+import { annotationOfFile, type NaraSerializedAttachment } from '../../attachments';
 import { api } from '../../api';
 import {
   preloadBotGroupMentionSearch,
@@ -611,7 +611,9 @@ export const BotGroupComposer = forwardRef<
         if (!hostOnline) continue;
         const ac = new AbortController();
         uploadAbortsRef.current.set(localId, ac);
-        const upload = api.uploadAttachment(targetDeviceId, file, { signal: ac.signal });
+        const upload = api
+          .uploadAttachment(targetDeviceId, file, { signal: ac.signal })
+          .then((uploaded) => ({ ...uploaded, ...annotationOfFile(file) }));
         uploadsRef.current.set(localId, upload);
         const settle = (patch: Partial<DraftAttachmentItem>) =>
           setAttachments((prev) =>

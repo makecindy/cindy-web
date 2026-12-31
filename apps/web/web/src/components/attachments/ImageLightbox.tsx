@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { AlertCircle, Check, ChevronLeft, ChevronRight, Download, ExternalLink, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronLeft, ChevronRight, Download, ExternalLink, Pencil, X } from 'lucide-react';
 import { Spinner } from '../Spinner';
 import { useModalFocusScope } from '../useModalFocusScope';
 import { api } from '../../api';
@@ -11,8 +11,15 @@ import {
   lookupSentMediaPreview,
 } from '../../desktopMedia';
 import { useI18n } from '../../i18n';
+import { lazyView } from '../../lazyView';
 import { trackPointerDrag } from '../../pointerDrag';
 import type { LightboxImageTarget } from '../DesktopMediaViews';
+import { canAnnotateImage, isAnimatedImage } from './imageAnnotation';
+
+const ImageAnnotator = lazyView(
+  () => import('./ImageAnnotator'),
+  (mod) => mod.ImageAnnotator,
+);
 
 const DIRECT_BROWSER_IMAGE_URL_RE = /^(?:data:image\/|blob:|https?:\/\/|\/\/[^/\\])/i;
 const EXTERNAL_WEB_URL_RE = /^(?:https?:\/\/|\/\/[^/\\])/i;
@@ -40,12 +47,21 @@ function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
   });
 }
 
+async function readImage(url: string, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(url, { signal, referrerPolicy: 'no-referrer' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.blob();
+}
+
 export function ImageLightbox({
   target: opened,
   onClose,
+  onAnnotated,
 }: {
   target: LightboxImageTarget | null;
   onClose: () => void;
+  /** Adds an annotated copy to the message being written; false when it has no room. */
+  onAnnotated?: (file: File) => boolean;
 }) {
   const { t } = useI18n();
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -76,7 +92,14 @@ export function ImageLightbox({
   }, []);
   useEffect(() => abortDownloads, [abortDownloads]);
 
-  useModalFocusScope(dialogRef, onClose, closeBtnRef, {
+  const [annotation, setAnnotation] = useState<
+    { status: 'idle' | 'loading' | 'blocked' | 'failed' } | { status: 'open'; source: Blob }
+  >({ status: 'idle' });
+  const annotateAbortRef = useRef<AbortController | null>(null);
+  const requestCloseRef = useRef<(() => void) | null>(null);
+
+  // An open drawing asks before it goes.
+  useModalFocusScope(dialogRef, () => (requestCloseRef.current ?? onClose)(), closeBtnRef, {
     enabled: target !== null,
     resetKey: opened,
     capture: false,
@@ -114,6 +137,7 @@ export function ImageLightbox({
   }, [target, abortDownloads]);
 
   const goTo = (step: 1 | -1) => {
+    if (annotation.status === 'open') return;
     const next = paged ? gallery[index + step] : undefined;
     if (opened && next) setPage({ opened, target: next });
   };
@@ -290,6 +314,55 @@ export function ImageLightbox({
     };
   }, [target]);
 
+  useEffect(
+    () => () => {
+      annotateAbortRef.current?.abort();
+      setAnnotation({ status: 'idle' });
+    },
+    [target],
+  );
+
+  // The bytes are read first: a picture this page may not read is refused before anything is drawn.
+  const startAnnotation = async () => {
+    if (!target || !fullResSrc) return;
+    annotateAbortRef.current?.abort();
+    const controller = new AbortController();
+    annotateAbortRef.current = controller;
+    const { signal } = controller;
+    setAnnotation({ status: 'loading' });
+    const fromComputer = Boolean(target.executorId && isFetchableDesktopMediaUrl(target.url));
+    try {
+      const source = await readImage(fullResSrc.url, signal).catch(async (err) => {
+        // A link to a copy of the computer's file may have run out; ask the computer once more.
+        if (signal.aborted || !fromComputer || target.executorOnline === false) throw err;
+        const fetched = await api.fetchRemoteMedia(
+          target.executorId!,
+          applyBrowserDownloadSizeCap(target.url),
+          { thumbnail: false, sha256: target.sha256, signal },
+        );
+        try {
+          return await readImage(fetched.url, signal);
+        } finally {
+          fetched.revoke?.();
+        }
+      });
+      const mimeType = source.type.startsWith('image/') ? source.type : fullResSrc.mimeType;
+      if (!canAnnotateImage(target.name, mimeType) || (await isAnimatedImage(source))) {
+        throw new Error('Unsupported picture');
+      }
+      // The picture and its buttons stay until there is something to take their place.
+      await ImageAnnotator.preload();
+      if (signal.aborted) return;
+      setAnnotation({ status: 'open', source });
+    } catch (err) {
+      if (signal.aborted) return;
+      // The browser gives no more reason than this for a site that keeps its pictures to itself.
+      const refused =
+        err instanceof TypeError && navigator.onLine && EXTERNAL_WEB_URL_RE.test(target.url);
+      setAnnotation({ status: refused ? 'blocked' : 'failed' });
+    }
+  };
+
   const handleDownload = useCallback(() => {
     if (!target || downloadStatus === 'downloading') return;
     downloadAbortRef.current?.abort();
@@ -392,6 +465,38 @@ export function ImageLightbox({
           ? t('composer.attachOffline')
           : t('composer.imageDownload');
 
+  const canAnnotate = Boolean(onAnnotated) && canAnnotateImage(target.name, fullResSrc?.mimeType);
+
+  if (annotation.status === 'open') {
+    return (
+      <div
+        ref={dialogRef}
+        className="nara-lightbox-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-label={target.name}
+      >
+        <ImageAnnotator
+          name={target.name}
+          source={annotation.source}
+          requestCloseRef={requestCloseRef}
+          onCancel={() => {
+            setAnnotation({ status: 'idle' });
+            window.requestAnimationFrame(() => closeBtnRef.current?.focus());
+          }}
+          onSubmit={
+            onAnnotated &&
+            ((file) => {
+              const added = onAnnotated(file);
+              if (added) onClose();
+              return added;
+            })
+          }
+        />
+      </div>
+    );
+  }
+
   return (
     <div
       ref={dialogRef}
@@ -418,6 +523,18 @@ export function ImageLightbox({
             >
               <ExternalLink size={15} />
             </a>
+          )}
+          {canAnnotate && (
+            <button
+              type="button"
+              className="nara-lightbox-action"
+              disabled={!fullResSrc || failed || annotation.status === 'loading'}
+              onClick={() => void startAnnotation()}
+              title={t('composer.imageAnnotate')}
+              aria-label={t('composer.imageAnnotate')}
+            >
+              {annotation.status === 'loading' ? <Spinner size={15} /> : <Pencil size={15} />}
+            </button>
           )}
           <button
             type="button"
@@ -498,6 +615,15 @@ export function ImageLightbox({
           </>
         )}
       </div>
+      {(annotation.status === 'failed' || annotation.status === 'blocked') && (
+        <p className="nara-lightbox-note" role="alert">
+          {t(
+            annotation.status === 'blocked'
+              ? 'composer.imageAnnotateBlocked'
+              : 'composer.imageAnnotateUnavailable',
+          )}
+        </p>
+      )}
     </div>
   );
 }

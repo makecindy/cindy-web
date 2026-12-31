@@ -187,8 +187,8 @@ function DeviceImage({ target, executorId, executorOnline, children }: {
   );
 }
 
-function AnnotateCanvas({ node, url, value, onChange }: {
-  node: RichNode; url: string; value: RichData | undefined; onChange: (marks: RichMark[]) => void;
+export function AnnotateCanvas({ node, url, value, onChange, maxHeight = 480 }: {
+  node: RichNode; url: string; value: RichData | undefined; onChange: (marks: RichMark[]) => void; maxHeight?: number;
 }) {
   const { t } = useI18n();
   const marks = useMemo(() => richMarks(value), [value]);
@@ -209,7 +209,7 @@ function AnnotateCanvas({ node, url, value, onChange }: {
     if (element && element.clientWidth !== stageWidth) setStageWidth(element.clientWidth);
   };
   // Fit inside the stage first; zoom multiplies the fitted size.
-  const stageHeight = richStageHeight(natural, stageWidth, 480, 200);
+  const stageHeight = richStageHeight(natural, stageWidth, maxHeight, 200);
   const fit = natural && stageWidth ? Math.min(1, stageWidth / natural.w, stageHeight / natural.h) : 1;
   const scale = fit * zoom;
   const width = natural ? natural.w * scale : 0, height = natural ? natural.h * scale : 0;
@@ -298,8 +298,11 @@ function AnnotateCanvas({ node, url, value, onChange }: {
     if (draft.type === 'arrow') setDraft({ ...draft, x2: at.x, y2: at.y });
     if (draft.type === 'brush') {
       const last = draft.points![draft.points!.length - 1];
-      if (Math.hypot(at.x - last[0], at.y - last[1]) > 0.004 && draft.points!.length < 400)
-        setDraft({ ...draft, points: [...draft.points!, [at.x, at.y]] });
+      if (Math.hypot(at.x - last[0], at.y - last[1]) <= 0.004) return;
+      // At the point limit the stroke is thinned out as it would be when saved, so a ring
+      // around most of the picture does not stop halfway.
+      const points = draft.points!.length < 400 ? draft.points! : richMarks(richMarksValue([draft]))[0]?.points ?? [];
+      if (points.length < 400) setDraft({ ...draft, points: [...points, [at.x, at.y]] });
     }
   };
   const onPointerUp = () => {

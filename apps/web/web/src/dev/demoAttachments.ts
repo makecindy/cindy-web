@@ -3,6 +3,7 @@
  * the device cannot serve, and an image outside the project that waits for a click.
  */
 import type { RawMessage } from '../types';
+import { DEMO_MAIL_BANNER_URL } from './demoFiles';
 
 export const DEMO_ATTACHMENTS_SESSION_ID = 'sess-attachments';
 
@@ -100,7 +101,11 @@ export function buildDemoAttachmentMessages(now: number): RawMessage[] {
       ],
     ),
     reply('m-att-6', at(17), '已整理出 9 条问题，按页面归类。'),
-    user('m-att-7', at(12), '', [image('phone-settings.png', 780, 1688, true, '#06b6d4')]),
+    user('m-att-7', at(12), '', [
+      image('phone-settings.png', 780, 1688, true, '#06b6d4'),
+      // The one raster picture here, so it can be annotated.
+      { url: DEMO_MAIL_BANNER_URL, originalName: 'release-banner.png', mimeType: 'image/png' },
+    ]),
     reply('m-att-8', at(11), '设置页的分组标题与列表项间距不一致。'),
     user('m-att-9', at(8), '按这份日志排查一下中继的延迟抖动。', [], [file('relay.log', 2_611_200)]),
     reply('m-att-10', at(7), '09:12 前后有一段集中的 WARN。'),

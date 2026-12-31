@@ -3,6 +3,7 @@ import type { BotGroupMention, BotGroupMessageView } from '@cindy/maker-shared/b
 import type { BotGroupTrackedMention } from '@cindy/maker-shared/botGroupMentions';
 import { api } from './api';
 import {
+  annotationOfFile,
   categorizeAttachment,
   extractFileExt,
   resolveUploadMimeType,
@@ -522,7 +523,7 @@ export async function uploadLocalAttachment(
       uncertainDelivery: false,
     });
   }
-  return api.uploadAttachment(deviceId, file);
+  return { ...(await api.uploadAttachment(deviceId, file)), ...annotationOfFile(file) };
 }
 
 export const readOutboxFiles = (
