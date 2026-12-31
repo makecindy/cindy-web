@@ -13,6 +13,7 @@ import {
   PLUGIN_COLLECTION,
   PLUGIN_OAUTH_CHANNEL,
   PR_REFS_CHANGED_CHANNEL,
+  PROVIDER_GROUP_REMOTE_CHANNEL,
   PR_STATUS_CHANGED_CHANNEL,
   PROVIDER_SHARE_RECEIVED_CATALOGS_CHANNEL,
   REMOTE_DESKTOP_CHANNEL,
@@ -213,6 +214,7 @@ import {
   demoPrDetailAnswer,
   demoThreadPrEntries,
 } from './demoWorkFold';
+import { createDemoProviderShares } from './demoProviderShares';
 import { createDemoSessionImports } from './demoSessionImports';
 import { createDemoMakerMemory } from './demoMakerMemory';
 import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
@@ -1071,6 +1073,11 @@ function createDemoController(
   const makerMemory = createDemoMakerMemory((code, message) =>
     demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
   );
+  const providerShares = createDemoProviderShares({
+    outdated: (deviceId) => scenario === 'legacy' || deviceId === 'runner-linux',
+    refuse: (code, message) => demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+    loseAnswer: () => demoError('Request timed out', { code: 'INVOKE_TIMEOUT', inFlight: true }),
+  });
   const prLinks = createDemoPrLinks((code, message) =>
     demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR' }),
   );
@@ -2010,6 +2017,8 @@ function createDemoController(
     }
 
     switch (channel) {
+      case PROVIDER_GROUP_REMOTE_CHANNEL:
+        return providerShares(deviceId, args);
       case 'local-db:sessions:list': {
         const limit = typeof args[0] === 'number' ? args[0] : 80;
         const status = args[1] === 'archived' ? 'archived' : 'active';
