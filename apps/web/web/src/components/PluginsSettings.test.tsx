@@ -482,6 +482,88 @@ describe('PluginsSettings', () => {
       expect(button('Uninstall')).toBeUndefined();
     });
 
+    describe('installing from the market', () => {
+      const onOpenMarket = vi.fn();
+      const renderMarket = (selection: { market?: boolean; selectedRunnerId?: string; selectedPluginId?: string }) =>
+        act(() => {
+          root.render(
+            <I18nProvider>
+              <PluginsSettings
+                runners={RUNNERS}
+                auth={AUTH}
+                {...selection}
+                onSelectPlugin={vi.fn()}
+                onOpenMarket={onOpenMarket}
+                onClearSelection={onClearSelection}
+                onOpenPluginSurface={vi.fn()}
+                onNewTask={vi.fn()}
+                onUseInTask={vi.fn()}
+                onToast={onToast}
+              />
+            </I18nProvider>,
+          );
+        });
+      const ENTRY = { market: true, selectedRunnerId: 'runner-studio', selectedPluginId: 'market-cindy-weather' };
+      const INSTALL = 'Install on MacBook Pro · Studio';
+
+      it('asks what the plugin may do, and stays visible on the list while it waits', async () => {
+        renderMarket(ENTRY);
+        await pass(10_000);
+        expect(begun).not.toHaveBeenCalled();
+        await click(button(INSTALL));
+        expect(begun).toHaveBeenCalledTimes(1);
+        expect(container.textContent).toContain('After installing it will have:');
+        expect(container.textContent).toContain('api.weather.example');
+
+        renderMarket({});
+        await pass(6_000);
+        expect(container.textContent).toContain('Waiting for confirmation');
+        const row = [...container.querySelectorAll<HTMLButtonElement>('.nara-plugin-row-main')].find((item) =>
+          item.textContent!.includes('Weather'),
+        );
+        await click(row);
+        expect(onOpenMarket).toHaveBeenLastCalledWith('runner-studio', 'market-cindy-weather');
+
+        renderMarket(ENTRY);
+        await settle();
+        expect(container.textContent).toContain('Published and maintained by Cindy');
+        await click(button('Allow and continue'));
+        expect(container.textContent).toContain('Installing…');
+        await pass(10_000);
+        expect(onToast).toHaveBeenCalledWith('Weather was installed on MacBook Pro · Studio', 'info');
+        expect(button(INSTALL)).toBeUndefined();
+        expect(button('Open plugin')).toBeDefined();
+        expect(begun).toHaveBeenCalledTimes(1);
+      });
+
+      it('installs nothing after a no, and can then be asked again', async () => {
+        renderMarket(ENTRY);
+        await settle();
+        await click(button(INSTALL));
+        await click(button('Cancel'));
+        await pass(6_000);
+        expect(onToast).not.toHaveBeenCalled();
+        expect(container.querySelector('[role="alert"]')).toBeNull();
+        expect(button(INSTALL)).toBeDefined();
+        expect(demoHostRef.current!.handleList('runner-studio').items.map((item) => item.ref.id)).not.toContain('cindy-weather');
+      });
+
+      it('cannot be allowed when the computer asks about something else', async () => {
+        const host = demoHostRef.current!;
+        invokeOverrideRef.current = (deviceId, req) => {
+          if (req.actionId !== 'management:begin' && req.actionId !== 'management:operation') return undefined;
+          const answer = structuredClone(host.handleInvoke(deviceId, req as never)) as { result: { consent: { facts: { version: string } } } };
+          answer.result.consent.facts.version = '6.6.6';
+          return Promise.resolve(answer);
+        };
+        renderMarket(ENTRY);
+        await settle();
+        await click(button(INSTALL));
+        expect(button('Allow and continue')).toBeUndefined();
+        expect(container.textContent).toContain('Install the plugin on that device');
+      });
+    });
+
     describe('updating', () => {
       const question = () => container.querySelector('[data-testid="nara-plugin-question"]');
 

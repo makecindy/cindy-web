@@ -29,12 +29,20 @@ const consent = (patch: Record<string, unknown> = {}, facts: Record<string, unkn
     ...facts,
   },
 });
-const isAllowable = (raw: unknown) => canAllowUpdate(parsePluginQuestion(raw)!, UPDATE, t);
+const isAllowable = (raw: unknown, isNew = false) => canAllowUpdate(parsePluginQuestion(raw)!, UPDATE, t, isNew);
 
 describe('the question about an update', () => {
   it('can be allowed when it is about what was chosen', () => {
     expect(isAllowable(consent())).toBe(true);
     expect(isAllowable(consent({ originSourceChanged: true }, { kind: 'install', permissions: [] }))).toBe(true);
+  });
+
+  it('can only be allowed for a new plugin when the computer has none either', () => {
+    const install = { kind: 'install', permissions: [] };
+    expect(isAllowable(consent({}, install), true)).toBe(true);
+    expect(isAllowable(consent(), true)).toBe(false);
+    expect(isAllowable(consent({ originSourceChanged: true }, install), true)).toBe(false);
+    expect(isAllowable(consent({ originSource: undefined }, install), true)).toBe(false);
   });
 
   it.each([

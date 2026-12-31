@@ -6,6 +6,7 @@ const entry = (
   description: string,
   from: Record<string, unknown>,
   tools: { name: string; description: string }[] = [],
+  permissions: Record<string, unknown>[] = [],
 ) => ({
   item: {
     pluginId: `market-${id}`,
@@ -29,6 +30,7 @@ const entry = (
     ...from,
   } as Record<string, unknown>,
   tools,
+  permissions,
 });
 
 const COMMUNITY = { publisherKind: 'personal', author: 'Robin Park' };
@@ -46,6 +48,9 @@ const ENTRIES = [
   entry('cindy-weather', 'Weather', 'Forecasts for planning site visits and trips.', {}, [
     { name: 'forecast', description: 'Get the forecast for a place and a day.' },
     { name: 'warnings', description: 'List official weather warnings for a region.' },
+  ], [
+    { key: 'network:host:api.weather.example', kind: 'network', labelKey: 'networkHost', labelArgs: { host: 'api.weather.example' } },
+    { key: 'notify', kind: 'notify', labelKey: 'notify', detailKey: 'notifyDetail' },
   ]),
   entry('cindy-calendar', 'Calendar', 'Find free slots and prepare invitations.', {}, [
     { name: 'find_slots', description: 'Find times that suit everybody.' },
@@ -53,6 +58,9 @@ const ENTRIES = [
   entry('release-notes', 'Release Notes', 'Writes release notes from merged pull requests.', COMMUNITY, [
     { name: 'collect_changes', description: 'Collect merged pull requests since a tag.' },
     { name: 'draft_notes', description: 'Draft notes in the style of earlier releases.' },
+  ], [
+    { key: 'node:execute', kind: 'node', labelKey: 'nodeRuntime', detailKey: 'nodeRuntimeDetail' },
+    { key: 'network:host:api.github.com', kind: 'network', labelKey: 'networkHost', labelArgs: { host: 'api.github.com' } },
   ]),
   entry('diagram-kit', 'Diagram Kit', 'Turns descriptions into flow charts and sequence diagrams.', COMMUNITY),
   entry('log-lens', 'Log Lens', 'Groups log lines and points out what is new since the last deploy.', COMMUNITY),
@@ -65,8 +73,27 @@ const ENTRIES = [
 
 /** What the market of a computer answers. */
 export function createDemoPluginMarket(installed: (deviceId: string) => Record<string, unknown>[]) {
-  const listFor = (deviceId: string) => [...installed(deviceId), ...ENTRIES.map(({ item }) => item)];
+  const listFor = (deviceId: string) => {
+    const known = installed(deviceId);
+    return [...known, ...ENTRIES.map(({ item }) => item).filter(({ pluginId }) => !known.some((item) => item.pluginId === pluginId))];
+  };
   return {
+    /** What a computer asks before it installs an entry. */
+    offer(deviceId: string, pluginId: unknown) {
+      const found = ENTRIES.find(({ item }) => item.pluginId === pluginId);
+      if (!found || !listFor(deviceId).includes(found.item) || found.item.installState !== 'not-installed') return undefined;
+      const { item, permissions } = found;
+      const isCustom = item.sourceType !== 'server';
+      return {
+        item,
+        consent: {
+          initiator: 'user',
+          origin: isCustom ? 'custom-market' : 'market',
+          ...(isCustom ? { originLabel: item.sourceMarketName, originSource: item.sourceIdentity } : {}),
+          facts: { kind: 'install', ghostId: item.ghostId, name: item.name, version: item.version, permissions },
+        },
+      };
+    },
     query(deviceId: string, input: Record<string, unknown>) {
       const query = String(input.query ?? '').toLowerCase();
       const scope = input.scope ?? 'all';
@@ -98,7 +125,7 @@ export function createDemoPluginMarket(installed: (deviceId: string) => Record<s
     },
     detail(deviceId: string, pluginId: unknown) {
       const item = listFor(deviceId).find((known) => known.pluginId === pluginId);
-      const tools = ENTRIES.find((known) => known.item === item)?.tools;
+      const tools = ENTRIES.find((known) => known.item.pluginId === pluginId)?.tools;
       return (
         item && {
           ...item,

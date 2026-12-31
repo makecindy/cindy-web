@@ -123,6 +123,7 @@ const GITHUB_UPDATE: DemoPluginUpdate = {
 interface DemoPluginRecord {
   id: string;
   manifestId: string;
+  namespace?: string | null;
   name: string;
   command?: string;
   version: string;
@@ -132,6 +133,8 @@ interface DemoPluginRecord {
   builtin?: boolean;
   update?: DemoPluginUpdate;
   marketId?: string;
+  /** The entry it was installed from. */
+  marketItem?: Record<string, unknown>;
   approvalRevision: string;
   iconDataUrl: string;
   statusLabel?: string;
@@ -745,6 +748,31 @@ export function createDemoPluginsHost(opts?: {
       Object.assign(plugin, { version, approvalRevision: releaseId, update: undefined, marketId });
       opts?.onCollectionChanged?.(deviceId);
     },
+    offer: (deviceId, marketId) => market.offer(deviceId, marketId),
+    install: (deviceId, item) => {
+      const manifestId = String(item.ghostId);
+      const namespace = item.namespace ? String(item.namespace) : null;
+      const plugin: DemoPluginRecord = {
+        id: namespace ? `${namespace}:${manifestId}` : manifestId,
+        manifestId,
+        namespace,
+        name: String(item.name),
+        version: String(item.version),
+        description: String(item.description),
+        author: String(item.author ?? ''),
+        enabled: true,
+        approvalRevision: String(item.releaseId),
+        marketItem: item,
+        iconDataUrl: '',
+        hasSettingsHtml: false,
+        surfaces: [],
+        kv: {},
+        secretsConfigured: {},
+        oauthConnected: false,
+      };
+      pluginsByDevice.set(deviceId, [...listFor(deviceId), plugin]);
+      opts?.onCollectionChanged?.(deviceId);
+    },
     uninstall: (deviceId, pluginId) => {
       pluginsByDevice.set(deviceId, listFor(deviceId).filter((p) => p.id !== pluginId));
       opts?.onCollectionChanged?.(deviceId);
@@ -756,6 +784,7 @@ export function createDemoPluginsHost(opts?: {
   const listFor = (deviceId: string): DemoPluginRecord[] => pluginsByDevice.get(deviceId) ?? [];
 
   const toMarketItem = (plugin: DemoPluginRecord) => {
+    if (plugin.marketItem) return { ...plugin.marketItem, installState: 'installed', enabled: plugin.enabled };
     const release =
       plugin.update ??
       (plugin.marketId && { pluginId: plugin.marketId, releaseId: plugin.approvalRevision, version: plugin.version });
@@ -1227,7 +1256,7 @@ export function createDemoPluginsHost(opts?: {
               author: p.author,
               ...(p.hasSettingsHtml ? { settingsHtml: 'settings/index.html' } : {}),
             },
-            namespace: null,
+            namespace: p.namespace ?? null,
             enabled: p.enabled,
             ...(p.builtin ? { builtin: true } : {}),
             approval: { state: 'approved', revision: p.approvalRevision },

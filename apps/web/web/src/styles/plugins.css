@@ -253,13 +253,25 @@
 .nara-plugin-task-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   padding: 12px 14px;
   border-bottom: 1px solid var(--nara-border);
 }
 
+.nara-plugin-task-actions .nara-btn-primary {
+  max-width: 100%;
+}
+
+.nara-plugin-task-actions .nara-btn-primary span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (pointer: coarse) {
-  .nara-plugin-task-actions .nara-btn-secondary {
+  .nara-plugin-task-actions :is(.nara-btn-primary, .nara-btn-secondary) {
     min-height: 40px;
   }
 }
@@ -402,6 +414,10 @@
   line-height: 1.45;
   color: var(--nara-fg-secondary);
   overflow-wrap: anywhere;
+}
+
+.nara-plugin-question + .nara-plugin-detail-meta {
+  border-top: 1px solid var(--nara-border);
 }
 
 .nara-plugin-question :is(h3, h4, p) {

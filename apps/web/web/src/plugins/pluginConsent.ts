@@ -6,12 +6,14 @@ export type PluginSourceIdentity =
   | { kind: 'git'; repository: string; ref?: string; sourceId: string }
   | { kind: 'local'; sourceId: string };
 
-/** What the user chose to install over a plugin. */
+/** What the user chose to install, over a plugin or as a new one. */
 export interface PluginUpdate {
   pluginId: string;
   releaseId: string;
   version: string;
   manifestId: string;
+  /** Only told apart for a plugin that is not installed yet. */
+  namespace?: string | null;
   sourceType: 'server' | 'git-market' | 'local-market';
   source: PluginSourceIdentity | null;
 }
@@ -170,12 +172,17 @@ export function describePermission(
 }
 
 /** Whether the question is about exactly what the user chose, and can be shown completely. */
-export function canAllowUpdate(question: PluginQuestion, update: PluginUpdate, t: I18nContextValue['t']): boolean {
+export function canAllowUpdate(
+  question: PluginQuestion,
+  update: PluginUpdate,
+  t: I18nContextValue['t'],
+  isNew = false,
+): boolean {
   return (
     question.purpose === undefined &&
     question.manifestId === update.manifestId &&
     question.version === update.version &&
-    question.sourceChanged === (question.kind === 'install') &&
+    (isNew ? question.kind === 'install' && !question.sourceChanged : question.sourceChanged === (question.kind === 'install')) &&
     question.origin === (update.sourceType === 'server' ? 'market' : 'custom-market') &&
     (update.sourceType === 'server' || isSamePluginSource(question.source, update.source)) &&
     question.added.every((item) => describePermission(item, question.publicIdentity, t).explained)
