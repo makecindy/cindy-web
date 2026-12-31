@@ -33,13 +33,19 @@ import {
   type ViewerResume,
   type ViewerSnapshot,
 } from '../remoteDesktop/viewerController';
-import { DESKTOP_KEY_CODES } from '@cindy/device-link';
+import {
+  DESKTOP_KEY_CODES,
+  REMOTE_DESKTOP_VIDEO_QUALITIES,
+  type RemoteDesktopVideoSettings,
+} from '@cindy/device-link';
+import { asRecord } from '../record';
 import { keyOfCharacter, keyTap, keyTargetOf, textInput } from '../remoteDesktop/extraKeys';
 import { browserDesktopPlatform, remoteModifiers } from '../remoteDesktop/keyMapping';
 import { RemoteDesktopTouchSurface } from '../remoteDesktop/touchSurface';
 import { detectIsMac } from '../shortcuts';
 import { LatencyBars } from './deviceVisuals';
 import { RemoteDesktopExtraKeys } from './RemoteDesktopExtraKeys';
+import { RemoteDesktopVideoMenu } from './RemoteDesktopVideoMenu';
 
 const FAILURE_KEYS: Record<ViewerFailure, MessageKey> = {
   lockScreenServiceRequired: 'remoteDesktop.error.lockScreenServiceRequired',
@@ -62,6 +68,7 @@ type KeyboardLock = { lock?: () => Promise<void>; unlock?: () => void };
 const COARSE_POINTER_QUERY = '(any-pointer: coarse)';
 const EXTRA_KEYS_STORAGE_KEY = 'nara:rd-extra-keys';
 const TRACKPAD_STORAGE_KEY = 'nara:rd-trackpad';
+const VIDEO_STORAGE_KEY = 'nara:rd-video';
 const privacyScreenStorageKey = (deviceId: string) => `nara:rd-privacy-screen:${encodeURIComponent(deviceId)}`;
 const swapCmdCtrlStorageKey = (deviceId: string) => `nara:rd-swap-cmd-ctrl:${encodeURIComponent(deviceId)}`;
 const PASTE_PACE_MS = 120;
@@ -96,6 +103,29 @@ function writeFlag(key: string, value: boolean): void {
   }
 }
 
+/** Sound is left out: it starts with a click, so it is off again in every new page. */
+function readVideo(): RemoteDesktopVideoSettings {
+  let stored: Record<string, unknown> | null = null;
+  try {
+    stored = asRecord(JSON.parse(window.localStorage.getItem(VIDEO_STORAGE_KEY) ?? 'null'));
+  } catch {
+    // Unreadable means the defaults.
+  }
+  return {
+    fps: stored?.fps === 60 ? 60 : 30,
+    quality: REMOTE_DESKTOP_VIDEO_QUALITIES.find((quality) => quality === stored?.quality) ?? 'auto',
+    audio: false,
+  };
+}
+
+function writeVideo({ fps, quality }: RemoteDesktopVideoSettings): void {
+  try {
+    window.localStorage.setItem(VIDEO_STORAGE_KEY, JSON.stringify({ fps, quality }));
+  } catch {
+    return;
+  }
+}
+
 type KeptResume = { deviceId: string; handoff?: string; resume: ViewerResume };
 
 function leaveKept(ref: MutableRefObject<KeptResume | null>): void {
@@ -125,6 +155,9 @@ export function RemoteDesktopPane({
   const [state, setState] = useState<ViewerSnapshot | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const surfaceRef = useRef<RemoteDesktopTouchSurface | null>(null);
+  const [video, setVideo] = useState(readVideo);
+  const videoRef = useRef(video);
+  const videoOwnerRef = useRef({ deviceId, handoff });
   const linkDirectRef = useRef(linkDirect);
   linkDirectRef.current = linkDirect;
   const onlineRef = useRef(online);
@@ -220,6 +253,11 @@ export function RemoteDesktopPane({
     if (followWindowRef.current?.deviceId !== deviceId || followWindowRef.current?.handoff !== handoff) {
       followWindowRef.current = null;
     }
+    if (videoOwnerRef.current.deviceId !== deviceId || videoOwnerRef.current.handoff !== handoff) {
+      videoOwnerRef.current = { deviceId, handoff };
+      videoRef.current = { ...videoRef.current, audio: false };
+      setVideo(videoRef.current);
+    }
     const root = rootRef.current;
     if (!root || !online) return;
     const resume = resumeRef.current?.resume;
@@ -244,6 +282,7 @@ export function RemoteDesktopPane({
         privacyScreen: readFlag(privacyScreenStorageKey(deviceId)) ?? true,
         viewerPlatform: browserDesktopPlatform(),
         swapCmdCtrl: readFlag(swapCmdCtrlStorageKey(deviceId)) ?? true,
+        video: videoRef.current,
         resume,
         ...(savedFollowWindow !== undefined ? { followWindow: savedFollowWindow } : {}),
         ...(handoff ? { handoff } : {}),
@@ -502,6 +541,13 @@ export function RemoteDesktopPane({
     writeFlag(swapCmdCtrlStorageKey(deviceId), !swapCmdCtrl);
     viewerRef.current?.setSwapCmdCtrl(!swapCmdCtrl);
   };
+  const changeVideo = (patch: Partial<RemoteDesktopVideoSettings>) => {
+    const next = { ...videoRef.current, ...patch };
+    videoRef.current = next;
+    setVideo(next);
+    writeVideo(next);
+    viewerRef.current?.setVideo(next);
+  };
   const toggleTrackpad = () => {
     writeFlag(TRACKPAD_STORAGE_KEY, !trackpad);
     setTrackpad(!trackpad);
@@ -646,6 +692,9 @@ export function RemoteDesktopPane({
           >
             <Command size={14} />
           </button>
+        )}
+        {state?.caps?.videoSettings === true && (
+          <RemoteDesktopVideoMenu video={video} canHear={state.caps.systemAudio === true} onChange={changeVideo} />
         )}
         {coarse && (
           <button

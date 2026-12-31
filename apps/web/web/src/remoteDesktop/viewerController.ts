@@ -160,7 +160,8 @@ export function directRouteFailed(route: RemoteDesktopConnectionRoute | null, re
   return route === 'direct' && reason !== 'capture-pending';
 }
 
-const SETTINGS: RemoteDesktopVideoSettings = { fps: 30, quality: 'auto', audio: false };
+// A page opened from a link has no user gesture yet; a picture with sound would not start.
+const DEFAULT_VIDEO: RemoteDesktopVideoSettings = { fps: 30, quality: 'auto', audio: false };
 const LEASE_ENDED = /DESKTOP_(LEASE_EXPIRED|STOPPED|IDLE_TIMEOUT)/;
 const LEASE_SESSION_CLOSED = /\bdesktop lease session closed\b/i;
 const RESUME_ENDED = /DESKTOP_(LEASE_EXPIRED|STOPPED|IDLE_TIMEOUT)|CHANNEL_NOT_ALLOWED/;
@@ -253,6 +254,9 @@ export class NaraDesktopViewer {
     privacy: 'pending',
     swapCmdCtrl: null,
   };
+  private video: RemoteDesktopVideoSettings;
+  /** A choice made while the displays were changing, still to be asked for. */
+  private videoPending = false;
   private disposed = false;
   private opening = false;
   private epoch = 0;
@@ -307,6 +311,7 @@ export class NaraDesktopViewer {
       privacyScreen?: boolean;
       viewerPlatform?: string;
       swapCmdCtrl?: boolean;
+      video?: RemoteDesktopVideoSettings;
       followWindow?: boolean;
       resume?: ViewerResume;
       handoff?: string;
@@ -315,6 +320,7 @@ export class NaraDesktopViewer {
     this.linkDirect = options.linkDirect === true;
     this.swapPreferred = options.swapCmdCtrl !== false;
     this.state.privacyScreen = options.privacyScreen !== false;
+    this.video = options.video ?? DEFAULT_VIDEO;
     this.state.followWindow = options.resume?.followWindow ?? options.followWindow ?? true;
     if (options.resume) {
       this.resuming = true;
@@ -332,7 +338,7 @@ export class NaraDesktopViewer {
           ? {
               lease: this.session.lease,
               caps: this.state.caps,
-              settings: SETTINGS,
+              settings: { ...this.video, audio: this.hears() },
               route: (this.route ??= videoRoute(this.linkDirect, this.directFailed, this.state.caps)),
             }
           : null,
@@ -410,6 +416,7 @@ export class NaraDesktopViewer {
     const budgetChanged = connectionBudget(this.state.caps) !== previousBudget;
     this.syncConnectionTimeout(budgetChanged);
     if (!this.disposed) this.changed(this.state);
+    if (patch.controlPending === false) this.applyVideo();
   }
 
   private syncConnectionTimeout(budgetChanged = false): void {
@@ -575,6 +582,7 @@ export class NaraDesktopViewer {
         windowTarget: null,
         waitingForDisplay: false,
       });
+      this.videoPending = false;
       this.runtime.receive({
         type: 'init',
         epoch: lease.lease,
@@ -582,8 +590,7 @@ export class NaraDesktopViewer {
         height: lease.display.height,
         fillHeight: false,
         trickleIce: caps.trickleIce === true,
-        // A page opened from a link has no user gesture yet; a picture with sound would not start.
-        audio: false,
+        audio: this.hears(),
         macKeyboard: this.options.macKeyboard,
         clipboardModifier: caps.platform === 'darwin' ? 'meta' : 'control',
         pasteOnHost: false,
@@ -1274,15 +1281,35 @@ export class NaraDesktopViewer {
       this.runtime.receive({ type: 'displayGeometry', ...geometry });
       return;
     }
-    this.streaming = false;
     this.route = null;
     this.videoStream++;
     this.videoHidden = false;
-    this.runtime.receive({
-      type: 'videoSettings',
-      ...geometry,
-      audio: false,
-    });
+    this.restartVideo(geometry);
+  }
+
+  private hears(): boolean {
+    return this.video.audio && this.state.caps?.systemAudio === true;
+  }
+
+  /** Asks for a new stream, which is also the only way to change its settings. Screenshots stand in until it plays:
+   *  input goes on, and must not meet a picture that has stopped. */
+  private restartVideo(geometry: { width?: number; height?: number; restore?: boolean } = {}): void {
+    this.videoPending = false;
+    this.streaming = false;
+    this.runtime.receive({ type: 'videoSettings', ...geometry, audio: this.hears() });
+  }
+
+  setVideo(video: RemoteDesktopVideoSettings): void {
+    this.video = video;
+    this.videoPending = true;
+    const playing = this.root.querySelector<HTMLVideoElement>('#video');
+    if (playing && !video.audio) playing.muted = true;
+    this.applyVideo();
+  }
+
+  private applyVideo(): void {
+    if (!this.videoPending || this.disposed || !this.session.lease || this.state.controlPending) return;
+    this.restartVideo();
   }
 
   private reconnectDisplay(displayId: string): void {
@@ -1376,7 +1403,7 @@ export class NaraDesktopViewer {
       // may not have applied must not leave the picture frozen: a new offer starts unpaused.
       this.videoHidden = hidden;
       if (failed && !hidden && this.session.lease === lease)
-        this.runtime.receive({ type: 'videoSettings', audio: false });
+        this.restartVideo();
     }
     // Terminates: after any outcome videoHidden equals the requested state.
     void this.syncHidden();
