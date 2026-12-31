@@ -7,15 +7,25 @@ import { modernLocaleOf } from '../i18n/locales';
 import { PLUGIN_ENGINE_PROVIDER_PREFIX, filterRemoteEnabledProviders } from '../modelPickerPure';
 import { readHostErrorCode } from '../net/channelErrors';
 import { isAnswerLost } from '../net/uncertainDelivery';
-import { applyShareChange, shareFailure, shareName, type CreatedShareLink, type OwnedShare, type ShareChange } from '../providerShare';
+import {
+  applyShareChange,
+  shareChangeTarget,
+  shareFailure,
+  shareName,
+  type CreatedShareLink,
+  type OwnedShare,
+  type ShareChange,
+} from '../providerShare';
 import type { ShareComputer } from '../providerShareReceiver';
 import { useDocumentVisible, useVisibleClock } from '../useDocumentVisible';
 import { useRunnerModelCatalog } from '../useRunnerModelCatalog';
 import { ConfirmIconButton } from './ConfirmIconButton';
+import { ShareMembers, ShareRequestRow } from './SharePeople';
 import { Spinner } from './Spinner';
 import { formatCountdown } from './usageCountdown';
 
 const REFRESH_MS = 15_000;
+const REFRESH_WITH_REQUESTS_MS = 5_000;
 /** How long a computer may take until it lists a link it has just made. */
 const LISTING_MS = 10_000;
 
@@ -50,8 +60,10 @@ function useOwnedShares(deviceId: string) {
       const refused = readHostErrorCode(error) === 'PERMISSION_DENIED';
       next = { shares: null, readAtMs, problem: refused ? 'none' : shareFailure(error) === 'update' ? 'update' : 'failed' };
     }
-    if (read !== latest.current) return;
-    setState((shown) => (next.problem === 'failed' ? { ...shown, problem: 'failed' } : next));
+    if (read === latest.current) {
+      setState((shown) => (next.problem === 'failed' ? { ...shown, problem: 'failed' } : next));
+    }
+    return next.shares;
   }, [deviceId]);
   const apply = useCallback(
     (change: ShareChange) =>
@@ -65,8 +77,9 @@ function useOwnedShares(deviceId: string) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const run = async () => {
-      await reload();
-      if (!stopped) timer = setTimeout(() => void run(), REFRESH_MS);
+      const shares = await reload();
+      const waiting = shares?.some((share) => share.requests.length > 0);
+      if (!stopped) timer = setTimeout(() => void run(), waiting ? REFRESH_WITH_REQUESTS_MS : REFRESH_MS);
     };
     void run();
     return () => {
@@ -205,7 +218,7 @@ type Making =
 
 /** What one computer shares. Give it a key per account and computer. */
 export function OwnedProviderShares({ accountScope, computer }: { accountScope: string; computer: ShareComputer }) {
-  const { t, tp, locale } = useI18n();
+  const { t, locale } = useI18n();
   const { shares, readAtMs, problem, reload, apply } = useOwnedShares(computer.deviceId);
   const [making, setMaking] = useState<Making | null>(null);
   const [changing, setChanging] = useState<string | null>(null);
@@ -278,28 +291,34 @@ export function OwnedProviderShares({ accountScope, computer }: { accountScope: 
   const change = async (request: ShareChange) => {
     sectionRef.current?.focus();
     setFailure(null);
-    setChanging(request.linkId);
-    let changed = false;
+    setChanging(shareChangeTarget(request));
+    let changed: ShareChange | null = null;
     try {
-      changed = await api.changeProviderShare(computer.deviceId, request);
-      if (!changed) setFailure('providerShare.unclear');
+      if (await api.changeProviderShare(computer.deviceId, request)) changed = request;
+      else setFailure('providerShare.unclear');
     } catch (error) {
       if (isAnswerLost(error)) setFailure('providerShare.unclear');
       else if (shareFailure(error) === 'update') setFailure('providerShare.ownerUpdate');
       // It is gone already.
-      else if (readHostErrorCode(error) === 'NOT_FOUND') changed = true;
+      else if (readHostErrorCode(error) === 'NOT_FOUND') {
+        changed = request.action === 'set-member' ? { ...request, status: 'remove' } : request;
+      }
       else setFailure('providerShare.changeFailed');
     }
     if (changed) {
-      apply(request);
-      setMaking((shown) => (shown?.step === 'done' && shown.created.linkId === request.linkId ? null : shown));
+      apply(changed);
+      setMaking((shown) =>
+        shown?.step === 'done' && shown.created.linkId === shareChangeTarget(request) ? null : shown,
+      );
     }
     await reload();
     setChanging(null);
   };
 
   if (problem === 'none' || (!shares && !problem)) return null;
-  const shown = (shares ?? []).filter((share) => share.people > 0 || share.links?.length);
+  const shown = (shares ?? []).filter(
+    ({ requests, members, links }) => requests.length > 0 || members.length > 0 || links?.length,
+  );
 
   return (
     <div ref={sectionRef} tabIndex={-1} className="nara-share-owner" role="group" aria-label={device}>
@@ -392,10 +411,25 @@ export function OwnedProviderShares({ accountScope, computer }: { accountScope: 
       )}
       {shown.map((share) => (
         <div key={share.shareId} className="nara-share-provider">
-          <div className="nara-share-line">
-            <span className="nara-share-title">{share.provider}</span>
-            {share.people > 0 && <span>{tp(share.people, 'providerShare.peopleOne', 'providerShare.people')}</span>}
-          </div>
+          <p className="nara-share-title">{share.provider}</p>
+          {share.requests.map((request) => (
+            <ShareRequestRow
+              key={request.requestId}
+              request={request}
+              device={device}
+              provider={share.provider}
+              changing={changing}
+              onChange={(request) => void change(request)}
+            />
+          ))}
+          {share.members.length > 0 && (
+            <ShareMembers
+              members={share.members}
+              provider={share.provider}
+              changing={changing}
+              onChange={(request) => void change(request)}
+            />
+          )}
           {share.links?.map((link) => (
             <div key={link.linkId} className="nara-share-line">
               <p>

@@ -33,6 +33,10 @@ export function shareName(value: unknown): string | null {
   return visible ? [...name].slice(0, MAX_NAME_LENGTH).join('') : null;
 }
 
+function readPairingCode(value: unknown): string | null {
+  return typeof value === 'string' && /^\d{4}$/.test(value) ? value : null;
+}
+
 export function parseShareReceiveReply(raw: unknown): ShareReceiveReply {
   const reply = asRecord(raw);
   switch (reply?.status) {
@@ -42,11 +46,11 @@ export function parseShareReceiveReply(raw: unknown): ShareReceiveReply {
       return owner && provider ? { status: 'offer', offer: { owner, provider } } : { status: 'unknown' };
     }
     case 'pending': {
-      const { pairingCode: code, requestId } = reply;
-      if (code === undefined && requestId === undefined) return { status: 'waiting' };
+      const { requestId } = reply;
+      if (reply.pairingCode === undefined && requestId === undefined) return { status: 'waiting' };
+      const code = readPairingCode(reply.pairingCode);
       const expiresAtMs = typeof reply.expiresAt === 'string' ? Date.parse(reply.expiresAt) : NaN;
-      return typeof code === 'string' &&
-        /^\d{4}$/.test(code) &&
+      return code &&
         typeof requestId === 'string' &&
         requestId.length > 0 &&
         requestId.length <= 128 &&
@@ -76,11 +80,29 @@ export interface UnusedShareLink {
   expiresAtMs: number;
 }
 
+export interface ShareMember {
+  memberId: string;
+  name: string;
+  paused: boolean;
+  /** Has not turned the share on yet. */
+  waiting: boolean;
+  running: number;
+}
+
+/** Someone who opened a link and may use the provider only once the owner agrees. */
+export interface ShareRequest {
+  requestId: string;
+  /** Null when nothing of it can be shown: such a request can only be refused. */
+  name: string | null;
+  code: string;
+}
+
 /** What a computer shares of one provider. A link nobody opened yet still gives access to the first who does. */
 export interface OwnedShare {
   shareId: string;
   provider: string;
-  people: number;
+  members: ShareMember[];
+  requests: ShareRequest[];
   /** Null where an older computer does not list them. */
   links: UnusedShareLink[] | null;
 }
@@ -91,7 +113,15 @@ export interface CreatedShareLink {
   expiresAtMs: number;
 }
 
-export type ShareChange = { action: 'revoke-link'; linkId: string };
+export type ShareChange =
+  | { action: 'revoke-link'; linkId: string }
+  | { action: 'approve' | 'reject'; requestId: string }
+  | { action: 'set-member'; memberId: string; status: 'pause' | 'resume' | 'remove' };
+
+export function shareChangeTarget(change: ShareChange): string {
+  if (change.action === 'revoke-link') return change.linkId;
+  return change.action === 'set-member' ? change.memberId : change.requestId;
+}
 
 const LINK_ID_RE = /^[a-f0-9]{64}$/;
 
@@ -119,6 +149,38 @@ function readUnusedLinks(raw: readonly unknown[], respondedAt: unknown): UnusedS
   return links.sort((a, b) => b.createdAtMs - a.createdAtMs);
 }
 
+function readMember(raw: unknown): ShareMember | null {
+  const member = asRecord(raw);
+  const memberId = readId(member?.memberId);
+  const waiting = member?.pendingAcceptance === true;
+  if (!member || !memberId || (member.status !== 'active' && member.status !== 'paused')) return null;
+  return {
+    memberId,
+    name: shareName(member.displayName) ?? '?',
+    paused: waiting ? member.ownerPaused === true : member.status === 'paused',
+    waiting,
+    running: typeof member.runningTasks === 'number' ? Math.max(0, Math.floor(member.runningTasks) || 0) : 0,
+  };
+}
+
+function readRequest(raw: unknown): ShareRequest | null {
+  const request = asRecord(raw);
+  const requestId = readId(request?.requestId);
+  const code = readPairingCode(request?.pairingCode);
+  return requestId && code ? { requestId, name: shareName(request?.displayName), code } : null;
+}
+
+function readAll<T>(raw: unknown, read: (item: unknown) => T | null): T[] | null {
+  if (!Array.isArray(raw)) return null;
+  const items: T[] = [];
+  for (const entry of raw) {
+    const item = read(entry);
+    if (!item) return null;
+    items.push(item);
+  }
+  return items;
+}
+
 /** Null when the computer is not ready, and also when any of it is unreadable: no access may go unseen. */
 export function parseOwnedShares(raw: unknown): OwnedShare[] | null {
   const reply = asRecord(raw);
@@ -129,10 +191,12 @@ export function parseOwnedShares(raw: unknown): OwnedShare[] | null {
     const share = asRecord(item);
     const shareId = readId(share?.shareId);
     const provider = shareName(share?.providerLabel);
-    if (!share || !shareId || !provider || !Array.isArray(share.members)) return null;
+    const members = readAll(share?.members, readMember);
+    const requests = readAll(share?.requests, readRequest);
+    if (!share || !shareId || !provider || !members || !requests) return null;
     const links = Array.isArray(share.links) ? readUnusedLinks(share.links, reply?.respondedAt) : null;
     if (!links && share.links !== undefined) return null;
-    shares.push({ shareId, provider, people: share.members.length, links });
+    shares.push({ shareId, provider, members, requests, links });
   }
   return shares.sort((a, b) => a.provider.localeCompare(b.provider));
 }
@@ -161,9 +225,15 @@ export function parseShareChangeReply(raw: unknown): boolean {
 
 /** What is left after a change the computer confirmed, should reading the list again fail. */
 export function applyShareChange(shares: readonly OwnedShare[], change: ShareChange): OwnedShare[] {
+  const target = shareChangeTarget(change);
+  const status = change.action === 'set-member' ? change.status : null;
   return shares.map((share) => ({
     ...share,
-    links: share.links && share.links.filter((link) => link.linkId !== change.linkId),
+    links: share.links && share.links.filter((link) => link.linkId !== target),
+    requests: share.requests.filter((request) => request.requestId !== target),
+    members: share.members
+      .filter((member) => status !== 'remove' || member.memberId !== target)
+      .map((member) => (status && member.memberId === target ? { ...member, paused: status === 'pause' } : member)),
   }));
 }
 
