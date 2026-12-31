@@ -151,6 +151,7 @@ describe('account cache reset on scope switch and logout', () => {
     const store = createVitalsStore({
       readStatus,
       readUpdate: async () => null,
+      installUpdate: async () => null,
       now: () => 1_000_000,
     });
     const devices = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6'].map((deviceId) => ({
@@ -403,6 +404,7 @@ describe('account cache reset on scope switch and logout', () => {
     const store = createVitalsStore({
       readStatus,
       readUpdate: async () => null,
+      installUpdate: async () => null,
       now: () => 1_000_000,
     });
     const device = {

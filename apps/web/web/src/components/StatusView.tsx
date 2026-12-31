@@ -33,7 +33,8 @@ import type { AuthRegion } from '@cindy/auth-client';
 import { getActiveSyncErrorCount, type SyncDiagnosticsState } from '../syncDiagnostics';
 import type { DiagnosticsReporterStatus } from '../diagnosticsReporter';
 import type { ControllerStatus, LogEntry, RunnerDevice } from '../types';
-import { DeviceActivity, DeviceUpdateNote, DeviceVitalsMeters } from './DeviceVitals';
+import { DeviceUpdateNote } from './DeviceUpdate';
+import { DeviceActivity, DeviceVitalsMeters } from './DeviceVitals';
 import {
   DevicePlatformGlyph,
   LatencyBars,
@@ -722,8 +723,8 @@ export function StatusView({
                                   </>
                                 )}
                               </span>
-                              {!isEditing && !isConfirmingDelete && canReadVitals(r) && (
-                                <DeviceUpdateNote vitals={vitals.get(r.deviceId)} appVersion={r.appVersion} />
+                              {!isEditing && !isConfirmingDelete && (canReadVitals(r) || vitals.get(r.deviceId)?.installSeenAt != null) && (
+                                <DeviceUpdateNote device={r} vitals={vitals.get(r.deviceId)} />
                               )}
                               {isConfirmingDelete ? (
                                 <div className="nara-device-card-actions">

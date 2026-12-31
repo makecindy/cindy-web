@@ -246,6 +246,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   applyProjectArchive: 1,
   readMachineStatus: 1,
   readDesktopUpdateStatus: 1,
+  installDesktopUpdate: 1,
   mcpAppsInvoke: 1,
   peerSupportsViewPackage: 1,
   navigateDeviceSettings: 1,

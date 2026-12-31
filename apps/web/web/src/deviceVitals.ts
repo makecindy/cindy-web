@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import type { MachineStatus, PeerAppUpdateStatus } from '@cindy/device-link';
+import type { MachineStatus, PeerAppUpdateInstallAccepted, PeerAppUpdateStatus } from '@cindy/device-link';
 import { registerAccountCacheReset } from './accountCacheReset';
 import { api } from './api';
 import { isDesktopPlatform } from './components/thread/types';
@@ -10,13 +10,30 @@ export const VITALS_POLL_MS = 20_000;
 export const VITALS_COOLDOWN_MS = 15_000;
 export const UPDATE_COOLDOWN_MS = 10 * 60_000;
 export const VITALS_STALE_MS = 90_000;
+export const INSTALL_POLL_MS = 5_000;
+/** How long an install stays on screen after the computer last confirmed it. */
+export const INSTALL_SILENCE_MS = 5 * 60_000;
 const MAX_CONCURRENT_READS = 4;
 
 export interface DeviceVitals {
   status: MachineStatus | null;
   readAt: number;
   update: PeerAppUpdateStatus | null;
+  /** When the computer last said it was installing; cleared once it settles. */
+  installSeenAt: number | null;
+  /** The version still running after an install ended without replacing it. */
+  failedOnVersion: string | null;
 }
+
+/** Downloading or restarting, whether an install was asked for or the app fetches it by itself. */
+export function isUpdateInProgress(update: PeerAppUpdateStatus | null | undefined): boolean {
+  return (
+    update?.state === 'downloading' || update?.state === 'relaunching' || update?.installing === true
+  );
+}
+
+const followsInstall = (entry: DeviceVitals | undefined) =>
+  entry !== undefined && (entry.installSeenAt !== null || isUpdateInProgress(entry.update));
 
 type VitalsDevice = Pick<
   RunnerDevice,
@@ -26,6 +43,10 @@ type VitalsDevice = Pick<
 export interface VitalsReader {
   readStatus: (deviceId: string) => Promise<MachineStatus | null>;
   readUpdate: (deviceId: string) => Promise<PeerAppUpdateStatus | null>;
+  installUpdate: (
+    deviceId: string,
+    expectedVersion: string,
+  ) => Promise<PeerAppUpdateInstallAccepted | null>;
   now: () => number;
 }
 
@@ -41,16 +62,98 @@ export function createVitalsStore(reader: VitalsReader) {
   const updateAttemptedAt = new Map<string, number>();
   const unsupported = new Set<string>();
   const inflight = new Set<string>();
+  const installEpoch = new Map<string, number>();
+  const answeredOrder = new Map<string, number>();
+  const answeredAt = new Map<string, number>();
+  let readOrder = 0;
 
   const patch = (deviceId: string, next: Partial<DeviceVitals>) => {
-    const prior = entries.get(deviceId) ?? { status: null, readAt: 0, update: null };
+    const prior = entries.get(deviceId) ?? {
+      status: null,
+      readAt: 0,
+      update: null,
+      installSeenAt: null,
+      failedOnVersion: null,
+    };
     entries = new Map(entries).set(deviceId, { ...prior, ...next });
     for (const listener of [...listeners]) listener();
   };
 
+  const versionKeyOf = (device: VitalsDevice) => `${device.deviceId}\u0000${device.appVersion ?? ''}`;
+
+  /** Gives up on an install the computer has said nothing about for too long. */
+  const expireInstall = (device: VitalsDevice): boolean => {
+    const entry = entries.get(device.deviceId);
+    if (!entry || entry.installSeenAt === null) return false;
+    if (reader.now() - entry.installSeenAt < INSTALL_SILENCE_MS) return false;
+    // Ask again as soon as it can answer.
+    updateAttemptedAt.delete(versionKeyOf(device));
+    patch(device.deviceId, {
+      update: null,
+      installSeenAt: null,
+      failedOnVersion: entry.update?.currentVersion ?? null,
+    });
+    return true;
+  };
+
+  /** Resolves to whether the store now holds an answer at least as new as this question. */
+  const readUpdateOnce = async (device: VitalsDevice, gen: number, keepOnSilence = false) => {
+    const { deviceId } = device;
+    updateAttemptedAt.set(versionKeyOf(device), reader.now());
+    const epoch = installEpoch.get(deviceId) ?? 0;
+    const order = ++readOrder;
+    const update = await reader.readUpdate(deviceId).catch(() => null);
+    // An install that started after this read was sent must not be undone by its answer.
+    if (gen !== generation || epoch !== (installEpoch.get(deviceId) ?? 0)) return false;
+    // Two reads can overlap; the one asked last describes the computer now, and has answered.
+    if (order < (answeredOrder.get(deviceId) ?? 0)) return true;
+    if (update) {
+      answeredOrder.set(deviceId, order);
+      answeredAt.set(deviceId, reader.now());
+    }
+    const prior = entries.get(deviceId);
+    const seenAt = prior?.installSeenAt ?? null;
+    if (!update) {
+      const target = prior?.update?.targetVersion;
+      const updated = seenAt !== null && target !== undefined && device.appVersion === target;
+      const movedOn = prior?.failedOnVersion && device.appVersion && device.appVersion !== prior.failedOnVersion;
+      if (updated || movedOn) {
+        // The computer already reports a newer version by itself, whatever this read did.
+        patch(deviceId, { update: null, installSeenAt: null, failedOnVersion: null });
+        return false;
+      }
+      // While the app restarts it cannot answer; keep showing the install for a while.
+      if (expireInstall(device) || seenAt !== null || keepOnSilence) return false;
+      // One missed answer must not end the close polling of a download the app started by itself.
+      const silentFor = reader.now() - (answeredAt.get(deviceId) ?? 0);
+      if (!isUpdateInProgress(prior?.update) || silentFor >= INSTALL_SILENCE_MS) {
+        patch(deviceId, { update: null });
+      }
+      return false;
+    }
+    // A download alone may be the app fetching an update by itself; that is not an install.
+    if (isUpdateInProgress(update) && (seenAt !== null || update.state !== 'downloading' || update.installing)) {
+      // A progress answer may leave the version out; keep the one that was accepted.
+      const targetVersion = update.targetVersion ?? (seenAt !== null ? prior?.update?.targetVersion : undefined);
+      patch(deviceId, {
+        update: targetVersion ? { ...update, targetVersion } : update,
+        installSeenAt: reader.now(),
+        failedOnVersion: null,
+      });
+      return true;
+    }
+    const failedOn = seenAt !== null ? prior?.update?.currentVersion : prior?.failedOnVersion;
+    patch(deviceId, {
+      update,
+      installSeenAt: null,
+      failedOnVersion: failedOn === update.currentVersion ? failedOn : null,
+    });
+    return true;
+  };
+
   const readOne = async (device: VitalsDevice, withUpdate: boolean, gen: number) => {
     const { deviceId } = device;
-    const versionKey = `${deviceId}\u0000${device.appVersion ?? ''}`;
+    const versionKey = versionKeyOf(device);
     if (gen !== generation || inflight.has(deviceId)) return;
     inflight.add(deviceId);
     try {
@@ -72,13 +175,9 @@ export function createVitalsStore(reader: VitalsReader) {
         }
       }
       if (gen !== generation) return;
-      const updateDue = now - (updateAttemptedAt.get(versionKey) ?? -Infinity) >= UPDATE_COOLDOWN_MS;
-      if (withUpdate && updateDue) {
-        updateAttemptedAt.set(versionKey, now);
-        const update = await reader.readUpdate(deviceId).catch(() => null);
-        if (gen !== generation) return;
-        patch(deviceId, { update });
-      }
+      const cooldown = followsInstall(entries.get(deviceId)) ? INSTALL_POLL_MS : UPDATE_COOLDOWN_MS;
+      const updateDue = now - (updateAttemptedAt.get(versionKey) ?? -Infinity) >= cooldown;
+      if (withUpdate && updateDue) await readUpdateOnce(device, gen);
     } finally {
       if (gen === generation) inflight.delete(deviceId);
     }
@@ -100,11 +199,39 @@ export function createVitalsStore(reader: VitalsReader) {
       updateAttemptedAt.clear();
       unsupported.clear();
       inflight.clear();
+      installEpoch.clear();
+      answeredOrder.clear();
+      answeredAt.clear();
       for (const listener of [...listeners]) listener();
+    },
+    /** Re-reads the update state now, for a confirmation that must show the current version. */
+    async refreshUpdate(device: VitalsDevice): Promise<boolean> {
+      return canReadVitals(device) && readUpdateOnce(device, generation, true);
+    },
+    async install(device: VitalsDevice, expectedVersion: string) {
+      const { deviceId } = device;
+      const gen = generation;
+      const accepted = await reader.installUpdate(deviceId, expectedVersion);
+      if (gen !== generation) return;
+      if (!accepted) throw new Error('[PEER_APP_UPDATE_UNAVAILABLE]');
+      installEpoch.set(deviceId, (installEpoch.get(deviceId) ?? 0) + 1);
+      updateAttemptedAt.set(versionKeyOf(device), reader.now());
+      const update = entries.get(deviceId)?.update;
+      patch(deviceId, {
+        update: {
+          version: accepted.version,
+          currentVersion: update?.currentVersion ?? device.appVersion ?? '',
+          state: accepted.state,
+          targetVersion: accepted.targetVersion ?? expectedVersion,
+        },
+        installSeenAt: reader.now(),
+        failedOnVersion: null,
+      });
     },
     async refresh(devices: readonly VitalsDevice[], options: { withUpdate?: boolean } = {}) {
       const gen = generation;
       const queue = devices.filter(canReadVitals);
+      for (const device of devices) if (!canReadVitals(device)) expireInstall(device);
       const workers = Array.from({ length: Math.min(MAX_CONCURRENT_READS, queue.length) }, async () => {
         for (let device = queue.shift(); device; device = queue.shift()) {
           if (gen !== generation) return;
@@ -119,8 +246,13 @@ export function createVitalsStore(reader: VitalsReader) {
 const vitalsStore = createVitalsStore({
   readStatus: (deviceId) => api.readMachineStatus(deviceId),
   readUpdate: (deviceId) => api.readDesktopUpdateStatus(deviceId),
+  installUpdate: (deviceId, expectedVersion) => api.installDesktopUpdate(deviceId, expectedVersion),
   now: () => Date.now(),
 });
+
+export const refreshDeviceUpdate = vitalsStore.refreshUpdate;
+export const installDeviceUpdate = vitalsStore.install;
+export const currentDeviceVitals = (deviceId: string) => vitalsStore.snapshot().get(deviceId);
 
 export function clearDeviceVitalsCache(): void {
   vitalsStore.clear();
@@ -135,10 +267,18 @@ export function useDeviceVitals(
   const { active, withUpdate = false } = options;
   const entries = useSyncExternalStore(vitalsStore.subscribe, vitalsStore.snapshot);
   const resetEpoch = useSyncExternalStore(vitalsStore.subscribe, vitalsStore.resetEpoch);
-  const readable = devices.filter(canReadVitals);
-  const key = readable.map((device) => `${device.deviceId}@${device.appVersion ?? ''}`).join('|');
+  // A computer goes offline while it restarts into an update; its install stays in view until then.
+  const followed = devices.filter(
+    (device) =>
+      canReadVitals(device) || (withUpdate && entries.get(device.deviceId)?.installSeenAt != null),
+  );
+  const key = followed
+    .map((device) => `${device.deviceId}@${device.appVersion ?? ''}@${canReadVitals(device)}`)
+    .join('|');
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const targets = useMemo(() => readable, [key]);
+  const targets = useMemo(() => followed, [key]);
+
+  const installing = withUpdate && targets.some((device) => followsInstall(entries.get(device.deviceId)));
 
   useEffect(() => {
     if (!active || targets.length === 0) return;
@@ -146,13 +286,13 @@ export function useDeviceVitals(
       if (document.visibilityState === 'visible') void vitalsStore.refresh(targets, { withUpdate });
     };
     read();
-    const timer = window.setInterval(read, VITALS_POLL_MS);
+    const timer = window.setInterval(read, installing ? INSTALL_POLL_MS : VITALS_POLL_MS);
     document.addEventListener('visibilitychange', read);
     return () => {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', read);
     };
-  }, [active, targets, withUpdate, resetEpoch]);
+  }, [active, targets, withUpdate, installing, resetEpoch]);
 
   return useMemo(() => {
     const ids = new Set(targets.map((device) => device.deviceId));

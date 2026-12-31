@@ -394,7 +394,7 @@ button.nara-bulk-row:focus-visible {
 }
 
 @container (max-width: 250px) {
-  .nara-device-build > span {
+  .nara-device-build > span:not(.nara-spin) {
     display: none;
   }
 
@@ -408,6 +408,37 @@ button.nara-bulk-row:focus-visible {
   align-items: center;
   gap: 2px;
   color: var(--nara-green);
+}
+
+button.nara-device-version {
+  padding: 2px 6px;
+  margin-block: -2px;
+  margin-right: -6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.6875rem;
+  cursor: pointer;
+}
+
+button.nara-device-version:hover {
+  background: var(--nara-hover);
+}
+
+@media (pointer: coarse) {
+  button.nara-device-version {
+    padding: 8px 10px;
+    margin-block: -8px;
+    margin-right: -10px;
+  }
+}
+
+.nara-device-version.is-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--nara-red);
 }
 
 .nara-worktree-notice-glyph {

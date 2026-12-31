@@ -19,11 +19,13 @@ import {
   parseCompanionCloudRemoteActionResult,
   parseCompanionCloudRemoteTargets,
   parseMachineStatus,
+  parsePeerAppUpdateInstallAccepted,
   parsePeerAppUpdateStatus,
   type CompanionCloudRemoteActionResult,
   type CompanionCloudRemoteTarget,
   type DesktopVideoIceConfig,
   type MachineStatus,
+  type PeerAppUpdateInstallAccepted,
   type PeerAppUpdateStatus,
   type RemoteActionInvokeRequest,
   type RemoteActionInvokeResponse,
@@ -923,6 +925,16 @@ export const HOST_ENDPOINTS = {
     payload: () => [{ action: 'status' }],
     parse: (raw) => parsePeerAppUpdateStatus(raw),
     onError: () => null,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  installDesktopUpdate: deviceEndpoint<
+    [deviceId: string, expectedVersion: string],
+    PeerAppUpdateInstallAccepted | null,
+    unknown
+  >({
+    channel: PEER_APP_UPDATE_CHANNEL,
+    payload: (expectedVersion) => [{ action: 'install', expectedVersion }],
+    parse: (raw) => parsePeerAppUpdateInstallAccepted(raw),
     invokeOptions: () => ({ noResultCache: true }),
   }),
   getScheduleInflightCount: threadEndpoint<[scheduleKey: string], number, unknown>({
