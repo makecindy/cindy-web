@@ -96,6 +96,8 @@ function keepsLineBreaks(el: Element | null): boolean {
 
 function copyWithin(node: Node, range: Range, doc: Document): Node | null {
   if (isText(node)) {
+    // The renderer puts a bare newline after every line break; it is not content.
+    if (node.data === '\n' && node.previousSibling?.nodeName === 'BR' && !keepsLineBreaks(node.parentElement)) return null;
     const start = node === range.startContainer ? range.startOffset : 0;
     const end = node === range.endContainer ? range.endOffset : node.data.length;
     if (end <= start) return null;
@@ -319,7 +321,15 @@ function escapeTableTextPipes(text: string): string {
   // Escaping every backslash in plain table text keeps trailing backslash parity even across
   // adjacent DOM nodes (e.g. `a\<span>\|b</span>`), so concatenated fragments never turn `\|`
   // into an unescaped cell separator.
-  return text.replace(/[\\|]/g, '\\$&');
+  return escapeLineBreakTags(text.replace(/[\\|]/g, '\\$&'));
+}
+
+/** Everything Markdown reads as one piece of raw HTML, so that a `<br>` inside one is not taken for a tag of its own. */
+const HTML_TAG_RE = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[[\s\S]*?\]\]>|<[a-z](?:"[^"]*"|'[^']*'|[^'"<>])*>/gi;
+
+/** `<br>` breaks the line in a table cell, so one that was shown as text is escaped. */
+function escapeLineBreakTags(text: string): string {
+  return text.replace(HTML_TAG_RE, (tag) => (/^<br\s*\/?>$/i.test(tag) ? `\\${tag}` : tag));
 }
 
 function inlineCode(text: string, inTableCell = false): string {
@@ -339,7 +349,7 @@ function isWebUrl(url: string): boolean {
 }
 
 function escapeMarkdownLinkText(text: string, inTableCell = false): string {
-  return inTableCell ? text.replace(/[\\[\]|]/g, '\\$&') : text.replace(/[\\[\]]/g, '\\$&');
+  return inTableCell ? escapeLineBreakTags(text.replace(/[\\[\]|]/g, '\\$&')) : text.replace(/[\\[\]]/g, '\\$&');
 }
 
 function escapeMarkdownUrlForTable(url: string, inTableCell: boolean): string {
@@ -362,7 +372,7 @@ function inlineMarkdown(node: Node, escapeLinkText = false, inTableCell = false)
       .join('');
   switch (node.tagName) {
     case 'BR':
-      return '\n';
+      return inTableCell ? '<br>' : '\n';
     case 'STRONG':
     case 'B':
       return wrapMark(children(), '**');
