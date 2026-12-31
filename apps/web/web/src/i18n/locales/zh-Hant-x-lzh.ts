@@ -2608,6 +2608,7 @@ const zhHantLzh: MessageCatalog = {
   'workspace.files.truncated': '惟示其先者',
   'workspace.files.pick': '擇卷以覽',
   'workspace.files.openTab': '別啟一頁',
+  'workspace.files.addToMessage': '納入言談',
   'workspace.undo.title': '撤此變更乎？',
   'workspace.undo.reapplyTitle': '復施此變更乎？',
   'workspace.undo.undo': '撤之',

@@ -2611,6 +2611,7 @@ const fr: MessageCatalog = {
   'workspace.files.truncated': 'Seuls les premiers résultats sont affichés',
   'workspace.files.pick': 'Choisissez un fichier à prévisualiser',
   'workspace.files.openTab': 'Ouvrir dans son propre onglet',
+  'workspace.files.addToMessage': 'Ajouter à la conversation',
   'workspace.undo.title': 'Annuler ces modifications ?',
   'workspace.undo.reapplyTitle': 'Réappliquer ces modifications ?',
   'workspace.undo.undo': 'Annuler les modifications',

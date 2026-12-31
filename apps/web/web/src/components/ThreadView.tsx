@@ -82,6 +82,8 @@ import {
 import { buildTranscriptRows, forgetWorkMemory } from '../turnFold';
 import type { RawMessage } from '../types';
 import { placeUnsentRows, unsentTimelineRow, visibleUnsentInputs } from '../unsentInputs';
+import { atResourceText } from '../atMentionEditor';
+import type { AtResource } from '../sessionControl';
 import { useAtMentions } from '../useAtMentions';
 import { useSessionResourceCards } from '../useSessionResourceCards';
 import { useSlashCommands } from '../useSlashCommands';
@@ -504,6 +506,14 @@ export function ThreadView({
       composerRef.current?.focus('end');
     });
   }, []);
+
+  const addFileToMessage = (resource: AtResource) => {
+    if (!composerRef.current?.appendText(atResourceText(resource))) return;
+    // A pending card would otherwise cover the message that was just changed.
+    setInteractionsCollapsed(true);
+    onSelectTab(THREAD_CHAT_TAB_ID);
+    focusComposerEnd();
+  };
 
   const draftBridge = useThreadDraftBridge({
     accountScope,
@@ -1794,6 +1804,8 @@ export function ThreadView({
         running={inTurn}
         mediaContext={filePreviewMediaContext}
         onOpenFile={helpers.handleOpenFile}
+        onAddToMessage={canCompose && !creationPending ? addFileToMessage : undefined}
+        onToast={onToast}
         renderPreview={(tab) => (
           <FileTabPreview
             tab={tab}

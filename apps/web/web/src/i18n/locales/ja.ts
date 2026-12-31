@@ -2611,6 +2611,7 @@ const ja: MessageCatalog = {
   'workspace.files.truncated': '最初の一致のみ表示しています',
   'workspace.files.pick': 'ファイルを選ぶとプレビューします',
   'workspace.files.openTab': '専用タブで開く',
+  'workspace.files.addToMessage': '会話に追加',
   'workspace.undo.title': 'これらの変更を取り消しますか？',
   'workspace.undo.reapplyTitle': 'これらの変更を再適用しますか？',
   'workspace.undo.undo': '取り消す',

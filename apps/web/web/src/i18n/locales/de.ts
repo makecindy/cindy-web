@@ -2611,6 +2611,7 @@ const de: MessageCatalog = {
   'workspace.files.truncated': 'Nur die ersten Treffer werden angezeigt',
   'workspace.files.pick': 'Datei für die Vorschau wählen',
   'workspace.files.openTab': 'In eigenem Tab öffnen',
+  'workspace.files.addToMessage': 'Zum Chat hinzufügen',
   'workspace.undo.title': 'Diese Änderungen rückgängig machen?',
   'workspace.undo.reapplyTitle': 'Diese Änderungen erneut anwenden?',
   'workspace.undo.undo': 'Rückgängig',

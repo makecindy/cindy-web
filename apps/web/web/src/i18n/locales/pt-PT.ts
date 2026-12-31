@@ -2611,6 +2611,7 @@ const ptPT: MessageCatalog = {
   'workspace.files.truncated': 'Só são mostrados os primeiros resultados',
   'workspace.files.pick': 'Escolha um ficheiro para pré-visualizar',
   'workspace.files.openTab': 'Abrir no seu próprio separador',
+  'workspace.files.addToMessage': 'Adicionar à conversa',
   'workspace.undo.title': 'Anular estas alterações?',
   'workspace.undo.reapplyTitle': 'Reaplicar estas alterações?',
   'workspace.undo.undo': 'Anular',

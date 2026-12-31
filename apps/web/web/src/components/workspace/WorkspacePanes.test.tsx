@@ -64,6 +64,52 @@ it('reads a folder only once it is opened', async () => {
   expect(host.querySelector('[data-tree-path="src/a.ts"]')).not.toBeNull();
 });
 
+it('adds a file to the message or copies its path from the row menu', async () => {
+  mocks.fileBrowserRemoteOp.mockResolvedValue([
+    { name: 'src', relPath: 'src', type: 'directory' },
+    { name: 'my notes.md', relPath: 'my notes.md', type: 'file' },
+  ]);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const onAddToMessage = vi.fn();
+  const onToast = vi.fn();
+  const pane = (add?: typeof onAddToMessage) => (
+    <FilesPane {...common} workingDir="/menu" renderPreview={() => null} onAddToMessage={add} onToast={onToast} />
+  );
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>('.nara-file-row-menu [role="menuitem"]')];
+  const openMenu = (path: string) =>
+    act(async () => {
+      host
+        .querySelector(`[data-tree-path="${path}"]`)!
+        .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+  try {
+    await show(pane(onAddToMessage));
+    await openMenu('src');
+    expect(items()).toHaveLength(2);
+    await act(async () => items()[0]!.click());
+    expect(onAddToMessage).toHaveBeenCalledWith({ type: 'dir', name: 'src', relPath: 'src' });
+    expect(items()).toHaveLength(0);
+
+    // A task that takes no input can still give out paths.
+    await show(pane());
+    await openMenu('my notes.md');
+    expect(items()).toHaveLength(1);
+    await act(async () => items()[0]!.click());
+    expect(writeText).toHaveBeenCalledWith('/menu/my notes.md');
+    expect(onToast).toHaveBeenCalledWith('Copied', 'info');
+    // The keyboard stays with the file: on its button, from where the arrows leave that row.
+    const row = host.querySelector('[data-tree-path="my notes.md"]')!;
+    expect(document.activeElement).toBe(row.parentElement!.querySelector('.nara-file-row-more'));
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    });
+    expect((document.activeElement as HTMLElement).dataset.treePath).toBe('src');
+  } finally {
+    Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
 it('says calmly that a folder has no repository', async () => {
   mocks.gitReviewRemoteOp.mockResolvedValue({
     ok: true,

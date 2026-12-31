@@ -2611,6 +2611,7 @@ export const en = {
   'workspace.files.truncated': 'Only the first matches are shown',
   'workspace.files.pick': 'Pick a file to preview',
   'workspace.files.openTab': 'Open in its own tab',
+  'workspace.files.addToMessage': 'Add to chat',
   'workspace.undo.title': 'Undo these changes?',
   'workspace.undo.reapplyTitle': 'Reapply these changes?',
   'workspace.undo.undo': 'Undo',

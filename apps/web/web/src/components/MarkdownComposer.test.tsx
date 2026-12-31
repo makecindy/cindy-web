@@ -282,6 +282,16 @@ describe('MarkdownComposer & NewThreadModal React #185 regression', () => {
     expect(editorEl!.querySelectorAll('blockquote')).toHaveLength(2);
 
     expect(handle!.insertQuote('   ')).toBe(false);
+
+    // Text from elsewhere continues the last line, apart from the word before it.
+    expect(handle!.appendText('@src/a.ts ')).toBe(true);
+    expect(handle!.appendText('@"my docs" ')).toBe(true);
+    await flushUi();
+    expect(received.at(-1)!.trimEnd()).toMatch(/\nmy reply @src\/a\.ts @"my docs"$/);
+    editor.commands.setContent({ type: 'doc', content: [{ type: 'codeBlock', content: [{ type: 'text', text: 'x' }] }] });
+    expect(handle!.appendText('@b.ts ')).toBe(true);
+    expect(editor.state.doc.childCount).toBe(2);
+    expect(editor.state.doc.lastChild!.textContent).toBe('@b.ts ');
   });
 
   it('keeps ImageLightbox Escape handling working without re-running effect on parent re-renders', async () => {

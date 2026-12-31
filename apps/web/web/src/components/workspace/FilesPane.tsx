@@ -25,6 +25,8 @@ import type { DesktopMediaContext } from '../../desktopMedia';
 import { registerAccountCacheReset } from '../../accountCacheReset';
 import { resolveFilePreviewTarget, type FilePreviewTarget } from '../../filePreview';
 import { useI18n } from '../../i18n';
+import type { AtResource } from '../../sessionControl';
+import { copyTextToClipboard } from '../../threadContextMenuModel';
 import type { ThreadFeatureTab } from '../../threadTabs';
 import {
   FileBrowserError,
@@ -41,6 +43,7 @@ import { useSilentResource } from '../../workspace/useSilentResource';
 import { FileGlyph } from '../FileGlyph';
 import { Reveal } from '../Reveal';
 import { SplitPath } from './ChangeMarks';
+import { FileRow, useFileMenu, type FileMenu } from './FileRow';
 import { SideFilePreview } from './WorkspacePanels';
 import { WorkspaceLoading, WorkspaceNotice } from './WorkspaceNotice';
 
@@ -128,7 +131,16 @@ export interface FilesPaneProps {
   mediaContext: DesktopMediaContext;
   onOpenFile: (target: FilePreviewTarget) => void;
   renderPreview: (tab: ThreadFeatureTab) => ReactNode;
+  /** Absent while the task takes no input. */
+  onAddToMessage?: (resource: AtResource) => void;
+  onToast?: (message: string, kind?: 'info' | 'error') => void;
 }
+
+const fileResource = (relPath: string): AtResource => ({
+  type: 'file',
+  name: relPath.split(/[\\/]/).at(-1) || relPath,
+  relPath,
+});
 
 interface TreeContext {
   deviceId: string;
@@ -139,6 +151,7 @@ interface TreeContext {
   selected: string | null;
   onToggle: (relPath: string) => void;
   onOpen: (relPath: string) => void;
+  menu: FileMenu;
 }
 
 function describeError(error: unknown): 'workspace.unsupported' | 'workspace.files.tooLarge' | 'workspace.files.failed' {
@@ -186,41 +199,46 @@ function TreeRow({ entry, depth, tree }: { entry: FileEntry; depth: number; tree
   const selected = tree.selected === entry.relPath;
   return (
     <>
-      <button
-        type="button"
-        role="treeitem"
-        aria-level={depth + 1}
-        aria-expanded={entry.directory ? open : undefined}
-        aria-selected={selected}
-        className={`nara-tree-row${selected ? ' is-selected' : ''}`}
-        style={{ paddingInlineStart: `calc(8px + ${depth} * var(--tree-indent))` }}
-        data-tree-path={entry.relPath}
-        title={entry.relPath}
-        tabIndex={-1}
-        onClick={() => (entry.directory ? tree.onToggle(entry.relPath) : tree.onOpen(entry.relPath))}
+      <FileRow
+        resource={{ type: entry.directory ? 'dir' : 'file', name: entry.name, relPath: entry.relPath }}
+        menu={tree.menu}
       >
-        {entry.directory ? (
-          <ChevronRight
-            size={12}
-            className={`nara-tree-chevron${open ? ' is-open' : ''}`}
-            aria-hidden="true"
-          />
-        ) : (
-          <span className="nara-tree-chevron" aria-hidden="true" />
-        )}
-        <span className="nara-tree-glyph" aria-hidden="true">
+        <button
+          type="button"
+          role="treeitem"
+          aria-level={depth + 1}
+          aria-expanded={entry.directory ? open : undefined}
+          aria-selected={selected}
+          className={`nara-tree-row${selected ? ' is-selected' : ''}`}
+          style={{ paddingInlineStart: `calc(8px + ${depth} * var(--tree-indent))` }}
+          data-tree-path={entry.relPath}
+          title={entry.relPath}
+          tabIndex={-1}
+          onClick={() => (entry.directory ? tree.onToggle(entry.relPath) : tree.onOpen(entry.relPath))}
+        >
           {entry.directory ? (
-            open ? (
-              <FolderOpen size={14} />
-            ) : (
-              <FolderClosed size={14} />
-            )
+            <ChevronRight
+              size={12}
+              className={`nara-tree-chevron${open ? ' is-open' : ''}`}
+              aria-hidden="true"
+            />
           ) : (
-            <FileGlyph fileName={entry.name} size={14} />
+            <span className="nara-tree-chevron" aria-hidden="true" />
           )}
-        </span>
-        <span className="nara-tree-name">{entry.name}</span>
-      </button>
+          <span className="nara-tree-glyph" aria-hidden="true">
+            {entry.directory ? (
+              open ? (
+                <FolderOpen size={14} />
+              ) : (
+                <FolderClosed size={14} />
+              )
+            ) : (
+              <FileGlyph fileName={entry.name} size={14} />
+            )}
+          </span>
+          <span className="nara-tree-name">{entry.name}</span>
+        </button>
+      </FileRow>
       {entry.directory && (
         <Reveal open={open}>
           <div role="group">
@@ -263,7 +281,11 @@ function MatchedLine({ text, query }: { text: string; query: string }) {
 
 function moveTreeFocus(event: ReactKeyboardEvent<HTMLDivElement>): void {
   const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('.nara-tree-row, .nara-ws-hit')];
-  const index = rows.indexOf(document.activeElement as HTMLElement);
+  const focused = document.activeElement as HTMLElement;
+  // From the button at the end of a row, keys move from that row.
+  const index = rows.indexOf(
+    focused.closest('.nara-file-row')?.querySelector<HTMLElement>('.nara-tree-row, .nara-ws-hit') ?? focused,
+  );
   const row = rows[index];
   const level = Number(row?.getAttribute('aria-level') ?? 0);
   let next: HTMLElement | undefined;
@@ -309,6 +331,8 @@ export function FilesPane({
   mediaContext,
   onOpenFile,
   renderPreview,
+  onAddToMessage,
+  onToast,
 }: FilesPaneProps) {
   const { t } = useI18n();
   const resetEpoch = useSyncExternalStore(subscribeMemoryReset, getMemoryResetEpoch);
@@ -483,6 +507,14 @@ export function FilesPane({
 
   const selectedTarget = selected ? targetFor(selected, selectedLine) : null;
   const previewTarget = wide && selectedTarget?.kind !== 'image' ? selectedTarget : null;
+  const fileMenu = useFileMenu({
+    onAddToMessage,
+    onCopyPath: (relPath) => {
+      void copyTextToClipboard(joinWorkdir(workingDir, relPath)).then((ok) =>
+        onToast?.(t(ok ? 'thread.sidebar.copied' : 'ghostCard.copyFailed'), ok ? 'info' : 'error'),
+      );
+    },
+  });
   const tree: TreeContext = {
     deviceId,
     workingDir,
@@ -492,6 +524,7 @@ export function FilesPane({
     selected,
     onToggle: toggleDirectory,
     onOpen: (relPath) => openPath(relPath),
+    menu: fileMenu,
   };
 
   const renderResults = (): ReactNode => {
@@ -507,18 +540,19 @@ export function FilesPane({
         return <WorkspaceNotice icon={<FileSearch size={20} />}>{t('workspace.files.noMatches')}</WorkspaceNotice>;
       }
       return nameHits.map((relPath) => (
-        <button
-          key={relPath}
-          type="button"
-          className={`nara-ws-hit${selected === relPath ? ' is-selected' : ''}`}
-          title={relPath}
-          onClick={() => openPath(relPath)}
-        >
-          <span className="nara-tree-glyph" aria-hidden="true">
-            <FileGlyph fileName={relPath} size={14} />
-          </span>
-          <SplitPath path={relPath} />
-        </button>
+        <FileRow key={relPath} resource={fileResource(relPath)} menu={fileMenu}>
+          <button
+            type="button"
+            className={`nara-ws-hit${selected === relPath ? ' is-selected' : ''}`}
+            title={relPath}
+            onClick={() => openPath(relPath)}
+          >
+            <span className="nara-tree-glyph" aria-hidden="true">
+              <FileGlyph fileName={relPath} size={14} />
+            </span>
+            <SplitPath path={relPath} />
+          </button>
+        </FileRow>
       ));
     }
     if (trimmedQuery.length < MIN_CONTENT_QUERY) {
@@ -537,17 +571,19 @@ export function FilesPane({
       <>
         {contents.data.groups.map((group) => (
           <div key={group.relPath} className="nara-ws-hit-group">
-            <button
-              type="button"
-              className="nara-ws-hit"
-              title={group.relPath}
-              onClick={() => openPath(group.relPath, group.matches[0]?.lineNumber ?? null)}
-            >
-              <span className="nara-tree-glyph" aria-hidden="true">
-                <FileGlyph fileName={group.relPath} size={14} />
-              </span>
-              <SplitPath path={group.relPath} />
-            </button>
+            <FileRow resource={fileResource(group.relPath)} menu={fileMenu}>
+              <button
+                type="button"
+                className="nara-ws-hit"
+                title={group.relPath}
+                onClick={() => openPath(group.relPath, group.matches[0]?.lineNumber ?? null)}
+              >
+                <span className="nara-tree-glyph" aria-hidden="true">
+                  <FileGlyph fileName={group.relPath} size={14} />
+                </span>
+                <SplitPath path={group.relPath} />
+              </button>
+            </FileRow>
             {group.matches.map((match) => (
               <button
                 key={match.lineNumber}
@@ -688,6 +724,7 @@ export function FilesPane({
           )}
         </div>
       )}
+      {fileMenu.menu}
     </div>
   );
 }

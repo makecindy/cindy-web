@@ -2610,6 +2610,7 @@ const zhCN: MessageCatalog = {
   'workspace.files.truncated': '只显示前面的匹配项',
   'workspace.files.pick': '选择文件即可预览',
   'workspace.files.openTab': '在独立标签中打开',
+  'workspace.files.addToMessage': '添加到对话',
   'workspace.undo.title': '撤销这些变更？',
   'workspace.undo.reapplyTitle': '重新应用这些变更？',
   'workspace.undo.undo': '撤销',
