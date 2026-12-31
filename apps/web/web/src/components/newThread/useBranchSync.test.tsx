@@ -326,6 +326,23 @@ describe('useBranchSync', () => {
     expect(launch.folderBranch).toBe('dev');
   });
 
+  it('does not take a late answer about another folder for this one', async () => {
+    mocks.detect.mockResolvedValue({ repoRoot: `/first-${repo}`, currentBranch: 'main' });
+    let listed!: (value: unknown) => void;
+    mocks.list.mockReturnValue(new Promise((resolve) => (listed = resolve)));
+    await act(async () => root.render(<LaunchProbe />));
+    await wait(200);
+    await act(async () => launch.loadBranches());
+    let detected!: (value: unknown) => void;
+    mocks.detect.mockReturnValue(new Promise((resolve) => (detected = resolve)));
+    await act(async () => root.render(<LaunchProbe workingDir="/second" />));
+    await wait(200);
+    await act(async () => listed({ branches: ['main'], current: 'main', defaultBranch: 'main' }));
+    await act(async () => detected({ repoRoot: `/second-${repo}`, currentBranch: 'dev' }));
+    expect(launch.folderBranch).toBe('dev');
+    expect(launch.sync.canPull).toBe(false);
+  });
+
   it('holds the task back for a model without a choice of branch as well', async () => {
     mocks.detect.mockResolvedValue({ repoRoot: `/folder-${repo}`, currentBranch: 'main' });
     mocks.pull.mockReturnValueOnce(new Promise(() => undefined));

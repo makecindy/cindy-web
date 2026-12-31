@@ -94,6 +94,12 @@ export function useThreadLaunchOptions({
   const [folderChecked, setFolderChecked] = useState(false);
   const listTurn = useRef(0);
   const folderNow = useRef<{ turn: number; current: string | null } | null>(null);
+  // An answer about the folder that was open before says nothing about this one.
+  useLayoutEffect(() => {
+    listTurn.current += 1;
+    folderNow.current = null;
+    setFolderChecked(false);
+  }, [place]);
   const [planMode, setPlanMode] = useState(false);
   const restoredNonce = useRef<number | null>(null);
 
