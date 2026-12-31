@@ -351,11 +351,15 @@ export function AppModals(props: AppModalsProps) {
           section={routing.settingsSection}
           selectedPluginRunnerId={route.section === 'plugins' ? route.runnerId : undefined}
           selectedPluginId={route.section === 'plugins' ? route.pluginId : undefined}
+          pluginMarket={route.section === 'plugins' && route.market === true}
           auth={auth}
           runners={runners}
           onManageDevice={api.manageDevice}
           onSelectPlugin={(runnerId, pluginId) =>
             navigate({ kind: 'settings', section: 'plugins', runnerId, pluginId })
+          }
+          onOpenPluginMarket={(runnerId, pluginId) =>
+            navigate({ kind: 'settings', section: 'plugins', runnerId, pluginId, market: true })
           }
           onClearPluginSelection={() => navigate({ kind: 'settings', section: 'plugins' })}
           onOpenPluginSurface={(runnerId, pluginId, surface) =>

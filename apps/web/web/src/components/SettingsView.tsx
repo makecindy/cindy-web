@@ -113,10 +113,12 @@ export function SettingsView({
   section,
   selectedPluginRunnerId,
   selectedPluginId,
+  pluginMarket,
   auth,
   runners,
   onManageDevice,
   onSelectPlugin,
+  onOpenPluginMarket,
   onClearPluginSelection,
   onOpenPluginSurface,
   onNewTaskWithPlugin,
@@ -158,10 +160,12 @@ export function SettingsView({
   section: SettingsSection;
   selectedPluginRunnerId?: string;
   selectedPluginId?: string;
+  pluginMarket: boolean;
   auth: AuthState;
   runners: readonly RunnerDevice[];
   onManageDevice: DeviceManage;
   onSelectPlugin: (runnerId: string, pluginId: string) => void;
+  onOpenPluginMarket: (runnerId: string, pluginId?: string) => void;
   onClearPluginSelection: () => void;
   onOpenPluginSurface: (runnerId: string, pluginId: string, surface: PluginPageRouteSurface) => void;
   onNewTaskWithPlugin: (runnerId: string, change: DraftChange) => void;
@@ -834,7 +838,9 @@ export function SettingsView({
             auth={auth}
             selectedRunnerId={selectedPluginRunnerId}
             selectedPluginId={selectedPluginId}
+            market={pluginMarket}
             onSelectPlugin={onSelectPlugin}
+            onOpenMarket={onOpenPluginMarket}
             onClearSelection={onClearPluginSelection}
             onOpenPluginSurface={onOpenPluginSurface}
             onNewTask={onNewTaskWithPlugin}

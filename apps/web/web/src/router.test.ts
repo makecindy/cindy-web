@@ -130,6 +130,14 @@ describe('Nara URL router', () => {
         },
         expected: '/settings/plugins/dev-mac/cindy-github',
       },
+      {
+        route: { kind: 'settings', section: 'plugins', runnerId: 'dev-mac', market: true },
+        expected: '/settings/plugin-market/dev-mac',
+      },
+      {
+        route: { kind: 'settings', section: 'plugins', runnerId: 'dev-mac', pluginId: 'custom:a/b#c', market: true },
+        expected: '/settings/plugin-market/dev-mac/custom%3Aa%2Fb%23c',
+      },
       { route: { kind: 'settings', section: 'mcp' }, expected: '/settings/mcp' },
       { route: { kind: 'settings', section: 'shortcuts' }, expected: '/settings/shortcuts' },
       {
@@ -370,6 +378,16 @@ describe('Nara URL router', () => {
       {
         href: '/settings/plugins/dev-1/cindy-github',
         route: { kind: 'settings', section: 'plugins', runnerId: 'dev-1', pluginId: 'cindy-github' },
+        hash: '',
+      },
+      {
+        href: '/settings/plugin-market/dev-1',
+        route: { kind: 'settings', section: 'plugins', runnerId: 'dev-1', market: true },
+        hash: '',
+      },
+      {
+        href: '/settings/plugin-market/dev-1/custom%3Aa%2Fb%23c',
+        route: { kind: 'settings', section: 'plugins', runnerId: 'dev-1', pluginId: 'custom:a/b#c', market: true },
         hash: '',
       },
       {
