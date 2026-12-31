@@ -102,13 +102,17 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
     ['sess-archived-1', '/workspace/cindy/.worktrees/relay-handshake'],
   ]);
 
-  const projectThreads = (deviceId: string, directory: string) =>
+  const projectThreads = (
+    deviceId: string,
+    directory: string,
+    status: UnifiedThread['status'],
+  ) =>
     host
       .threads()
       .filter(
         (thread) =>
           thread.executorId === deviceId &&
-          thread.status === 'active' &&
+          thread.status === status &&
           !thread.isBuddyThread &&
           thread.orcaRole !== 'worker' &&
           (thread.projectDir === directory || thread.workingDir === directory),
@@ -184,21 +188,22 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
         case 'local-db:sessions:project-archive': {
           const request = asRecord(args[0]);
           const directory = String(request.directory ?? '');
-          const threads = projectThreads(deviceId, directory);
+          const restoring = request.action === 'unarchive';
+          const threads = projectThreads(deviceId, directory, restoring ? 'archived' : 'active');
           if (request.operation !== 'apply') {
             return threads.map((thread) => ({
               id: thread.sessionId,
-              blocked: blockOf(thread),
+              blocked: restoring ? null : blockOf(thread),
               hasWorktree: Boolean(thread.workingDir?.includes('/.worktrees/')),
             }));
           }
           const target = threads.find((thread) => thread.sessionId === request.sessionId);
           if (!target) return 'changed';
-          const block = blockOf(target);
+          const block = restoring ? null : blockOf(target);
           if (block) return block;
           await host.call(deviceId, 'local-db:sessions:patch-meta', [
             target.sessionId,
-            { status: 'archived' },
+            { status: restoring ? 'active' : 'archived' },
           ]);
           return 'updated';
         }

@@ -127,6 +127,7 @@ import {
 import {
   parseProjectArchiveOutcome,
   parseProjectArchivePreview,
+  type ProjectArchiveAction,
   type ProjectArchiveCandidate,
   type ProjectArchiveOutcome,
 } from '../projectArchive';
@@ -898,25 +899,23 @@ export const HOST_ENDPOINTS = {
     invokeOptions: () => ({ noResultCache: true }),
   }),
   previewProjectArchive: deviceEndpoint<
-    [deviceId: string, directory: string],
+    [deviceId: string, directory: string, action: ProjectArchiveAction],
     ProjectArchiveCandidate[],
     unknown
   >({
     channel: 'local-db:sessions:project-archive',
     retryOnFailover: true,
-    payload: (directory) => [{ operation: 'preview', directory, action: 'archive' }],
+    payload: (directory, action) => [{ operation: 'preview', directory, action }],
     parse: (raw) => parseProjectArchivePreview(raw),
     invokeOptions: () => ({ noResultCache: true }),
   }),
   applyProjectArchive: deviceEndpoint<
-    [deviceId: string, directory: string, sessionId: string],
+    [deviceId: string, directory: string, sessionId: string, action: ProjectArchiveAction],
     ProjectArchiveOutcome,
     unknown
   >({
     channel: 'local-db:sessions:project-archive',
-    payload: (directory, sessionId) => [
-      { operation: 'apply', directory, action: 'archive', sessionId },
-    ],
+    payload: (directory, sessionId, action) => [{ operation: 'apply', directory, action, sessionId }],
     parse: (raw) => parseProjectArchiveOutcome(raw),
     invokeOptions: () => ({ noResultCache: true }),
   }),
