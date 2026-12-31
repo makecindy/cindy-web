@@ -1,4 +1,4 @@
-import { RotateCcw } from 'lucide-react';
+import { CalendarClock, RotateCcw } from 'lucide-react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../api';
@@ -8,6 +8,7 @@ import { readHostErrorCode } from '../net/channelErrors';
 import { ProviderUsageScopeContext } from '../providerUsageScope';
 import { useDocumentVisible } from '../useDocumentVisible';
 import { ActionModal } from './ActionModal';
+import { CodexResetAuto } from './CodexResetAuto';
 import { Spinner } from './Spinner';
 import { formatUsageDateTime } from './usageWindowFormat';
 
@@ -47,6 +48,7 @@ export function CodexReset({
   /** Whether the offer shown was read for this confirmation. */
   const [fresh, setFresh] = useState(false);
   const [open, setOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [busy, setBusy] = useState<'reading' | 'using' | null>(null);
   const [problem, setProblem] = useState<MessageKey | null>(null);
   const [outcome, setOutcome] = useState<CodexResetOutcome | null>(null);
@@ -60,9 +62,10 @@ export function CodexReset({
     };
   }, []);
 
+  const anyOpen = open || rulesOpen;
   /** Resets are granted and used elsewhere too. An open dialog does its own reading. */
   useEffect(() => {
-    if (open || !visible) return;
+    if (anyOpen || !visible) return;
     let current = true;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const load = (retriesLeft: number) => {
@@ -85,12 +88,12 @@ export function CodexReset({
       clearTimeout(retry);
       clearInterval(refresh);
     };
-  }, [deviceId, providerId, open, visible]);
+  }, [deviceId, providerId, anyOpen, visible]);
 
   useEffect(() => {
-    onOpenChange?.(open);
+    onOpenChange?.(anyOpen);
     return () => onOpenChange?.(false);
-  }, [open, onOpenChange]);
+  }, [anyOpen, onOpenChange]);
 
   /** An offer lasts minutes, so each confirmation starts from a new reading. */
   const read = async () => {
@@ -155,7 +158,10 @@ export function CodexReset({
 
   const available = resets?.available ?? 0;
   const canUse = Boolean(resets?.offer && (available > 0 || resets.offer.continues));
-  if (!open && !canUse) return null;
+  // Rules that are on would also use the next reset that is granted.
+  const auto = resets?.auto ?? null;
+  if (!anyOpen && !canUse && !auto?.rules.enabled) return null;
+  const rulesLabel = t(auto?.rules.enabled ? 'codexReset.auto.on' : 'codexReset.auto.off');
   const close = () => {
     readSeqRef.current += 1;
     setBusy(null);
@@ -169,17 +175,37 @@ export function CodexReset({
         <span className="nara-rside-usage-sublabel">{t('codexReset.available')}</span>
         <div className="nara-rside-usage-head-right">
           <span className="nara-rside-usage-val">{available}</span>
+          {auto && (
+            <button
+              type="button"
+              className={`nara-icon-btn nara-rside-usage-icon-btn${auto.rules.enabled ? ' is-on' : ''}`}
+              title={rulesLabel}
+              aria-label={rulesLabel}
+              onClick={() => setRulesOpen(true)}
+            >
+              <CalendarClock size={12} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             className="nara-icon-btn nara-rside-usage-icon-btn"
             title={t('codexReset.action')}
             aria-label={t('codexReset.action')}
+            disabled={!canUse}
             onClick={begin}
           >
             <RotateCcw size={12} aria-hidden="true" />
           </button>
         </div>
       </div>
+      {rulesOpen && (
+        <CodexResetAuto
+          deviceId={deviceId}
+          providerId={providerId}
+          onRead={setResets}
+          onClose={() => setRulesOpen(false)}
+        />
+      )}
       {open &&
         createPortal(
           <ActionModal

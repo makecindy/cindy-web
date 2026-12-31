@@ -112,6 +112,7 @@ import {
   parseCodexResetResult,
   parseCodexResets,
   type CodexResetResult,
+  type CodexResetRules,
   type CodexResets,
 } from '../codexReset';
 import type { SchedulePatch, ScheduleRecord, ScheduleWriteSupport } from '../scheduleEditing';
@@ -1394,6 +1395,18 @@ export const HOST_ENDPOINTS = {
     payload: (providerId, key) => (providerId === 'openai' ? [key] : [key, providerId]),
     parse: (raw, { args: [, providerId] }) => parseCodexResetResult(raw, providerId),
     invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** The computer refuses when `accountKey` is no longer the account it would use resets of. */
+  setCodexResetRules: deviceEndpoint<
+    [deviceId: string, providerId: string, accountKey: string, patch: Partial<CodexResetRules>],
+    CodexResets | null,
+    unknown
+  >({
+    channel: 'maker:usage:codex-reset-auto-use',
+    payload: (providerId, accountKey, patch) => [patch, accountKey, providerId],
+    parse: (raw, { args: [, providerId] }) => parseCodexResets(raw, providerId),
+    // It answers after reading the quota again, like the other two.
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
   }),
   getSessionEstimatedValue: threadEndpoint<
     [threadId: string, opts?: { includeBreakdown?: boolean }],

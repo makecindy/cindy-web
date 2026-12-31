@@ -16,6 +16,7 @@ const resets = (available: number, key: string | null): CodexResets => ({
   account: 'de***@acme.dev',
   available,
   offer: key ? { key, expiresAtMs: null, continues: false } : null,
+  auto: null,
 });
 
 describe('CodexReset', () => {

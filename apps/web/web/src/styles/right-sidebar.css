@@ -485,6 +485,51 @@
   cursor: not-allowed;
 }
 
+.nara-rside-usage-icon-btn.is-on {
+  color: var(--nara-green);
+}
+
+.nara-codex-auto {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 40px;
+}
+
+.nara-codex-auto-note {
+  margin: 0;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.nara-codex-auto-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+  padding-left: 26px;
+  color: var(--nara-fg-secondary);
+  font-size: 0.75rem;
+}
+
+.nara-codex-auto-detail .nara-settings-select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (pointer: coarse) {
+  .nara-codex-auto .nara-action-modal-check {
+    min-height: 40px;
+  }
+
+  .nara-codex-auto-detail .nara-settings-select {
+    height: 40px;
+  }
+}
+
 .nara-rside-usage-icon-btn.is-compacting {
   opacity: 0.85;
   color: var(--nara-fg);
