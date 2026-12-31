@@ -220,6 +220,9 @@ export interface QuestionSupplement {
   persistId?: string;
   questions: AskQuestion[];
   answers: Record<string, string>;
+  /** Answers a question from the history; refused when it already has an answer. */
+  followUp?: boolean;
+  skippedKeys?: string[];
 }
 
 export interface UploadAttachmentOptions {

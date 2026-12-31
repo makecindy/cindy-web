@@ -2199,6 +2199,36 @@ describe('transcriptModel (tool activity grouping)', () => {
       expect(replyOnly[0]).toMatchObject({ kind: 'user', clientId: replyClientId, text: 'Ship it?\nYes' });
     });
 
+    it('leaves open only the questions without any recorded answer', () => {
+      const open = (row: Record<string, unknown>, rest: RawMessage[] = []) => {
+        const item = buildTranscriptItems([
+          { id: 'ask', clientId: 'ask', role: 'ask_user', content: { requestId: 'r1', ...row } },
+          ...rest,
+        ]).find((entry) => entry.kind === 'ask_user');
+        return item?.kind === 'ask_user' ? item.openQuestions?.map((question) => question.id) : null;
+      };
+      const questions = [
+        { id: 'q1', header: 'Release', question: 'Ship it?' },
+        { id: 'q2', question: 'Attach a mockup' },
+        { id: 'q3', question: 'Which region?' },
+      ];
+      const image = { url: 'xdt-file:///tmp/shot.png', mimeType: 'image/png', originalName: 'shot.png' };
+
+      expect(open({ status: 'expired', questions })).toEqual(['q1', 'q2', 'q3']);
+      expect(open({ status: 'answered', questions, reply: 'Yes' })).toBeUndefined();
+      expect(open({ status: 'answered', questions, answers: { Release: 'Now' } })).toEqual(['q2', 'q3']);
+      expect(
+        open({ status: 'answered', questions: questions.slice(0, 2), answers: {}, images: [image] }, [
+          {
+            id: 'reply',
+            clientId: 'question-reply:answered:r1:d1',
+            role: 'user',
+            content: { text: '', images: [image] },
+          },
+        ]),
+      ).toEqual(['q1']);
+    });
+
     it('keeps the reply visible when the card cannot show the answer', () => {
       const headerKeyed = {
         id: 'ask-header',

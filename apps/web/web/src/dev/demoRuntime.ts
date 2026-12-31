@@ -2253,7 +2253,7 @@ function createDemoController(
       case 'maker:session-in-turn':
         return Boolean(recOf(args[0])?.inTurn);
       case 'maker:input:get-projection':
-        return recOf(args[0])?.inputProjection ?? null;
+        return recOf(args[0])?.inputProjection ?? { pendingQueue: [], queuePaused: false };
       case 'maker:input:enqueue':
         return handleEnqueue(deviceId, String(args[0] ?? ''), args[1] as QueuedMessagePayload, 'enqueue');
       case 'maker:input:steer': {

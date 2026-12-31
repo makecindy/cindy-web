@@ -92,6 +92,8 @@ import { useThreadPrStatus } from '../useThreadPrStatus';
 import { useTurnChangeSets } from '../useTurnChangeSets';
 import { useAutoContinueWait } from './AutoContinueWaitLabel';
 import { AuthorizationCardHostContext } from './BotAuthorizationCard';
+import { PastQuestionContext } from './interactions/PastQuestion';
+import { collectQuestionReplies, type QuestionReply } from '../questionReplies';
 import {
   ImageLightbox,
   useComposerAttachments,
@@ -2100,6 +2102,21 @@ export function ThreadView({
     [authIdentity, chatSurfaceVisible, openRemoteDesktop, panelCovered],
   );
 
+  const questionRepliesKey = JSON.stringify(
+    useMemo(() => [...collectQuestionReplies(messages, inputProjection)], [messages, inputProjection]),
+  );
+  const canAnswerPastQuestions = acceptsInput && !creationPending;
+  const showMessage = deepLink.handleThreadHashNavigate;
+  const pastQuestionHost = useMemo(
+    () => ({
+      threadId: activeThread.id,
+      canAnswer: canAnswerPastQuestions,
+      replies: new Map(JSON.parse(questionRepliesKey) as [string, QuestionReply][]),
+      onShowMessage: showMessage,
+    }),
+    [activeThread.id, canAnswerPastQuestions, questionRepliesKey, showMessage],
+  );
+
   const rightSidebarButton = useMemo(
     () =>
       isPluginPage
@@ -2299,6 +2316,7 @@ export function ThreadView({
         ) : (
           <>
             <AuthorizationCardHostContext.Provider value={authorizationCardHost}>
+            <PastQuestionContext.Provider value={pastQuestionHost}>
             {messageTools.wrap(<ThreadTranscriptPane
           activeThread={activeThread}
           accountScope={accountScope}
@@ -2355,6 +2373,7 @@ export function ThreadView({
           scroll={scroll}
           overlay={transcriptOverlay}
         />)}
+            </PastQuestionContext.Provider>
             </AuthorizationCardHostContext.Provider>
 
         <SessionResourceCards state={sessionResources} />
