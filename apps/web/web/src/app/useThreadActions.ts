@@ -47,7 +47,9 @@ import {
   isFailureReconcileConclusive,
   resolveScheduleActiveFailure,
   schedulePendingReadCount,
+  unreadRunIdsForThread,
 } from '../schedules';
+import { sendTaskReadReceipt } from '../taskReadReceipt';
 import {
   TaskMoveMembers,
   cancelAllTaskMoves,
@@ -715,6 +717,10 @@ export function useThreadActions({
       const actionSeq = (unreadActionSeqByThreadRef.current.get(thread.id) ?? 0) + 1;
       unreadActionSeqByThreadRef.current.set(thread.id, actionSeq);
       const priorMark = inflightMarkUnreadByThreadRef.current.get(thread.id);
+      const seenRunIds = unreadRunIdsForThread(
+        [...scheduleIndexRef.current.byScheduleKey.values()],
+        thread.id,
+      );
       const run = (async () => {
         let watchingJournal = false;
         try {
@@ -761,8 +767,10 @@ export function useThreadActions({
               confirmedToken ?? latestThread?.activityCompletionToken ?? expectedCompletionToken;
             rpcStartSeq = activityJournalRef.current.currentSeq();
           }
-          const cleared = await api.clearThreadAttention(
+          const { result: cleared, runsFailed } = await sendTaskReadReceipt(
             thread.id,
+            seenRunIds,
+            () => shared.authScopeKeyRef.current === scope,
             undefined,
             expectedCompletionToken,
           );
@@ -775,11 +783,15 @@ export function useThreadActions({
             if (!opts?.quiet) showToast(t('threadMenu.toast.markReadUnsupported'), 'error');
             return;
           }
+          if (runsFailed) {
+            outcome = 'failed';
+            if (!opts?.quiet) showToast(t('threadMenu.toast.markReadFailed'), 'error');
+          }
           if (cleared === 'stale-token' || cleared === 'unconfirmed') {
             scheduleThreadsSync('mark-read', true, [thread.executorId]);
             return;
           }
-          outcome = 'done';
+          if (!runsFailed) outcome = 'done';
           if (unreadActionSeqByThreadRef.current.get(thread.id) === actionSeq) {
             const entriesSinceStart = activityJournalRef.current.readSince(thread.id, rpcStartSeq);
             const liveThread = findLiveThreadById(thread.id);

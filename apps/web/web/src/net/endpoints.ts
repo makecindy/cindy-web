@@ -1595,6 +1595,19 @@ export const HOST_ENDPOINTS = {
     parse: toVoid,
     after: (_result, ctx) => emitSchedulesChanged(ctx, 'delete-run'),
   }),
+  /** False when the computer is too old to mark a single run read. */
+  markScheduleRunRead: deviceEndpoint<[deviceId: string, runId: string], boolean, unknown>({
+    channel: 'maker:schedule:mark-run-read',
+    timeout: 'runnerInvoke',
+    parse: () => true,
+    onError: (error) => {
+      if (isUnsupportedChannelError(error) || isDeviceMissingChannelError(error)) return false;
+      throw error;
+    },
+    after: (marked, ctx) => {
+      if (marked) emitSchedulesChanged(ctx, 'mark-read');
+    },
+  }),
   markAllScheduleRunsRead: deviceEndpoint<[deviceId: string], void, unknown>({
     channel: 'maker:schedule:mark-all-runs-read',
     timeout: 'runnerInvoke',

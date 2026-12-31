@@ -50,9 +50,22 @@ interface ScopedRunsState {
   scheduleId: string | null;
   items: ScheduleRunEntry[];
   loading: boolean;
+  limit: number;
+  reachedLimit: boolean;
+  olderError: unknown;
 }
 
+const EMPTY_RUNS: ScopedRunsState = {
+  scheduleId: null,
+  items: [],
+  loading: false,
+  limit: 0,
+  reachedLimit: false,
+  olderError: null,
+};
 const SCHEDULE_RUN_HISTORY_LIMIT = 30;
+const SCHEDULE_RUN_HISTORY_STEP = 35;
+const MAX_SCHEDULE_RUN_HISTORY_LIMIT = 100;
 const TRANSIENT_MARK_READ_RETRY_MS = 25_000;
 const MAX_TRANSIENT_MARK_READ_RETRIES = 1;
 
@@ -162,11 +175,8 @@ export function AutomationDetailView({
   const translateFn = t as (k: string, p?: Record<string, string | number>) => string;
   // Schedule times can be in the future, so format against the live wall time; the clock only re-renders.
   useMinuteClock();
-  const [runsState, setRunsState] = useState<ScopedRunsState>({
-    scheduleId: null,
-    items: [],
-    loading: false,
-  });
+  const [runsState, setRunsState] = useState<ScopedRunsState>(EMPTY_RUNS);
+  const [olderRuns, setOlderRuns] = useState<{ scheduleId: string; limit: number } | null>(null);
   const [busyAction, setBusyAction] = useState<'toggle' | 'run' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmPauseInflight, setConfirmPauseInflight] = useState<number | null>(null);
@@ -227,44 +237,59 @@ export function AutomationDetailView({
 
   useEffect(() => {
     if (!scheduleId) {
-      setRunsState({ scheduleId: null, items: [], loading: false });
+      setRunsState(EMPTY_RUNS);
       return;
     }
     if (!executorOnline) {
       setRunsState((prev) =>
         prev.scheduleId === scheduleId
           ? { ...prev, loading: false }
-          : { scheduleId, items: [], loading: false },
+          : { ...EMPTY_RUNS, scheduleId },
       );
       return;
     }
     let cancelled = false;
+    const limit = olderRuns?.scheduleId === scheduleId ? olderRuns.limit : SCHEDULE_RUN_HISTORY_LIMIT;
     setRunsState((prev) =>
       prev.scheduleId === scheduleId
-        ? { ...prev, loading: true }
-        : { scheduleId, items: [], loading: true },
+        ? { ...prev, loading: true, olderError: null }
+        : { ...EMPTY_RUNS, scheduleId, loading: true },
     );
     void api
-      .listScheduleRuns(scheduleId, SCHEDULE_RUN_HISTORY_LIMIT)
+      .listScheduleRuns(scheduleId, limit)
       .then((list) => {
         if (cancelled) return;
-        setRunsState({ scheduleId, items: list, loading: false });
+        setRunsState({
+          scheduleId,
+          items: list,
+          loading: false,
+          limit,
+          reachedLimit: list.length >= limit,
+          olderError: null,
+        });
         if (list[0]) {
-          onLatestRunLoaded?.(scheduleId, list[0], list, SCHEDULE_RUN_HISTORY_LIMIT);
+          onLatestRunLoaded?.(scheduleId, list[0], list, limit);
         }
       })
-      .catch(() => {
+      .catch((error) => {
         if (cancelled) return;
         setRunsState((prev) =>
           prev.scheduleId === scheduleId
-            ? { ...prev, loading: false }
-            : { scheduleId, items: [], loading: false },
+            ? {
+                ...prev,
+                loading: false,
+                olderError:
+                  prev.reachedLimit && (limit > prev.limit || prev.items.length < prev.limit)
+                    ? error
+                    : null,
+              }
+            : { ...EMPTY_RUNS, scheduleId },
         );
       });
     return () => {
       cancelled = true;
     };
-  }, [scheduleId, executorOnline, lastFiredAt, latestRunStatus, isRunning, onLatestRunLoaded]);
+  }, [scheduleId, executorOnline, lastFiredAt, latestRunStatus, isRunning, onLatestRunLoaded, olderRuns]);
 
   useEffect(() => {
     scheduleRef.current = schedule;
@@ -491,6 +516,7 @@ export function AutomationDetailView({
           ? t('automationEditor.blocked.script')
           : null;
   const loadingRuns = runsState.scheduleId === schedule.id ? runsState.loading : false;
+  const reachedRunLimit = runsState.scheduleId === schedule.id && runsState.reachedLimit;
   const runSummaryParts: string[] = [];
   if (runsSummary.skipped > 0) {
     runSummaryParts.push(
@@ -1105,6 +1131,36 @@ export function AutomationDetailView({
                 })}
               </div>
             )}
+            {reachedRunLimit &&
+              (runsState.limit >= MAX_SCHEDULE_RUN_HISTORY_LIMIT && runsState.olderError == null ? (
+                <div className="nara-auto-metric-sub">
+                  {t('automationRuns.capped', { count: MAX_SCHEDULE_RUN_HISTORY_LIMIT })}
+                </div>
+              ) : (
+                <div className="nara-auto-runs-more">
+                  <button
+                    type="button"
+                    className="nara-agent-more"
+                    disabled={!schedule.executorOnline || loadingRuns}
+                    onClick={() =>
+                      setOlderRuns({
+                        scheduleId: schedule.id,
+                        limit: Math.min(
+                          MAX_SCHEDULE_RUN_HISTORY_LIMIT,
+                          runsState.limit + SCHEDULE_RUN_HISTORY_STEP,
+                        ),
+                      })
+                    }
+                  >
+                    {t('automationRuns.loadMore')}
+                  </button>
+                  {runsState.olderError != null && (
+                    <span className="nara-auto-runs-more-error" role="alert">
+                      {automationActionErrorText(runsState.olderError, t, schedule.executorName)}
+                    </span>
+                  )}
+                </div>
+              ))}
           </section>
           {isMobile && onDuplicate && schedule.executionMode !== 'script' && (
             <button
@@ -1121,7 +1177,7 @@ export function AutomationDetailView({
       </div>
       {confirmDelete && (
         <DeleteAutomationDialog
-          name={schedule.name}
+          schedule={schedule}
           onClose={() => setConfirmDelete(false)}
           onDelete={() => onDelete(schedule)}
         />
@@ -1140,6 +1196,7 @@ export function AutomationDetailView({
           onDeleted={(runId) => {
             setRunToDelete(null);
             setRunsState((current) => ({ ...current, items: current.items.filter((item) => item.id !== runId) }));
+            if (reachedRunLimit) setOlderRuns({ scheduleId: schedule.id, limit: runsState.limit });
           }}
         />
       )}

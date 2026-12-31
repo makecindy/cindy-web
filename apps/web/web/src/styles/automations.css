@@ -1634,6 +1634,18 @@ a.nara-started-task-link:focus-visible {
   overflow: hidden;
 }
 
+.nara-auto-runs-more {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nara-auto-runs-more-error {
+  font-size: 0.75rem;
+  color: var(--nara-red);
+}
+
 .nara-auto-run-row {
   display: flex;
   align-items: flex-start;

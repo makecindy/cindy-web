@@ -24,6 +24,7 @@ import type {
   ScheduleRunEntry,
   ScheduleRunStatus,
   ScheduleStatus,
+  ScheduleTaskRun,
   UnifiedSchedule,
   UnifiedThread,
 } from './types';
@@ -141,6 +142,7 @@ export interface ScheduleSidebarSummary {
   latestRunAt: number | null;
   latestRunSessionId: string | null;
   sessionIds: Set<string>;
+  unreadTaskRuns?: ScheduleTaskRun[];
 }
 
 function hasAnyActiveFailure(failures?: ScheduleActiveFailures | null): boolean {
@@ -420,6 +422,7 @@ export function parseScheduleSidebarIndex(
     const recoveredRunIds = new Set<string>();
     const nonActiveRunIds = new Set<string>();
     const sessionIds = new Set<string>();
+    const unreadTaskRuns: ScheduleTaskRun[] = [];
     for (const run of list) {
       if (run.sessionId) sessionIds.add(run.sessionId);
       if (run.status === 'running' || inflightRunIds.has(run.id)) {
@@ -450,6 +453,7 @@ export function parseScheduleSidebarIndex(
       }
       if (run.status !== 'running' && run.status !== 'skipped' && !run.readAt) {
         pendingReadCount += 1;
+        if (run.threadId) unreadTaskRuns.push({ id: run.id, threadId: run.threadId });
       }
       const isActiveFailure = activeFailures.has(run.id);
       if (isActiveFailure) {
@@ -494,6 +498,7 @@ export function parseScheduleSidebarIndex(
       latestRunAt: latest?.firedAt ?? null,
       latestRunSessionId: latest?.sessionId ?? null,
       sessionIds,
+      ...(unreadTaskRuns.length > 0 ? { unreadTaskRuns } : {}),
     });
   }
 
@@ -669,8 +674,21 @@ export function parseRemoteSchedule(
     latestRunSessionId,
     latestRunThreadId: latestRunSessionId ? makeThreadKey(executor.id, latestRunSessionId) : null,
     ...(linkedThreadIds && linkedThreadIds.length > 0 ? { linkedThreadIds } : {}),
+    ...(summary?.unreadTaskRuns ? { unreadTaskRuns: summary.unreadTaskRuns } : {}),
     recentRuns: keepPrevRecentRuns ? prev!.recentRuns : [],
   };
+}
+
+export function unreadRunIdsForThread(
+  schedules: readonly Pick<UnifiedSchedule, 'unreadTaskRuns' | 'unreadCount' | 'pendingReadCount'>[],
+  threadId: string,
+): string[] {
+  return schedules.flatMap((schedule) =>
+    // Marking a whole schedule read zeroes its counts before the next sync drops the runs.
+    schedulePendingReadCount(schedule) > 0
+      ? (schedule.unreadTaskRuns ?? []).filter((run) => run.threadId === threadId).map((run) => run.id)
+      : [],
+  );
 }
 
 export function schedulePendingReadCount(
