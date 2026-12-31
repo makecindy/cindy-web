@@ -58,6 +58,10 @@ describe('OrcaAssignTaskModal', () => {
     let answer!: (failure: null) => void;
     onAssign.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     show();
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe(
+      'Assign task · Review #backend',
+    );
     expect(send().disabled).toBe(true);
     type('  Check the tests \n');
     act(() => send().click());

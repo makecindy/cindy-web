@@ -68,6 +68,7 @@ export function OrcaAssignTaskModal({
   return (
     <ActionModal
       title={`${t('orca.assign.action')} · ${workerName}`}
+      titleId="nara-orca-assign-title"
       className="nara-orca-modal"
       wrapBody={false}
       onClose={onClose}
