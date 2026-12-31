@@ -406,6 +406,7 @@ const zhHansLzh: MessageCatalog = {
   'thread.taskMoveDivider': '已自 {from} 移至 {to}',
   'thread.taskMoveModelChanged': '此处无 {from}，改以 {to} 续之',
   'thread.taskMoveAnotherComputer': '他机',
+  'thread.forkOrigin': '自原差事分立',
   'thread.agentSwitch.label': '已自 {from} 易为 {to}',
   'thread.agentSwitch.toggleHint': '观交接之文',
   'thread.agentSwitch.handoffTitle': '交接之文——易手时遣予新引擎之上下文摘要(不入言谈录，仅示于此)',

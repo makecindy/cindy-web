@@ -200,6 +200,13 @@ export interface ThreadCreatedBySession {
   groupName?: string;
 }
 
+/** The task this one was forked from, and the message it continues after. */
+export interface ThreadForkOrigin {
+  sessionId: string;
+  messageClientId: string;
+  createdAt: number;
+}
+
 export interface OrcaEnableTeamOptions {
   workerAgent: 'claude-code' | 'codex' | 'pi' | 'acp';
   role: string;
@@ -326,6 +333,7 @@ export interface UnifiedThread {
   /** Derived sidebar projection on a Worker row: what the open Lead's roster reports about it. */
   orcaWorkerState?: 'done' | 'error' | 'unreachable' | null;
   orcaWorkerIdentity?: OrcaWorkerIdentity;
+  forkOrigin?: ThreadForkOrigin;
   sideChatPromoted?: boolean;
   sideChatCreatedAt?: number;
   isAutomationThread?: boolean;

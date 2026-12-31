@@ -43,8 +43,9 @@ export type TranscriptRow =
   | { kind: 'item'; item: TranscriptItem; index: number }
   | WorkFoldRow;
 
-/** A steer is typed during a turn and does not start a new one. */
+/** A steer is typed during a turn and does not start a new one. No turn continues across a fork. */
 export function isTurnBoundary(item: TranscriptItem): boolean {
+  if (item.kind === 'fork_origin') return true;
   if (item.kind === 'user') return item.delivery !== 'steer';
   return item.kind === 'system_card' && item.isUserTurnBoundary === true;
 }

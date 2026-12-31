@@ -51,6 +51,8 @@ describe('reconcileRunnerThreads', () => {
           title: 'Worker · reviewer',
           workingDir: '/tmp/scratch/app',
           orcaRole: 'worker',
+          parentSessionId: 'thread-1',
+          forkedAtMessageId: null,
           modelGroupRouteName: 'fast-route',
           createdAt: 1_000,
           updatedAt: 1_000,
@@ -59,7 +61,9 @@ describe('reconcileRunnerThreads', () => {
           id: 'thread-1',
           title: 'Main task',
           workingDir: '/work/real/app',
-          createdAt: 2_000,
+          parentSessionId: 'original',
+          forkedAtMessageId: 'reply-1',
+          createdAt: '2026-07-01T10:00:00.000Z',
           updatedAt: 2_000,
         },
       ],
@@ -81,6 +85,8 @@ describe('reconcileRunnerThreads', () => {
 
     expect(ctx.cache.get('dev-a::thread-1')?.projectName).toBe('app');
     expect(ctx.cache.get('dev-a::worker-1')?.modelGroupRouteName).toBe('fast-route');
+    expect(ctx.cache.get('dev-a::thread-1')?.forkOrigin).toMatchObject({ sessionId: 'original', messageClientId: 'reply-1' });
+    expect(ctx.cache.get('dev-a::worker-1')?.forkOrigin).toBeUndefined();
   });
 
   it('tracks activityCompletionToken from maker:list-active and remote pushes including in-flight overrides', () => {

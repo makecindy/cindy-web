@@ -3,6 +3,7 @@ import type { UnsentInputMutation } from '@cindy/device-link';
 import { createHostTurnTracker } from '@cindy/maker-shared';
 import { applyLivePlanRewrite, type LivePlanRewrite } from './agentPlan';
 import { api } from './api';
+import { forkOriginOf } from './forkOrigin';
 import {
   applyHistoryWorkPatchToMessages,
   HISTORY_WORK_ROLE,
@@ -241,6 +242,7 @@ export class SessionModelFieldRevisions {
       opts?.freshRead && !('taskMove' in rawPatch) ? { ...rawPatch, taskMove: null } : rawPatch;
     const presentFields = SESSION_MODEL_FIELDS.filter((field) => field in patch);
     const sideChatCreatedAt = opts?.sideChatCreatedAt;
+    const forkOrigin = forkOriginOf(patch);
     if (presentFields.length === 0 && sideChatCreatedAt === undefined) return null;
 
     let perField = this.fieldRevs.get(targetThreadId);
@@ -307,6 +309,10 @@ export class SessionModelFieldRevisions {
       }
       if (sideChatCreatedAt !== undefined && next.sideChatCreatedAt !== sideChatCreatedAt) {
         next.sideChatCreatedAt = sideChatCreatedAt;
+        changed = true;
+      }
+      if ('forkedAtMessageId' in patch && next.forkOrigin?.sessionId !== forkOrigin?.sessionId) {
+        next.forkOrigin = forkOrigin;
         changed = true;
       }
       return changed ? next : thread;

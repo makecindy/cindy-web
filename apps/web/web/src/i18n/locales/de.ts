@@ -406,6 +406,7 @@ const de: MessageCatalog = {
   'thread.taskMoveDivider': 'Von {from} nach {to} verschoben',
   'thread.taskMoveModelChanged': '{from} ist hier nicht verfügbar, daher geht es mit {to} weiter',
   'thread.taskMoveAnotherComputer': 'einem anderen Computer',
+  'thread.forkOrigin': 'Aus einer anderen Aufgabe erstellt',
   'thread.agentSwitch.label': 'Von {from} zu {to} gewechselt',
   'thread.agentSwitch.toggleHint': 'Übergabekontext anzeigen',
   'thread.agentSwitch.handoffTitle': 'Übergabe — die Kontextzusammenfassung, die beim Wechsel an die neue Engine gesendet wurde (nicht Teil des Chatverlaufs; nur hier angezeigt)',

@@ -6,6 +6,7 @@ import {
   type SessionInterruptionState,
 } from '@cindy/maker-shared/session-activity';
 import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
+import { forkOriginOf } from '../../forkOrigin';
 import { sideChatCreatedAtOf } from '../../sideChatHistory';
 import { parseThreadTaskMove } from '../../taskMoveRecord';
 import { getThreadRecencyTimestamp } from '../../threadFilters';
@@ -640,6 +641,7 @@ function buildUnifiedThread(
       patchedFields && patchedFields.taskMove !== undefined
         ? patchedFields.taskMove
         : parseThreadTaskMove(row.taskMove),
+    forkOrigin: forkOriginOf(row),
     sideChatPromoted: row.sideChatPromoted === true,
     sideChatCreatedAt: sideChatCreatedAtOf(row) ?? prev?.sideChatCreatedAt,
     ...(automationThread ? { isAutomationThread: true } : {}),

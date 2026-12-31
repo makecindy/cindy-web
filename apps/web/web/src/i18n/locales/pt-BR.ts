@@ -406,6 +406,7 @@ const ptBR: MessageCatalog = {
   'thread.taskMoveDivider': 'Movida de {from} para {to}',
   'thread.taskMoveModelChanged': '{from} não está disponível aqui, então continua com {to}',
   'thread.taskMoveAnotherComputer': 'outro computador',
+  'thread.forkOrigin': 'Criada a partir de outra tarefa',
   'thread.agentSwitch.label': 'Alterado de {from} para {to}',
   'thread.agentSwitch.toggleHint': 'Ver contexto de transferência',
   'thread.agentSwitch.handoffTitle': 'Transferência — o resumo do contexto enviado ao novo mecanismo no momento da troca (não faz parte do histórico da conversa; exibido apenas aqui)',

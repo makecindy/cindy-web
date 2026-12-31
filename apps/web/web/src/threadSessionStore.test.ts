@@ -657,6 +657,17 @@ describe('ThreadSessionStore', () => {
     expect(merged.taskMove).toBeNull();
   });
 
+  it('learns from a session read where a fork came from, until the original is gone', () => {
+    const revisions = new SessionModelFieldRevisions();
+    const base = makeThread({});
+    const read = { model: 'opus', parentSessionId: 'parent', forkedAtMessageId: 'reply-1', createdAt: '2026-07-01T10:00:00.000Z' };
+    const known = revisions.preparePatch(base.id, read, { freshRead: true })!(base);
+    expect(known.forkOrigin).toMatchObject({ sessionId: 'parent', messageClientId: 'reply-1' });
+    expect(revisions.preparePatch(base.id, { model: 'sonnet' })!(known).forkOrigin).toBe(known.forkOrigin);
+    const orphaned = { ...read, parentSessionId: null };
+    expect(revisions.preparePatch(base.id, orphaned, { freshRead: true })!(known).forkOrigin).toBeUndefined();
+  });
+
   it('takes a plugin page phase from fresh reads only, unless a newer patch arrived', () => {
     const revisions = new SessionModelFieldRevisions();
     const base = makeThread({ source: 'plugin-page' });

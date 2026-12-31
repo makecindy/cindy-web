@@ -58,6 +58,7 @@ import { Spinner } from '../Spinner';
 import { StartedTaskLinks } from '../StartedTaskLinks';
 import { SystemCardRow } from '../SystemCardRow';
 import type { WorkReveal } from '../TurnFold';
+import { ForkOriginRow } from './ForkOriginRow';
 import { TaskMoveDividerRow } from './TaskMoveDividerRow';
 
 function answerStateKey(item: Extract<TranscriptItem, { kind: 'assistant' }>): string {
@@ -268,6 +269,9 @@ function areTranscriptItemRowPropsEqual(
       a.collapsedClientIds?.join('\n') === b.collapsedClientIds?.join('\n') &&
       sameRouteDivider(a.divider, b.divider)
     );
+  }
+  if (a.kind === 'fork_origin' && b.kind === 'fork_origin') {
+    return a.origin.sessionId === b.origin.sessionId && a.origin.messageClientId === b.origin.messageClientId;
   }
   if (a.kind === 'task_move' && b.kind === 'task_move') {
     return (
@@ -1134,6 +1138,9 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   }
   if (item.kind === 'task_move') {
     return <TaskMoveDividerRow item={item} />;
+  }
+  if (item.kind === 'fork_origin') {
+    return <ForkOriginRow itemKey={item.key} origin={item.origin} executorId={executorId} />;
   }
   if (item.kind === 'route_divider') {
     return (
