@@ -29,6 +29,7 @@ import {
   type DesktopVideoIceConfig,
   type MachineStatus,
   type PeerAppUpdateInstallAccepted,
+  type ModelFavoriteMutation,
   type PeerAppUpdateStatus,
   type RemoteActionInvokeRequest,
   type RemoteActionInvokeResponse,
@@ -251,6 +252,7 @@ export interface EndpointHost {
   readonly deviceConfigs: {
     loadPrimaryMeta(deviceId: string, opts?: { onlyStale?: boolean }): Promise<RunnerMetaResponse>;
     refreshPluginsForPicker(deviceId: string): Promise<void>;
+    applyModelFavorite(deviceId: string, mutation: ModelFavoriteMutation): Promise<void>;
     refreshPluginsIfStale(deviceId: string, maxAgeMs?: number): Promise<void>;
     refreshWorkdirs(deviceId: string): Promise<string[]>;
     readProjectOrder(deviceId: string): Promise<NaraProjectOrderSnapshot | null>;
@@ -1701,6 +1703,9 @@ export const HOST_ENDPOINTS = {
       subscribeSessions(host, deviceId);
       return host.deviceConfigs.loadPrimaryMeta(deviceId, opts);
     },
+  }),
+  applyModelFavorite: proxyEndpoint<[deviceId: string, mutation: ModelFavoriteMutation], void>({
+    local: (host, deviceId, mutation) => host.deviceConfigs.applyModelFavorite(deviceId, mutation),
   }),
   refreshRunnerPluginsForPicker: proxyEndpoint<[deviceId: string], void>({
     retryOnFailover: true,

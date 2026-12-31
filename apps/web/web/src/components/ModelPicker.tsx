@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleAlert,
   Sparkles,
+  Star,
   X,
   Zap,
   ZapOff,
@@ -17,6 +18,7 @@ import { orderEffortsForDisplay } from '@cindy/model-providers/effort-resolution
 import { formatEffortLabel } from '../effortLabel';
 import { useI18n, type MessageKey } from '../i18n';
 import {
+  favoriteHolding,
   filterModelItems,
   listedModelCatalog,
   resolveSelectedModel,
@@ -33,6 +35,7 @@ import {
 import type { ModelSpeed } from '../types';
 import { usePopoverViewportLayout } from './ComposerPickers';
 import { isImeComposing } from '../ime';
+import { useModelFavorites, type FavoriteStar } from '../useModelFavorites';
 import { ModelQuotaDetail, ModelQuotaMeter, useModelQuotas } from './ModelQuota';
 import { Spinner } from './Spinner';
 import { useDismissableLayer } from './useDismissableLayer';
@@ -271,7 +274,7 @@ export function ModelPicker({
   };
 
   const [query, setQuery] = useState('');
-  const [showOtherModels, setShowOtherModels] = useState(false);
+  const [otherModelsOpen, setShowOtherModels] = useState(false);
   const [activeSubmenu, setActiveSubmenu] = useState<ActiveSubmenu>(null);
   const [previewItemId, setPreviewItemId] = useState<string | null>(null);
   // Only a cue emitted while mounted plays, so reopening the composer never replays an old cue.
@@ -330,10 +333,17 @@ export function ModelPicker({
     setActiveSubmenu((prev) => (prev === submenu ? null : submenu));
   };
 
-  const resolved = useMemo(
-    () => resolveSelectedModel(selection, catalog),
-    [selection, catalog],
-  );
+  const resolved = useMemo(() => {
+    const found = resolveSelectedModel(selection, catalog);
+    if (!found) return null;
+    // The favorite that holds the exact choice is the row to mark, also right after it was starred.
+    const favorite = favoriteHolding(catalog, found.item, {
+      harness: found.harness.id,
+      effort: found.effort,
+      speed: found.speed,
+    });
+    return favorite ? { ...found, item: favorite } : found;
+  }, [selection, catalog]);
   const resolvedItem = resolved?.item ?? null;
   const lastSourceRef = useRef<{
     itemId: string;
@@ -373,6 +383,30 @@ export function ModelPicker({
       ),
     [catalog, currentProviderId, currentDeviceId],
   );
+
+  const showOtherModels = otherModelsOpen && listed.hasPrimarySplit;
+  // "Other models" also lists favorited models, so the choice in use is marked on its row there.
+  const selectedRowId =
+    (showOtherModels &&
+      resolvedItem &&
+      listed.otherItems.find(
+        (item) =>
+          item.agentDeviceId === resolvedItem.agentDeviceId &&
+          item.providerId === resolvedItem.providerId &&
+          item.modelId === resolvedItem.modelId,
+      )?.id) ||
+    resolvedItem?.id;
+  const favorites = useModelFavorites(listed, open);
+  const starredRowRef = useRef<number | null>(null);
+  useEffect(() => {
+    // The focused star leaves with its row; carry on from the row that took its place.
+    const index = starredRowRef.current;
+    if (index === null) return;
+    if (!favorites.busy) starredRowRef.current = null;
+    if (!open || document.activeElement !== document.body) return;
+    const rows = popoverRef.current?.querySelectorAll<HTMLButtonElement>('.nara-model-row');
+    (rows?.[Math.min(index, rows.length - 1)] ?? popoverRef.current)?.focus();
+  }, [catalog, open, favorites.busy]);
 
   const hasModels = catalog.allItems.length > 0;
   const { quotas, nowMs: quotaNowMs } = useModelQuotas(open && hasModels, listed.allItems, homeDeviceId);
@@ -451,12 +485,10 @@ export function ModelPicker({
       if (found) return found;
     }
     if (showOtherModels && filteredOtherItems[0]) {
-      return resolved && filteredOtherItems.some((item) => item.id === resolved.item.id)
-        ? resolved.item
-        : filteredOtherItems[0];
+      return filteredOtherItems.find((item) => item.id === selectedRowId) ?? filteredOtherItems[0];
     }
     return resolved?.item ?? filteredMainItems[0] ?? listed.allItems[0] ?? null;
-  }, [previewItemId, listed.allItems, showOtherModels, filteredOtherItems, filteredMainItems, resolved]);
+  }, [previewItemId, listed.allItems, showOtherModels, filteredOtherItems, filteredMainItems, resolved, selectedRowId]);
 
   const commitSelection = (next: ModelSelectionState) => {
     setPlayingCue(null);
@@ -523,8 +555,23 @@ export function ModelPicker({
     commitSelection({ ...base, speed: nextSpeed });
   };
 
+  const handleToggleFavorite = (event: React.MouseEvent<HTMLButtonElement>, star: FavoriteStar) => {
+    // The second half of a double-click could land on the row that moved up.
+    if (event.detail > 1 || favorites.busy) return;
+    const button = event.currentTarget;
+    const rows = [...(popoverRef.current?.querySelectorAll('.nara-model-row') ?? [])];
+    starredRowRef.current =
+      document.activeElement === button ? rows.indexOf(button.previousElementSibling!) : null;
+    if (!star.on && !listed.hasPrimarySplit) {
+      // The first favorite turns this full list into "Other models"; stay on it.
+      skipNextSearchAutoFocusRef.current = true;
+      setShowOtherModels(true);
+    }
+    star.toggle();
+  };
+
   const renderModelRow = (item: ModelPickerItem, opts?: { showSource?: boolean }) => {
-    const isSelected = resolved?.item.id === item.id;
+    const isSelected = selectedRowId === item.id;
     const isPreviewing = previewItem?.id === item.id && activeSubmenu === null;
     const quota = quotas.get(item.id);
     const rowHarness =
@@ -548,7 +595,22 @@ export function ModelPicker({
             device: homeDeviceName,
           })
         : null;
-    return (
+    const star = rowHarness
+      ? favorites.starFor(
+          item,
+          isSelected && resolved
+            ? { harness: rowHarness.id, effort: resolved.effort, speed: resolved.speed }
+            : { harness: rowHarness.id, effort: item.defaultEffort, speed: item.defaultSpeed },
+        )
+      : null;
+    const starLabel = star
+      ? t(star.on ? 'modelPicker.removeFavorite' : 'modelPicker.addFavorite')
+      : '';
+    const preview = () => {
+      setPreviewItemId(item.id);
+      setActiveSubmenu(null);
+    };
+    const row = (
       <button
         key={item.id}
         type="button"
@@ -557,10 +619,7 @@ export function ModelPicker({
         aria-disabled={item.offline || undefined}
         disabled={item.offline}
         className={`nara-model-row${isSelected ? ' is-selected' : ''}${isPreviewing ? ' is-highlighted' : ''}${item.offline ? ' is-offline' : ''}`}
-        onMouseEnter={() => {
-          setPreviewItemId(item.id);
-          setActiveSubmenu(null);
-        }}
+        onMouseEnter={preview}
         onFocus={() => {
           setPreviewItemId(item.id);
         }}
@@ -587,6 +646,26 @@ export function ModelPicker({
           {isSelected && <Check size={14} className="nara-popover-check" aria-hidden="true" />}
         </span>
       </button>
+    );
+    if (!star) return row;
+    return (
+      <div key={item.id} className="nara-model-row-wrap" role="presentation">
+        {row}
+        <button
+          type="button"
+          className={`nara-model-star${star.on ? ' is-on' : ''}${star.pending ? ' is-pending' : ''}`}
+          aria-label={`${starLabel} · ${item.displayName}`}
+          aria-busy={star.pending || undefined}
+          // Not `disabled`, which would drop the keyboard focus from the star just pressed.
+          aria-disabled={favorites.busy || undefined}
+          title={starLabel}
+          onMouseEnter={preview}
+          onFocus={() => setPreviewItemId(item.id)}
+          onClick={(event) => handleToggleFavorite(event, star)}
+        >
+          <Star size={14} aria-hidden="true" />
+        </button>
+      </div>
     );
   };
 
@@ -682,7 +761,7 @@ export function ModelPicker({
     }
 
     if (!previewItem) return null;
-    const isPreviewSelected = resolved?.item.id === previewItem.id;
+    const isPreviewSelected = selectedRowId === previewItem.id;
     const activeHarness =
       isPreviewSelected && resolved
         ? resolved.harness
@@ -1018,6 +1097,12 @@ export function ModelPicker({
               </button>
             )}
           </div>
+
+          {favorites.failure && (
+            <div className="nara-model-favorite-err" role="alert">
+              {t(favorites.failure)}
+            </div>
+          )}
 
           <div className="nara-model-body">
             <div className="nara-model-left">
