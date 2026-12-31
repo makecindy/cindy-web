@@ -293,6 +293,29 @@ describe('pendingThreadCreation helpers', () => {
     expect(upsertPushedMessage(settled, { ...settled[0]! })).toBe(settled);
   });
 
+  it('adds what a reply saved to the reply already shown, and never takes it back', () => {
+    const reply: RawMessage = {
+      id: 'm1',
+      clientId: 'c1',
+      role: 'assistant',
+      content: 'Done',
+      agentMeta: { turnCostUsd: 0.1 },
+    };
+    const saved = (...titles: string[]): RawMessage => ({
+      ...reply,
+      agentMeta: {
+        botLearning: titles.map((title) => ({ kind: 'memory', key: title, title, action: 'created' })),
+      },
+    });
+    const first = upsertPushedMessage([reply], saved('a'));
+    expect(first[0]!.agentMeta).toEqual({ turnCostUsd: 0.1, botLearning: saved('a').agentMeta!.botLearning });
+    const second = upsertPushedMessage(first, saved('a', 'b'));
+    expect(second[0]!.agentMeta!.botLearning).toHaveLength(2);
+    expect(upsertPushedMessage(second, saved('a'))).toBe(second);
+    expect(upsertPushedMessage(second, saved('a', 'b'))).toBe(second);
+    expect(upsertPushedMessage(second, reply)).toBe(second);
+  });
+
   it('applies an MCP App result to the card already shown, and keeps it over an older repeat', () => {
     const record = {
       version: 1,

@@ -1,4 +1,5 @@
 import { withoutGoalVerdict } from './goalVerdict';
+import { mergeBotLearningReceipts, readBotLearningReceipts } from '@cindy/maker-shared/bot-learning';
 import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { answeredAsyncQuestionRequestId } from '@cindy/maker-shared/interaction';
 import { managedToolMediaKind } from '@cindy/maker-shared/payload-summary';
@@ -265,6 +266,10 @@ function flattenPersistedMessages(
     }
     if (lastAssistantEvent && meta?.turnCompleted === true) {
       lastAssistantEvent.turnCompleted = true;
+    }
+    if (lastAssistantEvent && !failedAttempt) {
+      const learned = readBotLearningReceipts(meta?.botLearning);
+      if (learned.length > 0) lastAssistantEvent.learned = learned;
     }
     flat.push(...events);
   });
@@ -549,9 +554,9 @@ function mergeCreditedUsage(
 
 function creditVisibleReply(
   items: TranscriptItem[],
-  ev: Pick<Extract<FlatEvent, { kind: 'assistant' }>, 'usage' | 'turnCompleted'>,
+  ev: Pick<Extract<FlatEvent, { kind: 'assistant' }>, 'usage' | 'turnCompleted' | 'learned'>,
 ): void {
-  if (!ev.usage && !ev.turnCompleted) return;
+  if (!ev.usage && !ev.turnCompleted && !ev.learned) return;
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i]!;
     if (item.kind === 'assistant') {
@@ -560,6 +565,7 @@ function creditVisibleReply(
         ...item,
         ...(ev.usage ? { usage: mergeCreditedUsage(item.usage, ev.usage) } : {}),
         ...(ev.turnCompleted ? { turnCompleted: true } : {}),
+        ...(ev.learned ? { learned: mergeBotLearningReceipts(item.learned ?? [], ev.learned) } : {}),
       };
       return;
     }
@@ -1144,6 +1150,7 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
         ...(ev.usage ? { usage: ev.usage } : {}),
         ...(ev.turnCompleted ? { turnCompleted: true } : {}),
         ...(ev.failedAttempt ? { failedAttempt: true } : {}),
+        ...(ev.learned ? { learned: ev.learned } : {}),
       });
       break;
     }

@@ -1,3 +1,4 @@
+import type { BotLearningReceipt } from '@cindy/maker-shared/bot-learning';
 import type { AskQuestion, AskUserCardClassification } from '@cindy/maker-shared/interaction';
 import type { McpAppHistory } from '@cindy/maker-shared/mcp-apps';
 import type { MessageSender } from '@cindy/maker-shared/message-sender';
@@ -88,6 +89,7 @@ export type TranscriptItem =
       carriesToolMedia?: boolean;
       failedAttempt?: boolean;
       turnCompleted?: boolean;
+      learned?: BotLearningReceipt[];
     }
   | {
       kind: 'auto_resume';
@@ -288,6 +290,7 @@ export type FlatEvent =
       usage?: TranscriptTurnUsage;
       turnCompleted?: boolean;
       failedAttempt?: boolean;
+      learned?: BotLearningReceipt[];
       timestampMs?: number;
       clock?: TimestampClock;
     }

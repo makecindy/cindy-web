@@ -439,6 +439,8 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
         startedTasks={
           !inFold && item.kind === 'assistant' ? startedTasksByKey.get(item.key) : undefined
         }
+        isBuddyThread={activeThread.isBuddyThread}
+        companionId={activeThread.companionId}
         canEnableOrcaTeam={canEnableOrcaTeam}
         orcaTeamActive={orcaTeamActive}
         onEnableOrcaTeam={onEnableOrcaTeam}
