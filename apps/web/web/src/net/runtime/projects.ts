@@ -616,15 +616,17 @@ export async function getRunnerProjectCatalog(runtime: BrowserRuntimeContext, de
 async function readProjectSettings(
   runtime: BrowserRuntimeContext,
   deviceId: string,
-): Promise<{ settings: HostProjectAliasesSnapshot | null; rawSettings?: { directories: unknown } }> {
+): Promise<{ settings: HostProjectAliasesSnapshot | null; rawSettings?: { directories: unknown; icons: unknown } }> {
   try {
-    const raw = await runtime.controller.invoke<{ directories?: unknown } | null>(
+    const raw = await runtime.controller.invoke<{ directories?: unknown; icons?: unknown } | null>(
       deviceId,
       PROJECT_ALIASES_GET_CHANNEL,
       [],
     );
     const settings = parseHostProjectAliasesSnapshot(raw);
-    return settings?.directories ? { settings, rawSettings: { directories: raw?.directories } } : { settings };
+    return settings?.directories || settings?.icons
+      ? { settings, rawSettings: { directories: raw?.directories, icons: raw?.icons } }
+      : { settings };
   } catch (err) {
     if (deviceLacksChannel(err)) return { settings: null };
     throw err;
@@ -638,6 +640,7 @@ export async function saveRunnerProject(runtime: BrowserRuntimeContext, deviceId
     const value: Record<string, unknown> = {};
     if (input.name !== undefined) value.name = input.name.trim();
     if (input.muted !== undefined) value.notificationsMuted = input.muted;
+    if (input.icon !== undefined) value.icon = input.icon;
     const reply = parseHostProjectAliasesSnapshot(
       await runtime.controller.invoke<unknown>(deviceId, PROJECT_SETTINGS_SET_CHANNEL, [
         {

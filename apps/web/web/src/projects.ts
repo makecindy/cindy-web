@@ -22,6 +22,7 @@ const DAY_MS = 86_400_000;
 
 /** A device stores names from this project-settings version on, and mutes from the later one. */
 const SETTINGS_VERSION_NAME = 2;
+const SETTINGS_VERSION_AUTOMATIC_ICON = 4;
 const SETTINGS_VERSION_CREATE = 6;
 const SETTINGS_VERSION_DIRECTORIES = 6;
 const SETTINGS_VERSION_MUTE = 9;
@@ -58,13 +59,19 @@ export interface ProjectSummary {
   name: string;
   /** The name given to it on the device; null while the name comes from the directory. */
   alias: string | null;
-  /** The device's icon value for it; null draws its initials. */
+  /** The device's icon value for it; null when none was chosen, or none this version can read. */
   icon: string | null;
+  /** An icon was chosen, but this version cannot read it. */
+  iconUnreadable: boolean;
+  /** The device looks for an icon by itself. */
+  findsIcon: boolean;
   muted: boolean;
   /** What its tasks may use besides `dir`; null when the device does not say, or not legibly. */
   directories: readonly ProjectDirectory[] | null;
   /** The device's answer `directories` came from; every read of the device brings a new one. */
   directoriesSource: object | null;
+  /** Version of the settings the device keeps; 0 without any. */
+  settingsVersion: number;
   /** The platform the device compares its directories by. */
   platform: string;
   /** On the device's project list, as opposed to only implied by threads that ran there. */
@@ -72,6 +79,7 @@ export interface ProjectSummary {
   /** The device no longer finds the directory (moved, deleted or unmounted). */
   folderMissing: boolean;
   canRename: boolean;
+  canChangeIcon: boolean;
   canMute: boolean;
   /** Its active threads, most recently active first. */
   threads: UnifiedThread[];
@@ -150,6 +158,15 @@ export function readProjectDirectories(
   return entry ? parseProjectDirectories(entry[1]) : [];
 }
 
+/** Whether a device's settings answer has an icon for a project, readable here or not. */
+function storesProjectIcon(raw: { icons?: unknown } | undefined, platform: string, comparison: string): boolean {
+  const { icons } = raw ?? {};
+  if (!icons || typeof icons !== 'object') return false;
+  return Object.entries(icons).some(
+    ([key, icon]) => icon && projectAliasComparisonKey(key, platform) === comparison,
+  );
+}
+
 /** Two spellings of one directory on a device share a key. */
 export function directoryKey(path: string, platform: string): string {
   if (platform !== 'win32') return path.replace(/(?!^)\/+$/, '');
@@ -203,6 +220,7 @@ export function buildProjects(input: {
         settings?.aliases.find(
           (row) => projectAliasComparisonKey(row.projectKey, platform) === comparison,
         )?.alias ?? null;
+      const icon = resolveProjectIcon(settings, projectKey);
       project = {
         id,
         deviceId,
@@ -211,16 +229,20 @@ export function buildProjects(input: {
         dir,
         name: alias ?? extractProjectBasename(dir) ?? dir,
         alias,
-        icon: resolveProjectIcon(settings, projectKey),
+        icon,
+        iconUnreadable: icon === null && storesProjectIcon(catalog?.rawSettings, platform, comparison),
+        findsIcon: version >= SETTINGS_VERSION_AUTOMATIC_ICON,
         muted: resolveProjectNotificationsMuted(settings, projectKey),
         directories: storesProjectDirectories(settings)
           ? readProjectDirectories(catalog?.rawSettings, platform, projectKey)
           : null,
         directoriesSource: catalog?.rawSettings ?? null,
+        settingsVersion: version,
         platform,
         listed: false,
         folderMissing: false,
         canRename: version >= SETTINGS_VERSION_NAME,
+        canChangeIcon: version >= SETTINGS_VERSION_NAME,
         canMute: version >= SETTINGS_VERSION_MUTE,
         threads: [],
         threadsPartial: (loadedByDevice.get(deviceId) ?? 0) >= threadLimit,

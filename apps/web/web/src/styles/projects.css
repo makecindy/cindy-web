@@ -27,6 +27,29 @@
 .nara-project-icon[data-color='coral'] { --project-tint: var(--nara-tag-coral); }
 .nara-project-icon[data-color='teal'] { --project-tint: var(--nara-tag-teal); }
 .nara-project-icon[data-color='indigo'] { --project-tint: var(--nara-tag-indigo); }
+.nara-project-icon[data-color='peach'] { --project-tint: #f49876; }
+.nara-project-icon[data-color='apricot'] { --project-tint: #ef9c3e; }
+.nara-project-icon[data-color='butter'] { --project-tint: #d5aa1a; }
+.nara-project-icon[data-color='lime'] { --project-tint: #88be37; }
+.nara-project-icon[data-color='mint'] { --project-tint: #55c38c; }
+.nara-project-icon[data-color='aqua'] { --project-tint: #3cbebe; }
+.nara-project-icon[data-color='sky'] { --project-tint: #63b8e9; }
+.nara-project-icon[data-color='periwinkle'] { --project-tint: #9baced; }
+.nara-project-icon[data-color='lilac'] { --project-tint: #bba0e9; }
+.nara-project-icon[data-color='orchid'] { --project-tint: #d69adf; }
+.nara-project-icon[data-color='sakura'] { --project-tint: #ed91b9; }
+.nara-project-icon[data-color='rosy'] { --project-tint: #f0949d; }
+.nara-project-icon[data-color^='gradient-'] { --project-tint: var(--project-stop-0); }
+.nara-project-icon[data-color='gradient-sunset'] { --project-stop-0: #ff7a1a; --project-stop-1: #ff2d87; }
+.nara-project-icon[data-color='gradient-glow'] { --project-stop-0: #ffa64d; --project-stop-1: #ff5c8a; --project-stop-2: #c86bff; }
+.nara-project-icon[data-color='gradient-grape'] { --project-stop-0: #8e5cff; --project-stop-1: #ff5fb2; }
+.nara-project-icon[data-color='gradient-ocean'] { --project-stop-0: #4a82ff; --project-stop-1: #1fd3ab; }
+.nara-project-icon[data-color='gradient-forest'] { --project-stop-0: #3fa596; --project-stop-1: #a6e07f; }
+.nara-project-icon[data-color='gradient-lime'] { --project-stop-0: #b6e000; --project-stop-1: #19d39b; }
+.nara-project-icon[data-color='gradient-rainbow'] { --project-stop-0: #ff5c7a; --project-stop-1: #ffbb40; --project-stop-2: #3ad897; --project-stop-3: #5a8fff; }
+.nara-project-icon[data-color='gradient-holo'] { --project-stop-0: #4fdcf8; --project-stop-1: #9d92ff; --project-stop-2: #ff85de; --project-stop-3: #ffc266; }
+.nara-project-icon[data-color='gradient-polar'] { --project-stop-0: #2fdc88; --project-stop-1: #33c0ff; --project-stop-2: #8478ff; --project-stop-3: #e86bff; }
+.nara-project-icon[data-color='gradient-tropic'] { --project-stop-0: #ff6a8e; --project-stop-1: #ffd040; --project-stop-2: #24d6ad; }
 .nara-project-icon[data-color='white'] {
   --project-tint: var(--nara-fg-secondary);
   border: 1px solid var(--nara-border);
@@ -51,6 +74,194 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.nara-project-icon-btn {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 24%;
+  background: none;
+  cursor: pointer;
+}
+
+.nara-project-icon-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 8px;
+}
+
+.nara-project-icon-btn:hover:not(:disabled)::after {
+  box-shadow: inset 0 0 0 1px var(--nara-border-strong);
+}
+
+.nara-project-icon-btn:focus-visible {
+  outline: none;
+}
+
+.nara-project-icon-btn:focus-visible::after {
+  outline: 2px solid var(--nara-ring);
+}
+
+.nara-project-icon-btn:disabled {
+  cursor: default;
+}
+
+.nara-project-icon-modal {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.nara-project-icon-fields {
+  display: contents;
+}
+
+.nara-project-icon-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nara-project-icon-preview > div {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--nara-fg-muted);
+}
+
+.nara-project-icon-preview > div > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-project-icon-preview .nara-working-light {
+  display: inline-block;
+  margin-right: 6px;
+}
+
+.nara-project-icon-preview strong {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--nara-fg);
+}
+
+.nara-project-icon-preview .nara-icon-btn {
+  flex-shrink: 0;
+}
+
+.nara-project-icon-preview .nara-icon-btn img {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.nara-project-icon-modal .nara-seg {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex-shrink: 0;
+}
+
+.nara-project-icon-colors {
+  display: grid;
+  flex-shrink: 0;
+  grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
+}
+
+.nara-project-icon-options {
+  grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  display: grid;
+  flex: 1 1 236px;
+  min-height: 132px;
+  overflow-y: auto;
+  font-size: 1.25rem;
+}
+
+.nara-project-icon-colors > label,
+.nara-project-icon-options > label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.nara-project-icon-options > label {
+  height: 38px;
+}
+
+.nara-project-icon-options > label:hover {
+  background: var(--nara-subtle);
+}
+
+.nara-project-icon-options > label:has(:checked) {
+  background: var(--nara-selected);
+}
+
+.nara-project-icon-colors > label:has(:focus-visible),
+.nara-project-icon-options > label:has(:focus-visible) {
+  outline: 2px solid var(--nara-ring);
+  outline-offset: -2px;
+}
+
+.nara-project-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--project-tint);
+  forced-color-adjust: none;
+}
+
+.nara-project-swatch[data-color='default'] {
+  --project-tint: var(--nara-fg);
+}
+
+.nara-project-swatch[data-color='white'] {
+  background: var(--nara-tag-white);
+  box-shadow: inset 0 0 0 1px var(--nara-border-strong);
+}
+
+:checked + .nara-project-swatch {
+  outline: 2px solid var(--nara-fg);
+  outline-offset: 2px;
+}
+
+.nara-project-icon-upload {
+  align-self: flex-start;
+}
+
+@media (pointer: coarse) {
+  .nara-project-icon-btn::after {
+    inset: -10px;
+  }
+
+  .nara-project-icon-preview .nara-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .nara-project-icon-colors {
+    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  }
+
+  .nara-project-icon-colors > label {
+    height: 38px;
+  }
+
+  .nara-project-icon-options {
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+  }
+
+  .nara-project-icon-options > label {
+    height: 44px;
+  }
 }
 
 .nara-project-row {

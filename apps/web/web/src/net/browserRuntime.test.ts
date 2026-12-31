@@ -4738,6 +4738,8 @@ describe('BrowserNaraRuntime & review regressions', () => {
             return { kind: 'dir', resolvedPath: '/Users/dev/new app' };
           case 'sidebar-settings:get-project-icon-image':
             return 'data:image/png;base64,AAAA';
+          case 'sidebar-settings:get-project-auto-icon':
+            return { image: 'data:image/webp;base64,AAAA', source: 'logo.png', kind: 'local', candidate: false };
           default:
             return null;
         }
@@ -4761,7 +4763,7 @@ describe('BrowserNaraRuntime & review regressions', () => {
 
       // Parsing leaves out access it does not know; the page has to see that it is there.
       expect(catalog.settings?.directories).toEqual({});
-      expect(catalog.rawSettings).toEqual({ directories: snapshot.directories });
+      expect(catalog.rawSettings).toEqual({ directories: snapshot.directories, icons: snapshot.icons });
 
       expect(await rt.listRunnerDirectory('dev-1', '~')).toEqual({
         path: '/Users/dev',
@@ -4781,6 +4783,8 @@ describe('BrowserNaraRuntime & review regressions', () => {
       ).toEqual({ dir: '/Users/dev/new app' });
       await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', muted: false });
       await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', name: '' });
+      await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', icon: 'symbol:Rocket:blue' });
+      await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', icon: null });
       expect(sent('sidebar-settings:set-project-info')).toEqual([
         [
           {
@@ -4812,6 +4816,16 @@ describe('BrowserNaraRuntime & review regressions', () => {
             ownerGeneration: 3,
           },
         ],
+        ...['symbol:Rocket:blue', null].map((icon) => [
+          {
+            projectKey: 'local:/Users/dev/app',
+            field: 'profile',
+            value: { icon },
+            create: false,
+            dataOwnerId: 'owner-1',
+            ownerGeneration: 3,
+          },
+        ]),
       ]);
 
       // Removing only takes the directory off the list, as Desktop does for another device's
@@ -4825,6 +4839,10 @@ describe('BrowserNaraRuntime & review regressions', () => {
 
       expect(await rt.getRunnerProjectIconImage('dev-1', '/Users/dev/app')).toBe('data:image/png;base64,AAAA');
       expect(sent('sidebar-settings:get-project-icon-image')).toEqual([[{ projectKey: 'local:/Users/dev/app' }]]);
+      expect(await rt.getRunnerProjectAutoIcon('dev-1', '/Users/dev/app')).toMatchObject({ source: 'logo.png' });
+      expect(sent('sidebar-settings:get-project-auto-icon')).toEqual([
+        [{ projectKey: 'local:/Users/dev/app', format: 'webp', maxSize: 96 }],
+      ]);
 
       // A device that predates project settings still lists its directories; it just cannot
       // be told to change one.
