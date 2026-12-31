@@ -114,6 +114,29 @@ it('leaves scrolling, a short move and the mouse alone', async () => {
   expect(title()).toBe('bbbb.png2 / 3');
 });
 
+it('does not page while the page is zoomed in', async () => {
+  vi.spyOn(api, 'fetchRemoteMedia').mockResolvedValue({ url: 'blob:c', mimeType: 'image/png' } as never);
+  const viewport = Object.assign(new EventTarget(), { scale: 1 });
+  vi.stubGlobal('visualViewport', viewport);
+  const zoom = (scale: number) =>
+    act(async () => {
+      viewport.scale = scale;
+      viewport.dispatchEvent(new Event('resize'));
+    });
+  try {
+    await show();
+    await click('[title="aaaa.png"]');
+    await zoom(2);
+    await swipe([300, 100], [200, 100]);
+    expect(title()).toBe('aaaa.png1 / 3');
+    await zoom(1);
+    await swipe([300, 100], [200, 100]);
+    expect(title()).toBe('bbbb.png2 / 3');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it('still downloads the image it was asked for when another one is shown meanwhile', async () => {
   const saved: string[] = [];
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
