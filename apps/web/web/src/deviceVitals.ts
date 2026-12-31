@@ -1,10 +1,14 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import type { MachineStatus, PeerAppUpdateInstallAccepted, PeerAppUpdateStatus } from '@cindy/device-link';
+import type {
+  MachineStatus,
+  PeerAppUpdateInstallAccepted,
+  PeerAppUpdateStatus,
+} from '@cindy/device-link';
 import { registerAccountCacheReset } from './accountCacheReset';
 import { api } from './api';
 import { isDesktopPlatform } from './components/thread/types';
 import { isDeviceMissingChannelError } from './net/channelErrors';
-import type { RunnerDevice } from './types';
+import type { DesktopUpdatePolicyPatch, RunnerDevice } from './types';
 
 export const VITALS_POLL_MS = 20_000;
 export const VITALS_COOLDOWN_MS = 15_000;
@@ -23,6 +27,16 @@ export interface DeviceVitals {
   installSeenAt: number | null;
   /** The version still running after an install ended without replacing it. */
   failedOnVersion: string | null;
+}
+
+/** Whether this computer lets its owner choose when the app updates itself. */
+export function canSetUpdatePolicy(update: PeerAppUpdateStatus | null | undefined): boolean {
+  return (
+    update?.canManageAutoUpdate === true &&
+    update.unattendedInstallSupported === true &&
+    update.autoRelaunchOnIdle !== undefined &&
+    update.autoUpdateWindow !== undefined
+  );
 }
 
 /** Downloading or restarting, whether an install was asked for or the app fetches it by itself. */
@@ -47,6 +61,10 @@ export interface VitalsReader {
     deviceId: string,
     expectedVersion: string,
   ) => Promise<PeerAppUpdateInstallAccepted | null>;
+  setUpdatePolicy: (
+    deviceId: string,
+    policy: DesktopUpdatePolicyPatch,
+  ) => Promise<PeerAppUpdateStatus | null>;
   now: () => number;
 }
 
@@ -97,12 +115,17 @@ export function createVitalsStore(reader: VitalsReader) {
   };
 
   /** Resolves to whether the store now holds an answer at least as new as this question. */
-  const readUpdateOnce = async (device: VitalsDevice, gen: number, keepOnSilence = false) => {
+  const readUpdateOnce = async (
+    device: VitalsDevice,
+    gen: number,
+    keepOnSilence = false,
+    ask: (deviceId: string) => Promise<PeerAppUpdateStatus | null> = reader.readUpdate,
+  ) => {
     const { deviceId } = device;
     updateAttemptedAt.set(versionKeyOf(device), reader.now());
     const epoch = installEpoch.get(deviceId) ?? 0;
     const order = ++readOrder;
-    const update = await reader.readUpdate(deviceId).catch(() => null);
+    const update = await ask(deviceId).catch(() => null);
     // An install that started after this read was sent must not be undone by its answer.
     if (gen !== generation || epoch !== (installEpoch.get(deviceId) ?? 0)) return false;
     // Two reads can overlap; the one asked last describes the computer now, and has answered.
@@ -208,6 +231,25 @@ export function createVitalsStore(reader: VitalsReader) {
     async refreshUpdate(device: VitalsDevice): Promise<boolean> {
       return canReadVitals(device) && readUpdateOnce(device, generation, true);
     },
+    /** Saves when the app may update itself. Resolves to whether the computer now reports these settings. */
+    async setUpdatePolicy(device: VitalsDevice, policy: DesktopUpdatePolicyPatch): Promise<boolean> {
+      const gen = generation;
+      const save = (deviceId: string) => reader.setUpdatePolicy(deviceId, policy);
+      const isKept = () => {
+        const update = entries.get(device.deviceId)?.update;
+        const { autoRelaunchOnIdle, autoUpdateWindow: wanted } = policy;
+        if (autoRelaunchOnIdle !== undefined && update?.autoRelaunchOnIdle !== autoRelaunchOnIdle) return false;
+        if (wanted === undefined) return true;
+        const kept = update?.autoUpdateWindow;
+        // A window that the computer does not report is not the same as one that was cleared.
+        if (!wanted || !kept) return kept === wanted;
+        return kept.startHour === wanted.startHour && kept.durationHours === wanted.durationHours;
+      };
+      if ((await readUpdateOnce(device, gen, true, save)) && isKept()) return true;
+      if (gen !== generation) return false;
+      // The answer was lost or overtaken by another reading, so ask what the computer has now.
+      return (await readUpdateOnce(device, gen, true)) && isKept();
+    },
     async install(device: VitalsDevice, expectedVersion: string) {
       const { deviceId } = device;
       const gen = generation;
@@ -247,11 +289,13 @@ const vitalsStore = createVitalsStore({
   readStatus: (deviceId) => api.readMachineStatus(deviceId),
   readUpdate: (deviceId) => api.readDesktopUpdateStatus(deviceId),
   installUpdate: (deviceId, expectedVersion) => api.installDesktopUpdate(deviceId, expectedVersion),
+  setUpdatePolicy: (deviceId, policy) => api.setDesktopUpdatePolicy(deviceId, policy),
   now: () => Date.now(),
 });
 
 export const refreshDeviceUpdate = vitalsStore.refreshUpdate;
 export const installDeviceUpdate = vitalsStore.install;
+export const setDeviceUpdatePolicy = vitalsStore.setUpdatePolicy;
 export const currentDeviceVitals = (deviceId: string) => vitalsStore.snapshot().get(deviceId);
 
 export function clearDeviceVitalsCache(): void {

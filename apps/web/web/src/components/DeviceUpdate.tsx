@@ -1,8 +1,9 @@
-import { ArrowUp, TriangleAlert } from 'lucide-react';
+import { ArrowUp, Settings2, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { peerAppUpdateErrorCode } from '@cindy/device-link';
 import {
+  canSetUpdatePolicy,
   currentDeviceVitals,
   installDeviceUpdate,
   isUpdateInProgress,
@@ -10,6 +11,7 @@ import {
   type DeviceVitals,
 } from '../deviceVitals';
 import { useI18n } from '../i18n';
+import { DeviceUpdatePolicy } from './DeviceUpdatePolicy';
 import type { RunnerDevice } from '../types';
 import { ActionModal } from './ActionModal';
 import { Spinner } from './Spinner';
@@ -67,12 +69,16 @@ function DeviceUpdateDialog({
   deviceRef.current = device;
   const checkSeqRef = useRef(0);
   const [busy, setBusy] = useState(false);
+  const [savingPolicy, setSavingPolicy] = useState(false);
   const [checking, setChecking] = useState(true);
   const [checked, setChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const update = vitals?.update;
   const target = installableVersion(vitals);
   const working = isWorking(device, vitals);
+  const hasPolicy = canSetUpdatePolicy(update);
+  // Opened for the update or for its settings alone; the offer can come and go while it is open.
+  const settingsOnly = !target && hasPolicy;
   const platformHint =
     update?.platform === 'linux'
       ? t('deviceUpdate.linuxHint')
@@ -101,7 +107,7 @@ function DeviceUpdateDialog({
   }, []);
 
   const confirm = async () => {
-    if (!target || busy || checking || !checked) return;
+    if (!target || busy || savingPolicy || checking || !checked) return;
     setBusy(true);
     setError(null);
     // The dialog may have been open for a while; anything it did not say needs another confirmation.
@@ -130,37 +136,52 @@ function DeviceUpdateDialog({
   return (
     <ActionModal
       variant="confirm"
-      title={t('deviceUpdate.title', { name: device.name })}
+      title={t(settingsOnly ? 'deviceUpdate.settings' : 'deviceUpdate.title', { name: device.name })}
       titleId="nara-device-update-title"
-      closeDisabled={busy}
-      closeOnBackdrop={!busy}
+      closeDisabled={busy || savingPolicy}
+      closeOnBackdrop={!busy && !savingPolicy}
       onClose={onClose}
       initialFocusRef={cancelRef}
       footer={
         <>
-          <button ref={cancelRef} type="button" className="nara-btn-secondary" disabled={busy} onClick={onClose}>
-            {t('common.cancel')}
+          <button ref={cancelRef} type="button" className="nara-btn-secondary" disabled={busy || savingPolicy} onClick={onClose}>
+            {t(settingsOnly ? 'taskBulk.close' : 'common.cancel')}
           </button>
-          <button
-            type="button"
-            className="nara-btn-primary"
-            disabled={busy || checking || !checked || !target}
-            aria-busy={busy || checking}
-            onClick={() => void confirm()}
-          >
-            {(busy || checking) && <Spinner size={12} />}
-            {t('deviceUpdate.confirm')}
-          </button>
+          {!settingsOnly && (
+            <button
+              type="button"
+              className="nara-btn-primary"
+              disabled={busy || savingPolicy || checking || !checked || !target}
+              aria-busy={busy || checking}
+              onClick={() => void confirm()}
+            >
+              {(busy || checking) && <Spinner size={12} />}
+              {t('deviceUpdate.confirm')}
+            </button>
+          )}
         </>
       }
     >
       <p className="nara-confirm-dialog-desc">
         {target && update
           ? t('deviceUpdate.description', { from: update.currentVersion, to: target })
-          : t('deviceUpdate.noUpdate', { name: device.name })}
+          : settingsOnly
+            ? t('deviceVitals.version', { version: update?.currentVersion ?? '' })
+            : t('deviceUpdate.noUpdate', { name: device.name })}
       </p>
       {target && working && <p className="nara-confirm-dialog-desc">{t('deviceUpdate.busyWarning')}</p>}
       {target && platformHint && <p className="nara-confirm-dialog-desc">{platformHint}</p>}
+      {hasPolicy && update && (
+        <DeviceUpdatePolicy
+          device={device}
+          update={update}
+          // An edit sends the whole time window, so it must start from what the computer has now.
+          disabled={busy || checking || !checked}
+          pending={checking || savingPolicy}
+          onSaving={setSavingPolicy}
+          onFailed={() => void check()}
+        />
+      )}
       {error && (
         <p className="nara-action-modal-err" role="alert">
           {error}
@@ -215,6 +236,17 @@ export function DeviceUpdateNote({
         >
           <span>v{current}</span>
           <ArrowUp size={11} aria-hidden="true" />
+        </button>
+      ) : canSetUpdatePolicy(update) ? (
+        <button
+          type="button"
+          className={`nara-device-version nara-device-build${failed ? ' is-failed' : ''}`}
+          title={failed ?? t('deviceUpdate.settings', { name: device.name })}
+          aria-label={[t('deviceVitals.version', { version: current }), failed ?? t('deviceUpdate.settings', { name: device.name })].join(' ')}
+          onClick={() => setConfirming(true)}
+        >
+          <span>v{current}</span>
+          {failed ? <TriangleAlert size={11} aria-hidden="true" /> : <Settings2 size={11} aria-hidden="true" />}
         </button>
       ) : (
         <span

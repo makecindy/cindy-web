@@ -10,6 +10,7 @@ import {
   VITALS_COOLDOWN_MS,
   VITALS_STALE_MS,
 } from './deviceVitals';
+import type { DesktopUpdatePolicyPatch } from './types';
 
 const GB = 1024 ** 3;
 const status: MachineStatus = {
@@ -42,8 +43,9 @@ function setup() {
     state: 'downloading',
     targetVersion,
   }));
-  const store = createVitalsStore({ readStatus, readUpdate, installUpdate, now: () => now });
-  return { store, readStatus, readUpdate, installUpdate, advance: (ms: number) => (now += ms) };
+  const setUpdatePolicy = vi.fn<(deviceId: string, policy: DesktopUpdatePolicyPatch) => Promise<PeerAppUpdateStatus | null>>();
+  const store = createVitalsStore({ readStatus, readUpdate, installUpdate, setUpdatePolicy, now: () => now });
+  return { store, readStatus, readUpdate, installUpdate, setUpdatePolicy, advance: (ms: number) => (now += ms) };
 }
 
 describe('device vitals store', () => {
@@ -101,6 +103,45 @@ describe('device vitals store', () => {
     await store.refresh([device('a')], { withUpdate: true });
     await store.refresh([device('a')], { withUpdate: true });
     expect(readUpdate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('update settings', () => {
+  const answer = (policy: Partial<PeerAppUpdateStatus>): PeerAppUpdateStatus => ({
+    version: 1,
+    currentVersion: '1.0.0',
+    state: 'up-to-date',
+    autoRelaunchOnIdle: false,
+    autoUpdateWindow: null,
+    ...policy,
+  });
+
+  it('shows what the computer answers, and tells a setting it did not keep', async () => {
+    const { store, setUpdatePolicy } = setup();
+    setUpdatePolicy.mockResolvedValueOnce(answer({ autoRelaunchOnIdle: true }));
+    expect(await store.setUpdatePolicy(device('a'), { autoRelaunchOnIdle: true })).toBe(true);
+    expect(setUpdatePolicy).toHaveBeenCalledWith('a', { autoRelaunchOnIdle: true });
+    expect(store.snapshot().get('a')?.update?.autoRelaunchOnIdle).toBe(true);
+
+    setUpdatePolicy.mockResolvedValueOnce(answer({ autoUpdateWindow: { startHour: 1, durationHours: 2 } }));
+    expect(
+      await store.setUpdatePolicy(device('a'), { autoUpdateWindow: { startHour: 3, durationHours: 2 } }),
+    ).toBe(false);
+
+    setUpdatePolicy.mockResolvedValueOnce(answer({ autoUpdateWindow: undefined }));
+    expect(await store.setUpdatePolicy(device('a'), { autoUpdateWindow: null })).toBe(false);
+  });
+
+  it('reads the settings again when the answer is lost, without saving twice', async () => {
+    const { store, readUpdate, setUpdatePolicy } = setup();
+    setUpdatePolicy.mockRejectedValue(new Error('timeout'));
+    readUpdate.mockResolvedValueOnce(answer({ autoRelaunchOnIdle: true }));
+    expect(await store.setUpdatePolicy(device('a'), { autoRelaunchOnIdle: true })).toBe(true);
+    readUpdate.mockResolvedValueOnce(answer({ autoRelaunchOnIdle: true }));
+    expect(await store.setUpdatePolicy(device('a'), { autoRelaunchOnIdle: false })).toBe(false);
+    readUpdate.mockRejectedValueOnce(new Error('timeout'));
+    expect(await store.setUpdatePolicy(device('a'), { autoRelaunchOnIdle: false })).toBe(false);
+    expect(setUpdatePolicy).toHaveBeenCalledTimes(3);
   });
 });
 

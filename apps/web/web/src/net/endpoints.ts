@@ -99,6 +99,7 @@ import { isSessionPrRef } from '../prStatus';
 import type { SchedulePatch, ScheduleRecord, ScheduleWriteSupport } from '../scheduleEditing';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
 import type {
+  DesktopUpdatePolicyPatch,
   NaraProjectOrderSnapshot,
   OrcaCollabPolicyResult,
   OrcaExecutionDeviceOption,
@@ -961,6 +962,16 @@ export const HOST_ENDPOINTS = {
     channel: PEER_APP_UPDATE_CHANNEL,
     payload: (expectedVersion) => [{ action: 'install', expectedVersion }],
     parse: (raw) => parsePeerAppUpdateInstallAccepted(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  setDesktopUpdatePolicy: deviceEndpoint<
+    [deviceId: string, policy: DesktopUpdatePolicyPatch],
+    PeerAppUpdateStatus | null,
+    unknown
+  >({
+    channel: PEER_APP_UPDATE_CHANNEL,
+    payload: (policy) => [{ action: 'set-policy', ...policy }],
+    parse: (raw) => parsePeerAppUpdateStatus(raw),
     invokeOptions: () => ({ noResultCache: true }),
   }),
   readDevicePower: deviceEndpoint<[deviceId: string], WolProbeReply | null, unknown>({

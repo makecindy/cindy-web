@@ -12,11 +12,13 @@ import { DeviceUpdateNote } from './DeviceUpdate';
 
 const install = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined));
 const refresh = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true));
+const setPolicy = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<boolean>>(async () => true));
 const latest = vi.hoisted(() => ({ vitals: undefined as unknown }));
 vi.mock('../deviceVitals', async (original) => ({
   ...(await original<typeof import('../deviceVitals')>()),
   installDeviceUpdate: install,
   refreshDeviceUpdate: refresh,
+  setDeviceUpdatePolicy: setPolicy,
   currentDeviceVitals: () => latest.vitals,
 }));
 
@@ -44,6 +46,7 @@ describe('DeviceUpdateNote', () => {
 
   beforeEach(() => {
     install.mockClear();
+    setPolicy.mockClear();
     refresh.mockClear();
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -115,6 +118,96 @@ describe('DeviceUpdateNote', () => {
     );
     await click(container.querySelector('button')!);
     expect(dialog()!.textContent).toContain('running on that device');
+  });
+
+  it('opens the settings of an up-to-date computer that can install by itself', async () => {
+    const policy = {
+      state: 'up-to-date',
+      targetVersion: undefined,
+      canManageAutoUpdate: true,
+      unattendedInstallSupported: true,
+      autoRelaunchOnIdle: false,
+      autoUpdateWindow: null,
+      timeZone: 'Asia/Shanghai',
+    } as const;
+    render(vitals({ ...policy, unattendedInstallSupported: false }));
+    expect(container.querySelector('button')).toBeNull();
+
+    render(vitals(policy));
+    await click(container.querySelector('button')!);
+    expect(dialog()!.textContent).toContain('Update settings');
+    expect(dialog()!.querySelector('.nara-btn-primary')).toBeNull();
+    expect(dialog()!.querySelector('select[aria-label="Start time"]')).not.toBeNull();
+    await click(dialog()!.querySelector('input')!);
+    expect(setPolicy).toHaveBeenLastCalledWith(device, { autoRelaunchOnIdle: true });
+
+    render(vitals({ ...policy, autoRelaunchOnIdle: true }));
+    const pick = (label: string, value: string) =>
+      act(async () => {
+        const select = dialog()!.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    latest.vitals = vitals({ ...policy, autoUpdateWindow: undefined });
+    await pick('Start time', '3');
+    expect(setPolicy).toHaveBeenCalledTimes(1);
+    expect(dialog()!.querySelector('[role="alert"]')).not.toBeNull();
+    latest.vitals = vitals(policy);
+    await pick('Start time', '3');
+    expect(setPolicy).toHaveBeenLastCalledWith(device, { autoUpdateWindow: { startHour: 3, durationHours: 2 } });
+
+    render(vitals({ ...policy, autoRelaunchOnIdle: true, autoUpdateWindow: { startHour: 3, durationHours: 2 } }));
+    // Another client moved the start meanwhile; changing the length must not move it back.
+    latest.vitals = vitals({ ...policy, autoUpdateWindow: { startHour: 6, durationHours: 2 } });
+    setPolicy.mockResolvedValueOnce(false);
+    await pick('Duration', '5');
+    expect(setPolicy).toHaveBeenLastCalledWith(device, { autoUpdateWindow: { startHour: 6, durationHours: 5 } });
+    expect(dialog()!.querySelector('[role="alert"]')).not.toBeNull();
+    await pick('Start time', 'any');
+    expect(setPolicy).toHaveBeenLastCalledWith(device, { autoUpdateWindow: null });
+    expect(dialog()!.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('edits settings only from a fresh answer, and never installs while they are being saved', async () => {
+    const policy = {
+      canManageAutoUpdate: true,
+      unattendedInstallSupported: true,
+      autoRelaunchOnIdle: false,
+      autoUpdateWindow: null,
+    } as const;
+    const toggle = () => dialog()!.querySelector<HTMLInputElement>('input')!;
+    const confirm = () => dialog()!.querySelector<HTMLButtonElement>('.nara-btn-primary')!;
+    let answer!: (answered: boolean) => void;
+    refresh.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    render(vitals(policy));
+    await click(container.querySelector('button')!);
+    expect(toggle().disabled).toBe(true);
+    await act(async () => answer(true));
+    expect(toggle().disabled).toBe(false);
+
+    let saved!: (kept: boolean) => void;
+    setPolicy.mockReturnValueOnce(new Promise((resolve) => (saved = resolve)));
+    await click(toggle());
+    const cancel = dialog()!.querySelector<HTMLButtonElement>('.nara-btn-secondary')!;
+    expect(confirm().disabled).toBe(true);
+    expect(cancel.disabled).toBe(true);
+    await act(async () => saved(true));
+    expect(confirm().disabled).toBe(false);
+    expect(cancel.disabled).toBe(false);
+
+    setPolicy.mockReturnValueOnce(new Promise((resolve) => (saved = resolve)));
+    await click(toggle());
+    render(vitals({ ...policy, canManageAutoUpdate: false }));
+    await act(async () => saved(false));
+    expect(cancel.disabled).toBe(false);
+    render(vitals(policy));
+
+    // Nobody knows what was saved, so the next edit has to wait for another reading.
+    setPolicy.mockResolvedValueOnce(false);
+    refresh.mockResolvedValueOnce(false);
+    await click(toggle());
+    expect(toggle().disabled).toBe(true);
+    expect(dialog()!.querySelector('[role="alert"]')).not.toBeNull();
   });
 
   it('explains a refusal and stays open', async () => {
