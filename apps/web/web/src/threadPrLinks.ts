@@ -6,7 +6,7 @@ import {
   type SessionPrRefAction,
 } from '@cindy/maker-shared';
 import type { MessageKey } from './i18n';
-import { extractErrorCode } from './net/channelErrors';
+import { readHostErrorCode } from './net/channelErrors';
 import { sortPrEntries, type ThreadPrEntry } from './prStatus';
 
 export type PrLinkEdit = Exclude<SessionPrRefAction, { action: 'reorder' }>;
@@ -78,7 +78,7 @@ export function prLinkEditApplied(links: readonly SessionPrRef[], edit: PrLinkEd
 }
 
 export function prLinkErrorKey(action: PrLinkEdit['action'], error: unknown): MessageKey {
-  const code = extractErrorCode(error);
+  const code = readHostErrorCode(error);
   if (code === 'INVALID_PARAMS' && action === 'add') return 'pr.link.invalidUrl';
   if (code === 'INVALID_PARAMS' && action === 'pin') return 'pr.link.pinLimit';
   if (code === 'ALREADY_EXISTS') return 'pr.link.duplicate';

@@ -4,7 +4,7 @@ import { api } from './api';
 import type { MessageKey } from './i18n';
 import { favoriteChoiceKey, favoriteMutation } from './modelPicker';
 import type { FavoriteChoice, ModelPickerCatalog, ModelPickerItem } from './modelPicker';
-import { extractErrorCode } from './net/channelErrors';
+import { readHostErrorCode } from './net/channelErrors';
 
 export interface FavoriteStar {
   on: boolean;
@@ -39,7 +39,7 @@ export function useModelFavorites(catalog: ModelPickerCatalog, open: boolean) {
     } catch (error) {
       if (openRef.current) {
         const changed =
-          mutation.kind === 'remove' && extractErrorCode(error) === 'PRECONDITION_FAILED';
+          mutation.kind === 'remove' && readHostErrorCode(error) === 'PRECONDITION_FAILED';
         setFailure({
           deviceId,
           key: changed ? 'modelPicker.favoriteChanged' : 'modelPicker.favoriteFailed',
