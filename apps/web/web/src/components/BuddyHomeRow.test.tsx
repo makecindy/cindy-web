@@ -241,6 +241,31 @@ describe('moving a buddy to another computer', () => {
     expect(container.textContent).toContain('Already has its own Cindy');
   });
 
+  it('waits for the main computer to let go when both computers have the same Cindy', async () => {
+    vi.mocked(api.handOverBuddy).mockRejectedValue(
+      Object.assign(new Error('lost'), { inFlight: true }),
+    );
+    const members = [
+      { executorId: 'home', botId: 'cindy-default' },
+      { executorId: 'next', botId: 'cindy-default' },
+    ];
+    const cindy = buddyOn('home', {
+      id: 'buddy:cindy',
+      botId: 'cindy-default',
+      memberKeys: members,
+    });
+    const route = { buddyId: 'buddy:cindy', deviceId: 'home' };
+    await render({ buddy: cindy, ...route });
+    await chooseLaptop();
+    await click('Move to “Laptop”');
+    await render({ buddy: { ...cindy }, ...route });
+    expect(container.textContent).toContain('No confirmation yet');
+    expect(onBuddyMoved).not.toHaveBeenCalled();
+
+    await render({ buddy: { ...cindy, memberKeys: [members[1]!] }, ...route });
+    expect(onBuddyMoved).toHaveBeenCalledWith(expect.anything(), 'next');
+  });
+
   it('lets a busy buddy finish first', async () => {
     vi.mocked(api.handOverBuddy).mockResolvedValueOnce({ ok: false, code: 'BUSY' });
     await render();

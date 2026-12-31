@@ -330,11 +330,16 @@ export function BuddySettingsModal({
   const buddyRunsOn = (executorId: string) =>
     Boolean(buddy) &&
     targetMembers.some((entry) => entry.executorId === executorId && entry.botId === move?.botId);
+  const settling = awaitingArrival || move?.phase === 'late';
+  const stillHome = Boolean(move && buddyRunsOn(move.homeDeviceId));
   const arrivedOn =
-    move && (awaitingArrival || move.phase === 'late') && buddyRunsOn(move.target.deviceId)
+    move &&
+    settling &&
+    buddyRunsOn(move.target.deviceId) &&
+    !(move.alreadyOnTarget && stillHome)
       ? move.target.deviceId
       : null;
-  const movedBack = move?.phase === 'late' && !arrivedOn && buddyRunsOn(move.homeDeviceId);
+  const movedBack = move?.phase === 'late' && !arrivedOn && stillHome;
   useEffect(() => {
     if (arrivedOn && buddy) {
       clearBuddyMove(moveKey);
@@ -2138,6 +2143,11 @@ export function BuddySettingsModal({
                       buddy?.id === BUILTIN_CINDY_BUDDY_ID &&
                       targetMembers.some(
                         (entry) => entry.executorId === id && entry.botId !== targetBotId,
+                      )
+                    }
+                    isListedOn={(id) =>
+                      targetMembers.some(
+                        (entry) => entry.executorId === id && entry.botId === targetBotId,
                       )
                     }
                     onMoved={onBuddyUpdated}

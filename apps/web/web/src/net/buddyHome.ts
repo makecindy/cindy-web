@@ -1,4 +1,5 @@
 import {
+  COMPANION_CLOUD_HAND_OVER_TIMEOUT_MS,
   COMPANION_CLOUD_REMOTE_HAND_OVER_VERSION,
   type CompanionCloudRemoteActionResult,
   type CompanionCloudRemoteTarget,
@@ -27,11 +28,16 @@ export interface BuddyMove {
   botId: string;
   name: string;
   target: { deviceId: string; name: string };
+  /** Computers can each have a Cindy with the same id, so seeing one there proves nothing. */
+  alreadyOnTarget: boolean;
   phase: 'moving' | 'waiting' | 'unconfirmed' | 'arriving' | 'late';
 }
 
 /** How long the target computer gets to restore the buddy before we say it is late. */
 export const BUDDY_ARRIVAL_TIMEOUT_MS = 2 * 60_000;
+/** An unanswered request may still run for as long as the main computer allows it to. */
+export const BUDDY_UNCONFIRMED_TIMEOUT_MS =
+  COMPANION_CLOUD_HAND_OVER_TIMEOUT_MS + BUDDY_ARRIVAL_TIMEOUT_MS;
 export const BUDDY_ARRIVAL_POLL_MS = 4_000;
 
 type Transport = Pick<
@@ -140,7 +146,14 @@ export async function startBuddyMove(
   transport: Transport = api,
 ): Promise<BuddyHandOverOutcome | null> {
   if (moves.has(key)) return null;
-  setMove(key, { ...request, phase: whenBusy === 'wait' ? 'waiting' : 'moving' });
+  // Moving it on from a computer proves that an earlier move to that computer is over.
+  for (const [otherKey, other] of [...moves]) {
+    if (other.botId === request.botId && other.target.deviceId === request.homeDeviceId) {
+      setMove(otherKey, null);
+    }
+  }
+  const started: BuddyMove = { ...request, phase: whenBusy === 'wait' ? 'waiting' : 'moving' };
+  setMove(key, started);
   const outcome = await handOverBuddy(
     request.homeDeviceId,
     request.botId,
@@ -148,6 +161,7 @@ export async function startBuddyMove(
     whenBusy,
     transport,
   );
+  if (moves.get(key) !== started) return outcome;
   if (outcome.kind === 'moved' || outcome.kind === 'unconfirmed') {
     const confirmed = outcome.kind === 'moved';
     setMove(key, { ...request, phase: confirmed ? 'arriving' : 'unconfirmed' });
@@ -155,7 +169,7 @@ export async function startBuddyMove(
       key,
       setTimeout(
         () => setMove(key, confirmed ? { ...request, phase: 'late' } : null),
-        BUDDY_ARRIVAL_TIMEOUT_MS,
+        confirmed ? BUDDY_ARRIVAL_TIMEOUT_MS : BUDDY_UNCONFIRMED_TIMEOUT_MS,
       ),
     );
   } else {

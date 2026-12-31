@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   BUDDY_ARRIVAL_TIMEOUT_MS,
+  BUDDY_UNCONFIRMED_TIMEOUT_MS,
   buddyMoveKey,
   clearBuddyMove,
   getBuddyMove,
@@ -112,6 +113,7 @@ describe('startBuddyMove', () => {
     botId: 'bot',
     name: 'Clara',
     target: { deviceId: 'b', name: 'B' },
+    alreadyOnTarget: false,
   };
 
   beforeEach(() => vi.useFakeTimers());
@@ -134,14 +136,29 @@ describe('startBuddyMove', () => {
     expect(seen).toEqual(['waiting', 'arriving', 'late']);
   });
 
-  it('forgets a failed move at once and an unconfirmed one after the arrival window', async () => {
+  it('forgets a failed move at once and an unconfirmed one once it can no longer run', async () => {
     await startBuddyMove(key, request, undefined, answering({ ok: false, code: 'FAILED' }));
     expect(getBuddyMove(key)).toBeNull();
 
     await startBuddyMove(key, request, undefined, rejecting({ inFlight: true }));
+    vi.advanceTimersByTime(BUDDY_UNCONFIRMED_TIMEOUT_MS - 1);
     expect(getBuddyMove(key)?.phase).toBe('unconfirmed');
-    vi.advanceTimersByTime(BUDDY_ARRIVAL_TIMEOUT_MS);
+    vi.advanceTimersByTime(1);
     expect(getBuddyMove(key)).toBeNull();
+  });
+
+  it('drops the way there when the buddy is moved back', async () => {
+    const backKey = buddyMoveKey('b', 'b::bot');
+    await startBuddyMove(key, request, undefined, transport());
+    await startBuddyMove(
+      backKey,
+      { ...request, homeDeviceId: 'b', target: { deviceId: 'a', name: 'A' } },
+      undefined,
+      transport(),
+    );
+    expect(getBuddyMove(key)).toBeNull();
+    expect(getBuddyMove(backKey)?.phase).toBe('arriving');
+    clearBuddyMove(backKey);
   });
 
   it('does not let an old arrival timer touch the next move', async () => {

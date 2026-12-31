@@ -42,6 +42,8 @@ function failureKey(
       return 'buddy.home.err.busy';
     case 'HOME_CONFLICT':
       return 'buddy.home.err.conflict';
+    case 'PAUSED':
+      return 'buddy.home.resumeFirst';
     case 'OFFLINE':
       return 'buddy.home.err.offline';
     case 'NOT_ENABLED':
@@ -81,6 +83,7 @@ export function BuddyHomeRow({
   disabled,
   deviceName,
   hasOtherCindy,
+  isListedOn,
   onMoved,
   onToast,
 }: {
@@ -97,6 +100,8 @@ export function BuddyHomeRow({
   deviceName: (deviceId: string, reportedName: string) => string;
   /** The built-in Cindy cannot settle on a computer that already runs a different one. */
   hasOtherCindy: (deviceId: string) => boolean;
+  /** Whether a computer lists this same buddy right now. */
+  isListedOn: (deviceId: string) => boolean;
   onMoved: () => void;
   onToast: (message: string, kind?: 'info' | 'error') => void;
 }) {
@@ -145,7 +150,13 @@ export function BuddyHomeRow({
     close();
     const outcome = await startBuddyMove(
       moveKey,
-      { homeDeviceId, botId, name, target: { deviceId: target.deviceId, name: device } },
+      {
+        homeDeviceId,
+        botId,
+        name,
+        target: { deviceId: target.deviceId, name: device },
+        alreadyOnTarget: isListedOn(target.deviceId),
+      },
       whenBusy,
     );
     if (!outcome) return;
