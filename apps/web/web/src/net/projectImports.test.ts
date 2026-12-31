@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProjectImportJob } from '@cindy/maker-shared/project-alias-sync';
 import type { EndpointHost } from './endpoints';
 import { actOnProjectImport, cloneRunnerProject } from './projectImports';
+import type { BrowserRuntimeContext } from './runtime/context';
+import { createRunnerDirectory } from './runtime/projects';
+import { isAnswerLost } from './uncertainDelivery';
 
 const URL = 'https://github.com/owner/app.git';
 const PATH = '/Users/dev/Projects/app';
@@ -156,5 +159,23 @@ describe('actOnProjectImport', () => {
     await actOnProjectImport(host, 'dev-1', 'job-1', 'dismiss');
     expect(sent('cancel-project-import')).toEqual([{ importId: 'job-1', ...stamp }]);
     expect(sent('dismiss-project-import')).toEqual([{ importId: 'job-1', ...stamp }]);
+  });
+});
+
+describe('making a folder for a project', () => {
+  it.each([
+    ['fs:mkdir-p', false],
+    ['fs:stat-path', true],
+  ])('tells whether the folder can be there when %s fails', async (failing, mayBeThere) => {
+    const invoke = async (_deviceId: string, channel: string) => {
+      if (channel === failing) throw Object.assign(new Error('device offline'), { inFlight: false });
+      return null;
+    };
+    const runtime = {
+      runOrProxy: (_method: string, _args: unknown[], run: () => Promise<string>) => run(),
+      controller: { invoke },
+    } as unknown as BrowserRuntimeContext;
+    const error = await createRunnerDirectory(runtime, 'dev-1', PATH).catch((err: unknown) => err);
+    expect(isAnswerLost(error)).toBe(mayBeThere);
   });
 });
