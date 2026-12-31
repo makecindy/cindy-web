@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -11,6 +12,7 @@ import {
 } from 'react';
 import {
   ArrowDown,
+  ArrowUp,
   ArrowUpRight,
   Check,
   ChevronRight,
@@ -44,7 +46,7 @@ import {
   type PrToneCount,
 } from '../prSignal';
 import { prCardTitle, type ThreadPrEntry } from '../prStatus';
-import type { PrLinkEdit } from '../threadPrLinks';
+import type { PrLinkEdit, PrLinkMove } from '../threadPrLinks';
 import { useAttending } from '../useAttending';
 import { useMinuteClock } from '../useMinuteClock';
 import { useThreadPrLinks } from '../useThreadPrLinks';
@@ -114,6 +116,9 @@ function SidebarPrCard({
   expanded,
   onToggle,
   onEdit,
+  above,
+  below,
+  onMove,
   editing,
 }: {
   threadId: string;
@@ -125,6 +130,10 @@ function SidebarPrCard({
   expanded: boolean;
   onToggle: (key: string) => void;
   onEdit?: (edit: PrLinkEdit, prKey: string) => void;
+  /** The links it can trade places with, pinned alike. */
+  above?: string;
+  below?: string;
+  onMove: (id: string, target: string, place: PrLinkMove['place']) => void;
   editing: boolean;
 }) {
   const { t, tp, locale } = useI18n();
@@ -283,6 +292,25 @@ function SidebarPrCard({
         <PrDetailSections threadId={threadId} entry={entry} now={now} />
         {onEdit && (
           <div className="nara-pr-card-actions">
+            {(above || below) &&
+              (
+                [
+                  ['pr.link.moveUp', above, 'before', ArrowUp],
+                  ['pr.link.moveDown', below, 'after', ArrowDown],
+                ] as const
+              ).map(([label, target, place, Icon]) => (
+                <button
+                  key={place}
+                  type="button"
+                  className="nara-icon-btn"
+                  aria-disabled={editing || !target}
+                  title={t(label)}
+                  aria-label={`${t(label)} · ${prFullName(ref)}`}
+                  onClick={() => target && onMove(ref.id, target, place)}
+                >
+                  <Icon size={14} aria-hidden="true" />
+                </button>
+              ))}
             <button
               type="button"
               className="nara-icon-btn"
@@ -460,7 +488,7 @@ function PrLinkError({ message }: { message: string }) {
   );
 }
 
-function RemovedPrLinks({
+function UnlinkedPrList({
   links,
   editing,
   onRestore,
@@ -516,7 +544,7 @@ export function ThreadPrSection({
 }) {
   const { t } = useI18n();
   const now = useMinuteClock();
-  const { manageable, entries, removed, pending, error, add, edit, clearError } = useThreadPrLinks(
+  const { manageable, entries, removed, unconfirmed, pending, error, add, edit, clearError } = useThreadPrLinks(
     threadId,
     knownEntries,
     canManage,
@@ -525,6 +553,7 @@ export function ThreadPrSection({
   const [draftUrl, setDraftUrl] = useState('');
   const [triedUrl, setTriedUrl] = useState<string | null>(null);
   const [removedOpenFor, setRemovedOpenFor] = useState<string | null>(null);
+  const [unconfirmedOpenFor, setUnconfirmedOpenFor] = useState<string | null>(null);
   const threadIdRef = useRef(threadId);
   threadIdRef.current = threadId;
   const collapsedRef = useRef(collapsed);
@@ -553,6 +582,7 @@ export function ThreadPrSection({
     setDraftUrl('');
     setTriedUrl(null);
     setRemovedOpenFor(null);
+    setUnconfirmedOpenFor(null);
   }, [threadId]);
 
   const toggleExpanded = useCallback((key: string) => {
@@ -580,10 +610,11 @@ export function ThreadPrSection({
     layoutRef.current = { threadId, layout };
   }, [threadId, layout]);
   const settledOpen = settledOpenFor === threadId;
-  const { visible, folded } = useMemo(() => {
+  const { arranged, visible, folded } = useMemo(() => {
     const arranged = arrangePrEntries(entries, layout);
     const isFolded = (entry: ThreadPrEntry) => layout.folded.has(prStatusKey(entry.ref));
     return {
+      arranged,
       visible: settledOpen ? arranged : arranged.filter((entry) => !isFolded(entry)),
       folded: arranged.filter(isFolded),
     };
@@ -710,6 +741,10 @@ export function ThreadPrSection({
     }
     void edit(next);
   };
+  const handleMove = (id: string, target: string, place: PrLinkMove['place']) => {
+    if (pending) return;
+    void edit({ action: 'reorder', id, target, place, shown: arranged.map((entry) => entry.ref.id) });
+  };
   const handleRestore = async (link: SessionPrRef) => {
     const done = await edit({ action: 'restore', id: link.id });
     if (done && threadIdRef.current === threadId && !collapsedRef.current) {
@@ -758,8 +793,9 @@ export function ThreadPrSection({
       {manageable && error && <PrLinkError message={t(error)} />}
       {lead && <PrLead entry={lead} onShow={setFocusKey} />}
       <ul key={threadId} ref={listRef} className="nara-pr-list">
-        {visible.map((entry) => {
+        {visible.map((entry, index) => {
           const key = prStatusKey(entry.ref);
+          const isAlike = ({ ref }: ThreadPrEntry) => Boolean(ref.pinned) === Boolean(entry.ref.pinned);
           return (
             <SidebarPrCard
               key={`${threadId}:${key}`}
@@ -772,6 +808,9 @@ export function ThreadPrSection({
               expanded={expandedKeys.has(key)}
               onToggle={toggleExpanded}
               onEdit={manageable ? handleEdit : undefined}
+              above={visible.slice(0, index).findLast(isAlike)?.ref.id}
+              below={visible.slice(index + 1).find(isAlike)?.ref.id}
+              onMove={handleMove}
               editing={pending !== null}
             />
           );
@@ -794,27 +833,38 @@ export function ThreadPrSection({
           </span>
         </button>
       )}
-      {manageable && removed.length > 0 && (
-        <>
-          <button
-            ref={removedToggleRef}
-            type="button"
-            className="nara-pr-fold is-removed"
-            aria-expanded={removedOpen}
-            onClick={() => setRemovedOpenFor(removedOpen ? null : threadId)}
-          >
-            <ChevronRight
-              size={12}
-              className={`nara-pr-card-chevron${removedOpen ? ' is-open' : ''}`}
-              aria-hidden="true"
-            />
-            <span>{t('pr.link.removed', { count: removed.length })}</span>
-          </button>
-          {removedOpen && (
-            <RemovedPrLinks links={removed} editing={pending !== null} onRestore={(link) => void handleRestore(link)} />
-          )}
-        </>
-      )}
+      {manageable &&
+        (
+          [
+            ['unconfirmed', unconfirmed],
+            ['removed', removed],
+          ] as const
+        ).map(([kind, links]) => {
+          if (links.length === 0) return null;
+          const isOpen = kind === 'removed' ? removedOpen : unconfirmedOpenFor === threadId;
+          const setOpenFor = kind === 'removed' ? setRemovedOpenFor : setUnconfirmedOpenFor;
+          return (
+            <Fragment key={kind}>
+              <button
+                ref={kind === 'removed' ? removedToggleRef : undefined}
+                type="button"
+                className="nara-pr-fold is-removed"
+                aria-expanded={isOpen}
+                onClick={() => setOpenFor(isOpen ? null : threadId)}
+              >
+                <ChevronRight
+                  size={12}
+                  className={`nara-pr-card-chevron${isOpen ? ' is-open' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{t(`pr.link.${kind}`, { count: links.length })}</span>
+              </button>
+              {isOpen && (
+                <UnlinkedPrList links={links} editing={pending !== null} onRestore={(link) => void handleRestore(link)} />
+              )}
+            </Fragment>
+          );
+        })}
     </div>
   );
 

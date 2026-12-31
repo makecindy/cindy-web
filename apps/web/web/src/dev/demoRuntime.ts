@@ -195,6 +195,7 @@ import {
   demoPrGithubRead,
   demoPrRefs,
   demoPrStatuses,
+  demoUnconfirmedPrRefs,
   isDemoPrSession,
 } from './demoPrStates';
 import { createDemoPrLinks } from './demoPrLinks';
@@ -3180,7 +3181,7 @@ function createDemoController(
         const { sessionId, ...request } = args[0] as { sessionId: string } & SessionPrRefAction;
         return prLinks.manage(
           makeThreadKey(deviceId, sessionId),
-          demoLinkedPrs(deviceId, sessionId),
+          [...demoLinkedPrs(deviceId, sessionId), ...demoUnconfirmedPrRefs(sessionId, Date.now())],
           request,
           () => pushRemote(deviceId, PR_REFS_CHANGED_CHANNEL, { sessionId }),
         );

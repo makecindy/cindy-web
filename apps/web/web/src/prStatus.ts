@@ -238,10 +238,12 @@ export function prActivityAt(entry: ThreadPrEntry): number {
   return Math.max(entry.ref.lastSeenAt ?? 0, entry.changedAt ?? 0);
 }
 
+/** Pinned first, then as someone put them in order, then live ones and the latest activity. */
 export function sortPrEntries(entries: readonly ThreadPrEntry[]): ThreadPrEntry[] {
   return [...entries].sort(
     (a, b) =>
       Number(b.ref.pinned === true) - Number(a.ref.pinned === true) ||
+      (b.ref.priority ?? 0) - (a.ref.priority ?? 0) ||
       Number(isLivePrEntry(b)) - Number(isLivePrEntry(a)) ||
       prActivityAt(b) - prActivityAt(a) ||
       b.ref.prNumber - a.ref.prNumber,

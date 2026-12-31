@@ -55,6 +55,9 @@ const link = (prNumber: number, extra: Partial<SessionPrRef> = {}): SessionPrRef
   removedAt: null,
   ...extra,
 });
+/** What a computer stores for a new order: the first of the ids gets the highest number. */
+const rank = (ids: string[], item: SessionPrRef) =>
+  ids.includes(item.id) ? ids.length - ids.indexOf(item.id) : item.priority;
 const status = (prNumber: number): PrStatusResult => ({
   ok: true,
   owner: 'acme',
@@ -160,10 +163,12 @@ describe('managing the links of a task', () => {
       if (answerEdit) return answerEdit(request);
       if (request.action === 'add') {
         held = [link(Number(request.url.split('/').pop()), { lastSeenAt: 500 }), ...held];
-      } else if (request.action !== 'reorder') {
+      } else if (request.action === 'reorder') {
+        held = held.map((item) => ({ ...item, priority: rank(request.ids, item) }));
+      } else {
         const patch = {
           remove: { removedAt: 9, pinned: false },
-          restore: { removedAt: null },
+          restore: { removedAt: null, associationSource: 'explicit' },
           pin: { pinned: true },
           unpin: { pinned: false },
         }[request.action];
@@ -674,6 +679,148 @@ describe('managing the links of a task', () => {
     expect(shown()).toEqual(['#1']);
     expect(alert()).toBe('Could not update PR links');
     expect(button('Restore PR')).toBeDefined();
+  });
+
+  it('moves a link at once, under the reader and past links pinned alike only', async () => {
+    held = [link(1, { pinned: true }), link(2), link(3), link(4)];
+    await render();
+    await expand(2);
+    expect(button('Move up')!.getAttribute('aria-disabled')).toBe('true');
+    await press(button('Move up'));
+    expect(edits()).toEqual([]);
+    const answer = deferred<SessionPrRef[]>();
+    answerEdit = () => answer.promise;
+    await press(button('Move down'));
+    expect(shown()).toEqual(['#1', '#3', '#2', '#4']);
+    await settle();
+    expect(edits()).toEqual([{ action: 'reorder', ids: ['r3', 'r2', 'r4'] }]);
+    held = held.map((item) => ({ ...item, priority: rank(['r3', 'r2', 'r4'], item) }));
+    await act(async () => answer.resolve(held));
+    await settle(1_000);
+    expect(shown()).toEqual(['#1', '#3', '#2', '#4']);
+    await expand(2);
+    await settle(1_000);
+    expect(shown()).toEqual(['#1', '#3', '#2', '#4']);
+  });
+
+  it('applies a move to the order the computer has by then, links added elsewhere included', async () => {
+    held = [link(1), link(2), link(3), link(4)];
+    await render();
+    await expand(4);
+    held = [...held.map((item) => ({ ...item, priority: rank(['r3', 'r2', 'r1', 'r4'], item) })), link(5, { priority: 9 })];
+    await press(button('Move up'));
+    await settle();
+    // On screen it went past #3, which is first by now.
+    expect(edits()).toEqual([{ action: 'reorder', ids: ['r5', 'r4', 'r3', 'r2', 'r1'] }]);
+    expect(shown()).toEqual(['#5', '#4', '#3', '#2', '#1']);
+  });
+
+  it('does not send a move past a link that is gone, and shows what is there', async () => {
+    held = [link(1), link(2), link(3)];
+    await render();
+    await expand(3);
+    held = [link(1), link(2, { removedAt: 9 }), link(3)];
+    getThreadPrStatus.mockImplementation(async () => asEntries(active()));
+    await press(button('Move up'));
+    await settle(5_000);
+    expect(edits()).toEqual([]);
+    expect(alert()).toBe('The order was not saved. Try again.');
+    expect(shown()).toEqual(['#1', '#3']);
+  });
+
+  it('does not take a move for made because the other link was pinned meanwhile', async () => {
+    held = [link(1), link(2), link(3)].map((item) => ({ ...item, priority: rank(['r1', 'r2', 'r3'], item) }));
+    await render();
+    await expand(1);
+    held = held.map((item) => (item.id === 'r2' ? { ...item, pinned: true, priority: 9 } : item));
+    await press(button('Move down'));
+    await settle(5_000);
+    expect(edits()).toEqual([]);
+    expect(alert()).toBe('The order was not saved. Try again.');
+  });
+
+  it('puts a moved link back when the computer refuses', async () => {
+    await render();
+    await expand(2);
+    answerEdit = async () => {
+      throw hostError('INVALID_PARAMS');
+    };
+    await press(button('Move up'));
+    await settle(5_000);
+    expect(shown()).toEqual(['#1', '#2']);
+    expect(alert()).toBe('The order was not saved. Try again.');
+    expect(edits()).toHaveLength(1);
+  });
+
+  it('takes a move whose answer was lost as made once the order shows it', async () => {
+    await render();
+    await expand(2);
+    answerEdit = async (request) => {
+      if (request.action === 'reorder') held = held.map((item) => ({ ...item, priority: rank(request.ids, item) }));
+      throw linkError('TIMEOUT');
+    };
+    await press(button('Move up'));
+    await settle(5_000);
+    expect(shown()).toEqual(['#2', '#1']);
+    expect(alert()).toBeUndefined();
+  });
+
+  it('does not take another order set meanwhile for the move', async () => {
+    held = [link(1), link(2), link(3)].map((item) => ({ ...item, priority: rank(['r1', 'r2', 'r3'], item) }));
+    await render();
+    await expand(1);
+    answerEdit = async () => {
+      held = held.map((item) => ({ ...item, priority: rank(['r2', 'r3', 'r1'], item) }));
+      throw linkError('TIMEOUT');
+    };
+    await press(button('Move down'));
+    await settle(5_000);
+    expect(shown()).toEqual(['#2', '#3', '#1']);
+    expect(alert()).toBe('The order was not saved. Try again.');
+  });
+
+  it('does not send a move once the account changed', async () => {
+    await render();
+    await expand(2);
+    const list = deferred<SessionPrRef[]>();
+    manageThreadPrLinks.mockImplementationOnce(() => list.promise);
+    await press(button('Move up'));
+    await act(async () => clearThreadPrStatusCache());
+    await act(async () => list.resolve(held));
+    await settle();
+    expect(edits()).toEqual([]);
+  });
+
+  it('shows an order set elsewhere, even when the notice of it never arrived', async () => {
+    held = [link(1), link(2), link(3)];
+    await render();
+    held = held.map((item) => ({ ...item, priority: rank(['r3', 'r1', 'r2'], item) }));
+    await settle(10 * 60_000);
+    expect(shown()).toEqual(['#3', '#1', '#2']);
+  });
+
+  it('keeps unconfirmed links apart until one is taken over', async () => {
+    held = [link(1), link(7, { associationSource: 'legacy' })];
+    await render();
+    const toggle = () =>
+      [...container.querySelectorAll<HTMLButtonElement>('.nara-pr-fold')].find((item) =>
+        item.textContent?.startsWith('Unconfirmed references: 1'),
+      );
+    expect(shown()).toEqual(['#1']);
+    await press(toggle());
+    answerEdit = async () => {
+      throw hostError('PRECONDITION_FAILED');
+    };
+    await press(button('Restore PR'));
+    await settle(5_000);
+    expect(alert()).toBe('Could not verify the PR; check GitHub or GitLab sign-in and access');
+    expect(shown()).toEqual(['#1']);
+    answerEdit = null;
+    await press(button('Restore PR'));
+    await settle();
+    expect(edits().at(-1)).toEqual({ action: 'restore', id: 'r7' });
+    expect(shown()).toEqual(['#1', '#7']);
+    expect(toggle()).toBeUndefined();
   });
 
   it('does not list links the computer never confirmed', async () => {
