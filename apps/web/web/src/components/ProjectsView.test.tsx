@@ -349,7 +349,7 @@ describe('Projects page', () => {
     // The first step is only about the folder: one field, holding a path, starting at home.
     expect(list).toHaveBeenLastCalledWith('dev-mac', '~');
     expect(path().value).toBe('~/');
-    expect(container.querySelectorAll('.nara-action-modal-body input')).toHaveLength(1);
+    expect(container.querySelectorAll('.nara-action-modal-body input:not([type="radio"])')).toHaveLength(1);
     // Hidden folders wait behind the rest.
     expect(options()).toEqual(['Work', 'Notes', '.cache']);
     expect(primary().textContent).toBe('Next');

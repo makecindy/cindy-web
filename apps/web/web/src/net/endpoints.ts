@@ -1,8 +1,12 @@
 import {
+  PROJECT_ALIASES_GET_CHANNEL,
   PROJECT_AUTO_ICON_CHANNEL,
+  PROJECT_IMPORTS_LIST_CHANNEL,
   parseAutomaticProjectIcon,
+  parseProjectImportJobs,
   type AutomaticProjectIcon,
   type ProjectDirectory,
+  type ProjectImportJob,
 } from '@cindy/maker-shared/project-alias-sync';
 import type { ProviderConfig, SocialProvider } from '@cindy/auth-client';
 import {
@@ -111,6 +115,7 @@ import {
 } from '../codexReset';
 import type { SchedulePatch, ScheduleRecord, ScheduleWriteSupport } from '../scheduleEditing';
 import type { ProjectDirectoryEdit } from '../projects';
+import type { CloneProjectInput, ProjectFolderPreview, ProjectImportAction } from '../projectImports';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
 import type {
   DesktopUpdatePolicyPatch,
@@ -185,6 +190,7 @@ import {
 import { removeThreadExtraDir } from './threadExtraDirs';
 import { editProjectDirectory } from './projectDirectories';
 import { previewTaskLink, type TaskLinkPreview } from './taskReferences';
+import { actOnProjectImport, cloneRunnerProject, parseProjectFolderPreview } from './projectImports';
 import type { ThreadLiveSnapshot } from './threadLiveState';
 
 declare const ENDPOINT_SIGNATURE: unique symbol;
@@ -205,6 +211,7 @@ export type EndpointTimeoutKey =
   | 'worktreeRestoreRpc'
   | 'extraDirRpc'
   | 'projectDirectoryRpc'
+  | 'projectImportRpc'
   | 'botGroupSendRpc'
   | 'buddyHandOverRpc';
 
@@ -1542,6 +1549,35 @@ export const HOST_ENDPOINTS = {
   >({
     timeout: 'projectDirectoryRpc',
     local: editProjectDirectory,
+  }),
+  previewProjectFolder: deviceEndpoint<[deviceId: string, name: string], ProjectFolderPreview, unknown>({
+    channel: PROJECT_ALIASES_GET_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: (name) => [{ previewName: name }],
+    parse: parseProjectFolderPreview,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  listProjectImports: deviceEndpoint<[deviceId: string], ProjectImportJob[], unknown>({
+    channel: PROJECT_IMPORTS_LIST_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: () => [],
+    retryOnFailover: true,
+    parse: parseProjectImportJobs,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  cloneRunnerProject: proxyEndpoint<
+    [deviceId: string, input: CloneProjectInput],
+    ProjectImportJob | null
+  >({
+    timeout: 'projectImportRpc',
+    local: cloneRunnerProject,
+  }),
+  actOnProjectImport: proxyEndpoint<
+    [deviceId: string, importId: string, action: ProjectImportAction],
+    void
+  >({
+    timeout: 'projectImportRpc',
+    local: actOnProjectImport,
   }),
   listRunnerDirectory: deviceEndpoint<
     [deviceId: string, path: string],

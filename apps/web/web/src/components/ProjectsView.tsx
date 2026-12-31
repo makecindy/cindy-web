@@ -21,6 +21,7 @@ import { hasRunningTurn } from '../pluginPageActivity';
 import { formatRelativeScheduleTime } from '../schedules';
 import { getThreadRecencyTimestamp } from '../threadFilters';
 import { useMinuteClock } from '../useMinuteClock';
+import type { DeviceProjectImport } from '../useProjectImports';
 import { formatWorkdirDisplay } from './ComposerPickers';
 import { isImeComposing } from '../ime';
 import { ActionModal } from './ActionModal';
@@ -28,6 +29,7 @@ import { ProjectDirectories } from './ProjectDirectories';
 import { ProjectError } from './ProjectError';
 import { ProjectSummaryIcon } from './ProjectIcon';
 import { ProjectIconModal } from './ProjectIconModal';
+import { ProjectImports } from './ProjectImports';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -455,6 +457,8 @@ export function ProjectsView({
   selectedDevice = 'answered',
   loading,
   canCreate,
+  imports = [],
+  onImportActed,
   isMobile = false,
   leadingControl,
   onShowOverview,
@@ -475,6 +479,9 @@ export function ProjectsView({
   selectedDevice?: 'answered' | 'pending' | 'unreachable';
   loading: boolean;
   canCreate: boolean;
+  /** Repositories being cloned as new projects. */
+  imports?: readonly DeviceProjectImport[];
+  onImportActed?: (deviceId: string) => void;
   isMobile?: boolean;
   leadingControl?: ReactNode;
   onShowOverview: () => void;
@@ -596,6 +603,8 @@ export function ProjectsView({
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </div>
+
+              <ProjectImports imports={imports} onActed={(deviceId) => onImportActed?.(deviceId)} />
 
               {visible.length === 0 ? (
                 <div className="nara-empty-muted">

@@ -52,6 +52,7 @@ import * as rewindOps from './runtime/rewind';
 import * as sessionReset from './runtime/sessionReset';
 import {
   PROJECT_DIRECTORY_RPC_TIMEOUT_MS,
+  PROJECT_IMPORT_RPC_TIMEOUT_MS,
   BOT_GROUP_SEND_RPC_TIMEOUT_MS,
   BUDDY_HAND_OVER_RPC_TIMEOUT_MS,
   DISCOVER_SSO_RPC_TIMEOUT_MS,
@@ -165,6 +166,7 @@ const HOST_ENDPOINT_TIMEOUTS: EndpointTimeoutTable = {
   worktreeRestoreRpc: WORKTREE_RESTORE_RPC_TIMEOUT_MS,
   extraDirRpc: EXTRA_DIR_RPC_TIMEOUT_MS,
   projectDirectoryRpc: PROJECT_DIRECTORY_RPC_TIMEOUT_MS,
+  projectImportRpc: PROJECT_IMPORT_RPC_TIMEOUT_MS,
   botGroupSendRpc: BOT_GROUP_SEND_RPC_TIMEOUT_MS,
   buddyHandOverRpc: BUDDY_HAND_OVER_RPC_TIMEOUT_MS,
 };
