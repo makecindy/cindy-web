@@ -87,7 +87,8 @@ export interface BuddySettingsModalProps {
   runners: readonly RunnerDevice[];
   onSectionChange: (section: BuddySettingsSection) => void;
   onDeviceChange: (deviceId: string, replaceHistory?: boolean) => void;
-  onBuddyUpdated: () => void;
+  /** Refresh the buddy list, from these computers only when given. */
+  onBuddyUpdated: (deviceIds?: readonly string[]) => void;
   /** The buddy now runs on `deviceId`; show it there. */
   onBuddyMoved: (buddy: BuddyProfile, deviceId: string) => void;
   onBuddyDeleted: (buddyId: string, deviceId: string, botId: string) => void;
@@ -326,6 +327,7 @@ export function BuddySettingsModal({
   const move = useSyncExternalStore(subscribeBuddyMoves, () =>
     findBuddyMove(moveHomeId, moveBotId),
   );
+  const moveTargetId = move?.target.deviceId;
   const awaitingArrival = move?.phase === 'arriving' || move?.phase === 'unconfirmed';
   const buddyRunsOn = (executorId: string) =>
     Boolean(buddy) &&
@@ -352,10 +354,13 @@ export function BuddySettingsModal({
   const onBuddyUpdatedRef = useRef(onBuddyUpdated);
   onBuddyUpdatedRef.current = onBuddyUpdated;
   useEffect(() => {
-    if (!awaitingArrival) return;
-    const timer = window.setInterval(() => onBuddyUpdatedRef.current(), BUDDY_ARRIVAL_POLL_MS);
+    if (!awaitingArrival || !moveTargetId) return;
+    const timer = window.setInterval(
+      () => onBuddyUpdatedRef.current([moveHomeId, moveTargetId]),
+      BUDDY_ARRIVAL_POLL_MS,
+    );
     return () => window.clearInterval(timer);
-  }, [awaitingArrival, moveHomeId, moveBotId]);
+  }, [awaitingArrival, moveHomeId, moveTargetId]);
 
   const [snapshot, setSnapshot] = useState<BuddySettingsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -2151,7 +2156,7 @@ export function BuddySettingsModal({
                         (entry) => entry.executorId === id && entry.botId === targetBotId,
                       )
                     }
-                    onMoved={onBuddyUpdated}
+                    onMoved={(id) => onBuddyUpdated([targetExecutorId, id])}
                     onToast={onToast}
                   />
 

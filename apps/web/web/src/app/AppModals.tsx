@@ -12,7 +12,6 @@ import { OrcaWorkerArchiveKeptError } from '../orcaWorkerArchive';
 import { formatPluginAuthScopeKey, syncPluginCleanupContext } from '../plugins/pluginCleanupScope';
 import { projectDeviceId } from '../projects';
 import type { resolveInstallHintKind } from '../pwa';
-import { resolveBuddyFromRoute } from '../router';
 import type { ListReadState } from '../listReadState';
 import { INITIAL_SYNC_DIAGNOSTICS, type SyncDiagnosticsState } from '../syncDiagnostics';
 import { canMarkThreadRead, canMarkThreadUnread } from '../threadMarkRead';
@@ -59,6 +58,7 @@ import type {
   usePendingThreadCreations,
 } from './usePendingThreadCreations';
 import type { useThreadActions } from './useThreadActions';
+import { resolveSettingsBuddy } from './settingsBuddy';
 import type { useThreadsAndSchedulesSync } from './useThreadsAndSchedulesSync';
 
 export interface AppModalsProps {
@@ -298,7 +298,7 @@ export function AppModals(props: AppModalsProps) {
 
       {route.kind === 'buddy-settings' && (
         <BuddySettingsModal
-          buddy={resolveBuddyFromRoute(route.buddyId, props.buddies)}
+          buddy={resolveSettingsBuddy(route.buddyId, props.buddies)}
           buddyId={route.buddyId}
           section={route.section}
           deviceId={route.deviceId}
@@ -322,7 +322,9 @@ export function AppModals(props: AppModalsProps) {
               Boolean(replaceHistory),
             )
           }
-          onBuddyUpdated={() => sync.scheduleThreadsSync('buddy-settings', true)}
+          onBuddyUpdated={(deviceIds) =>
+            sync.scheduleThreadsSync('buddy-settings', true, deviceIds)
+          }
           onBuddyMoved={(moved, deviceId) =>
             navigate(
               { kind: 'buddy-settings', buddyId: moved.id, section: route.section, deviceId },

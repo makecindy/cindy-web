@@ -102,7 +102,7 @@ export function BuddyHomeRow({
   hasOtherCindy: (deviceId: string) => boolean;
   /** Whether a computer lists this same buddy right now. */
   isListedOn: (deviceId: string) => boolean;
-  onMoved: () => void;
+  onMoved: (targetDeviceId: string) => void;
   onToast: (message: string, kind?: 'info' | 'error') => void;
 }) {
   const { t } = useI18n();
@@ -162,7 +162,7 @@ export function BuddyHomeRow({
     if (!outcome) return;
     if (outcome.kind === 'moved' || outcome.kind === 'unconfirmed') {
       if (outcome.kind === 'moved') onToast(t('buddy.home.moved', { name, device }));
-      onMoved();
+      onMoved(target.deviceId);
       return;
     }
     if (outcome.kind === 'busy') {
@@ -226,8 +226,14 @@ export function BuddyHomeRow({
     </button>
   );
 
+  // The list can learn about another Cindy on the chosen computer while this is open.
+  const view: Step =
+    (step.kind === 'confirm' || step.kind === 'busy') && hasOtherCindy(step.target.deviceId)
+      ? { kind: 'targets' }
+      : step;
+
   const renderStep = () => {
-    if (step.kind === 'loading') {
+    if (view.kind === 'loading') {
       return (
         <div className="nara-buddy-home-progress" role="status">
           <span className="nara-working-light" aria-hidden="true" />
@@ -235,9 +241,9 @@ export function BuddyHomeRow({
         </div>
       );
     }
-    if (step.kind === 'targets') return renderTargets();
-    if (step.kind === 'confirm') {
-      const { target } = step;
+    if (view.kind === 'targets') return renderTargets();
+    if (view.kind === 'confirm') {
+      const { target } = view;
       const device = nameOf(target);
       const cloudTarget = isCloudDeviceId(target.deviceId);
       const note = target.outdated
@@ -264,8 +270,8 @@ export function BuddyHomeRow({
         </>
       );
     }
-    if (step.kind === 'busy') {
-      const { target } = step;
+    if (view.kind === 'busy') {
+      const { target } = view;
       return (
         <>
           <strong>{t('buddy.home.busyTitle', { name })}</strong>
@@ -301,7 +307,7 @@ export function BuddyHomeRow({
     <div className="nara-buddy-home-panel">
       <BuddyMoveProgress move={move} />
     </div>
-  ) : step.kind !== 'closed' ? (
+  ) : view.kind !== 'closed' ? (
     <div
       className="nara-buddy-home-panel"
       ref={panelRef}
@@ -321,16 +327,16 @@ export function BuddyHomeRow({
           {paused ? t('buddy.home.resumeFirst', { name }) : homeName}
         </span>
       </div>
-      {!move && step.kind !== 'confirm' && step.kind !== 'busy' && (
+      {!move && view.kind !== 'confirm' && view.kind !== 'busy' && (
         <button
           type="button"
           className="nara-btn-secondary nara-buddy-settings-btn"
           disabled={disabled}
-          aria-expanded={step.kind !== 'closed'}
-          onClick={step.kind === 'closed' ? open : close}
+          aria-expanded={view.kind !== 'closed'}
+          onClick={view.kind === 'closed' ? open : close}
         >
-          {step.kind === 'closed' && <ArrowRightLeft size={13} aria-hidden="true" />}
-          <span>{t(step.kind === 'closed' ? 'buddy.home.change' : 'buddy.settings.cancel')}</span>
+          {view.kind === 'closed' && <ArrowRightLeft size={13} aria-hidden="true" />}
+          <span>{t(view.kind === 'closed' ? 'buddy.home.change' : 'buddy.settings.cancel')}</span>
         </button>
       )}
       {panel}

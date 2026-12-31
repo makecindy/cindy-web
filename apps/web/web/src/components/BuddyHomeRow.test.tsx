@@ -202,6 +202,7 @@ describe('moving a buddy to another computer', () => {
     onBuddyUpdated.mockClear();
     await act(async () => vi.advanceTimersByTime(BUDDY_ARRIVAL_POLL_MS));
     expect(onBuddyUpdated).toHaveBeenCalledTimes(1);
+    expect(onBuddyUpdated).toHaveBeenCalledWith(['home', 'next']);
 
     // In between, neither computer lists it.
     await render({ buddy: null });
@@ -246,6 +247,25 @@ describe('moving a buddy to another computer', () => {
     await click('Change');
     expect(button('Laptop')?.disabled).toBe(true);
     expect(container.textContent).toContain('Already has its own Cindy');
+  });
+
+  it('withdraws the confirmation when a different Cindy turns up there', async () => {
+    const cindy = buddyOn('home', { id: 'buddy:cindy' });
+    const route = { buddyId: 'buddy:cindy', deviceId: 'home' };
+    await render({ buddy: cindy, ...route });
+    await chooseLaptop();
+    await render({
+      buddy: {
+        ...cindy,
+        memberKeys: [
+          { executorId: 'home', botId: 'bot-clara' },
+          { executorId: 'next', botId: 'other-cindy' },
+        ],
+      },
+      ...route,
+    });
+    expect(button('Move to “Laptop”')).toBeUndefined();
+    expect(button('Laptop')?.disabled).toBe(true);
   });
 
   it('waits for the main computer to let go when both computers have the same Cindy', async () => {
