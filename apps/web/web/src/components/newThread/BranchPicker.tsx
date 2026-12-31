@@ -62,6 +62,11 @@ export function BranchPicker({
     if (open && visible) loadRef.current();
   }, [open, visible, sync.online]);
 
+  // A task on its way counts on the branch and files it was started with.
+  useEffect(() => {
+    if (open && disabled) onOpenChange(false);
+  }, [open, disabled, onOpenChange]);
+
   const close = () => {
     onOpenChange(false);
     window.requestAnimationFrame(() => triggerRef.current?.focus());

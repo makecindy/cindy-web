@@ -2090,6 +2090,44 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
     expect(container.querySelector('.nara-branch-sync')).toBeNull();
   });
 
+  it('closes the branch picker as soon as the task is being sent', async () => {
+    vi.spyOn(api, 'detectWorktreeRepo').mockResolvedValue({ repoRoot: '/sent', currentBranch: 'main' });
+    vi.spyOn(api, 'listWorktreeBranches').mockResolvedValue({
+      branches: ['main'],
+      current: 'main',
+      defaultBranch: 'main',
+    });
+    vi.spyOn(api, 'readBranchSync').mockResolvedValue({
+      branch: 'main',
+      remote: 'origin',
+      remoteBranch: 'main',
+      ahead: 0,
+      behind: 2,
+      dirtyFiles: 0,
+      checkedOut: true,
+      blocked: null,
+    });
+    vi.spyOn(api, 'createThread').mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    renderModal({
+      preferredExecutorId: 'dev-mac',
+      preferredWorkingDir: '/workspace/repo-a',
+      onSubmitDraft: undefined,
+    });
+    await act(async () => {
+      newThreadDraftStore.updateDraft('acct-dir-mem', { prompt: 'go' });
+      await vi.advanceTimersByTimeAsync(140);
+    });
+    await flushMicrotasks();
+    clickButton('.nara-branch-pill');
+    await flushMicrotasks();
+    expect(container.querySelector('.nara-branch-sync button')).not.toBeNull();
+    clickButton('.nara-send-circle');
+    await flushMicrotasks();
+    expect(container.querySelector<HTMLButtonElement>('.nara-branch-pill')!.disabled).toBe(true);
+    expect(container.querySelector('.nara-branch-popover')).toBeNull();
+  });
+
   // Test value:
   // - Production entry & observable result: `NewThreadModal` opened with `preferredExecutorId` + `preferredWorkingDir` (from a sidebar project header icon) preselects that project's directory and per-directory saved model, resists stale cloud draft overwrites for another directory, submits to the targeted project, and does not clobber the global default directory if dismissed without sending.
   // - Rule basis: Project-scoped new-thread launch from `ThreadSidebar` without corrupting saved drafts or leaking paths across Runners.
