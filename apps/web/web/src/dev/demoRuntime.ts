@@ -192,8 +192,6 @@ import {
   isDemoPrSession,
 } from './demoPrStates';
 import { createDemoPrLinks } from './demoPrLinks';
-import { createDemoSessionImports } from './demoSessionImports';
-import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
 import { DEMO_COMMAND_IMAGES_SESSION_ID, demoCommandImage } from './demoCommandImages';
 import { createDemoAgents, DEMO_AGENTS_THREAD_ID, DEMO_WORKFLOW_TASK_ID } from './demoAgents';
 import {
@@ -204,6 +202,8 @@ import {
   demoPrDetailAnswer,
   demoThreadPrEntries,
 } from './demoWorkFold';
+import { createDemoSessionImports } from './demoSessionImports';
+import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
 
 export { parseDemoScenario, type DemoScenario };
 
