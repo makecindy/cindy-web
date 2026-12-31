@@ -97,6 +97,12 @@ import {
   type PendingAutomationImport,
   type ScheduleRuntimeState,
 } from '../automationHost';
+import {
+  parseBranchSyncReply,
+  parseBranchSyncStatus,
+  type BranchSyncReply,
+  type BranchSyncStatus,
+} from '../branchSync';
 import { translateRuntime } from '../i18n/runtimeBridge';
 import { normalizeInputProjection } from '../inputProjection';
 import { unwrapMessages } from '../messageOrder';
@@ -214,6 +220,7 @@ export type EndpointTimeoutKey =
   | 'turnChangeApplyRpc'
   | 'reviewStartRpc'
   | 'worktreeRestoreRpc'
+  | 'branchSyncRpc'
   | 'extraDirRpc'
   | 'projectDirectoryRpc'
   | 'projectImportRpc'
@@ -1015,6 +1022,31 @@ export const HOST_ENDPOINTS = {
     retryOnFailover: true,
     payload: (baseRepo) => [{ baseRepo }],
     parse: (raw) => parseWorktreeBranches(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  readBranchSync: deviceEndpoint<
+    [deviceId: string, baseRepo: string, branch: string],
+    BranchSyncStatus,
+    unknown
+  >({
+    channel: 'worktree:branch-sync-status',
+    retryOnFailover: true,
+    payload: (baseRepo, branch) => [{ baseRepo, branch }],
+    parse: (raw) => parseBranchSyncStatus(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** Starts a pull, or asks how the one with `operationId` went. */
+  pullBranch: deviceEndpoint<
+    [deviceId: string, baseRepo: string, branch: string, operationId?: string],
+    BranchSyncReply,
+    unknown
+  >({
+    channel: 'worktree:sync-branch',
+    timeout: 'branchSyncRpc',
+    payload: (baseRepo, branch, operationId) => [
+      { baseRepo, branch, waitForResult: true, ...(operationId ? { operationId } : {}) },
+    ],
+    parse: (raw) => parseBranchSyncReply(raw),
     invokeOptions: () => ({ noResultCache: true }),
   }),
   previewProjectArchive: deviceEndpoint<

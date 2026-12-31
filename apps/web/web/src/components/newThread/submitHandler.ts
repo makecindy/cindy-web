@@ -74,7 +74,7 @@ export function createNewThreadSubmitHandler({
   slash: UseSlashCommandsResult;
   taskLinks: Pick<TaskLinksControl, 'prepare'>;
   isRetainedAttachmentExpired: RetainedAttachmentExpiryCheck;
-  launch: Pick<ThreadLaunchOptions, 'fields' | 'reset' | 'worktree'>;
+  launch: Pick<ThreadLaunchOptions, 'fields' | 'reset' | 'worktree' | 'busy'>;
   t: TranslateFn;
   refs: NewThreadSharedRefs;
   onClose: () => void;
@@ -137,7 +137,7 @@ export function createNewThreadSubmitHandler({
 
   return async (goal) => {
     refs.lastSubmitAccepted = false;
-    if (!executorId || submitting || loadingRoster) return;
+    if (!executorId || submitting || loadingRoster || launch.busy) return;
     if (attachments.revalidateExpiredAttachments(isRetainedAttachmentExpired)) {
       return;
     }

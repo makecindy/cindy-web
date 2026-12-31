@@ -1,11 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FolderClosed, GitBranch, GitBranchPlus, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  FolderClosed,
+  GitBranch,
+  GitBranchPlus,
+  TriangleAlert,
+  X,
+} from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../ime';
 import { filterBranches } from '../../worktreeLaunch';
+import { useDocumentVisible } from '../../useDocumentVisible';
 import { usePopoverViewportLayout } from '../ComposerPickers';
 import { Spinner } from '../Spinner';
 import { useDismissableLayer } from '../useDismissableLayer';
+import { BranchSyncRow, useBranchSyncText } from './BranchSyncRow';
 import type { ThreadLaunchOptions } from './useThreadLaunchOptions';
 
 export function BranchPicker({
@@ -25,20 +36,36 @@ export function BranchPicker({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
-  const { repo, worktree, branches, loadBranches, selectBranch } = launch;
+  const { worktree, folderBranch, sync, branches, loadBranches, selectBranch } = launch;
   const list = branches.value;
 
-  const loadRef = useRef(loadBranches);
-  loadRef.current = loadBranches;
+  const loadRef = useRef(() => {});
+  loadRef.current = () => {
+    loadBranches();
+    sync.refresh();
+  };
+  const visible = useDocumentVisible();
+  const { clearOutcome } = sync;
   useEffect(() => {
     if (!open) {
       setQuery('');
       return;
     }
-    loadRef.current();
     const timer = window.setTimeout(() => searchRef.current?.focus(), 10);
-    return () => window.clearTimeout(timer);
-  }, [open]);
+    return () => {
+      window.clearTimeout(timer);
+      clearOutcome();
+    };
+  }, [open, clearOutcome]);
+  // The folder may have been switched on the computer in the meantime.
+  useEffect(() => {
+    if (open && visible) loadRef.current();
+  }, [open, visible, sync.online]);
+
+  // A task on its way counts on the branch and files it was started with.
+  useEffect(() => {
+    if (open && disabled) onOpenChange(false);
+  }, [open, disabled, onOpenChange]);
 
   const close = () => {
     onOpenChange(false);
@@ -58,17 +85,24 @@ export function BranchPicker({
     open,
     anchorRef,
     popoverRef,
-    `${branches.status}:${matches.length}`,
+    `${branches.status}:${matches.length}:${Boolean(sync.status || sync.problem)}`,
   );
 
-  const folderBranch = list?.current ?? repo?.currentBranch ?? '';
   const pick = (branch: string | null) => {
     selectBranch(branch);
     close();
   };
-  const title = worktree
-    ? t('taskWorktree.pillWorktree', { branch: worktree.sourceBranch })
-    : t('taskWorktree.pillFolder', { branch: folderBranch || t('taskWorktree.detached') });
+  const { distance, warning } = useBranchSyncText(sync);
+  const failed = Boolean(sync.problem || sync.pullBlock);
+  const title = [
+    worktree
+      ? t('taskWorktree.pillWorktree', { branch: worktree.sourceBranch })
+      : t('taskWorktree.pillFolder', { branch: folderBranch || t('taskWorktree.detached') }),
+    distance,
+    failed && warning,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const PillIcon = worktree ? GitBranchPlus : GitBranch;
 
   return (
@@ -90,6 +124,18 @@ export function BranchPicker({
         <span className="nara-composer-pill-label">
           {worktree?.sourceBranch ?? (folderBranch || t('taskWorktree.detached'))}
         </span>
+        {sync.pulling ? (
+          <Spinner size={11} />
+        ) : failed ? (
+          <TriangleAlert size={11} className="nara-branch-distance" aria-hidden="true" />
+        ) : (
+          distance && (
+            <span className="nara-branch-distance" aria-hidden="true">
+              {sync.status!.behind ? <ArrowDown size={10} /> : <ArrowUp size={10} />}
+              {sync.status!.behind || sync.status!.ahead}
+            </span>
+          )
+        )}
       </button>
 
       {open && (
@@ -128,6 +174,8 @@ export function BranchPicker({
               </button>
             )}
           </div>
+
+          <BranchSyncRow sync={sync} />
 
           <div className="nara-popover-scroll" role="listbox">
             {!query.trim() && (

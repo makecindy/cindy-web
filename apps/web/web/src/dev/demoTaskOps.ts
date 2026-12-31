@@ -1,10 +1,13 @@
 import { MACHINE_STATUS_CHANNEL, PEER_APP_UPDATE_CHANNEL, WOL_WAKE_CHANNEL } from '@cindy/device-link';
 import type { QueuedMessagePayload } from '../net/runtime/helpers';
 import type { UnifiedThread } from '../types';
+import { createDemoBranches } from './demoBranches';
 
 export const DEMO_TASK_OPS_CHANNELS: ReadonlySet<string> = new Set([
   'worktree:detect-cwd',
   'worktree:list-branches',
+  'worktree:branch-sync-status',
+  'worktree:sync-branch',
   'worktree:removal-preview',
   'worktree:restore-status',
   'worktree:restore-for-session',
@@ -100,6 +103,7 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
   const wokenAt = new Map<string, number>();
   const installs = new Map<string, { startedAt: number; targetVersion: string }>();
   const updatePolicies = new Map<string, Record<string, unknown>>();
+  const branches = createDemoBranches();
   const missingWorktrees = new Map([
     ['sess-archived-1', '/workspace/cindy/.worktrees/relay-handshake'],
   ]);
@@ -167,6 +171,10 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
             remoteDefaultBranch: 'refs/remotes/origin/main',
           };
         }
+        case 'worktree:branch-sync-status':
+          return branches.syncStatus(asRecord(args[0]));
+        case 'worktree:sync-branch':
+          return branches.sync(asRecord(args[0]));
         case 'worktree:removal-preview': {
           const sessionId = String(args[0] ?? '');
           const dirty = DIRTY_SESSIONS.has(sessionId);

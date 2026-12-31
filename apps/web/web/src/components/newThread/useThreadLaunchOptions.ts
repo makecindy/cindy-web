@@ -11,6 +11,7 @@ import {
 import { normalizeWorkingDirPrefKey } from '../../net/localCache';
 import type { NewThreadSharedRefs } from './sharedRefs';
 import type { ResolvedModelSelection, ThreadLaunchChoice } from './types';
+import { useBranchSync, type BranchSync } from './useBranchSync';
 
 export type BranchListState =
   | { status: 'idle' | 'loading' | 'error'; value: null }
@@ -21,6 +22,12 @@ export type ThreadLaunchFields = Pick<CreateThreadPayload, 'worktree' | 'planMod
 export interface ThreadLaunchOptions {
   repo: WorktreeRepo | null;
   worktree: WorktreeLaunchRequest | null;
+  /** The branch the folder itself is on. */
+  folderBranch: string;
+  /** How the branch the task starts from compares with its remote. */
+  sync: BranchSync;
+  /** The branch is changing right now, so a task would start from the wrong files. */
+  busy: boolean;
   branches: BranchListState;
   loadBranches: () => void;
   selectBranch: (branch: string | null) => void;
@@ -46,7 +53,9 @@ export function runnerSupportsPlanMode(
 
 export function useThreadLaunchOptions({
   open,
+  accountScope,
   executorId,
+  online,
   workingDir,
   resolvedModel,
   runnerMeta,
@@ -54,7 +63,9 @@ export function useThreadLaunchOptions({
   refs,
 }: {
   open: boolean;
+  accountScope: string;
   executorId: string;
+  online: boolean;
   workingDir: string;
   resolvedModel: ResolvedModelSelection | null;
   runnerMeta: RunnerMetaResponse | null;
@@ -71,6 +82,8 @@ export function useThreadLaunchOptions({
   const [listed, setListed] = useState<{ repoRoot: string; place: string; state: BranchListState } | null>(
     null,
   );
+  const [folderChecked, setFolderChecked] = useState(false);
+  const listTurn = useRef(0);
   const [planMode, setPlanMode] = useState(false);
   const restoredNonce = useRef<number | null>(null);
 
@@ -105,7 +118,20 @@ export function useThreadLaunchOptions({
         .detectWorktreeRepo(executorId, directory)
         .catch(() => null)
         .then((repo) => {
-          if (live) setFound({ place, repo });
+          if (!live) return;
+          setFound({ place, repo });
+          // The list kept from an earlier visit does not know about a switch since then.
+          setListed((prev) =>
+            repo && prev?.place === place && prev.state.status === 'ready'
+              ? {
+                  ...prev,
+                  state: {
+                    status: 'ready',
+                    value: { ...prev.state.value, current: repo.currentBranch },
+                  },
+                }
+              : prev,
+          );
         });
     }, 120);
     return () => {
@@ -118,15 +144,30 @@ export function useThreadLaunchOptions({
     resolvedModel?.item,
     resolvedModel?.harness.wireModelId,
   );
-  const repo = supported && directory && found?.place === place ? found.repo : null;
+  const folderRepo = directory && found?.place === place ? found.repo : null;
+  const repo = supported ? folderRepo : null;
   const worktree =
     supported && directory && chosen?.place === place ? chosen.request : null;
-  const repoRoot = repo?.repoRoot ?? worktree?.baseRepo ?? null;
+  const repoRoot = folderRepo?.repoRoot ?? worktree?.baseRepo ?? null;
   const branches =
     listed && listed.place === place && listed.repoRoot === repoRoot ? listed.state : IDLE_BRANCHES;
 
+  const folderBranch = (branches.value ? branches.value.current : folderRepo?.currentBranch) ?? '';
+  const sync = useBranchSync({
+    accountScope,
+    deviceId: executorId,
+    // Also for a model without this choice: its task starts in the same folder.
+    baseRepo: open ? (worktree?.baseRepo ?? repoRoot) : null,
+    branch: worktree?.sourceBranch ?? folderBranch,
+    online,
+  });
+  // The folder may have moved on to another branch since it was last looked at.
+  const canPull = sync.canPull && (worktree !== null || folderChecked);
+
   const loadBranches = useCallback(() => {
     if (!repoRoot) return;
+    const turn = ++listTurn.current;
+    setFolderChecked(false);
     setListed((prev) =>
       prev?.place === place && prev.repoRoot === repoRoot && prev.state.status === 'ready'
         ? prev
@@ -139,8 +180,14 @@ export function useThreadLaunchOptions({
         return { place, repoRoot, state };
       });
     api.listWorktreeBranches(executorId, repoRoot).then(
-      (value) => settle({ status: 'ready', value }),
-      () => settle({ status: 'error', value: null }),
+      (value) => {
+        if (turn !== listTurn.current) return;
+        setFolderChecked(true);
+        settle({ status: 'ready', value });
+      },
+      () => {
+        if (turn === listTurn.current) settle({ status: 'error', value: null });
+      },
     );
   }, [executorId, place, repoRoot]);
 
@@ -169,6 +216,9 @@ export function useThreadLaunchOptions({
   return {
     repo,
     worktree,
+    folderBranch,
+    sync: { ...sync, canPull },
+    busy: sync.pulling || sync.unsettled,
     branches,
     loadBranches,
     selectBranch,

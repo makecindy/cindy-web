@@ -1851,6 +1851,7 @@ describe('MarkdownComposer IME draft sync guard', () => {
         executorId: 'dev-1',
         submitting: false,
         loadingRoster: false,
+        launch: { busy: false } as any,
         rosterLoadError: null,
         targetReachable: true,
         resolvedModel: {
