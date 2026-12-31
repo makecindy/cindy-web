@@ -24,6 +24,7 @@ import {
   type ExecutorComposerPrefsPatch,
 } from '../net/localCache';
 import { newThreadDraftStore } from '../newThreadDraftStore';
+import { addToDraft } from '../errorDiagnosisPrompt';
 import type { RunnerMetaResponse, UnifiedThread } from '../types';
 import { dispatchTouchTap, stubTouchButtonRect } from '../../../test/touchTap';
 import { NewThreadModal } from './NewThreadModal';
@@ -2098,6 +2099,65 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
     ).toContain('MacBook');
   });
 
+  it('opens on the computer a prompt was added for and leaves a draft moved to another one there', async () => {
+    const onSubmitDraft = vi.fn();
+    const target = { preferredExecutorId: 'dev-mac', preferredWorkingDir: '', onSubmitDraft };
+    const device = () => container.querySelector('button[aria-label="Device"]')?.textContent;
+    const editor = () =>
+      container.querySelector('.ProseMirror') as HTMLElement & {
+        editor: { commands: { insertContent: (text: string) => void } };
+      };
+    renderModal(target);
+    await flushMicrotasks();
+    clickButton('button[aria-label="Device"]');
+    await flushMicrotasks();
+    clickButton(
+      [...container.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((option) =>
+        option.textContent?.includes('Workstation'),
+      )!,
+    );
+    await flushMicrotasks();
+    act(() => editor().editor.commands.insertContent('review my pull requests'));
+    const upload = vi.spyOn(api, 'uploadAttachment').mockImplementation(async (_device, file) => ({
+      id: 'att-plan',
+      name: file.name,
+      path: 'xdt-oss-attach://m/abc/plan.txt',
+      ext: '.txt',
+      size: file.size,
+      sha256: 'abc',
+      category: 'text',
+      mimeType: 'text/plain',
+    }));
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [new File(['plan'], 'plan.txt')], configurable: true });
+    act(() => input.dispatchEvent(new Event('change', { bubbles: true })));
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled());
+    await flushMicrotasks();
+    renderModal({ ...target, open: false });
+    await flushMicrotasks();
+    renderModal(target);
+    await flushMicrotasks();
+    expect(device()).toContain('Workstation');
+    renderModal({ ...target, open: false });
+    await flushMicrotasks();
+
+    renderModal({ ...target, addedPrompt: (draft: string) => `$github ${draft}` });
+    renderModal({ ...target, addedPrompt: null });
+    await flushMicrotasks();
+    expect(device()).toContain('MacBook');
+    expect(editor().textContent).toBe('$github ');
+    expect(container.textContent).not.toContain('plan.txt');
+    expect(upload.mock.calls.every(([deviceId]) => deviceId === 'dev-win')).toBe(true);
+    renderModal({ ...target, open: false });
+    await flushMicrotasks();
+
+    renderModal({ ...target, preferredExecutorId: 'dev-win' });
+    await flushMicrotasks();
+    expect(device()).toContain('Workstation');
+    expect(editor().textContent).toBe('review my pull requests');
+    expect(container.textContent).toContain('plan.txt');
+  });
+
   it('submits on the first touch tap in NewThreadModal even when synthetic click is dropped, without double-submitting', async () => {
     const onSubmitDraft = vi.fn();
     renderModal({ open: true, onSubmitDraft });
@@ -2337,7 +2397,7 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
     };
     const diagnose = async (addedPrompt: string) => {
       const target = { preferredExecutorId: 'dev-mac', preferredWorkingDir: '', onSubmitDraft };
-      renderModal({ ...target, addedPrompt });
+      renderModal({ ...target, addedPrompt: (draft: string) => addToDraft(draft, addedPrompt) });
       renderModal({ ...target, addedPrompt: null });
       await flushMicrotasks();
     };

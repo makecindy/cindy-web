@@ -1,5 +1,7 @@
 import {
+  expandGhostCommand,
   formatGhostCommandInsertion,
+  ghostCommandTokenLength,
   parseGhostCommandToken,
   splitGhostDirective,
   type GhostCommandSource,
@@ -56,6 +58,33 @@ export function filterComposerPlugins(
     return plugin.manifest.name.toLowerCase().includes(query) ? 2 : 3;
   };
   return plugins.filter((plugin) => rank(plugin) < 3).sort((a, b) => rank(a) - rank(b));
+}
+
+/** A quote, list, heading, table or code block, which only counts at the start of a line. */
+const MARKDOWN_BLOCK = /^(?:[>|]|#{1,6}\s|[-*+]\s|\d+[.)]\s|```|~~~)/;
+
+export type DraftChange = (draft: string) => string;
+
+/** Names the plugin at the start of a draft, the only place where a command counts. Without a command it says so in words. */
+export function leadDraftWithPlugin(
+  plugin: ComposerPlugin | null,
+  roster: readonly ComposerPlugin[],
+  words: string,
+): DraftChange {
+  const command = plugin && formatGhostCommandInsertion(plugin, roster);
+  if (!command) {
+    return (draft) => {
+      if (draft.startsWith(words.trimEnd())) return draft;
+      return `${words}${MARKDOWN_BLOCK.test(draft) ? '\n\n' : ''}${draft}`;
+    };
+  }
+  return (draft) => {
+    const previous = parseGhostCommandToken(draft);
+    const known = previous && expandGhostCommand(draft, roster) !== draft;
+    const rest = known ? draft.slice(1 + ghostCommandTokenLength(previous)) : draft;
+    const gap = MARKDOWN_BLOCK.test(rest) ? '\n\n' : /^\s/.test(rest) ? '' : ' ';
+    return `${command}${gap}${rest}`;
+  };
 }
 
 /** What `expandGhostCommand` adds when several plugins share a command; `splitGhostDirective` cannot read it. */

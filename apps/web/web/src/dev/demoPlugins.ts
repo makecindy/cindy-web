@@ -12,6 +12,7 @@ import {
   type PluginPageConfirm,
   type PluginPageFile,
   type PluginSettingsRequest,
+  type PluginUsageSummary,
   type RemoteActionInvokeRequest,
   type RemoteActionInvokeResponse,
   type RemoteCollectionDescriptor,
@@ -702,7 +703,19 @@ export function createDemoPluginsHost(opts?: {
 
   const handleGet = (deviceId: string, req: RemoteResourceGetRequest): RemoteResource | null => {
     const plugin = listFor(deviceId).find((p) => p.id === req.ref.id);
-    return plugin ? toCollectionItem(deviceId, plugin) : null;
+    if (!plugin) return null;
+    const usage: PluginUsageSummary = {
+      taskUsable: true,
+      hasSettings: plugin.hasSettingsHtml,
+      approvalRequired: false,
+      builtin: false,
+      retired: false,
+      setup: { state: 'ready', missing: [], expired: [] },
+    };
+    return {
+      ...toCollectionItem(deviceId, plugin),
+      blocks: [{ id: 'capabilities', primitive: 'plugin-capabilities', fallbackMarkdown: '', data: { usage } }],
+    };
   };
 
   const bundleFor = (pluginId: string, surface: 'mainView' | 'panel' | 'settings') => {
@@ -1056,11 +1069,13 @@ export function createDemoPluginsHost(opts?: {
               schemaVersion: 3,
               id: p.manifestId,
               name: p.name,
+              ...(p.command ? { command: p.command } : {}),
               version: p.version,
               description: p.description,
               author: p.author,
               ...(p.hasSettingsHtml ? { settingsHtml: 'settings/index.html' } : {}),
             },
+            namespace: null,
             enabled: p.enabled,
             approval: { state: 'approved', revision: p.approvalRevision },
             iconDataUrl: p.iconDataUrl,

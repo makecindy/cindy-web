@@ -48,6 +48,7 @@ import type { SlashCommandRange } from '../slashCommands';
 import { EMPTY_STREAMING } from '../streamingReconcile';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
 import type { ThreadSessionStore } from '../threadSessionStore';
+import type { DraftChange } from '../pluginCommands';
 import type { UnifiedThread } from '../types';
 import { NewThreadModal, synthesizeDeepLinkThread } from './lazyViews';
 import type { AppSharedState } from './types';
@@ -65,7 +66,7 @@ export function usePendingCreationsState(shared: AppSharedState) {
   }
   const [newThreadExecutorId, setNewThreadExecutorId] = useState<string | null>(null);
   const [newThreadWorkingDir, setNewThreadWorkingDir] = useState<string | null>(null);
-  const [newThreadPrompt, setNewThreadPrompt] = useState<string | null>(null);
+  const [newThreadPrompt, setNewThreadPrompt] = useState<DraftChange | null>(null);
   const [newThreadRestoreDraft, setNewThreadRestoreDraft] = useState<NewThreadDraftRestore | null>(
     null,
   );

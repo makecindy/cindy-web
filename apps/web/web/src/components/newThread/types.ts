@@ -8,6 +8,7 @@ import type {
   NewThreadDraftSubmission,
   PreservedDraftAttachment,
 } from '../../pendingThreadCreation';
+import type { DraftChange } from '../../pluginCommands';
 import type { ComposerSendMode } from '../../shortcuts';
 import type {
   ModelSpeed,
@@ -124,7 +125,7 @@ export interface NewThreadModalProps {
   threads?: readonly UnifiedThread[];
   preferredExecutorId?: string | null;
   preferredWorkingDir?: string | null;
-  addedPrompt?: string | null;
+  addedPrompt?: DraftChange | null;
   restoreDraft?: NewThreadDraftRestore | null;
   sendShortcut: string;
   sendMode?: ComposerSendMode;

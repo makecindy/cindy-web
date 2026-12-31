@@ -30,6 +30,7 @@ export function useProjectLaunchLifecycle({
   attachmentScopeKey,
   awaitingTargetExecutor,
   preferredExecutorId,
+  keepPreferredExecutor,
   restoreDraft,
   attachments,
   resetDropZone,
@@ -50,6 +51,8 @@ export function useProjectLaunchLifecycle({
   attachmentScopeKey: string;
   awaitingTargetExecutor: boolean;
   preferredExecutorId: string | null | undefined;
+  /** The launch adds a prompt for that computer, so a draft moved to another one is not reopened. */
+  keepPreferredExecutor: boolean;
   restoreDraft: NewThreadDraftRestore | null | undefined;
   attachments: ComposerAttachmentsController;
   resetDropZone: () => void;
@@ -197,9 +200,27 @@ export function useProjectLaunchLifecycle({
         refs.launchedAsProject = true;
         if (!refs.rehydrateGlobalOnNextOpen) refs.globalLaunchChoice = refs.launchChoice;
         refs.activeProjectDraftKey = projectLaunchKey;
-        const savedProjectDraft = projectLaunchKey
+        const parkedDraft = projectLaunchKey
           ? refs.projectLaunchDrafts.get(projectLaunchKey) ?? null
           : null;
+        let savedProjectDraft = parkedDraft;
+        const movedTo = parkedDraft?.manualRunnerId;
+        if (keepPreferredExecutor && parkedDraft && movedTo && movedTo !== preferredExecutorId) {
+          // It was moved to another computer, where its files may be meant to stay.
+          const itsKey = buildProjectLaunchKey(accountScope, movedTo, parkedDraft.workingDir);
+          const there = refs.projectLaunchDrafts.get(itsKey);
+          refs.projectLaunchDrafts.delete(projectLaunchKey!);
+          refs.projectLaunchDrafts.set(itsKey, {
+            ...parkedDraft,
+            manualRunnerId: null,
+            prompt: [there?.prompt, parkedDraft.prompt].filter(Boolean).join('\n\n'),
+            readyAttachments: [...(there?.readyAttachments ?? []), ...parkedDraft.readyAttachments],
+            pendingFiles: [...(there?.pendingFiles ?? []), ...parkedDraft.pendingFiles],
+          });
+          setParkedProjectDraftCount(refs.projectLaunchDrafts.size);
+          attachments.clearAll({ discardRemote: false });
+          savedProjectDraft = null;
+        }
         refs.applyLaunchChoice(savedProjectDraft?.launch ?? EMPTY_LAUNCH_CHOICE);
         if (savedProjectDraft) {
           setExternalPrompt(savedProjectDraft.prompt);
