@@ -7,6 +7,7 @@ import { readToolProcessMedia } from '@cindy/maker-shared/tool-process-media';
 import type { api } from './api';
 import { stringifyPersistedUserContent, type NaraSerializedAttachment } from './attachments';
 import type { ModelSelectionState } from './modelPicker';
+import { startThreadGoalOnce } from './threadGoalStart';
 import { markErrorDismissed } from './tailNotice';
 import { readBotAuthorization } from './transcript/botAuthorization';
 import { parseContent } from './transcript/contentParsing';
@@ -27,6 +28,7 @@ export interface NewThreadDraftRestore {
   worktree?: CreateThreadPayload['worktree'];
   planMode?: boolean;
   attachments?: readonly PreservedDraftAttachment[];
+  goal?: CreateThreadPayload['goal'];
   keepProtected?: boolean;
   error?: string | null;
 }
@@ -58,15 +60,36 @@ export const isCreationRunning = (
   Boolean(creation.optimisticMessage);
 
 export function withoutFirstMessage(payload: CreateThreadPayload): CreateThreadPayload {
-  const { prompt: _prompt, attachments: _files, slashCommandRanges: _ranges, clientId: _id, taskReferences: _refs, ...rest } =
-    payload;
+  const {
+    prompt: _prompt,
+    attachments: _files,
+    slashCommandRanges: _ranges,
+    clientId: _id,
+    taskReferences: _refs,
+    goal: _goal,
+    ...rest
+  } = payload;
   return rest;
 }
 
 export async function resendFirstMessage(
-  client: Pick<typeof api, 'sendMessage' | 'setThreadPlanMode'>,
+  client: Pick<
+    typeof api,
+    | 'sendMessage'
+    | 'setThreadPlanMode'
+    | 'getThreadGoal'
+    | 'setThreadGoal'
+    | 'updateThreadGoal'
+    | 'nameGoalTask'
+  >,
   { threadId, clientId, payload }: Pick<PendingThreadCreation, 'threadId' | 'clientId' | 'payload'>,
+  assertWanted: () => void = () => undefined,
 ): Promise<void> {
+  if (payload.goal) {
+    const { prompt: objective = '', goal: limit, agentKind } = payload;
+    await startThreadGoalOnce(client, threadId, { objective, limit, agentKind }, assertWanted);
+    return;
+  }
   await client.sendMessage(threadId, payload.prompt ?? '', 'send', payload.attachments ?? [], {
     clientId,
     ...(payload.slashCommandRanges ? { slashCommandRanges: payload.slashCommandRanges } : {}),

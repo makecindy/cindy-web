@@ -859,6 +859,8 @@ export interface CreateThreadPayload {
   planMode?: boolean;
   worktree?: import('./worktreeLaunch').WorktreeLaunchRequest;
   prompt?: string;
+  /** Starts the task with `prompt` as its goal instead of a first message. */
+  goal?: import('./sessionControl').GoalLimit;
   attachments?: readonly import('./attachments').NaraSerializedAttachment[];
   slashCommandRanges?: readonly { start: number; end: number }[];
   taskReferences?: readonly import('./taskLinks').TaskReference[];

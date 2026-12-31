@@ -13,6 +13,7 @@ import type { SharedPermissionMode } from '../../permissionMode';
 import type { CreateThreadResult, RunnerDevice } from '../../types';
 import type { ResolvedSlashSendPayload, UseSlashCommandsResult } from '../../useSlashCommands';
 import type { TaskLinksControl } from '../../useTaskLinks';
+import type { GoalDraft } from '../thread/useThreadGoal';
 import type { IdempotentSendController } from '../useIdempotentSend';
 import { writeModelSelectionToStorage, writeSavedExecutorId } from './prefs';
 import type {
@@ -80,7 +81,7 @@ export function createNewThreadSubmitHandler({
   onCreated?: (result: CreatedThreadResult) => void;
   onSubmitDraft?: (draft: NewThreadDraftSubmission) => void;
   setters: NewThreadSetters;
-}): () => Promise<void> {
+}): (goal?: GoalDraft) => Promise<void> {
   const { setSubmitting, setError, setParkedProjectDraftCount, setHasExplicitDraftPermission, setPrompt } = setters;
   const clearDraftAfterAcceptedSubmit = (options: {
     restoreStashedOnSuccess: boolean;
@@ -134,7 +135,7 @@ export function createNewThreadSubmitHandler({
     onClose();
   };
 
-  return async () => {
+  return async (goal) => {
     refs.lastSubmitAccepted = false;
     if (!executorId || submitting || loadingRoster) return;
     if (attachments.revalidateExpiredAttachments(isRetainedAttachmentExpired)) {
@@ -187,12 +188,15 @@ export function createNewThreadSubmitHandler({
     }
     const submittedAccountScope = accountScope;
     const submittedExecutorId = executorId;
-    const { text: rawTrimmedPrompt, taskReferences } = taskLinks.prepare(prompt.trim());
+    const linked = taskLinks.prepare((goal?.objective ?? prompt).trim());
+    const rawTrimmedPrompt = linked.text;
+    // A goal is only text to the computer; it cannot take another message along.
+    const taskReferences = goal ? undefined : linked.taskReferences;
     if ((launch.worktree || !targetReachable) && !rawTrimmedPrompt && outgoing.length === 0) return;
     setSubmitting(true);
     setError(null);
     const resolvedSend: ResolvedSlashSendPayload =
-      rawTrimmedPrompt && (!targetReachable || defersUploads)
+      rawTrimmedPrompt && (goal || !targetReachable || defersUploads)
         ? { text: rawTrimmedPrompt }
         : rawTrimmedPrompt
       ? await slash.resolveSendPayload(rawTrimmedPrompt, { isNewThread: true })
@@ -255,6 +259,7 @@ export function createNewThreadSubmitHandler({
       fastMode: resolvedModel.item.kind === 'plugin' ? false : resolvedModel.speed,
       permissionMode: effectivePermissionMode,
       ...launch.fields,
+      ...(goal ? { goal: { maxTurns: goal.maxTurns ?? null } } : {}),
     };
     if (onSubmitDraft) {
       const draftFiles = attachments.items

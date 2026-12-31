@@ -34,6 +34,7 @@ import { MarkdownResizedContext } from '../MarkdownProse';
 import { RelayFold } from '../RelayFold';
 import { RouteDeviceNameContext, RouteProviderNameContext } from '../RouteDivider';
 import { OutboxMarker } from '../OutboxMarker';
+import { OutboxGoalTag } from './OutboxGoal';
 import { PendingSendMarker } from './PendingSendMarker';
 import { Spinner } from '../Spinner';
 import { StartedTaskLinks } from '../StartedTaskLinks';
@@ -526,19 +527,22 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
         aria-busy={busy || undefined}
       >
         {failed ? (
-          <OutboxMarker
-            state="failed"
-            reason={
-              failed.held
-                ? t('outbox.held')
-                : failed.reason === ATTACHMENT_LOST
-                  ? t('outbox.attachmentLost')
-                  : localizeCodedError(failed.reason, t, { locale })
-            }
-            onRetry={() => outbox.resend(failed)}
-            onEdit={() => outbox.edit(failed)}
-            onDelete={() => outbox.discard(failed)}
-          />
+          <>
+            <OutboxMarker
+              state="failed"
+              reason={
+                failed.held
+                  ? t('outbox.held')
+                  : failed.reason === ATTACHMENT_LOST
+                    ? t('outbox.attachmentLost')
+                    : localizeCodedError(failed.reason, t, { locale })
+              }
+              onRetry={() => outbox.resend(failed)}
+              onEdit={() => outbox.edit(failed)}
+              onDelete={() => outbox.discard(failed)}
+            />
+            {failed.goal && <OutboxGoalTag goal={failed.goal} />}
+          </>
         ) : (
           <OutboxMarker
             state="failed"

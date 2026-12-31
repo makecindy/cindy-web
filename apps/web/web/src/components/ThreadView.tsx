@@ -180,6 +180,7 @@ import {
   useScrollFollowTail,
   useThreadScrollPagination,
 } from './thread/useThreadScrollPagination';
+import { OutboxGoalDialog } from './thread/OutboxGoal';
 import { useThreadOutbox, useThreadOutboxActions } from './thread/useThreadOutbox';
 import { usePromptHistory } from './thread/usePromptHistory';
 import { useQueueHold } from './thread/useQueueHold';
@@ -944,6 +945,7 @@ export function ThreadView({
     [shortcuts, findCombo],
   );
 
+  const [editedGoal, setEditedGoal] = useState<{ threadId: string; entry: OutboxEntry } | null>(null);
   const outbox = useThreadOutboxActions({
     outboxScope,
     accountScope,
@@ -957,6 +959,7 @@ export function ThreadView({
       !pendingCreation.sessionCreated &&
       outboxEntries.filter((entry) => entry.state !== 'withdrawn').length === 1,
     onEditTask: onEditPendingCreation,
+    onEditGoal: (entry) => setEditedGoal({ threadId: activeThread.id, entry }),
   });
   const taskLinks = useTaskLinks(
     useSyncExternalStore(draftBridge.subscribeDraft, () => draftBridge.getDraftSnapshot().links),
@@ -1280,6 +1283,15 @@ export function ThreadView({
     () => new Set(visibleMessages.flatMap((m) => (m.id && m.clientId ? [m.clientId] : []))),
     [visibleMessages],
   );
+  const startedGoals = useMemo(
+    () =>
+      new Set(
+        visibleMessages.flatMap(({ agentMeta, content }) =>
+          agentMeta?.goalObjective && typeof content === 'string' ? [content.trim()] : [],
+        ),
+      ),
+    [visibleMessages],
+  );
   const pendingSendKey = `${accountScope ?? ''}\u0000${activeThread.id}`;
   const storedPendingSends = draftBridge.pendingSends[pendingSendKey];
   const { failedRows, pendingSends } = useThreadOutbox({
@@ -1287,6 +1299,7 @@ export function ThreadView({
     activeThread,
     inputProjection,
     historyClientIds: storedClientIds,
+    startedGoals,
     entries: outboxEntries,
     storedPendingSends,
     isStreaming,
@@ -2601,6 +2614,16 @@ export function ThreadView({
             </PastQuestionContext.Provider>
             </AuthorizationCardHostContext.Provider>
 
+        {editedGoal?.threadId === activeThread.id && (
+          <OutboxGoalDialog
+            scope={outboxScope}
+            threadId={editedGoal.threadId}
+            entry={editedGoal.entry}
+            onGone={(text) => onToast?.(t('outbox.tooLate', { text }), 'info')}
+            onConflict={() => onToast?.(t('automationEditor.conflict'), 'info')}
+            onClose={() => setEditedGoal(null)}
+          />
+        )}
         <SessionResourceCards state={sessionResources} />
 
         <ThreadComposerDock

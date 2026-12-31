@@ -7,6 +7,7 @@ type DemoRecord = Record<string, unknown>;
 interface DemoSessionControlDeps {
   empty: boolean;
   recordOf: (deviceId: string, sessionId: unknown) => DemoThreadRecord | undefined;
+  startGoal: (deviceId: string, sessionId: string, objective: string) => void;
   push: (deviceId: string, channel: string, payload: DemoRecord) => void;
 }
 
@@ -108,7 +109,7 @@ export function scanDemoAtResources(files: readonly string[], query: string): De
     .map(([relPath, type]) => ({ type, name: relPath.split('/').pop(), relPath }));
 }
 
-export function createDemoSessionControl({ empty, recordOf, push }: DemoSessionControlDeps) {
+export function createDemoSessionControl({ empty, recordOf, startGoal, push }: DemoSessionControlDeps) {
   const goals = new Map(empty ? [] : seedGoals(Date.now()));
 
   const publishGoal = (deviceId: string, sessionId: string, next: ThreadGoal | null) => {
@@ -138,6 +139,7 @@ export function createDemoSessionControl({ empty, recordOf, push }: DemoSessionC
         return goals.get(sessionId) ?? null;
       case 'maker:goal:set': {
         const limits = request.limits as { maxTurns?: number | null } | undefined;
+        startGoal(deviceId, sessionId, String(request.objective ?? ''));
         return publishGoal(
           deviceId,
           sessionId,
