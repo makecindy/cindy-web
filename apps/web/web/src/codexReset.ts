@@ -1,7 +1,12 @@
-import type { MobileCodexRateLimitResetResult } from '@cindy/maker-shared/device-link-contract';
+import type {
+  CodexResetAutoUseSettings,
+  MobileCodexRateLimitResetResult,
+} from '@cindy/maker-shared/device-link-contract';
 import { asRecord } from './record';
 
 export type CodexResetOutcome = MobileCodexRateLimitResetResult['outcome'];
+
+export type CodexResetRules = CodexResetAutoUseSettings;
 
 export interface CodexResets {
   /** The account the next reset is used for, already shortened by the computer. */
@@ -9,6 +14,8 @@ export interface CodexResets {
   available: number;
   /** `continues`: the computer has already sent this reset and does not know how it ended. */
   offer: { key: string; expiresAtMs: number | null; continues: boolean } | null;
+  /** When the computer uses resets by itself; `null` where it cannot. `accountKey` names the account they are for. */
+  auto: { accountKey: string; rules: CodexResetRules; lastUsedAtMs: number | null } | null;
 }
 
 export interface CodexResetResult {
@@ -26,6 +33,28 @@ const OUTCOMES: ReadonlySet<unknown> = new Set<CodexResetOutcome>([
 /** An app that ignores the provider answers for its built-in account, whose resets must not be offered here. */
 function answersFor(record: Record<string, unknown>, providerId: string): boolean {
   return providerId === 'openai' || record.providerId === providerId;
+}
+
+function parseAuto(raw: unknown): CodexResets['auto'] {
+  const auto = asRecord(raw);
+  const rules = asRecord(auto?.settings);
+  const { enabled, lowQuota, minimumDays, expiring, expiryMinutes } = rules ?? {};
+  if (
+    typeof auto?.accountKey !== 'string' ||
+    !auto.accountKey ||
+    typeof enabled !== 'boolean' ||
+    typeof lowQuota !== 'boolean' ||
+    typeof expiring !== 'boolean' ||
+    typeof minimumDays !== 'number' ||
+    typeof expiryMinutes !== 'number'
+  ) {
+    return null;
+  }
+  return {
+    accountKey: auto.accountKey,
+    rules: { enabled, lowQuota, minimumDays, expiring, expiryMinutes },
+    lastUsedAtMs: typeof auto.lastUsedAt === 'number' ? auto.lastUsedAt : null,
+  };
 }
 
 export function parseCodexResets(raw: unknown, providerId: string): CodexResets | null {
@@ -49,6 +78,7 @@ export function parseCodexResets(raw: unknown, providerId: string): CodexResets 
             continues: offer?.retryOnly === true,
           }
         : null,
+    auto: parseAuto(record.autoUse),
   };
 }
 

@@ -14,10 +14,23 @@ describe('Codex resets', () => {
       account: 'de***@acme.dev · …abc123',
       available: 2,
       offer: { key: 'key-1', expiresAtMs: 1_800_000_000_000, continues: false },
+      auto: null,
     });
     const continued = { ...answer, resetOffer: { ...answer.resetOffer, retryOnly: true } };
     expect(parseCodexResets(continued, 'openai')?.offer?.continues).toBe(true);
-    expect(parseCodexResets({ account: {} }, 'openai')).toEqual({ account: null, available: 0, offer: null });
+    expect(parseCodexResets({ account: {} }, 'openai')).toEqual({ account: null, available: 0, offer: null, auto: null });
+  });
+
+  it('reads the rules only when they are whole and belong to an account', () => {
+    const settings = { enabled: true, lowQuota: true, minimumDays: 3, expiring: false, expiryMinutes: 60 };
+    const autoOf = (autoUse: unknown) => parseCodexResets({ ...answer, autoUse }, 'openai')?.auto;
+    expect(autoOf({ accountKey: 'a1', settings, customized: true, lastUsedAt: 5 })).toEqual({
+      accountKey: 'a1',
+      rules: settings,
+      lastUsedAtMs: 5,
+    });
+    expect(autoOf({ accountKey: '', settings })).toBeNull();
+    expect(autoOf({ accountKey: 'a1', settings: { ...settings, expiring: undefined } })).toBeNull();
   });
 
   it('never takes the built-in account for the one that was asked about', () => {

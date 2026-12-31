@@ -170,7 +170,7 @@ import { createDemoMcpAppsHost } from './demoMcpApps';
 import { createDemoDesktopVideo } from './demoDesktopVideo';
 import { createDemoPluginsHost } from './demoPlugins';
 import { createDemoPluginOauthHost } from './demoPluginOauth';
-import { DEMO_USAGE_PROVIDERS, createDemoUsageInvoke } from './demoProviderUsage';
+import { DEMO_USAGE_PROVIDERS, createDemoCodexResets, createDemoUsageInvoke } from './demoProviderUsage';
 import { buildDemoProviders } from './demoProviders';
 import { demoAutomaticProjectIcon } from './demoProjectIcons';
 import { overlapsDirectory } from '../projects';
@@ -250,6 +250,7 @@ const USAGE_CHANNELS: ReadonlySet<string> = new Set([
   'maker:usage:xai-subscription',
   'maker:usage:codex-rate-limits',
   'maker:usage:codex-rate-limit-reset',
+  'maker:usage:codex-reset-auto-use',
   'maker:usage:kimi-coding',
   'maker:usage:zhipu-coding-plan',
   USAGE_OVERVIEW_CHANNEL,
@@ -1052,7 +1053,7 @@ function createDemoController(
     pushRemote('runner-studio', PR_STATUS_CHANGED_CHANNEL, status),
   );
 
-  const codexResets = { left: 2 };
+  const codexResets = createDemoCodexResets();
   const sessionImports = createDemoSessionImports({
     taskOn: (deviceId) =>
       [...records.values()].find(({ thread }) => thread.executorId === deviceId)?.thread.sessionId ?? null,
