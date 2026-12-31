@@ -18,7 +18,13 @@ import type { BuddyProfile } from './types';
 
 export type StatusTab = 'devices' | 'sync' | 'push' | 'logs';
 export type SettingsSection = 'general' | 'appearance' | 'plugins' | 'mcp' | 'shortcuts';
-export type BuddySettingsSection = 'profile' | 'model' | 'memory' | 'permissions' | 'lifecycle';
+export type BuddySettingsSection =
+  | 'profile'
+  | 'model'
+  | 'memory'
+  | 'skills'
+  | 'permissions'
+  | 'lifecycle';
 export type PluginPageRouteSurface = 'mainView' | 'panel' | 'taskView' | 'settings';
 
 export const STATUS_TABS: readonly StatusTab[] = ['devices', 'sync', 'push', 'logs'];
@@ -39,6 +45,7 @@ export const BUDDY_SETTINGS_SECTIONS: readonly BuddySettingsSection[] = [
   'profile',
   'model',
   'memory',
+  'skills',
   'permissions',
   'lifecycle',
 ];

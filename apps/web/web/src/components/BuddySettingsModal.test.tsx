@@ -20,6 +20,12 @@ vi.mock('../net/buddySettings', async () => {
   };
 });
 
+vi.mock('../net/buddySkills', async () => ({
+  ...(await vi.importActual<typeof import('../net/buddySkills')>('../net/buddySkills')),
+  listBuddySkills: vi.fn(),
+  readBuddySkill: vi.fn(),
+}));
+
 vi.mock('../useRunnerModelCatalog', () => ({
   useRunnerModelCatalog: () => ({
     catalog: {
@@ -37,6 +43,7 @@ vi.mock('../useRunnerModelCatalog', () => ({
 import { I18nProvider } from '../i18n';
 import * as buddySettingsClient from '../net/buddySettings';
 import { BuddySettingsError, type BuddySettingsSnapshot } from '../net/buddySettings';
+import { listBuddySkills, readBuddySkill } from '../net/buddySkills';
 import type { BuddyProfile, RunnerDevice } from '../types';
 import { BuddySettingsModal } from './BuddySettingsModal';
 
@@ -1191,5 +1198,49 @@ describe('BuddySettingsModal', () => {
       setInputValue(bodyArea, '"'.repeat(30_000));
     });
     expect(saveEntryBtn.disabled).toBe(true);
+  });
+
+  it('keeps a skill edit while another tab is open, and offers no skills on a computer without them', async () => {
+    const skill = { slug: 'recap', name: 'Recap', description: 'Daily', updatedAt: 'v1', enabled: true };
+    vi.mocked(listBuddySkills).mockResolvedValue([skill]);
+    vi.mocked(readBuddySkill).mockResolvedValue({ ...skill, body: 'Lead with blockers' });
+    const render = (section: 'skills' | 'profile', key: string) =>
+      act(async () => {
+        root.render(
+          <I18nProvider>
+            <BuddySettingsModal
+              key={key}
+              buddy={BUDDY}
+              buddyId={BUDDY.id}
+              section={section}
+              runners={[RUNNER]}
+              onSectionChange={vi.fn()}
+              onDeviceChange={vi.fn()}
+              onBuddyUpdated={vi.fn()}
+              onBuddyMoved={vi.fn()}
+              onBuddyDeleted={vi.fn()}
+              onToast={vi.fn()}
+              onClose={vi.fn()}
+            />
+          </I18nProvider>,
+        );
+      });
+
+    vi.mocked(buddySettingsClient.loadBuddySettings).mockResolvedValue(
+      makeSnapshot({}, { canManageSkills: true }),
+    );
+    await render('skills', 'current');
+    await act(async () => container.querySelector<HTMLButtonElement>('.nara-buddy-memory-row')!.click());
+    const body = () => container.querySelectorAll('textarea')[1] as HTMLTextAreaElement;
+    act(() => setInputValue(body(), 'My edit'));
+    await render('profile', 'current');
+    await render('skills', 'current');
+    expect(body().value).toBe('My edit');
+
+    vi.mocked(listBuddySkills).mockClear();
+    vi.mocked(buddySettingsClient.loadBuddySettings).mockResolvedValue(makeSnapshot());
+    await render('skills', 'older');
+    expect(container.textContent).toContain('This computer does not report this section remotely');
+    expect(listBuddySkills).not.toHaveBeenCalled();
   });
 });

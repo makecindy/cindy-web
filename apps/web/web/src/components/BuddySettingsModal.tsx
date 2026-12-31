@@ -12,6 +12,7 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Brain,
   Check,
   Cpu,
@@ -77,6 +78,7 @@ import {
 } from './BuddyAvatar';
 import { BuddyHomeRow, BuddyMoveProgress } from './BuddyHomeRow';
 import { MEMORY_TYPE_LABEL_KEYS } from './memoryTypeLabels';
+import { BuddySkills } from './BuddySkills';
 import { ModelPicker } from './ModelPicker';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 
@@ -404,6 +406,10 @@ export function BuddySettingsModal({
   const [draftMemoryTitle, setDraftMemoryTitle] = useState('');
   const [draftMemoryBody, setDraftMemoryBody] = useState('');
   const [confirmDeleteMemory, setConfirmDeleteMemory] = useState(false);
+
+  const [skillsDirty, setSkillsDirty] = useState(false);
+  const [listWork, setListWork] = useState(0);
+  const trackListWork = useCallback((delta: 1 | -1) => setListWork((n) => n + delta), []);
 
   const [confirmLifecycle, setConfirmLifecycle] = useState<'restart' | 'resume' | 'delete' | null>(null);
   const [deleteKeepLocalProject, setDeleteKeepLocalProject] = useState(false);
@@ -1315,6 +1321,11 @@ export function BuddySettingsModal({
         badge: memoriesLoaded && memories.length > 0 ? memories.length : undefined,
       },
       {
+        id: 'skills',
+        label: t('buddy.settings.tab.skills'),
+        icon: <BookOpen size={15} />,
+      },
+      {
         id: 'permissions',
         label: t('buddy.settings.tab.permissions'),
         icon: <Shield size={15} />,
@@ -1333,6 +1344,7 @@ export function BuddySettingsModal({
     modelDirty ||
     memoryDirty ||
     permissionsDirty ||
+    skillsDirty ||
     Boolean(
       activeMemory &&
         (trimmedMemoryTitle !== activeMemory.title || draftMemoryBody !== activeMemory.body),
@@ -2031,6 +2043,33 @@ export function BuddySettingsModal({
               )
             )}
 
+            {snapshot.capabilities.canManageSkills ? (
+              <div hidden={section !== 'skills'}>
+                <div className="nara-settings-stack">
+                  <BuddySkills
+                    key={targetKey}
+                    executorId={targetExecutorId}
+                    botId={targetBotId}
+                    active={section === 'skills'}
+                    online={targetOnline}
+                    describeError={describeError}
+                    onDirtyChange={setSkillsDirty}
+                    trackWork={trackListWork}
+                    onToast={onToast}
+                  />
+                </div>
+              </div>
+            ) : (
+              section === 'skills' && (
+                <div className="nara-buddy-settings-state">
+                  <AlertCircle size={18} aria-hidden="true" />
+                  <div className="nara-buddy-settings-state-desc">
+                    {t('buddy.settings.sectionUnavailable')}
+                  </div>
+                </div>
+              )
+            )}
+
             {section === 'permissions' && (
               snapshot.capabilities.permissionsReported === false ||
               snapshot.profile.permissions === null ? (
@@ -2165,6 +2204,7 @@ export function BuddySettingsModal({
                       (snapshot.profile.status ?? 'active') !== 'active' ||
                       unsavedChanges ||
                       uploadingAvatar ||
+                      listWork > 0 ||
                       savingSection !== null
                     }
                     deviceName={(id, reported) =>

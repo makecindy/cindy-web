@@ -752,6 +752,10 @@ describe('Nara URL router', () => {
     });
     expect(formatNaraUrl(customPerm)).toBe('/buddies/dev-2/bot-clara/settings/permissions');
 
+    expect(formatNaraUrl(parseNaraUrl('/buddies/dev-2/bot-clara/settings/skills'))).toBe(
+      '/buddies/dev-2/bot-clara/settings/skills',
+    );
+
     expect(parseNaraUrl('/buddies/dev-2/bot-clara/settings/unknown')).toEqual({
       kind: 'buddy-settings',
       buddyId: 'dev-2::bot-clara',

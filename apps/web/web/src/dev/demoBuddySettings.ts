@@ -23,6 +23,7 @@ import type {
   BuddyMemoryType,
   BuddyPermissionMode,
 } from '../net/buddySettings';
+import type { BuddySkillDetail } from '../net/buddySkills';
 import { makeThreadKey } from '../threadKey';
 import type { BuddyProfile, RunnerDevice } from '../types';
 import { HOUR, type DemoScenario, type DemoThreadRecord } from './demoSeed';
@@ -60,6 +61,7 @@ interface DemoBotRecord {
   memoryEnabled: boolean;
   permissions: BuddyPermissionMode;
   memories: DemoBotMemory[];
+  skills: BuddySkillDetail[];
 }
 
 const DEFAULT_MODEL_ROUTE: CompanionModelRoute = {
@@ -87,6 +89,10 @@ const STRUCTURED_OPS = [
   'memory.read',
   'memory.update',
   'memory.delete',
+  'capabilities.catalog',
+  'skills.read',
+  'skills.save',
+  'skills.setEnabled',
 ] as const;
 
 function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
@@ -134,6 +140,24 @@ function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
           updatedAt: iso(36 * HOUR),
         },
       ],
+      skills: [
+        {
+          slug: 'daily-recap',
+          name: 'Daily recap',
+          description: 'When asked what happened today or for a summary of the day',
+          body: 'Lead with blockers, then merged pull requests, then what is next.\nKeep it under ten lines.',
+          updatedAt: iso(20 * HOUR),
+          enabled: true,
+        },
+        {
+          slug: 'release-notes',
+          name: 'Release notes',
+          description: 'When preparing the notes for a new version',
+          body: 'Group changes by what the user can now do. Leave out internal refactors.',
+          updatedAt: iso(70 * HOUR),
+          enabled: false,
+        },
+      ],
     },
     {
       id: 'bot-clara',
@@ -175,6 +199,16 @@ function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
           updatedAt: iso(48 * HOUR),
         },
       ],
+      skills: [
+        {
+          slug: 'invoice-check',
+          name: 'Invoice check',
+          description: 'When an invoice or a vendor statement comes in',
+          body: '1. Compare the total with the order.\n2. Check the due date.\n3. Flag any difference over 1%.',
+          updatedAt: iso(26 * HOUR),
+          enabled: true,
+        },
+      ],
     },
     {
       id: 'bot-dash',
@@ -202,6 +236,7 @@ function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
           updatedAt: iso(5 * HOUR),
         },
       ],
+      skills: [],
     },
   ];
 }
@@ -303,7 +338,7 @@ export function createDemoBuddySettings(
     string,
     {
       botId: string;
-      op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove';
+      op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove';
       filename?: string;
     }
   >();
@@ -314,7 +349,7 @@ export function createDemoBuddySettings(
 
   const issueGrant = (
     botId: string,
-    op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove',
+    op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove',
     filename?: string,
   ): string => {
     const id = `demo-grant-${nextGrantSeq++}`;
@@ -517,6 +552,25 @@ export function createDemoBuddySettings(
       const rest = refId.slice('settings:'.length);
       const [botId, sub, entry] = rest.split('/');
       const bot = onDevice(deviceId).find((b) => b.id === botId);
+      const skill = sub === 'skills' && bot?.skills.find((item) => item.slug === entry);
+      if (bot && skill) {
+        const removeId = issueGrant(bot.id, 'skill-remove', `${skill.slug}@${skill.updatedAt}`);
+        return {
+          ref: request.ref,
+          revision: skill.updatedAt,
+          display: { title: skill.name },
+          links: [],
+          blocks: [
+            {
+              id: 'remove',
+              primitive: 'action',
+              fallbackMarkdown: 'Delete Skill',
+              data: { actionId: removeId },
+            },
+          ],
+          actions: [{ id: removeId, label: 'Delete Skill', tone: 'destructive' }],
+        };
+      }
       if (!bot || sub !== 'memory') return null;
       if (!entry) {
         const query = (request.query ?? '').trim().toLowerCase();
@@ -842,6 +896,7 @@ export function createDemoBuddySettings(
           identitySource: '',
           userContextSource: '',
           memories: [],
+          skills: [],
           sessions: [],
           canonicalSessionId: '',
         };
@@ -1013,6 +1068,51 @@ export function createDemoBuddySettings(
           };
         }
         bot.memories.splice(idx, 1);
+        return { effects: [], result: { ok: true, value: null } };
+      }
+      if (op === 'capabilities.catalog') {
+        return {
+          effects: [],
+          result: {
+            ok: true,
+            value: {
+              personal: bot.skills.map(({ body: _body, enabled, ...summary }) => ({
+                ...summary,
+                ...(enabled ? {} : { enabled }),
+              })),
+              entries: { skill: [], mcp: [], toolset: [] },
+            },
+          },
+        };
+      }
+      if (op.startsWith('skills.')) {
+        const skill = bot.skills.find((entry) => entry.slug === args.slug);
+        if (op === 'skills.read') {
+          return { effects: [], result: { ok: true, value: skill ? { ...skill } : null } };
+        }
+        if (!skill) {
+          return {
+            effects: [],
+            result: { ok: false, code: 'NOT_FOUND', message: 'Skill does not exist' },
+          };
+        }
+        if (op === 'skills.setEnabled') skill.enabled = args.enabled === true;
+        if (op === 'skills.save') {
+          if (args.expectedUpdatedAt !== skill.updatedAt) {
+            return {
+              effects: [],
+              result: {
+                ok: false,
+                code: 'PRECONDITION_FAILED',
+                message: 'Skill could not be saved; refresh before retrying',
+              },
+            };
+          }
+          skill.name = String(args.name);
+          skill.description = String(args.description);
+          skill.body = String(args.body);
+          skill.updatedAt = new Date().toISOString();
+        }
         return { effects: [], result: { ok: true, value: null } };
       }
       if (op === 'lifecycle.run') {
@@ -1193,6 +1293,14 @@ export function createDemoBuddySettings(
         if (typeof input.body === 'string') mem.body = input.body;
         mem.updatedAt = new Date().toISOString();
       }
+      return { effects: [] };
+    }
+    if (grant.op === 'skill-remove') {
+      const index = bot.skills.findIndex((item) => `${item.slug}@${item.updatedAt}` === grant.filename);
+      if (index < 0) {
+        throw new Error('[IPC_ERROR] [PRECONDITION_FAILED] Resource changed; refresh before retrying');
+      }
+      bot.skills.splice(index, 1);
       return { effects: [] };
     }
     if (grant.op === 'mem-remove' && grant.filename) {
