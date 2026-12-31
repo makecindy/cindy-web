@@ -15,7 +15,29 @@ const QUIET_RETRIES = 3;
 export const OFFLINE: MessageKey = 'thread.interaction.handoff.error.offline';
 
 /** Pulls without a known result, by place. They outlive the picker, so that none is started twice. */
-const running = new Map<string, { operationId: string | null; request: Promise<BranchSyncReply> | null }>();
+const running = new Map<
+  string,
+  { target: PullTarget; operationId: string | null; request: Promise<BranchSyncReply> | null }
+>();
+
+interface PullTarget {
+  deviceId: string;
+  baseRepo: string;
+  branch: string;
+}
+
+const pullsOf = (folderKey: string) =>
+  [...running].filter(([key]) => key.startsWith(`${folderKey}\n`));
+
+/** Whether any branch of a folder is being pulled; nobody follows a pull once its branch is left. */
+export function isPullRunning(folderKey: string): boolean {
+  return pullsOf(folderKey).length > 0;
+}
+
+/** Asks once how the pulls of a folder are doing. */
+export async function checkPulls(folderKey: string): Promise<void> {
+  await Promise.allSettled(pullsOf(folderKey).map(([key, { target }]) => askForPull(key, target)));
+}
 
 interface View {
   key: string;
@@ -47,10 +69,7 @@ export interface BranchSync {
   clearOutcome: () => void;
 }
 
-function askForPull(
-  key: string,
-  target: { deviceId: string; baseRepo: string; branch: string },
-): Promise<BranchSyncReply> {
+function askForPull(key: string, target: PullTarget): Promise<BranchSyncReply> {
   const known = running.get(key);
   if (known?.request) return known.request;
   const operationId = known?.operationId ?? null;
@@ -58,7 +77,7 @@ function askForPull(
     .pullBranch(target.deviceId, target.baseRepo, target.branch, operationId ?? undefined)
     .then(
       (reply) => {
-        if (reply.pending) running.set(key, { operationId: reply.operationId, request: null });
+        if (reply.pending) running.set(key, { target, operationId: reply.operationId, request: null });
         else running.delete(key);
         return reply;
       },
@@ -66,14 +85,14 @@ function askForPull(
         const { kind } = readBranchSyncFailure(error);
         // Only the computer can say that a pull it accepted is over.
         if (operationId && (kind === 'lost' || kind === 'unreachable')) {
-          running.set(key, { operationId, request: null });
+          running.set(key, { target, operationId, request: null });
         } else {
           running.delete(key);
         }
         throw error;
       },
     );
-  running.set(key, { operationId, request });
+  running.set(key, { target, operationId, request });
   return request;
 }
 

@@ -7,6 +7,7 @@ export const DEMO_TASK_OPS_CHANNELS: ReadonlySet<string> = new Set([
   'worktree:detect-cwd',
   'worktree:list-branches',
   'worktree:branch-sync-status',
+  'worktree:checkout',
   'worktree:sync-branch',
   'worktree:removal-preview',
   'worktree:restore-status',
@@ -160,17 +161,20 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
             gitInstalled: true,
             isInsideWorktree: cwd.includes('/.worktrees/'),
             repoRoot: cwd,
-            currentBranch: cwd === '/workspace/cindy' ? 'nara' : 'main',
+            currentBranch: branches.current(cwd),
+            supportsCheckout: true,
           };
         }
         case 'worktree:list-branches': {
           const baseRepo = String(asRecord(args[0]).baseRepo ?? '');
           return {
             branches: BRANCHES,
-            current: baseRepo === '/workspace/cindy' ? 'nara' : 'main',
+            current: branches.current(baseRepo),
             remoteDefaultBranch: 'refs/remotes/origin/main',
           };
         }
+        case 'worktree:checkout':
+          return branches.checkout(asRecord(args[0]));
         case 'worktree:branch-sync-status':
           return branches.syncStatus(asRecord(args[0]));
         case 'worktree:sync-branch':

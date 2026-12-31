@@ -103,6 +103,13 @@ import {
   type BranchSyncReply,
   type BranchSyncStatus,
 } from '../branchSync';
+import {
+  parseCheckoutReply,
+  parseCheckoutStatus,
+  type CheckoutOperation,
+  type CheckoutReply,
+  type CheckoutStatus,
+} from '../folderCheckout';
 import { translateRuntime } from '../i18n/runtimeBridge';
 import { normalizeInputProjection } from '../inputProjection';
 import { unwrapMessages } from '../messageOrder';
@@ -1047,6 +1054,32 @@ export const HOST_ENDPOINTS = {
       { baseRepo, branch, waitForResult: true, ...(operationId ? { operationId } : {}) },
     ],
     parse: (raw) => parseBranchSyncReply(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  readFolderCheckout: deviceEndpoint<
+    [deviceId: string, baseRepo: string, branch?: string],
+    CheckoutStatus,
+    unknown
+  >({
+    channel: 'worktree:checkout',
+    retryOnFailover: true,
+    payload: (baseRepo, branch) => [
+      { baseRepo, action: 'status', ...(branch ? { branch } : {}) },
+    ],
+    parse: (raw) => parseCheckoutStatus((raw as { status?: unknown } | null)?.status),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** Changes the folder's branch, or without an operation asks how the one with this id went. */
+  changeFolderCheckout: deviceEndpoint<
+    [deviceId: string, baseRepo: string, operationId: string, operation?: CheckoutOperation],
+    CheckoutReply,
+    unknown
+  >({
+    channel: 'worktree:checkout',
+    payload: (baseRepo, operationId, operation) => [
+      { ...(operation ?? { action: 'result' }), baseRepo, operationId },
+    ],
+    parse: (raw) => parseCheckoutReply(raw),
     invokeOptions: () => ({ noResultCache: true }),
   }),
   previewProjectArchive: deviceEndpoint<

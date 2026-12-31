@@ -2024,6 +2024,86 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
     expect(onSubmitDraft).toHaveBeenCalledOnce();
   });
 
+  it('starts the task in the folder after its branch was switched', async () => {
+    const list = { branches: ['main', 'dev'], defaultBranch: 'main' };
+    vi.spyOn(api, 'detectWorktreeRepo').mockResolvedValue({
+      repoRoot: '/switch',
+      currentBranch: 'main',
+      canSwitch: true,
+    });
+    vi.spyOn(api, 'listWorktreeBranches').mockResolvedValue({ ...list, current: 'main' });
+    vi.spyOn(api, 'readBranchSync').mockRejectedValue(new Error('offline'));
+    const folder = {
+      current: 'main',
+      detached: false,
+      files: [],
+      fingerprint: 'f1',
+      tasks: [],
+      blocked: null,
+      carryAllowed: true,
+      collision: null,
+      stashes: [],
+    };
+    vi.spyOn(api, 'readFolderCheckout').mockResolvedValue(folder);
+    let finish!: (reply: Awaited<ReturnType<typeof api.changeFolderCheckout>>) => void;
+    vi.spyOn(api, 'changeFolderCheckout').mockReturnValue(
+      new Promise((resolve) => (finish = resolve)),
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const onSubmitDraft = vi.fn();
+    renderModal({
+      open: true,
+      preferredExecutorId: 'dev-mac',
+      preferredWorkingDir: '/workspace/repo-a',
+      onSubmitDraft,
+    });
+    await act(async () => {
+      newThreadDraftStore.updateDraft('acct-dir-mem', { prompt: 'go' });
+      await vi.advanceTimersByTimeAsync(140);
+    });
+    await flushMicrotasks();
+    const pill = () => container.querySelector('.nara-branch-pill')!.getAttribute('aria-label');
+    const send = () => container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+
+    clickButton('.nara-branch-pill');
+    await flushMicrotasks();
+    act(() => {
+      [...container.querySelectorAll<HTMLButtonElement>('.nara-branch-line .nara-branch-row')]
+        .find((row) => row.textContent?.includes('dev'))!
+        .click();
+    });
+    expect(pill()).toContain('New worktree from dev');
+    clickButton('.nara-branch-pill');
+    await flushMicrotasks();
+    clickButton('button[aria-label="Switch the folder to dev"]');
+    await flushMicrotasks();
+    expect(send().disabled).toBe(true);
+    expect(container.querySelector<HTMLButtonElement>('.nara-branch-row')!.disabled).toBe(true);
+
+    await act(async () =>
+      finish({
+        pending: false,
+        status: { ...folder, current: 'dev' },
+        receipt: {
+          id: 'r1',
+          from: 'main',
+          to: 'dev',
+          strategy: 'carry',
+          hadChanges: false,
+          fetchedCommits: 0,
+          tasks: [],
+        },
+        undoApplied: false,
+        blocked: null,
+      }),
+    );
+    await flushMicrotasks();
+    expect(pill()).toBe('Folder as is · dev');
+    expect(send().disabled).toBe(false);
+    expect(container.querySelector('button[aria-label="Switch the folder to main"]')).not.toBeNull();
+    expect(container.querySelector('button[aria-label="Switch the folder to dev"]')).toBeNull();
+  });
+
   it('holds the task back during a pull and keeps its failure until it was seen', async () => {
     vi.spyOn(api, 'detectWorktreeRepo').mockResolvedValue({ repoRoot: '/pull', currentBranch: 'main' });
     const list = vi

@@ -12,6 +12,7 @@ describe('worktree launch options', () => {
 
   it('offers a worktree only for a git folder the device can branch from', () => {
     expect(parseWorktreeRepo(repo)).toEqual({ repoRoot: '/repo', currentBranch: 'dev' });
+    expect(parseWorktreeRepo({ ...repo, supportsCheckout: true })?.canSwitch).toBe(true);
     expect(parseWorktreeRepo({ ...repo, isGitRepo: false })).toBeNull();
     expect(parseWorktreeRepo({ ...repo, supportsOnDemand: undefined })).toBeNull();
     expect(parseWorktreeRepo({ ...repo, isInsideWorktree: true })).toBeNull();
