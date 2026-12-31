@@ -1660,13 +1660,17 @@ describe('InteractionCard and transcript history cards', () => {
       act(() => {
         setNativeInputValue(container.querySelector('textarea')!, text);
       });
-    const show = (entry: PendingInteractionEntry, onResolve = vi.fn(async () => {})) => {
+    const show = (
+      entry: PendingInteractionEntry,
+      onResolve = vi.fn(async () => {}),
+      pendingRequestIds = [entry.request!.requestId],
+    ) => {
       renderNode(
         <InteractionCard
           key={entry.request!.requestId}
           entry={entry}
           threadId="t-plan"
-          pendingRequestIds={[entry.request!.requestId]}
+          pendingRequestIds={pendingRequestIds}
           onResolve={onResolve}
         />,
       );
@@ -1750,6 +1754,23 @@ describe('InteractionCard and transcript history cards', () => {
       expect(onResolve).toHaveBeenCalledWith('p2', expect.objectContaining({ editedPlan: 'Mine' }));
       show(planEntry('p3', 'Unrelated'));
       expect(button('Your edit')).toBeUndefined();
+    });
+
+    it('offers the edit once its plan goes away behind an open card, after changes in progress there', async () => {
+      show(planEntry('p1', 'First'));
+      await click('Edit plan');
+      type('Mine');
+      const next = planEntry('p2', 'Second');
+      show(next, undefined, ['p1', 'p2']);
+      expect(button('Your edit')).toBeUndefined();
+      await click('Edit plan');
+      show(next, undefined, ['p2']);
+      expect(button('Your edit')).toBeUndefined();
+      expect(container.querySelector('textarea')?.value).toBe('Second');
+      await click('Done editing');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Second');
+      await click('Your edit');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Mine');
     });
 
     it('keeps the computer plan next to the feedback form when that plan changes back', async () => {

@@ -73,6 +73,14 @@ export function PlanReviewInteractionCard({
     });
   }, [threadId, req.requestId, expanded, requestingChanges, feedback, edit]);
 
+  // The plan an edit belongs to can also go away while this card is open.
+  const pendingKey = pendingRequestIds?.join('\n');
+  useEffect(() => {
+    if (draftEdit || editing || submitting || resolvedRef.current) return;
+    const moved = restorePlanReviewDraft(threadId, req.requestId, pendingRequestIds)?.edit;
+    if (moved) setEdit(moved);
+  }, [pendingKey, draftEdit, editing, submitting]);
+
   const submitPlanDecision = useCallback(
     (decision: unknown) => {
       void onSubmit(decision).then((ok) => {
