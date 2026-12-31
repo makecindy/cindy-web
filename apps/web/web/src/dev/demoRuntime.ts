@@ -1670,6 +1670,7 @@ function createDemoController(
           lockOnExit: true,
           idleLock: true,
           privacyScreen: true,
+          hostMute: true,
           handoffWindow: true,
           windowDisplay: true,
           videoSettings: true,
@@ -1755,6 +1756,7 @@ function createDemoController(
       case 'viewerHidden':
         return { hidden: request.hidden };
       case 'privacyScreen':
+      case 'hostMute':
         return { enabled: request.enabled };
       default:
         throw demoError('[IPC_ERROR] DESKTOP_VIDEO_UNAVAILABLE', { code: 'IPC_ERROR' });

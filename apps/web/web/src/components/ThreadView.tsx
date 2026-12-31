@@ -1721,6 +1721,7 @@ export function ThreadView({
               recoveryActive={remoteDesktopRecoveryActive}
               linkDirect={executorDevice != null && runnerRouteKind(executorDevice) === 'direct'}
               handoff={activeRemoteDesktopScope.handoff}
+              onToast={onToast}
             />
           </RemoteDesktopPanelBoundary>
         ) : null))

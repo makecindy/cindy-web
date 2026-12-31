@@ -56,7 +56,15 @@ function mountViewer(
   privacyScreen?: boolean,
   resume?: ViewerResume,
   handoff?: string,
-  keys: { macKeyboard?: boolean; viewerPlatform?: string; swapCmdCtrl?: boolean } = {},
+  keys: {
+    macKeyboard?: boolean;
+    viewerPlatform?: string;
+    swapCmdCtrl?: boolean;
+    hostMute?: boolean;
+    lockOnExit?: boolean;
+    idleMinutes?: number;
+    onLockFailed?: () => void;
+  } = {},
 ) {
   const sent: RemoteDesktopRequest[] = [];
   const states: ViewerSnapshot[] = [];
@@ -591,7 +599,14 @@ describe('NaraDesktopViewer', () => {
   });
 
   describe('safety', () => {
-    const SAFE_CAPS = { ...CAPS, automaticReconnect: true, lockOnExit: true, idleLock: true, privacyScreen: true };
+    const SAFE_CAPS = {
+      ...CAPS,
+      automaticReconnect: true,
+      lockOnExit: true,
+      idleLock: true,
+      privacyScreen: true,
+      hostMute: true,
+    };
 
     function mountSafe(
       options: {
@@ -602,7 +617,9 @@ describe('NaraDesktopViewer', () => {
         stop?: () => unknown;
         control?: () => unknown;
         privacyScreen?: boolean;
-        resume?: { displayId: string; lease: string };
+        resume?: ViewerResume;
+        mute?: (request: Extract<RemoteDesktopRequest, { op: 'hostMute' }>) => unknown;
+        chosen?: { hostMute?: boolean; lockOnExit?: boolean; idleMinutes?: number; onLockFailed?: () => void };
       } = {},
     ) {
       let leases = 0;
@@ -617,6 +634,8 @@ describe('NaraDesktopViewer', () => {
               return options.heartbeat?.() ?? { controlling: true };
             case 'privacyScreen':
               return options.privacy ? options.privacy(request) : { enabled: request.enabled };
+            case 'hostMute':
+              return options.mute ? options.mute(request) : { enabled: request.enabled };
             case 'stop':
               return options.stop?.() ?? { ok: true };
             case 'control':
@@ -630,6 +649,8 @@ describe('NaraDesktopViewer', () => {
         false,
         options.privacyScreen,
         options.resume,
+        undefined,
+        options.chosen,
       );
       const present = (lease: string) =>
         (mounted.viewer as unknown as { message(message: Record<string, unknown>): void }).message({
@@ -646,6 +667,286 @@ describe('NaraDesktopViewer', () => {
       expect(ops('start')[0]).toMatchObject({ lockOnExit: false, idleTimeoutMinutes: 5 });
       expect(ops('heartbeat')[0]).toMatchObject({ lockOnExit: false, idleTimeoutMinutes: 5 });
       viewer.dispose();
+    });
+
+    describe('muting the computer', () => {
+      it('asks for nothing until the user does, and mutes again in the session that follows a dropped one', async () => {
+        let dropped = false;
+        const { viewer, ops, present, last } = mountSafe({
+          heartbeat: () => {
+            if (dropped) throw deviceError('DESKTOP_VIDEO_UNAVAILABLE');
+            return { controlling: true };
+          },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        present('lease-1');
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('hostMute')).toEqual([]);
+        viewer.setHostMute(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('hostMute')).toEqual([{ op: 'hostMute', lease: 'lease-1', enabled: true }]);
+        dropped = true;
+        await vi.advanceTimersByTimeAsync(3_000);
+        dropped = false;
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(ops('hostMute')[1]).toEqual({ op: 'hostMute', lease: 'lease-2', enabled: true });
+        expect(ops('hostMute')).toHaveLength(2);
+        viewer.setHostMute(false);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('hostMute')[2]).toEqual({ op: 'hostMute', lease: 'lease-2', enabled: false });
+        expect(last()).toMatchObject({ hostMute: false, hostMuteFailed: false });
+        viewer.dispose();
+      });
+
+      it('shows a refusal without asking again by itself, and lets the user try once more', async () => {
+        let refuse = true;
+        const { viewer, ops, last } = mountSafe({
+          mute: () => {
+            if (refuse) throw deviceError('DESKTOP_HOST_MUTE_UNAVAILABLE');
+            return { enabled: true };
+          },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        viewer.setHostMute(true);
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(last()).toMatchObject({ hostMute: false, hostMuteFailed: true });
+        expect(ops('hostMute')).toHaveLength(1);
+        refuse = false;
+        viewer.setHostMute(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(last()).toMatchObject({ hostMute: true, hostMuteFailed: false });
+        viewer.dispose();
+      });
+
+      it.each([
+        ['muting got no answer', true, 'INVOKE_TIMEOUT'],
+        ['the tab holding the link changed while muting', true, 'LEADER_CHANGED'],
+        ['unmuting was refused', false, 'DESKTOP_UNAVAILABLE'],
+      ])('still offers to unmute when %s', async (_name, enabled, code) => {
+        let failing = enabled;
+        const { viewer, ops, last } = mountSafe({
+          mute: (request) => {
+            if (failing) throw Object.assign(new Error(code), { code });
+            return { enabled: request.enabled };
+          },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        viewer.setHostMute(true);
+        await vi.advanceTimersByTimeAsync(0);
+        if (!enabled) {
+          failing = true;
+          viewer.setHostMute(false);
+          await vi.advanceTimersByTimeAsync(0);
+        }
+        expect(last()).toMatchObject({ hostMute: true, hostMuteFailed: true });
+        failing = false;
+        viewer.setHostMute(false);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('hostMute').at(-1)).toMatchObject({ enabled: false });
+        expect(last()).toMatchObject({ hostMute: false, hostMuteFailed: false });
+        viewer.dispose();
+      });
+
+      it('unmutes a kept session that the user unmuted while it was disconnected', async () => {
+        const first = mountSafe({ chosen: { hostMute: true } });
+        await vi.advanceTimersByTimeAsync(0);
+        const resume = first.viewer.dispose(false)!;
+        expect(resume.muted).toBe(true);
+        document.body.innerHTML = '';
+
+        const back = mountSafe({ resume, chosen: { hostMute: false } });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(back.ops('hostMute')).toMatchObject([{ enabled: false }]);
+        back.viewer.dispose();
+      });
+
+      it('still offers to unmute a kept session that was muted when muting it again is refused', async () => {
+        const { viewer, ops, last } = mountSafe({
+          resume: { displayId: 'd1', lease: 'lease-0', muted: true },
+          chosen: { hostMute: true },
+          mute: (request) => {
+            if (request.enabled) throw deviceError('DESKTOP_UNAVAILABLE');
+            return { enabled: false };
+          },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(last()).toMatchObject({ hostMute: true, hostMuteFailed: true });
+        viewer.setHostMute(false);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('hostMute').at(-1)).toMatchObject({ enabled: false });
+        expect(last()).toMatchObject({ hostMute: false, hostMuteFailed: false });
+        viewer.dispose();
+      });
+
+      it('does not take a new session for muted because the previous one was', async () => {
+        let refuse = false;
+        const { viewer, ops, last } = mountSafe({
+          mute: (request) => {
+            if (refuse) throw deviceError('DESKTOP_UNAVAILABLE');
+            return { enabled: request.enabled };
+          },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        viewer.setHostMute(true);
+        await vi.advanceTimersByTimeAsync(0);
+        refuse = true;
+        viewer.retry();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('start').at(-1)).not.toHaveProperty('resume');
+        expect(ops('hostMute').at(-1)).toMatchObject({ lease: 'lease-2', enabled: true });
+        expect(last()).toMatchObject({ hostMute: false, hostMuteFailed: true });
+        viewer.dispose();
+      });
+
+      it('mutes again when the user changed their mind before an unmute was lost', async () => {
+        let lose!: () => void;
+        const { viewer, ops, last } = mountSafe({
+          mute: (request) =>
+            request.enabled
+              ? { enabled: true }
+              : new Promise((_, reject) => {
+                  lose = () => reject(Object.assign(new Error('RPC_TIMEOUT'), { code: 'RPC_TIMEOUT' }));
+                }),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        viewer.setHostMute(true);
+        await vi.advanceTimersByTimeAsync(0);
+        viewer.setHostMute(false);
+        viewer.setHostMute(true);
+        lose();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('hostMute').map((request) => request.enabled)).toEqual([true, false, true]);
+        expect(last()).toMatchObject({ hostMute: true, hostMuteFailed: false });
+        viewer.dispose();
+      });
+
+      it('follows the newest choice when the user switches while a request is out', async () => {
+        const answers: Array<() => void> = [];
+        const { viewer, ops, last } = mountSafe({
+          mute: (request) => new Promise((resolve) => answers.push(() => resolve({ enabled: request.enabled }))),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        viewer.setHostMute(true);
+        viewer.setHostMute(false);
+        answers.shift()!();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('hostMute').map((request) => (request as { enabled: boolean }).enabled)).toEqual([true, false]);
+        answers.shift()!();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(last()).toMatchObject({ hostMute: false, hostMuteFailed: false });
+        viewer.dispose();
+      });
+    });
+
+    describe('locking the computer', () => {
+      it('tells the computer a new choice at once, so that it also holds if this page disappears', async () => {
+        const { viewer, ops } = mountSafe({ heartbeat: () => new Promise(() => {}) });
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(ops('heartbeat')).toMatchObject([{ lockOnExit: false }]);
+        viewer.setLockOnExit(true);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('heartbeat')[1]).toMatchObject({ lockOnExit: true, idleTimeoutMinutes: 5 });
+        viewer.setIdleMinutes(0);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('heartbeat')[2]).toMatchObject({ lockOnExit: true, idleTimeoutMinutes: 0 });
+        viewer.dispose();
+      });
+
+      it('locks on leaving, and says when that could not be confirmed', async () => {
+        const onLockFailed = vi.fn();
+        const { viewer, ops } = mountSafe({
+          chosen: { lockOnExit: true, onLockFailed },
+          stop: () => {
+            throw deviceError('DESKTOP_LOCK_UNAVAILABLE');
+          },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        viewer.dispose();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('stop')).toEqual([{ op: 'stop', lease: 'lease-1', lockScreen: true }]);
+        expect(onLockFailed).toHaveBeenCalledTimes(1);
+      });
+
+      it('also locks, and reports a failure once, when the session was granted only after leaving', async () => {
+        const onLockFailed = vi.fn();
+        let grant!: (lease: unknown) => void;
+        const { viewer, ops } = mountSafe({
+          chosen: { lockOnExit: true, onLockFailed },
+          start: () => new Promise((resolve) => (grant = resolve)),
+          stop: () => {
+            throw deviceError('DESKTOP_LOCK_UNAVAILABLE');
+          },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        viewer.dispose();
+        grant({ lease: 'lease-late', display: CAPS.displays[0], controlling: true });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('stop')).toEqual([{ op: 'stop', lease: 'lease-late', lockScreen: true }]);
+        expect(onLockFailed).toHaveBeenCalledTimes(1);
+      });
+
+      it('only ends the session on a computer that cannot lock', async () => {
+        const { viewer, ops } = mountSafe({
+          caps: { ...SAFE_CAPS, lockOnExit: false },
+          chosen: { lockOnExit: true },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('start')[0]).toMatchObject({ lockOnExit: false });
+        viewer.dispose();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('stop')).toEqual([{ op: 'stop', lease: 'lease-1' }]);
+      });
+
+      it('locks at once when the connection drops and the computer cannot keep the session', async () => {
+        const { viewer, ops } = mountSafe({
+          caps: { ...SAFE_CAPS, idleLock: false },
+          chosen: { lockOnExit: true },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(viewer.dispose(false)).toBeNull();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('stop')).toEqual([{ op: 'stop', lease: 'lease-1', lockScreen: true }]);
+      });
+
+      it('sends a choice made while the session was starting as soon as it is granted', async () => {
+        let grant!: (lease: unknown) => void;
+        const { viewer, ops } = mountSafe({ start: () => new Promise((resolve) => (grant = resolve)) });
+        await vi.advanceTimersByTimeAsync(0);
+        viewer.setLockOnExit(true);
+        expect(ops('heartbeat')).toEqual([]);
+        grant({ lease: 'lease-1', display: CAPS.displays[0], controlling: true });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(ops('heartbeat')).toMatchObject([{ lease: 'lease-1', lockOnExit: true }]);
+        viewer.dispose();
+      });
+
+      it.each(['LINK_NOT_OPEN', 'LEADER_CHANGED'])('asks for the lock after %s on a computer that cannot keep the session', async (code) => {
+        const { ops } = mountSafe({
+          caps: { ...SAFE_CAPS, idleLock: false },
+          chosen: { lockOnExit: true },
+          heartbeat: () => {
+            throw Object.assign(new Error(code), { code });
+          },
+        });
+        await vi.advanceTimersByTimeAsync(3_100);
+        expect(ops('stop')[0]).toEqual({ op: 'stop', lease: 'lease-1', lockScreen: true });
+      });
+
+      it('hands the lock on with a kept session, also through a viewer that never reached the computer', async () => {
+        const dropped = mountSafe({ chosen: { lockOnExit: true } });
+        await vi.advanceTimersByTimeAsync(0);
+        const resume = dropped.viewer.dispose(false)!;
+        expect(resume).toEqual({ displayId: 'd1', lease: 'lease-1', lockScreen: true });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(dropped.ops('stop')).toEqual([]);
+        document.body.innerHTML = '';
+
+        const silent = mountSafe({ caps: new Promise(() => {}), resume, chosen: { lockOnExit: true } });
+        await vi.advanceTimersByTimeAsync(0);
+        silent.viewer.dispose();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(silent.ops('stop')).toEqual([{ op: 'stop', lease: 'lease-1', lockScreen: true }]);
+      });
     });
 
     it('leaves the idle timeout out for a computer that cannot lock when idle', async () => {
