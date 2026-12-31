@@ -122,4 +122,16 @@ describe('continuing an unreadable task in a new one', () => {
     expect(openThread).not.toHaveBeenCalled();
     expect(latest.toastNotice).toBeNull();
   });
+
+  it('opens a fork from the chat history, but not after its dialog was closed', async () => {
+    const forkThread = vi.spyOn(api, 'forkThread').mockResolvedValue({ ...MADE, outcome: 'history-handoff' });
+    const run = (stillWanted: () => boolean) =>
+      act(() => latest.executeForkThread(SOURCE, { messageClientId: 'm1' }, { checkOnly: true }, stillWanted));
+    await run(() => false);
+    expect(openThread).not.toHaveBeenCalled();
+    await run(() => true);
+    expect(openThread).toHaveBeenCalledWith(COPY, 'threads');
+    expect(forkThread).toHaveBeenCalledWith(SOURCE.id, { checkOnly: true, messageClientId: 'm1' });
+    expect(latest.toastNotice?.message).toBe('messageActionBar.forkRecovery.handoffSuccess');
+  });
 });

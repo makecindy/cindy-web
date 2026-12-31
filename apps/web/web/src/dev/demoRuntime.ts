@@ -164,8 +164,10 @@ import {
 import { DEMO_GHOST_CARDS_SESSION_ID, createDemoGhostCardController } from './demoGhostCards';
 import { demoWorkspaceFileText, invokeDemoFileBrowser, invokeDemoGitReview } from './demoWorkspace';
 import { seedDemoOutbox } from './demoOutbox';
+import type { ForkRequest } from '@cindy/maker-shared/fork-request';
 import { settleDemoRestoredQuestions } from './demoRestoredQuestions';
 import { failDemoSendOnce } from './demoSendFailure';
+import { createDemoForkRequests } from './demoFork';
 import { createDemoMcpManagement } from './demoMcpManagement';
 import { createDemoMcpAppsHost } from './demoMcpApps';
 import { createDemoDesktopVideo } from './demoDesktopVideo';
@@ -860,6 +862,7 @@ function createDemoController(
     inputs: number;
   } | null = null;
   const strippedForks = new Map<string, string>();
+  const answerDemoFork = createDemoForkRequests();
   let nextSeq = 1;
 
   const favoritesByDevice = new Map<string, RemoteModelFavorite[]>();
@@ -2583,7 +2586,25 @@ function createDemoController(
       case 'maker:fork': {
         const first = args[0];
         if (first && typeof first === 'object' && (first as { action?: unknown }).action === 'capabilities') {
-          return { forkRequestVersion: 0 };
+          // The office computer runs an older Cindy.
+          if (deviceId === 'runner-office')
+            throw demoError('[IPC_ERROR] [INVALID_PARAMS] sourceSessionId required', { code: 'IPC_ERROR', deviceAnswered: true });
+          return { forkRequestVersion: 1, historyHandoff: true };
+        }
+        if (first && typeof first === 'object') {
+          const request = first as ForkRequest;
+          const { sourceSessionId, messageClientId: from, target } = request;
+          const before = recOf(sourceSessionId)?.messages ?? [];
+          const asked = before.slice(0, before.findIndex((m) => m.clientId === from) + 1).findLast((m) => m.role === 'user');
+          return answerDemoFork(request, String(asked?.content ?? ''), async () => {
+            const made = (await dispatch(deviceId, channel, [sourceSessionId, from])) as { id: string; title: string };
+            const rec = recOf(made.id);
+            if (rec && target) {
+              const { agentKind, model, providerId } = target;
+              rec.thread = { ...rec.thread, agentKind, model, providerId };
+            }
+            return made;
+          });
         }
         const sessionId = String(first ?? '');
         const messageClientId = typeof args[1] === 'string' ? args[1] : undefined;

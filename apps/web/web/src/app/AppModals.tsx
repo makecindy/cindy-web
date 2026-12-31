@@ -597,9 +597,10 @@ export function AppModals(props: AppModalsProps) {
 
       {threadModal && modalTarget && threadModal.kind === 'fork' && (
         <ForkSessionConfirmModal
+          thread={modalTarget}
           onClose={() => setThreadModal(null)}
-          onConfirm={() =>
-            actions.executeForkThread(modalTarget, threadModal.messageClientId, threadModal.draftText)
+          onConfirm={(opts, stillWanted) =>
+            actions.executeForkThread(modalTarget, threadModal, opts, stillWanted)
           }
         />
       )}
