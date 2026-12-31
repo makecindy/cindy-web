@@ -286,6 +286,16 @@ const zhHansLzh: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': '无题差事',
+  'taskLinks.label': '所系差事',
+  'taskLinks.message': '此言同寄',
+  'taskLinks.ready': '以链接寄之',
+  'taskLinks.checking': '方察之…',
+  'taskLinks.offline': '机离线，或唯寄其链接',
+  'taskLinks.missing': '未得，唯寄其链接',
+  'taskLinks.unreadable': '不可读，唯寄其链接',
+  'taskLinks.outdated': '机当更新，唯寄其链接',
+  'taskLinks.shared': '共事，唯寄其链接',
+  'taskLinks.limit': '同寄者止于八，唯寄其链接',
   'thread.closeTab': '阖 {title}',
   'thread.closeTabWithShortcut': '阖 {title}（{shortcut}）',
   'thread.tab.portal': '门户',

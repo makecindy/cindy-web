@@ -286,6 +286,16 @@ const fr: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': 'Tâche sans titre',
+  'taskLinks.label': 'Tâches liées',
+  'taskLinks.message': 'Message envoyé avec',
+  'taskLinks.ready': 'Envoyée comme lien',
+  'taskLinks.checking': 'Vérification…',
+  'taskLinks.offline': 'Ordinateur hors ligne, peut-être juste le lien',
+  'taskLinks.missing': 'Introuvable, lien seul',
+  'taskLinks.unreadable': 'Illisible, lien seul',
+  'taskLinks.outdated': 'Ordinateur à mettre à jour, lien seul',
+  'taskLinks.shared': 'Tâche partagée, lien seul',
+  'taskLinks.limit': '8 messages au maximum, lien seul',
   'thread.closeTab': 'Fermer {title}',
   'thread.closeTabWithShortcut': 'Fermer {title} ({shortcut})',
   'thread.tab.portal': 'Portail',

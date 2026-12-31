@@ -22,6 +22,7 @@ import {
 } from '../../draftSync';
 import { randomUuid } from '../../net/browserCrypto';
 import { SEND_RECEIPT_DELAY_MS, type PendingSend } from '../../pendingSends';
+import { taskLinkText } from '../../taskLinks';
 import type { ThreadInputProjection, UnifiedThread } from '../../types';
 import type { useComposerAttachments } from '../ComposerAttachments';
 import type { MarkdownComposerHandle } from '../MarkdownComposer';
@@ -39,6 +40,8 @@ type ComposerAttachmentsHandle = ReturnType<typeof useComposerAttachments>;
 
 export interface ThreadDraftTextSnapshot {
   hasText: boolean;
+  /** The task links in the text. */
+  links: string;
   version: number;
 }
 
@@ -82,6 +85,7 @@ export function useThreadDraftBridge({
       draftRef: { current: initialDraftText } as MutableRefObject<string>,
       snapshot: {
         hasText: initialDraftText.trim().length > 0,
+        links: taskLinkText(initialDraftText, window.location.origin),
         version: 0,
       } as ThreadDraftTextSnapshot,
       listeners: new Set<() => void>(),
@@ -107,9 +111,11 @@ export function useThreadDraftBridge({
     (nextText: string) => {
       draftRef.current = nextText;
       const nextHasText = nextText.trim().length > 0;
-      if (draftStore.snapshot.hasText !== nextHasText) {
+      const links = taskLinkText(nextText, window.location.origin);
+      if (draftStore.snapshot.hasText !== nextHasText || draftStore.snapshot.links !== links) {
         draftStore.snapshot = {
           hasText: nextHasText,
+          links,
           version: draftStore.snapshot.version,
         };
         notifyDraftListeners();
@@ -129,6 +135,7 @@ export function useThreadDraftBridge({
       ) {
         draftStore.snapshot = {
           hasText: nextHasText,
+          links: taskLinkText(nextText, window.location.origin),
           version: nextVersion,
         };
         notifyDraftListeners();

@@ -25,6 +25,7 @@ import type { ThreadModelRoute } from '../modelPickerPure';
 import type { PendingThreadCreation } from '../pendingThreadCreation';
 import type { ThreadPrEntry } from '../prStatus';
 import type { UsageOverview } from '../providerUsage';
+import type { TaskReference } from '../taskLinks';
 import type {
   ListSlashCommandsParams,
   ListSlashCommandsResult,
@@ -213,6 +214,8 @@ export interface SendMessageOptions {
   slashCommandRanges?: readonly SlashCommandRange[];
   uiLanguage?: string | null;
   planMode?: boolean;
+  /** Messages of other tasks to send along; only those the composer named. */
+  taskReferences?: readonly TaskReference[];
 }
 
 export interface QuestionSupplement {
@@ -263,6 +266,7 @@ export interface QueuedInputSteerItem {
   clientId: string;
   text: string;
   pluginDirective?: string;
+  taskReferences?: readonly TaskReference[];
   files?: readonly NaraSerializedAttachment[];
   slashCommandRanges?: readonly SlashCommandRange[];
   uiLanguage?: string | null;

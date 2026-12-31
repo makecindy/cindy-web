@@ -286,6 +286,16 @@ const ko: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': '제목 없는 작업',
+  'taskLinks.label': '링크된 작업',
+  'taskLinks.message': '메시지도 함께 전송',
+  'taskLinks.ready': '링크로 전송',
+  'taskLinks.checking': '확인 중…',
+  'taskLinks.offline': '컴퓨터 오프라인, 링크만 전송될 수 있음',
+  'taskLinks.missing': '찾을 수 없음, 링크만 전송',
+  'taskLinks.unreadable': '읽을 수 없음, 링크만 전송',
+  'taskLinks.outdated': '컴퓨터 업데이트 필요, 링크만 전송',
+  'taskLinks.shared': '공유 작업, 링크만 전송',
+  'taskLinks.limit': '메시지는 8개까지, 링크만 전송',
   'thread.closeTab': '{title} 닫기',
   'thread.closeTabWithShortcut': '{title} 닫기 ({shortcut})',
   'thread.tab.portal': '포털',

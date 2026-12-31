@@ -286,6 +286,16 @@ const ja: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': '無題のタスク',
+  'taskLinks.label': 'リンクしたタスク',
+  'taskLinks.message': 'メッセージも一緒に送信',
+  'taskLinks.ready': 'リンクとして送信',
+  'taskLinks.checking': '確認中…',
+  'taskLinks.offline': 'コンピュータがオフライン。リンクのみの場合あり',
+  'taskLinks.missing': '見つかりません。リンクのみ',
+  'taskLinks.unreadable': '読み取れません。リンクのみ',
+  'taskLinks.outdated': 'コンピュータの更新が必要。リンクのみ',
+  'taskLinks.shared': '共有タスク。リンクのみ',
+  'taskLinks.limit': 'メッセージは 8 件まで。リンクのみ',
   'thread.closeTab': '{title} を閉じる',
   'thread.closeTabWithShortcut': '{title} を閉じる（{shortcut}）',
   'thread.tab.portal': 'ポータル',

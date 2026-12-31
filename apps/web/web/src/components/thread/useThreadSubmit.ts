@@ -9,6 +9,7 @@ import { kickOutbox, outboxNotReady, registerOutboxRoute } from '../../outboxRun
 import { createPendingSend } from '../../pendingSends';
 import type { SlashCommandRange } from '../../slashCommands';
 import type { UnifiedThread } from '../../types';
+import type { TaskLinksControl } from '../../useTaskLinks';
 import type { useComposerAttachments } from '../ComposerAttachments';
 import type { useIdempotentSend } from '../useIdempotentSend';
 import {
@@ -38,6 +39,7 @@ export interface UseThreadSubmitParams {
   attachments: ReturnType<typeof useComposerAttachments>;
   pendingSend: ReturnType<typeof useIdempotentSend>;
   plan: Pick<PlanModeControl, 'takeForSend'>;
+  taskLinks: Pick<TaskLinksControl, 'prepare'>;
   acceptsInput: boolean;
   creationPending: boolean;
   waitingCount: number;
@@ -71,6 +73,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     attachments,
     pendingSend,
     plan,
+    taskLinks,
     acceptsInput,
     creationPending,
     waitingCount,
@@ -149,6 +152,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         clientId: entry.clientId,
         ...(resolved.slashCommandRanges ? { slashCommandRanges: resolved.slashCommandRanges } : {}),
         ...(entry.planMode !== undefined ? { planMode: entry.planMode } : {}),
+        ...(entry.taskReferences ? { taskReferences: entry.taskReferences } : {}),
       });
       if (turnsPlanOff(latest.outboxScope, targetId, entry)) void api.setThreadPlanMode(targetId, false).catch(() => undefined);
       show(resolved.text, true, resolved.slashCommandRanges);
@@ -227,6 +231,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     const outgoing = attachments.outgoing();
     if (!outgoing) return;
     const planMode = plan.takeForSend();
+    const linked = taskLinks.prepare(text);
     const saved = putOutboxEntry(
       outboxScope,
       threadId,
@@ -234,7 +239,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         clientId: pendingSend.acquire(),
         state: 'waiting',
         createdAt: Date.now(),
-        text,
+        text: linked.text,
         attachments: outgoing.map(
           ({ file, uploaded, upload }) =>
             uploaded ?? stageLocalAttachment(outboxScope, file!, upload),
@@ -242,6 +247,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         deviceId: activeThread.executorId,
         reason: '',
         ...(planMode !== undefined ? { planMode } : {}),
+        ...(linked.taskReferences ? { taskReferences: linked.taskReferences } : {}),
       },
       { files: outgoing.flatMap(({ file, uploaded }) => (uploaded ? [{ file, uploaded }] : [])) },
     );

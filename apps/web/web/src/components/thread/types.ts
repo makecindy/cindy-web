@@ -24,6 +24,7 @@ import type { ComposerSendMode, ShortcutBindings } from '../../shortcuts';
 import type { SlashCommandRange } from '../../slashCommands';
 import type { StreamingState } from '../../streamingReconcile';
 import type { TailNoticeTarget, TurnTail } from '../../tailNotice';
+import type { TaskReference } from '../../taskLinks';
 import type { ThreadLiveTelemetrySource } from '../../threadSessionStore';
 import type { ThreadRightSidebarController } from '../ThreadRightSidebar';
 import type { ThreadFeatureTab, ThreadFeatureTabKind } from '../../threadTabs';
@@ -45,6 +46,7 @@ import type { ThreadHeaderTaskAction } from './ThreadHeader';
 export interface ThreadSendOptions {
   clientId?: string;
   slashCommandRanges?: readonly SlashCommandRange[];
+  taskReferences?: readonly TaskReference[];
   planMode?: boolean;
 }
 

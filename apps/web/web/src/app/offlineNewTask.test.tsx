@@ -200,6 +200,24 @@ describe('new task without a connection', () => {
     expect(threads.map((thread) => thread.id)).toEqual([threadId]);
   });
 
+  it('sends stored messages with the messages of other tasks they were written with', async () => {
+    const refs = (messageClientId: string) => [{ sessionId: 's-2', messageClientId, deviceId: 'dev-2' }];
+    await render(false);
+    const threadId = await submit({ taskReferences: refs('m-1') });
+    putOutboxEntry(SCOPE, threadId, {
+      clientId: 'c-second', state: 'waiting', createdAt: Date.now(), text: 'then this', attachments: [],
+      deviceId: 'dev-1', reason: '', taskReferences: refs('m-2'),
+    });
+    act(() => root.unmount());
+    mount();
+    await render(false);
+    act(() => state.restoreCreations(AUTH));
+    await render(true);
+    await flush();
+    expect(createThread.mock.calls[0]![0]).toMatchObject({ prompt: 'first ask', taskReferences: refs('m-1') });
+    expect(sendMessage.mock.calls[0]![4]).toMatchObject({ clientId: 'c-second', taskReferences: refs('m-2') });
+  });
+
   it('turns a lost connection during creation into waiting and retries under the same ids', async () => {
     await render(true);
     createThread.mockRejectedValueOnce(

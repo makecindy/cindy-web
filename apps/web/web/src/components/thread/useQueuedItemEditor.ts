@@ -812,6 +812,7 @@ export function useQueuedItemEditor({
           reason: '',
           uncertain: true,
           hostKept: true,
+          ...(item.taskReferences ? { taskReferences: item.taskReferences } : {}),
         });
       }
       const dropBackup = () => {

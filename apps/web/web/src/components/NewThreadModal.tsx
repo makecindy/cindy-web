@@ -25,6 +25,7 @@ import {
 import type { RunnerMetaResponse, RunnerProjectAliasesSnapshot } from '../types';
 import { usePluginCommands } from '../usePluginCommands';
 import { useSlashCommands } from '../useSlashCommands';
+import { useTaskLinks } from '../useTaskLinks';
 import {
   ImageLightbox,
   useComposerAttachments,
@@ -514,6 +515,8 @@ export function NewThreadModal({
     }
   }, [showPermissionMenu, openPicker]);
 
+  const taskLinks = useTaskLinks(open ? prompt : '', { deviceId: executorId, online: targetReachable });
+
   if (!open) return null;
 
   const deferrable = Boolean(onSubmitDraft);
@@ -578,6 +581,7 @@ export function NewThreadModal({
     attachments,
     pendingSend,
     slash,
+    taskLinks,
     isRetainedAttachmentExpired,
     launch,
     t,
@@ -632,6 +636,7 @@ export function NewThreadModal({
         attachments={attachments}
         slash={slash}
         plugins={plugins}
+        taskLinks={taskLinks.items}
         fileInputRef={refs.fileInputRef}
         composerRef={refs.composerRef}
         onClose={inline ? undefined : dismiss}

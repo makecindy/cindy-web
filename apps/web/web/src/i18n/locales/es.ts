@@ -286,6 +286,16 @@ const es: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': 'Tarea sin título',
+  'taskLinks.label': 'Tareas enlazadas',
+  'taskLinks.message': 'El mensaje se envía también',
+  'taskLinks.ready': 'Se envía como enlace',
+  'taskLinks.checking': 'Comprobando…',
+  'taskLinks.offline': 'Equipo sin conexión; quizá solo el enlace',
+  'taskLinks.missing': 'No encontrado; solo el enlace',
+  'taskLinks.unreadable': 'No se puede leer; solo el enlace',
+  'taskLinks.outdated': 'El equipo necesita actualizarse; solo el enlace',
+  'taskLinks.shared': 'Tarea compartida; solo el enlace',
+  'taskLinks.limit': 'Máximo 8 mensajes; solo el enlace',
   'thread.closeTab': 'Cerrar {title}',
   'thread.closeTabWithShortcut': 'Cerrar {title} ({shortcut})',
   'thread.tab.portal': 'Portal',

@@ -184,6 +184,7 @@ import {
 } from './runtime/constants';
 import { removeThreadExtraDir } from './threadExtraDirs';
 import { editProjectDirectory } from './projectDirectories';
+import { previewTaskLink, type TaskLinkPreview } from './taskReferences';
 import type { ThreadLiveSnapshot } from './threadLiveState';
 
 declare const ENDPOINT_SIGNATURE: unique symbol;
@@ -795,6 +796,17 @@ export const HOST_ENDPOINTS = {
     payload: (workingDir) => (workingDir ? [workingDir] : []),
     retryOnFailover: true,
     parse: parseComposerPlugins,
+  }),
+  previewTaskLink: proxyEndpoint<
+    [
+      targetDeviceId: string,
+      link: { sessionId: string; messageClientId: string | null; deviceId: string },
+    ],
+    TaskLinkPreview
+  >({
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    local: previewTaskLink,
   }),
   resumeThreadQueue: threadEndpoint<[threadId: string], ThreadInputProjection | null, unknown>({
     channel: 'maker:input:resume',

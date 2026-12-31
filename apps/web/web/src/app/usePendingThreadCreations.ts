@@ -133,6 +133,7 @@ export function usePendingCreationsState(shared: AppSharedState) {
           attachments: [...(payload.attachments ?? [])],
           deviceId: executorId,
           reason: '',
+          ...(payload.taskReferences ? { taskReferences: [...payload.taskReferences] } : {}),
           ...(outcome.uncertain ? { uncertain: true } : {}),
         },
         { first: true, files: draftFiles?.map(({ file, uploaded }) => ({ file, uploaded })) },
@@ -607,6 +608,7 @@ export function usePendingThreadCreations({
         ...(resolved.text ? { prompt: resolved.text } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(resolved.slashCommandRanges ? { slashCommandRanges: resolved.slashCommandRanges } : {}),
+        ...(message.taskReferences ? { taskReferences: message.taskReferences } : {}),
         clientId,
       };
       let resolvedThreadId = creation.createdThreadId ?? threadId;

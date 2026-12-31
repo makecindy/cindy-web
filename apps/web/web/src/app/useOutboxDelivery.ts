@@ -154,6 +154,7 @@ export function useOutboxDelivery(params: OutboxDeliveryParams): void {
                 ? { slashCommandRanges: resolved.slashCommandRanges }
                 : {}),
               ...(entry.planMode !== undefined ? { planMode: entry.planMode } : {}),
+              ...(entry.taskReferences ? { taskReferences: entry.taskReferences } : {}),
             },
           );
           if (turnsPlanOff(scope, threadId, entry)) void api.setThreadPlanMode(threadId, false).catch(() => undefined);

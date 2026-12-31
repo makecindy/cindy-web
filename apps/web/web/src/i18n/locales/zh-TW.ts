@@ -286,6 +286,16 @@ const zhTW: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': '未命名任務',
+  'taskLinks.label': '連結的任務',
+  'taskLinks.message': '這則訊息會一併傳送',
+  'taskLinks.ready': '以連結傳送',
+  'taskLinks.checking': '正在檢查…',
+  'taskLinks.offline': '電腦離線，可能只傳送連結',
+  'taskLinks.missing': '找不到，只傳送連結',
+  'taskLinks.unreadable': '無法讀取，只傳送連結',
+  'taskLinks.outdated': '電腦需要更新，只傳送連結',
+  'taskLinks.shared': '分享的任務，只傳送連結',
+  'taskLinks.limit': '最多附帶 8 則訊息，只傳送連結',
   'thread.closeTab': '關閉 {title}',
   'thread.closeTabWithShortcut': '關閉 {title}（{shortcut}）',
   'thread.tab.portal': '入口',

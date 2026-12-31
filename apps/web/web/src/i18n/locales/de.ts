@@ -286,6 +286,16 @@ const de: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': 'Unbenannte Aufgabe',
+  'taskLinks.label': 'Verlinkte Aufgaben',
+  'taskLinks.message': 'Nachricht wird mitgesendet',
+  'taskLinks.ready': 'Wird als Link gesendet',
+  'taskLinks.checking': 'Wird geprüft …',
+  'taskLinks.offline': 'Computer offline, evtl. nur der Link',
+  'taskLinks.missing': 'Nicht gefunden, nur der Link',
+  'taskLinks.unreadable': 'Nicht lesbar, nur der Link',
+  'taskLinks.outdated': 'Computer braucht ein Update, nur der Link',
+  'taskLinks.shared': 'Geteilte Aufgabe, nur der Link',
+  'taskLinks.limit': 'Höchstens 8 Nachrichten, nur der Link',
   'thread.closeTab': '{title} schließen',
   'thread.closeTabWithShortcut': '{title} schließen ({shortcut})',
   'thread.tab.portal': 'Portal',

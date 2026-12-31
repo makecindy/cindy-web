@@ -63,7 +63,9 @@ import { useTouchSafePress } from '../../useTouchSafePress';
 import type { UseAtMentionsResult } from '../../useAtMentions';
 import type { UsePluginCommandsResult } from '../../usePluginCommands';
 import type { useSlashCommands } from '../../useSlashCommands';
+import type { TaskLinksControl } from '../../useTaskLinks';
 import { AutoContinueWaitText, type useAutoContinueWait } from '../AutoContinueWaitLabel';
+import { TaskLinkStrip } from '../TaskLinkStrip';
 import {
   ComposerAttachmentTray,
   type LightboxImageTarget,
@@ -205,6 +207,7 @@ export interface ThreadComposerDockProps {
   session: SessionControls;
   mentions: UseAtMentionsResult;
   plugins: UsePluginCommandsResult;
+  taskLinks: TaskLinksControl;
   queueHold: QueueHoldControl;
   planShortcut: string | null;
   onAbort: () => Promise<void>;
@@ -422,6 +425,7 @@ export function ThreadComposerDock({
   session,
   mentions,
   plugins,
+  taskLinks,
   queueHold,
   planShortcut,
   onAbort,
@@ -1113,6 +1117,7 @@ export function ThreadComposerDock({
               onRetry={attachments.retryItem}
               onPreviewImage={onPreviewImage}
             />
+            <TaskLinkStrip items={taskLinks.items} />
             <input
               ref={fileInputRef}
               type="file"

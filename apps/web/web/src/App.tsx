@@ -64,6 +64,7 @@ import {
   ArchivedThreadLookupContext,
   BuddyLookupContext,
   KnownThreadLookupContext,
+  SessionDeviceLookupContext,
 } from './messageLinks';
 import {
   BUILTIN_CINDY_BUDDY_ID,
@@ -2166,6 +2167,7 @@ export function App() {
         <BuddyLookupContext.Provider value={buddies}>
         <ViewerAccountContext.Provider value={auth?.user?.id ?? null}>
           <KnownThreadLookupContext.Provider value={actions.lookupKnownThread}>
+          <SessionDeviceLookupContext.Provider value={actions.lookupSessionDevice}>
             <InternalLinkCatalogProvider catalog={internalLinkCatalog}>
               <ExecutorPresenceContext.Provider value={resolvePresence}>
               <OutboxCountsContext.Provider value={outboxCounts}>
@@ -2930,6 +2932,7 @@ export function App() {
               </OutboxCountsContext.Provider>
               </ExecutorPresenceContext.Provider>
             </InternalLinkCatalogProvider>
+          </SessionDeviceLookupContext.Provider>
           </KnownThreadLookupContext.Provider>
         </ViewerAccountContext.Provider>
         </BuddyLookupContext.Provider>

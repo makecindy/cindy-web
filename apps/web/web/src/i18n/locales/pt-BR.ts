@@ -286,6 +286,16 @@ const ptBR: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': 'Tarefa sem título',
+  'taskLinks.label': 'Tarefas vinculadas',
+  'taskLinks.message': 'A mensagem vai junto',
+  'taskLinks.ready': 'Enviada como link',
+  'taskLinks.checking': 'Verificando…',
+  'taskLinks.offline': 'Computador offline, talvez só o link',
+  'taskLinks.missing': 'Não encontrado, só o link',
+  'taskLinks.unreadable': 'Não é possível ler, só o link',
+  'taskLinks.outdated': 'Computador precisa de atualização, só o link',
+  'taskLinks.shared': 'Tarefa compartilhada, só o link',
+  'taskLinks.limit': 'Máximo de 8 mensagens, só o link',
   'thread.closeTab': 'Fechar {title}',
   'thread.closeTabWithShortcut': 'Fechar {title} ({shortcut})',
   'thread.tab.portal': 'Portal',
