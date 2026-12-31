@@ -97,6 +97,12 @@ import {
 } from '../orcaWorkerProject';
 import { parseComposerPlugins, type ComposerPlugin } from '../pluginCommands';
 import { isSessionPrRef } from '../prStatus';
+import {
+  parseCodexResetResult,
+  parseCodexResets,
+  type CodexResetResult,
+  type CodexResets,
+} from '../codexReset';
 import type { SchedulePatch, ScheduleRecord, ScheduleWriteSupport } from '../scheduleEditing';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
 import type {
@@ -1255,6 +1261,24 @@ export const HOST_ENDPOINTS = {
     channel: 'maker:agent-task:stop',
     timeout: 'runnerInvoke',
     parse: toVoid,
+  }),
+  readCodexResets: deviceEndpoint<[deviceId: string, providerId: string], CodexResets | null, unknown>({
+    channel: 'maker:usage:codex-rate-limits',
+    // The built-in account is asked for without a name, which older apps need.
+    payload: (providerId) => (providerId === 'openai' ? [] : [providerId]),
+    parse: (raw, { args: [, providerId] }) => parseCodexResets(raw, providerId),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** Spends a real reset. The same key can be sent again; the computer uses only one reset for it. */
+  useCodexReset: deviceEndpoint<
+    [deviceId: string, providerId: string, idempotencyKey: string],
+    CodexResetResult,
+    unknown
+  >({
+    channel: 'maker:usage:codex-rate-limit-reset',
+    payload: (providerId, key) => (providerId === 'openai' ? [key] : [key, providerId]),
+    parse: (raw, { args: [, providerId] }) => parseCodexResetResult(raw, providerId),
+    invokeOptions: () => ({ noResultCache: true }),
   }),
   getSessionEstimatedValue: threadEndpoint<
     [threadId: string, opts?: { includeBreakdown?: boolean }],

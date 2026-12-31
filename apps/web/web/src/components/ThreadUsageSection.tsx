@@ -63,6 +63,7 @@ import type { ThreadLiveTelemetrySource } from '../threadSessionStore';
 import { formatContextTokens } from '../transcriptModel';
 import { useLiveTokenRate } from '../useLiveTokenRate';
 import { ActionModal } from './ActionModal';
+import { CodexReset } from './CodexReset';
 import { useHasThreadLiveGeneration, useThreadLiveGeneration } from './LiveTokenRate';
 import { formatTurnCostMoney } from './MessageActionBar';
 import { QuotaBackupMark, useSingleModelQuota, type SingleModelQuotaTarget } from './ModelQuota';
@@ -731,6 +732,8 @@ function ThreadUsageBody({
   compacting,
   compactError,
   onRequestCompact,
+  resetOpen,
+  onResetOpenChange,
 }: {
   usage: ThreadSidebarUsageInput;
   modelContextLimit: ModelContextLimitResult | null;
@@ -744,6 +747,8 @@ function ThreadUsageBody({
   compacting: boolean;
   compactError: string | null;
   onRequestCompact: () => void;
+  resetOpen: boolean;
+  onResetOpenChange: (open: boolean) => void;
 }) {
   const { t, locale } = useI18n();
   const [routeRefetchTick, setRouteRefetchTick] = useState(0);
@@ -762,6 +767,17 @@ function ThreadUsageBody({
   const harness = usage.modelTarget?.harness ?? null;
   const providerId = usage.modelTarget?.providerId?.trim() ?? '';
   const limitModelId = usage.modelTarget?.modelId?.trim() || '';
+  const quotaDeviceId = usage.modelTarget?.quotaDeviceId ?? null;
+  // A key has no quota to read, and only the built-in account can stand for several.
+  const isCodexSubscription = quota !== null && (providerId === 'openai' || quota.accounts.length === 1);
+  const resetAccountRef = useRef<{ deviceId: string; providerId: string } | null>(null);
+  if (online && harness === 'codex' && quotaDeviceId && providerId && isCodexSubscription) {
+    resetAccountRef.current = { deviceId: quotaDeviceId, providerId };
+  } else if (!resetOpen) {
+    // While the dialog is open a lost connection or an old quota must not take it, and its answer, away.
+    resetAccountRef.current = null;
+  }
+  const resetAccount = resetAccountRef.current;
   const liveRouteSeqRef = useRef(usage.sessionUsage?.claudeRouteSeq ?? 0);
   liveRouteSeqRef.current = usage.sessionUsage?.claudeRouteSeq ?? 0;
 
@@ -1185,6 +1201,13 @@ function ThreadUsageBody({
           onClose={onClose}
         />
       )}
+      {resetAccount && (
+        <CodexReset
+          key={`${resetAccount.deviceId}\n${resetAccount.providerId}`}
+          {...resetAccount}
+          onOpenChange={onResetOpenChange}
+        />
+      )}
     </div>
   );
 }
@@ -1212,6 +1235,7 @@ export const ThreadUsageSection = memo(function ThreadUsageSection({
     value: SessionEstimatedValueResult;
   } | null>(null);
   const [confirmCompactOpen, setConfirmCompactOpen] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
   const [compactInFlight, setCompactInFlight] = useState(false);
   const [compactError, setCompactError] = useState<string | null>(null);
   const fetchedKeyRef = useRef<string | null>(null);
@@ -1220,9 +1244,9 @@ export const ThreadUsageSection = memo(function ThreadUsageSection({
   activeThreadIdRef.current = usage.threadId;
 
   useEffect(() => {
-    onModalOpenChange?.(confirmCompactOpen);
+    onModalOpenChange?.(confirmCompactOpen || resetOpen);
     return () => onModalOpenChange?.(false);
-  }, [confirmCompactOpen, onModalOpenChange]);
+  }, [confirmCompactOpen, resetOpen, onModalOpenChange]);
 
   useEffect(() => {
     setEstimatedValueState(null);
@@ -1410,7 +1434,7 @@ export const ThreadUsageSection = memo(function ThreadUsageSection({
   }, [usage.threadId, usage.onCompact, t, locale]);
 
   const canHaveQuota = quotaTarget !== null;
-  if (!hasContext && !hasSession && (collapsed ? !canHaveQuota : !quota)) {
+  if (!resetOpen && !hasContext && !hasSession && (collapsed ? !canHaveQuota : !quota)) {
     return null;
   }
 
@@ -1472,6 +1496,8 @@ export const ThreadUsageSection = memo(function ThreadUsageSection({
           onRequestCompact={() => {
             if (canConfirmCompact) setConfirmCompactOpen(true);
           }}
+          resetOpen={resetOpen}
+          onResetOpenChange={setResetOpen}
         />
       </SidebarSection>
 
