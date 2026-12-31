@@ -363,7 +363,9 @@ export function NewThreadModal({
 
   const launch = useThreadLaunchOptions({
     open,
+    accountScope,
     executorId: awaitingTargetExecutor ? '' : executorId,
+    online: targetReachable,
     workingDir,
     resolvedModel,
     runnerMeta,
@@ -559,6 +561,7 @@ export function NewThreadModal({
     Boolean(executorId) &&
     !(rosterPending && (rosterLoadError || loadingRoster)) &&
     !submitting &&
+    !launch.busy &&
     Boolean(resolvedModel);
   const canSubmit =
     targetSettled &&
@@ -588,7 +591,9 @@ export function NewThreadModal({
     ? formatShortcutForAria('Mod+Enter', detectIsMac())
     : 'Enter';
 
-  const submitTooltip: NewThreadSubmitTooltip = attachments.hasUploading && !deferrable
+  const submitTooltip: NewThreadSubmitTooltip = launch.busy
+    ? { label: t('branchSync.fetching'), shortcut: null, ariaShortcut: null }
+    : attachments.hasUploading && !deferrable
     ? { label: t('composer.attachPendingSend'), shortcut: null, ariaShortcut: null }
     : (deferrable ? !attachments.sendable : attachments.hasFailed)
       ? { label: t('composer.attachFailedSend'), shortcut: null, ariaShortcut: null }

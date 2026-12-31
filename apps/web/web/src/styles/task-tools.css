@@ -34,6 +34,56 @@
   color: var(--nara-fg-muted);
 }
 
+.nara-branch-distance {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 1px;
+  font-size: 0.71875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--nara-fg-muted);
+}
+
+.nara-branch-sync {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 15px;
+  border-bottom: 1px solid var(--nara-border);
+}
+
+.nara-branch-sync-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--nara-fg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.nara-branch-sync-text .is-warning {
+  color: var(--nara-fg-muted);
+}
+
+.nara-branch-sync .nara-icon-btn {
+  flex-shrink: 0;
+}
+
+.nara-branch-sync .nara-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (pointer: coarse) {
+  .nara-branch-sync .nara-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 .nara-branch-retry {
   width: 100%;
   cursor: pointer;

@@ -1,4 +1,5 @@
-import { ANSWER_CALL_REFUSED_BEFORE_RUNNING, WORKDIR_ERROR_KEYS } from './constants';
+import { ANSWER_CALL_REFUSED_BEFORE_RUNNING } from './constants';
+import { WORKDIR_ERROR_KEYS } from '../channelErrors';
 import { translateRuntime } from '../../i18n/runtimeBridge';
 import {
   defaultClassicalReplyStyleFor,

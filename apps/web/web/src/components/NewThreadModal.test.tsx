@@ -2024,6 +2024,72 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
     expect(onSubmitDraft).toHaveBeenCalledOnce();
   });
 
+  it('holds the task back during a pull and keeps its failure until it was seen', async () => {
+    vi.spyOn(api, 'detectWorktreeRepo').mockResolvedValue({ repoRoot: '/pull', currentBranch: 'main' });
+    const list = vi
+      .spyOn(api, 'listWorktreeBranches')
+      .mockResolvedValue({ branches: ['main'], current: 'main', defaultBranch: 'main' });
+    const readSync = vi.spyOn(api, 'readBranchSync').mockResolvedValue({
+      branch: 'main',
+      remote: 'origin',
+      remoteBranch: 'main',
+      ahead: 0,
+      behind: 2,
+      dirtyFiles: 0,
+      checkedOut: true,
+      blocked: null,
+    });
+    let fail!: (error: unknown) => void;
+    vi.spyOn(api, 'pullBranch').mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const onSubmitDraft = vi.fn();
+    renderModal({
+      open: true,
+      preferredExecutorId: 'dev-mac',
+      preferredWorkingDir: '/workspace/repo-a',
+      onSubmitDraft,
+    });
+    await act(async () => {
+      newThreadDraftStore.updateDraft('acct-dir-mem', { prompt: 'go' });
+      await vi.advanceTimersByTimeAsync(140);
+    });
+    await flushMicrotasks();
+    const send = () => container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+    const popover = () => container.querySelector('.nara-branch-popover')?.textContent ?? '';
+
+    clickButton('.nara-branch-pill');
+    await flushMicrotasks();
+    clickButton('.nara-branch-sync button');
+    await flushMicrotasks();
+    clickButton('.nara-branch-pill');
+    expect(send().disabled).toBe(true);
+
+    await act(async () =>
+      fail(
+        Object.assign(new Error('[IPC_ERROR] [INTERNAL] branch-sync:auth'), {
+          code: 'IPC_ERROR',
+          deviceAnswered: true,
+        }),
+      ),
+    );
+    await flushMicrotasks();
+    expect(send().disabled).toBe(false);
+    clickButton('.nara-branch-pill');
+    await flushMicrotasks();
+    expect(popover()).toContain('Git authentication failed');
+    clickButton('.nara-branch-pill');
+    clickButton('.nara-branch-pill');
+    await flushMicrotasks();
+    expect(popover()).not.toContain('Git authentication failed');
+
+    list.mockResolvedValue({ branches: ['main'], current: null, defaultBranch: 'main' });
+    clickButton('.nara-branch-pill');
+    readSync.mockClear();
+    clickButton('.nara-branch-pill');
+    await flushMicrotasks();
+    expect(container.querySelector('.nara-branch-sync')).toBeNull();
+  });
+
   // Test value:
   // - Production entry & observable result: `NewThreadModal` opened with `preferredExecutorId` + `preferredWorkingDir` (from a sidebar project header icon) preselects that project's directory and per-directory saved model, resists stale cloud draft overwrites for another directory, submits to the targeted project, and does not clobber the global default directory if dismissed without sending.
   // - Rule basis: Project-scoped new-thread launch from `ThreadSidebar` without corrupting saved drafts or leaking paths across Runners.

@@ -49,6 +49,13 @@ function stripTransportWrappers(message: string): string {
   }
 }
 
+export const WORKDIR_ERROR_KEYS = {
+  REMOTE_WORKDIR_INVALID: 'runtime.errWorkdirInvalid',
+  REMOTE_WORKDIR_NOT_FOUND: 'runtime.errWorkdirNotFound',
+  REMOTE_WORKDIR_NOT_DIRECTORY: 'runtime.errWorkdirNotDirectory',
+  REMOTE_WORKDIR_UNAVAILABLE: 'runtime.errWorkdirUnavailable',
+} as const;
+
 export function extractErrorCode(error: unknown): string | undefined {
   if (!error || typeof error !== 'object') return undefined;
   const code = (error as { code?: unknown }).code;

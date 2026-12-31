@@ -73,6 +73,8 @@ export const WORKTREE_RESTORE_TIMEOUT_MS =
   resolveRemoteInvokeTimeoutMs('worktree:restore-for-session') ?? 300_000;
 export const WORKTREE_RESTORE_RPC_TIMEOUT_MS =
   LINK_OPEN_BUDGET_MS + WORKTREE_RESTORE_TIMEOUT_MS + 5_000;
+export const BRANCH_SYNC_RPC_TIMEOUT_MS =
+  LINK_OPEN_BUDGET_MS + (resolveRemoteInvokeTimeoutMs('worktree:sync-branch') ?? 90_000) + 5_000;
 export const CREATE_AND_ENQUEUE_TIMEOUT_MS =
   resolveRemoteInvokeTimeoutMs(CREATE_SESSION_AND_ENQUEUE_CHANNEL) ?? 120_000;
 export const REVIEW_START_TIMEOUT_MS = 90_000;
@@ -95,11 +97,5 @@ export const REJOIN_DEVICE_RPC_TIMEOUT_MS =
   OFFICIAL_FETCH_WITH_REFRESH_MS + OFFICIAL_FETCH_DEFAULT_TIMEOUT_MS + 5_000;
 export const ANSWER_CALL_REFUSED_BEFORE_RUNNING =
   /\b(?:ANSWER_CALL_OWNER_ONLY|ANSWER_CALL_INVALID_REQUEST|ANSWER_CALL_BUSY|ANSWER_CALL_REMOTE_UNSUPPORTED|ANSWER_CALL_NOT_READY|CHANNEL_NOT_ALLOWED)\b/;
-export const WORKDIR_ERROR_KEYS = {
-  REMOTE_WORKDIR_INVALID: 'runtime.errWorkdirInvalid',
-  REMOTE_WORKDIR_NOT_FOUND: 'runtime.errWorkdirNotFound',
-  REMOTE_WORKDIR_NOT_DIRECTORY: 'runtime.errWorkdirNotDirectory',
-  REMOTE_WORKDIR_UNAVAILABLE: 'runtime.errWorkdirUnavailable',
-} as const;
 export const ANSWER_PLUGIN_CALL_UNCONFIRMED: AnswerPluginCallOutcome = { ok: false, message: '', unconfirmed: true };
 export const QUESTION_SUPPLEMENT_RPC_TIMEOUT_MS = 180_000;

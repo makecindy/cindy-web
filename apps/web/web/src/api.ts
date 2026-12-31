@@ -252,6 +252,8 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   restoreThreadWorktree: 1,
   detectWorktreeRepo: 1,
   listWorktreeBranches: 1,
+  readBranchSync: 1,
+  pullBranch: 1,
   previewProjectArchive: 1,
   applyProjectArchive: 1,
   readMachineStatus: 1,

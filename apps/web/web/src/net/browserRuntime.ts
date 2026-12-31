@@ -67,6 +67,7 @@ import {
   REVIEW_START_RPC_TIMEOUT_MS,
   EXTRA_DIR_RPC_TIMEOUT_MS,
   WORKTREE_RESTORE_RPC_TIMEOUT_MS,
+  BRANCH_SYNC_RPC_TIMEOUT_MS,
 } from './runtime/constants';
 import {
   createRuntimeState,
@@ -164,6 +165,7 @@ const HOST_ENDPOINT_TIMEOUTS: EndpointTimeoutTable = {
   turnChangeApplyRpc: TURN_CHANGE_APPLY_RPC_TIMEOUT_MS,
   reviewStartRpc: REVIEW_START_RPC_TIMEOUT_MS,
   worktreeRestoreRpc: WORKTREE_RESTORE_RPC_TIMEOUT_MS,
+  branchSyncRpc: BRANCH_SYNC_RPC_TIMEOUT_MS,
   extraDirRpc: EXTRA_DIR_RPC_TIMEOUT_MS,
   projectDirectoryRpc: PROJECT_DIRECTORY_RPC_TIMEOUT_MS,
   projectImportRpc: PROJECT_IMPORT_RPC_TIMEOUT_MS,
