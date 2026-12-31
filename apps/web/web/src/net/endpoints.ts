@@ -177,6 +177,7 @@ import {
   type SessionReviewResult,
   type ThreadGoalResult,
 } from '../sessionControl';
+import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
 import {
   PR_LINK_EDIT_TIMEOUT_MS,
   REVIEW_START_TIMEOUT_MS,
@@ -1647,7 +1648,9 @@ export const HOST_ENDPOINTS = {
         : 'runnerInvoke',
     invokeTimeout: 'runnerInvoke',
     invokeOptions: (_deviceId, request) => {
-      if (request.collectionId === PLUGIN_COLLECTION) return { noResultCache: true };
+      if (request.collectionId === PLUGIN_COLLECTION || request.collectionId === SESSION_IMPORT_COLLECTION) {
+        return { noResultCache: true };
+      }
       if (request.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID) {
         return request.actionId === 'send'
           ? { noResultCache: true, timeoutMs: BOT_GROUP_SEND_TIMEOUT_MS }
