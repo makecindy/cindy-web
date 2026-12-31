@@ -1,0 +1,82 @@
+.nara-share:focus {
+  outline: none;
+}
+
+.nara-share-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 14px;
+  font-size: 0.78125rem;
+  line-height: 1.5;
+  color: var(--nara-fg-secondary);
+}
+
+.nara-share-step p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nara-share-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.nara-share-line p {
+  flex: 1;
+}
+
+.nara-share-line > svg {
+  flex-shrink: 0;
+  color: var(--nara-fg-muted);
+}
+
+.nara-share-line .nara-mcp-busy-dot {
+  margin: 0;
+}
+
+.nara-share-title {
+  font-size: 0.84375rem;
+  font-weight: 600;
+  color: var(--nara-fg);
+}
+
+.nara-share-problem {
+  color: var(--nara-red);
+}
+
+.nara-share-computers,
+.nara-share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nara-share-computers button {
+  max-width: 100%;
+}
+
+.nara-share-computers span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nara-share-actions {
+  justify-content: flex-end;
+}
+
+@media (pointer: coarse) {
+  .nara-share .nara-btn-primary,
+  .nara-share .nara-btn-secondary {
+    min-height: 40px;
+  }
+
+  .nara-share .nara-icon-btn {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}

@@ -350,6 +350,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   readCodexResets: 1,
   useCodexReset: 1,
   setCodexResetRules: 1,
+  receiveProviderShare: 1,
   getThreadContextUsage: 1,
   getClaudeSessionRoute: 1,
   getModelContextLimit: 1,

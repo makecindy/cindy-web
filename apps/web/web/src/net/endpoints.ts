@@ -19,6 +19,7 @@ import {
   PLUGIN_COLLECTION,
   PEER_APP_UPDATE_CHANNEL,
   PLUGIN_OAUTH_CHANNEL,
+  PROVIDER_GROUP_REMOTE_CHANNEL,
   REMOTE_DESKTOP_CHANNEL,
   REMOTE_DESKTOP_HEARTBEAT_TIMEOUT_MS,
   REMOTE_RESOURCE_GET_CHANNEL,
@@ -129,6 +130,11 @@ import {
   type CodexResetRules,
   type CodexResets,
 } from '../codexReset';
+import {
+  parseShareReceiveReply,
+  type ShareReceiveReply,
+  type ShareReceiveRequest,
+} from '../providerShare';
 import type { SchedulePatch, ScheduleRecord, ScheduleWriteSupport } from '../scheduleEditing';
 import type { ProjectDirectoryEdit } from '../projects';
 import type { CloneProjectInput, ProjectFolderPreview, ProjectImportAction } from '../projectImports';
@@ -1479,6 +1485,18 @@ export const HOST_ENDPOINTS = {
     payload: (providerId, accountKey, patch) => [patch, accountKey, providerId],
     parse: (raw, { args: [, providerId] }) => parseCodexResets(raw, providerId),
     // It answers after reading the quota again, like the other two.
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
+  }),
+  receiveProviderShare: deviceEndpoint<
+    [deviceId: string, request: ShareReceiveRequest],
+    ShareReceiveReply,
+    unknown
+  >({
+    channel: PROVIDER_GROUP_REMOTE_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: (request) => [{ action: 'receive-share', ...request }],
+    parse: (raw) => parseShareReceiveReply(raw),
+    // The computer asks the share service, sometimes one in another region.
     invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
   }),
   getSessionEstimatedValue: threadEndpoint<
