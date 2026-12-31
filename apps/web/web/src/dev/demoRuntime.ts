@@ -192,6 +192,8 @@ import {
   isDemoPrSession,
 } from './demoPrStates';
 import { createDemoPrLinks } from './demoPrLinks';
+import { createDemoSessionImports } from './demoSessionImports';
+import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
 import { DEMO_COMMAND_IMAGES_SESSION_ID, demoCommandImage } from './demoCommandImages';
 import { createDemoAgents, DEMO_AGENTS_THREAD_ID, DEMO_WORKFLOW_TASK_ID } from './demoAgents';
 import {
@@ -1026,6 +1028,11 @@ function createDemoController(
   );
 
   const codexResets = { left: 2 };
+  const sessionImports = createDemoSessionImports({
+    taskOn: (deviceId) =>
+      [...records.values()].find(({ thread }) => thread.executorId === deviceId)?.thread.sessionId ?? null,
+    refuse: (code, message) => demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+  });
   const prLinks = createDemoPrLinks((code, message) =>
     demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR' }),
   );
@@ -2107,6 +2114,7 @@ function createDemoController(
       }
       case REMOTE_RESOURCE_GET_CHANNEL: {
         const req = args[0] as RemoteResourceGetRequest;
+        if (req?.ref?.collectionId === SESSION_IMPORT_COLLECTION) return sessionImports.get(deviceId, req);
         if (req?.ref?.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID) {
           return demoBotGroups.handleGet(deviceId, req);
         }
@@ -2119,6 +2127,7 @@ function createDemoController(
       }
       case REMOTE_RESOURCE_INVOKE_CHANNEL: {
         const req = args[0] as RemoteActionInvokeRequest;
+        if (req?.collectionId === SESSION_IMPORT_COLLECTION) return sessionImports.invoke(deviceId, req);
         if (
           req?.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID ||
           req?.resourceRef?.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID

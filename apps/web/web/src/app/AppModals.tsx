@@ -271,6 +271,7 @@ export function AppModals(props: AppModalsProps) {
             showToast(t('status.devices.deleted'));
             sync.handleRefreshRunners();
           }}
+          onOpenThread={(threadId) => actions.handleOpenThreadById(threadId)}
           onForceSync={props.onForceSync}
           onClearSyncDiag={() => setSyncDiag(INITIAL_SYNC_DIAGNOSTICS)}
           onSendDiagnosticsNow={async () => {
