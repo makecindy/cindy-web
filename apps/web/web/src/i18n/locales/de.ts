@@ -1311,6 +1311,8 @@ const de: MessageCatalog = {
   'modelPicker.permission.default': 'Standardberechtigungen',
   'modelPicker.permission.fullAccess': 'Vollzugriff',
   'modelPicker.quotaLeft': '{percent} übrig',
+  'modelPicker.price': 'Eingabe {input} · Ausgabe {output} / Million Tokens',
+  'modelPicker.priceDiscount': '{price} · Standardpreis, {percent} Rabatt wird abgezogen',
   'modelPicker.unavailableOn': '{provider} auf „{device}“ ist gerade nicht verfügbar.',
   'modelPicker.windowUnverified': 'Kontextfenster unbestätigt',
 

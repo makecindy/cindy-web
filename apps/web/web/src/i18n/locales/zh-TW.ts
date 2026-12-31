@@ -1308,6 +1308,8 @@ const zhTW: MessageCatalog = {
   'modelPicker.permission.default': '預設權限',
   'modelPicker.permission.fullAccess': '完整存取',
   'modelPicker.quotaLeft': '剩餘 {percent}',
+  'modelPicker.price': '輸入 {input} · 輸出 {output} / 百萬 token',
+  'modelPicker.priceDiscount': '{price} · 標準價，可省 {percent}',
   'modelPicker.unavailableOn': '「{device}」上的 {provider} 現在無法使用。',
   'modelPicker.windowUnverified': '上下文視窗尚未確認',
 

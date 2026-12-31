@@ -1311,6 +1311,8 @@ const ptBR: MessageCatalog = {
   'modelPicker.permission.default': 'Permissões padrão',
   'modelPicker.permission.fullAccess': 'Acesso total',
   'modelPicker.quotaLeft': '{percent} restantes',
+  'modelPicker.price': 'Entrada {input} · Saída {output} / milhão de tokens',
+  'modelPicker.priceDiscount': '{price} · preço padrão, com {percent} de desconto aplicado',
   'modelPicker.unavailableOn': '{provider} em “{device}” não está disponível agora.',
   'modelPicker.windowUnverified': 'Janela de contexto não verificada',
 

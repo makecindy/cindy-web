@@ -172,7 +172,7 @@ import { createDemoDesktopVideo } from './demoDesktopVideo';
 import { createDemoPluginsHost } from './demoPlugins';
 import { createDemoPluginOauthHost } from './demoPluginOauth';
 import { DEMO_USAGE_PROVIDERS, createDemoCodexResets, createDemoUsageInvoke } from './demoProviderUsage';
-import { buildDemoProviders } from './demoProviders';
+import { DEMO_MODEL_PRICES, buildDemoProviders } from './demoProviders';
 import { demoAutomaticProjectIcon } from './demoProjectIcons';
 import { overlapsDirectory } from '../projects';
 import { applyDemoQueueMove, applyDemoTailRecovery, applyDemoUnsentMutation } from './demoQueue';
@@ -3018,6 +3018,8 @@ function createDemoController(
       }
       case 'maker:provider:list':
         return { providers: demoProvidersForHost(scenario, deviceId), providerOrder: ['anthropic', 'openai'] };
+      case 'maker:usage:model-pricing':
+        return deviceId === 'runner-studio' ? DEMO_MODEL_PRICES : null;
       case 'maker:provider:models-auto-refresh': {
         if (args[0] !== 'model-selector-open') {
           throw demoError("trigger must be 'model-selector-open' for remote auto-refresh", {

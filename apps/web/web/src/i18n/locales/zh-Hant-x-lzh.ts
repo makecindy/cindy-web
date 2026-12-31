@@ -1308,6 +1308,8 @@ const zhHantLzh: MessageCatalog = {
   'modelPicker.permission.default': '常例權柄',
   'modelPicker.permission.fullAccess': '完全存取',
   'modelPicker.quotaLeft': '餘 {percent}',
+  'modelPicker.price': '入 {input} · 出 {output} / 百萬 token',
+  'modelPicker.priceDiscount': '{price} · 此乃常價，可減其 {percent}',
   'modelPicker.unavailableOn': '「{device}」之 {provider} 今不可用。',
   'modelPicker.windowUnverified': '上下文視窗未驗',
 

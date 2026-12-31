@@ -1186,6 +1186,8 @@ export const en = {
   'modelPicker.permission.default': 'Default permissions',
   'modelPicker.permission.fullAccess': 'Full access',
   'modelPicker.quotaLeft': '{percent} left',
+  'modelPicker.price': 'Input {input} · Output {output} / million tokens',
+  'modelPicker.priceDiscount': '{price} · standard price, {percent} discount applies',
   'modelPicker.unavailableOn': '{provider} on “{device}” isn’t available right now.',
   'modelPicker.windowUnverified': 'Context window unverified',
 
