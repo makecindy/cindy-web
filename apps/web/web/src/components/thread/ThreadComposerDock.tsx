@@ -149,6 +149,7 @@ export interface ThreadComposerDockProps {
   onDismissPendingCreation?: () => void;
   inputProjection: ThreadInputProjection | null;
   autoContinueWait: ReturnType<typeof useAutoContinueWait>;
+  failedScheduleNotice: ReactNode;
   inputErrorText: string;
   onDiagnoseError?: (error: ErrorDiagnosisSource) => void;
   safetyRefusal: Pick<
@@ -378,6 +379,7 @@ export function ThreadComposerDock({
   onDismissPendingCreation,
   inputProjection,
   autoContinueWait,
+  failedScheduleNotice,
   inputErrorText,
   onDiagnoseError,
   safetyRefusal,
@@ -922,6 +924,7 @@ export function ThreadComposerDock({
             </span>
           </div>
         )}
+        {failedScheduleNotice}
         {stashedDrafts.length > 0 && (
           <div className="nara-stashed-drafts" role="list">
             {[...stashedDrafts].reverse().map((stashed) => {

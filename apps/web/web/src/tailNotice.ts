@@ -80,6 +80,7 @@ export interface SavedErrorTail {
   text: string;
   reason: string | null;
   dismissed: boolean;
+  createdAt: number | null;
 }
 
 export function pickTurnTailFields(record: unknown): Record<string, unknown> | null {
@@ -135,6 +136,7 @@ export function findSavedErrorTail(messages: readonly RawMessage[]): SavedErrorT
       text,
       reason: readString(content?.reason),
       dismissed: content?.dismissed === true,
+      createdAt: parseMessageTimestamp(message.createdAt),
     };
   }
   return null;

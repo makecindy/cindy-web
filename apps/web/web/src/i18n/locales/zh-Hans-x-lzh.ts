@@ -494,6 +494,8 @@ const zhHansLzh: MessageCatalog = {
   'thread.tail.ignore': '略之',
   'thread.tail.interrupted': '差事行至半途，应用退出，已遭中断。',
   'thread.tail.continue': '续差事',
+  'thread.scheduleFailure.text': '先前曾有自运未成。',
+  'thread.scheduleFailure.open': '阅自动化',
   'thread.unsentLabel': '未遣',
   'thread.unsentResend': '重遣',
   'thread.error.notConnected': '未连',

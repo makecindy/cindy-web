@@ -494,6 +494,8 @@ const ptBR: MessageCatalog = {
   'thread.tail.ignore': 'Ignorar',
   'thread.tail.interrupted': 'O aplicativo foi fechado durante a tarefa, que foi interrompida.',
   'thread.tail.continue': 'Continuar tarefa',
+  'thread.scheduleFailure.text': 'Uma execução automática falhou.',
+  'thread.scheduleFailure.open': 'Ver automação',
   'thread.unsentLabel': 'Não enviado',
   'thread.unsentResend': 'Reenviar',
   'thread.error.notConnected': 'Sem conexão',

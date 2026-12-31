@@ -10,6 +10,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { isScopedPeer, isSharedTaskPeer } from '@cindy/device-link';
+import { shouldShowFailedScheduleNotice } from '@cindy/maker-shared/schedule-model';
+import type { RemoteTimestamp } from '@cindy/maker-shared/schedule-types';
 import { deriveThreadPlan } from '../agentPlan';
 import { isTurnPermissionPolicyUnsupportedReason, localizeCodedError } from '../codedError';
 import { isConfirmedStreamingState, resolveComposerActionButton } from '../composerState';
@@ -43,6 +45,7 @@ import {
   clampRightSidebarWidth,
   computeNextRightSidebarWidthForKey,
 } from '../responsive';
+import { endedWithErrorRow, failedRunSnapshot } from '../scheduleFailureReason';
 import {
   DEFAULT_COMPOSER_SEND_MODE,
   detectIsMac,
@@ -136,6 +139,7 @@ import {
 } from './thread/errorModelRecovery';
 import { ThreadComposerDock, ThreadInteractionDock } from './thread/ThreadComposerDock';
 import { AgentNetUpgradeBanner, ThreadHeader } from './thread/ThreadHeader';
+import { FailedScheduleNotice } from './thread/FailedScheduleNotice';
 import { WorktreeRestoreNotice } from './thread/WorktreeRestoreNotice';
 import { ThreadQueueItemMenu } from './thread/ThreadQueueStrip';
 import { useMessageTools } from '../messageTools/useMessageTools';
@@ -342,6 +346,7 @@ export function ThreadView({
   archiveDisabled,
   onResolveInteraction,
   threadSchedules,
+  failedTaskRun,
   onToggleSchedulePause,
   onRunScheduleNow,
   onDeleteSchedule,
@@ -2109,6 +2114,47 @@ export function ThreadView({
     onDiagnoseError && activeThread.executorOnline && !isSharedTaskPeer(executorId)
       ? handleDiagnoseError
       : undefined;
+
+  const failedRunHasErrorRow = useMemo(
+    () => failedTaskRun != null && endedWithErrorRow(failedTaskRun.run, messages),
+    [failedTaskRun, messages],
+  );
+  const showFailedSchedule =
+    turnTail?.threadId === activeThread.id &&
+    !loadingMessages &&
+    shouldShowFailedScheduleNotice({
+      // A later turn may have made up for the failure, which only the session's record tells.
+      latestFailedRun: turnTail.session && failedTaskRun && failedRunSnapshot(failedTaskRun.run, failedTaskRun.schedule),
+      userSendAt: activeThread.userSendAt,
+      activeTurnStartedAt: turnTail.session?.activeTurnStartedAt as RemoteTimestamp,
+      lastTurnEndedAt: turnTail.session?.lastTurnEndedAt as RemoteTimestamp,
+      readOnly: Boolean(taskMoveFence) || isSharedTaskPeer(executorId),
+      tailError: failedRunHasErrorRow || tailNotice.notice?.target.kind === 'error',
+      interrupted: tailNotice.notice?.target.kind === 'interrupted',
+      continuationPending:
+        tailNotice.busy === 'continue' ||
+        tailNotice.starting ||
+        activeThread.autoContinuePending === true ||
+        turnTail.session?.autoContinuePending === true,
+      error: Boolean(inputProjection?.error),
+      credentialWait: false,
+      streaming: isStreaming || hasStreaming,
+      running:
+        inTurn ||
+        awaitingTurnStart ||
+        activeThread.running === true ||
+        inputProjection?.turnInProgress === true,
+    });
+  const failedScheduleTask = `${accountScope ?? ''}\u0000${activeThread.id}`;
+  const failedScheduleNotice = showFailedSchedule && failedTaskRun && (
+    <FailedScheduleNotice
+      key={failedScheduleTask}
+      task={failedScheduleTask}
+      failure={failedTaskRun}
+      onOpenAutomation={onOpenAutomation && (() => onOpenAutomation(failedTaskRun.schedule))}
+      onDiagnose={diagnoseError}
+    />
+  );
   const handleOpenSidebarFile = useCallback(
     (target: FilePreviewTarget) => {
       handleOpenFile(target);
@@ -2556,6 +2602,7 @@ export function ThreadView({
           onDismissPendingCreation={onDismissPendingCreation}
           inputProjection={composerProjection}
           autoContinueWait={autoContinueWait}
+          failedScheduleNotice={failedScheduleNotice}
           inputErrorText={inputErrorText}
           onDiagnoseError={diagnoseError}
           safetyRefusal={safetyRefusal}

@@ -494,6 +494,8 @@ const zhTW: MessageCatalog = {
   'thread.tail.ignore': '忽略',
   'thread.tail.interrupted': '任務執行到一半時應用退出，已被中斷。',
   'thread.tail.continue': '繼續任務',
+  'thread.scheduleFailure.text': '先前有自動執行失敗。',
+  'thread.scheduleFailure.open': '查看自動化',
   'thread.unsentLabel': '未傳送',
   'thread.unsentResend': '重新傳送',
   'thread.error.notConnected': '連線已中斷',

@@ -1052,6 +1052,8 @@ export interface UnifiedSchedule {
   linkedThreadIds?: string[];
   /** Unread finished runs that belong to a task, so reading the task can mark them read. */
   unreadTaskRuns?: ScheduleTaskRun[];
+  /** The latest failed run of each task, unless a later run of the automation recovered from it. */
+  failedTaskRuns?: ScheduleRunEntry[];
   recentRuns: ScheduleRecentRun[];
 }
 

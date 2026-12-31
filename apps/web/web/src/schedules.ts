@@ -143,6 +143,7 @@ export interface ScheduleSidebarSummary {
   latestRunSessionId: string | null;
   sessionIds: Set<string>;
   unreadTaskRuns?: ScheduleTaskRun[];
+  failedTaskRuns?: ScheduleRunEntry[];
 }
 
 function hasAnyActiveFailure(failures?: ScheduleActiveFailures | null): boolean {
@@ -323,6 +324,7 @@ export function parseScheduleSidebarIndex(
   const grouped = new Map<string, ScheduleRecentRun[]>();
   const remoteRuns: RemoteScheduleRun[] = [];
   const remoteByRunId = new Map<string, RemoteScheduleRun>();
+  const rowByRunId = new Map<string, Record<string, unknown>>();
   for (const item of runs) {
     if (!item || typeof item !== 'object') continue;
     const row = item as Record<string, unknown>;
@@ -383,6 +385,7 @@ export function parseScheduleSidebarIndex(
     };
     remoteRuns.push(remoteRun);
     remoteByRunId.set(runId, remoteRun);
+    rowByRunId.set(runId, row);
 
     const entry: ScheduleRecentRun = {
       id: runId,
@@ -423,6 +426,7 @@ export function parseScheduleSidebarIndex(
     const nonActiveRunIds = new Set<string>();
     const sessionIds = new Set<string>();
     const unreadTaskRuns: ScheduleTaskRun[] = [];
+    const failedRowByTask = new Map<string, Record<string, unknown>>();
     for (const run of list) {
       if (run.sessionId) sessionIds.add(run.sessionId);
       if (run.status === 'running' || inflightRunIds.has(run.id)) {
@@ -457,6 +461,10 @@ export function parseScheduleSidebarIndex(
       }
       const isActiveFailure = activeFailures.has(run.id);
       if (isActiveFailure) {
+        // Newest first, so the first one of a task is its latest.
+        if (run.sessionId && !failedRowByTask.has(run.sessionId)) {
+          failedRowByTask.set(run.sessionId, { ...rowByRunId.get(run.id), id: run.id });
+        }
         if (remote && isRecoverableByHealthyCheck(remote)) {
           precheckFailure = pickNewerCursor(precheckFailure, marker);
         } else {
@@ -499,6 +507,9 @@ export function parseScheduleSidebarIndex(
       latestRunSessionId: latest?.sessionId ?? null,
       sessionIds,
       ...(unreadTaskRuns.length > 0 ? { unreadTaskRuns } : {}),
+      ...(failedRowByTask.size > 0
+        ? { failedTaskRuns: parseScheduleRuns([...failedRowByTask.values()], executorId) }
+        : {}),
     });
   }
 
@@ -576,6 +587,18 @@ export function parseRemoteSchedule(
       : keepPrevActiveFailureWithoutSummary
         ? prev!.activeFailures ?? null
         : summary?.activeFailures;
+  // An older computer's index can leave out a failure that is kept above, so keep its run too.
+  const failedTaskRuns = keepPrevLatestStatus
+    ? (prev!.failedTaskRuns ?? [])
+    : [
+        ...(summary?.failedTaskRuns ?? []),
+        ...(prev?.failedTaskRuns ?? []).filter(
+          (run) =>
+            (run.id === effectiveActiveFailures?.execution?.runId ||
+              run.id === effectiveActiveFailures?.precheck?.runId) &&
+            !summary?.failedTaskRuns?.some((item) => item.threadId === run.threadId),
+        ),
+      ];
   // Carry forward bounded `recentRuns` only when already fetched from `maker:schedule:list-runs`
   // and still aligned with the latest known execution.
   const effectiveFiredAt = lastFiredAt ?? summaryLatestAt;
@@ -675,6 +698,7 @@ export function parseRemoteSchedule(
     latestRunThreadId: latestRunSessionId ? makeThreadKey(executor.id, latestRunSessionId) : null,
     ...(linkedThreadIds && linkedThreadIds.length > 0 ? { linkedThreadIds } : {}),
     ...(summary?.unreadTaskRuns ? { unreadTaskRuns: summary.unreadTaskRuns } : {}),
+    ...(failedTaskRuns.length > 0 ? { failedTaskRuns } : {}),
     recentRuns: keepPrevRecentRuns ? prev!.recentRuns : [],
   };
 }
@@ -689,6 +713,34 @@ export function unreadRunIdsForThread(
       ? (schedule.unreadTaskRuns ?? []).filter((run) => run.threadId === threadId).map((run) => run.id)
       : [],
   );
+}
+
+export interface FailedTaskRun {
+  schedule: UnifiedSchedule;
+  run: ScheduleRunEntry;
+}
+
+export function latestFailedRunForThread(
+  schedules: readonly UnifiedSchedule[],
+  threadId: string,
+): FailedTaskRun | null {
+  let latest: FailedTaskRun | null = null;
+  for (const schedule of schedules) {
+    if (schedule.hasActiveFailure === false) continue;
+    if (schedule.targetThreadId && schedule.targetThreadId !== threadId) continue;
+    const run = schedule.failedTaskRuns?.find((item) => item.threadId === threadId);
+    if (
+      run &&
+      (!latest ||
+        compareFailedScheduleRuns(
+          { runId: run.id, firedAt: run.firedAt },
+          { runId: latest.run.id, firedAt: latest.run.firedAt },
+        ) > 0)
+    ) {
+      latest = { schedule, run };
+    }
+  }
+  return latest;
 }
 
 export function schedulePendingReadCount(
@@ -823,11 +875,34 @@ export function needsFailureHistoryReconciliation(
   return previous.pendingFailureReconcile === true || runAdvanced;
 }
 
+type ActiveFailureState = Pick<UnifiedSchedule, 'hasActiveFailure' | 'activeFailures'>;
+
 export function resolveScheduleActiveFailure(
   runs: readonly ScheduleRunEntry[],
   limit: number,
-  previous?: Pick<UnifiedSchedule, 'hasActiveFailure' | 'activeFailures'> | null,
-): { hasActiveFailure: boolean; activeFailures: ScheduleActiveFailures | null } {
+  previous?: (ActiveFailureState & Pick<UnifiedSchedule, 'failedTaskRuns'>) | null,
+): Required<ActiveFailureState> & Pick<UnifiedSchedule, 'failedTaskRuns'> {
+  const resolved = resolveFailureCursors(runs, limit, previous);
+  const listed = new Set(runs.map((run) => run.id));
+  const known = [...runs, ...(previous?.failedTaskRuns ?? []).filter((run) => !listed.has(run.id))];
+  const active = activeScheduleFailures(known.map(toActiveFailureRemoteRun));
+  const latest = new Map<string, ScheduleRunEntry>();
+  for (const run of known) {
+    if (!run.threadId || !active.has(run.id)) continue;
+    const other = latest.get(run.threadId);
+    if (!other || run.firedAt > other.firedAt) latest.set(run.threadId, run);
+  }
+  return {
+    ...resolved,
+    ...(latest.size > 0 || previous?.failedTaskRuns ? { failedTaskRuns: [...latest.values()] } : {}),
+  };
+}
+
+function resolveFailureCursors(
+  runs: readonly ScheduleRunEntry[],
+  limit: number,
+  previous?: ActiveFailureState | null,
+): Required<ActiveFailureState> {
   if (runs.length === 0) {
     return { hasActiveFailure: false, activeFailures: null };
   }

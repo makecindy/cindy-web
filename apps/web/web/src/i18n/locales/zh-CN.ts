@@ -494,6 +494,8 @@ const zhCN: MessageCatalog = {
   'thread.tail.ignore': '忽略',
   'thread.tail.interrupted': '任务执行到一半时应用退出，已被中断。',
   'thread.tail.continue': '继续任务',
+  'thread.scheduleFailure.text': '此前有自动运行失败。',
+  'thread.scheduleFailure.open': '查看自动化',
   'thread.unsentLabel': '未发送',
   'thread.unsentResend': '重发',
   'thread.error.notConnected': '连接已断开',

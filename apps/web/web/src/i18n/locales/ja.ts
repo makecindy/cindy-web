@@ -494,6 +494,8 @@ const ja: MessageCatalog = {
   'thread.tail.ignore': '無視',
   'thread.tail.interrupted': 'タスクの実行中にアプリが終了したため、中断されました。',
   'thread.tail.continue': 'タスクを続ける',
+  'thread.scheduleFailure.text': '自動実行に失敗した記録があります。',
+  'thread.scheduleFailure.open': '自動化を表示',
   'thread.unsentLabel': '未送信',
   'thread.unsentResend': '再送信',
   'thread.error.notConnected': '未接続',

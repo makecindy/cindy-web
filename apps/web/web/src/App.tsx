@@ -103,6 +103,7 @@ import {
   applyScheduleBindingsToThreads,
   buildThreadScheduleIndex,
   getSchedulesForThread,
+  latestFailedRunForThread,
 } from './schedules';
 import type { ListReadState } from './listReadState';
 import { selectableRunners } from './runnerSelection';
@@ -2664,6 +2665,7 @@ export function App() {
                             }}
                             onResolveInteraction={commands.handleResolveInteraction}
                             threadSchedules={activeThreadSchedules}
+                            failedTaskRun={latestFailedRunForThread(schedules, activeThread.id)}
                             onToggleSchedulePause={actions.handleToggleSchedulePause}
                             onRunScheduleNow={actions.handleRunScheduleNow}
                             onDeleteSchedule={actions.handleDeleteSchedule}
