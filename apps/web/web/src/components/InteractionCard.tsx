@@ -39,6 +39,7 @@ export function InteractionCard({
   onOpenRemoteDesktop,
   onOpenHandoffLiveView,
   queueMeta,
+  pendingRequestIds,
   mediaContext,
   onCollapse,
   onResolve,
@@ -53,6 +54,7 @@ export function InteractionCard({
   onOpenRemoteDesktop?: () => void;
   onOpenHandoffLiveView?: (requestId: string, title?: string) => void;
   queueMeta?: InteractionQueueMeta;
+  pendingRequestIds?: readonly string[];
   mediaContext?: MarkdownMediaContext;
   onCollapse?: () => void;
   onResolve: (requestId: string, decision: unknown) => Promise<void>;
@@ -151,6 +153,7 @@ export function InteractionCard({
       <PlanReviewInteractionCard
         req={req}
         threadId={threadId}
+        pendingRequestIds={pendingRequestIds}
         submitting={submitting}
         error={error}
         queueMeta={queueMeta}
