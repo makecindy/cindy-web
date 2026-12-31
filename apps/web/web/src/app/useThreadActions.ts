@@ -85,6 +85,7 @@ import type { ThreadSessionStore } from '../threadSessionStore';
 import { getThreadTabsState, openThreadFeatureTab } from '../threadTabs';
 import type {
   BuddyProfile,
+  ForkThreadOptions,
   ForkThreadResult,
   RunScheduleNowResult,
   RunnerDevice,
@@ -1357,15 +1358,17 @@ export function useThreadActions({
   );
 
   const executeForkThread = useCallback(
-    async (thread: UnifiedThread, messageClientId?: string, draftText?: string) => {
+    async (
+      thread: UnifiedThread,
+      { messageClientId, draftText }: { messageClientId?: string; draftText?: string },
+      opts: ForkThreadOptions,
+      stillWanted: () => boolean,
+    ) => {
       const startAuthScope = shared.authScopeKeyRef.current;
       const startAuthSessionGen = shared.authSessionGenRef.current;
       if (messageClientId) setForkingMessageClientId(messageClientId);
       try {
-        const result = await api.forkThread(
-          thread.id,
-          messageClientId ? { messageClientId } : undefined,
-        );
+        const result = await api.forkThread(thread.id, { ...opts, ...(messageClientId ? { messageClientId } : {}) });
         if (
           shared.authSessionGenRef.current !== startAuthSessionGen ||
           shared.authScopeKeyRef.current !== startAuthScope ||
@@ -1381,7 +1384,9 @@ export function useThreadActions({
             { immediatePersist: true },
           );
         }
-        await handleThreadCreated(result, startAuthScope, startAuthSessionGen);
+        if (stillWanted()) {
+          await handleThreadCreated(result, startAuthScope, startAuthSessionGen, stillWanted);
+        }
         if (
           shared.authSessionGenRef.current !== startAuthSessionGen ||
           shared.authScopeKeyRef.current !== startAuthScope ||
@@ -1389,7 +1394,13 @@ export function useThreadActions({
         ) {
           return;
         }
-        showToast(t('messageActionBar.forkSuccess'));
+        showToast(
+          t(
+            result.outcome === 'history-handoff'
+              ? 'messageActionBar.forkRecovery.handoffSuccess'
+              : 'messageActionBar.forkSuccess',
+          ),
+        );
       } finally {
         setForkingMessageClientId((cur) => (cur === messageClientId ? null : cur));
       }

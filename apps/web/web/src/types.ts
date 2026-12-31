@@ -1,6 +1,7 @@
 import type { PeerAppUpdateRequest } from '@cindy/device-link';
 import type { SessionDeleteTarget, TaskTag } from '@cindy/maker-shared';
 import type { AgentInputTailRecovery } from '@cindy/maker-shared/agent-input-projection';
+import type { ForkTarget } from '@cindy/maker-shared/fork-request';
 import type { PluginSessionSource } from '@cindy/maker-shared/mcp-apps';
 import type { PluginPageActivityPhase } from './pluginPageActivity';
 import type { UsageCostMoney } from '@cindy/maker-shared/usage-cost-details';
@@ -398,6 +399,26 @@ export interface MovedThreadProjectResult {
   projectName: string | null;
   projectIcon?: string | null;
   workspaceKind: string | null;
+}
+
+export interface ForkThreadOptions {
+  messageClientId?: string;
+  /** Where an earlier attempt without a message started, so that a second one starts there as well. */
+  fromClientId?: string;
+  requestId?: string;
+  /** Continue from the chat history with this model, not from the agent's own history. */
+  target?: ForkTarget;
+  /** Only look what became of the request with this `requestId`. */
+  checkOnly?: boolean;
+}
+
+/** What the error of a fork tells besides its code. */
+export interface ForkFailure {
+  /** The request whose result is unknown. */
+  requestId?: string;
+  messageClientId?: string;
+  /** Another model could start from the chat history. */
+  canHandOff?: boolean;
 }
 
 export interface ForkThreadResult {

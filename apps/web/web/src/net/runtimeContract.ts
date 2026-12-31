@@ -37,6 +37,7 @@ import type {
   CreateThreadPayload,
   CreateThreadResult,
   DeleteMessageResult,
+  ForkThreadOptions,
   ForkThreadResult,
   MovedThreadProjectResult,
   OlderThreadMessagesResponse,
@@ -465,7 +466,7 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   deleteThread(threadId: string, opts?: { deleteTarget?: SessionDeleteTarget }): Promise<void>;
   forkThread(
     threadId: string,
-    opts?: { messageClientId?: string; requestId?: string },
+    opts?: ForkThreadOptions,
   ): Promise<ForkThreadResult>;
   deleteMessage(threadId: string, messageClientId: string): Promise<DeleteMessageResult>;
   clearThreadContext(threadId: string): Promise<ThreadInputProjection | null>;

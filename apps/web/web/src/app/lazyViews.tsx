@@ -128,7 +128,7 @@ export const DeleteMessageConfirmModal = lazyView(
   (mod) => mod.DeleteMessageConfirmModal,
 );
 export const ForkSessionConfirmModal = lazyView(
-  loadThreadActionModals,
+  () => import('../components/ForkSessionModal'),
   (mod) => mod.ForkSessionConfirmModal,
 );
 export const ThreadArchiveConfirmModal = lazyView(
