@@ -1324,6 +1324,52 @@ a.nara-started-task-link:focus-visible {
   color: var(--nara-fg-muted);
 }
 
+.nara-learned-notes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.nara-learned-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 0;
+  color: var(--nara-fg-muted);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  text-decoration: none;
+  border-radius: 4px;
+}
+
+.nara-learned-note > svg {
+  flex: none;
+  margin-top: 3.5px;
+}
+
+.nara-learned-note > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+a.nara-learned-note:hover {
+  color: var(--nara-fg);
+}
+
+a.nara-learned-note:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--nara-blue) 60%, transparent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  a.nara-learned-note {
+    padding: 12px 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nara-started-task-icon {
     transition: none;

@@ -1,3 +1,4 @@
+import { readBotLearningReceipts } from '@cindy/maker-shared/bot-learning';
 import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { asRecord } from './record';
 import { normalizeAgentTaskTerminalStatus } from '@cindy/maker-shared/agent-task';
@@ -466,6 +467,21 @@ function replaceWithDismissedErrorRow(
   return markErrorDismissed(prev, incoming.clientId);
 }
 
+/** What a reply saved arrives after the reply, by re-sending its row. The list only grows. */
+function replaceWithLearnedRow(prev: readonly RawMessage[], incoming: RawMessage): RawMessage[] | null {
+  const latest = readBotLearningReceipts(incoming.agentMeta?.botLearning);
+  if (!incoming.id || incoming.role !== 'assistant' || latest.length === 0) return null;
+  const heldIdx = prev.findIndex((m) => m.id === incoming.id);
+  const held = prev[heldIdx];
+  if (held?.role !== 'assistant') return null;
+  const known = readBotLearningReceipts(held.agentMeta?.botLearning);
+  const isOlder = known.some((item) => !latest.some((next) => next.kind === item.kind && next.key === item.key));
+  if (isOlder || samePlainValue(known, latest)) return null;
+  const next = [...prev];
+  next[heldIdx] = { ...held, agentMeta: { ...(held.agentMeta ?? {}), botLearning: latest } };
+  return next;
+}
+
 export function replaceWithSettledRow(prev: readonly RawMessage[], incoming: RawMessage): RawMessage[] | null {
   return (
     replaceWithClosingPlanRow(prev, incoming) ??
@@ -475,7 +491,8 @@ export function replaceWithSettledRow(prev: readonly RawMessage[], incoming: Raw
     replaceWithToolProcessMediaRow(prev, incoming) ??
     replaceWithBackgroundTaskEndRow(prev, incoming) ??
     replaceWithAuthorizationRow(prev, incoming) ??
-    replaceWithDismissedErrorRow(prev, incoming)
+    replaceWithDismissedErrorRow(prev, incoming) ??
+    replaceWithLearnedRow(prev, incoming)
   );
 }
 

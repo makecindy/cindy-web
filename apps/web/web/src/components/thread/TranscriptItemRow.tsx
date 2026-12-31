@@ -53,6 +53,7 @@ import { MarkdownResizedContext, UserMessageMarkdown, linkifyBareUrls } from '..
 import { GhostToolCard } from '../ghostCards/GhostToolCard';
 import { McpAppCard } from '../McpAppCard';
 import { EditableUserMessage } from '../../messageTools/MessageEditor';
+import { LearnedNotes } from '../LearnedNotes';
 import { MessageActionBar } from '../MessageActionBar';
 import { FallbackRouteNotice, RouteDividerRow } from '../RouteDivider';
 import { Spinner } from '../Spinner';
@@ -139,6 +140,8 @@ export interface TranscriptItemRowProps {
   onToast?: (message: string, kind?: 'info' | 'error') => void;
   senderHome?: MessageSenderHome;
   startedTasks?: readonly StartedTask[];
+  isBuddyThread?: boolean;
+  companionId?: string | null;
   canEnableOrcaTeam?: boolean;
   orcaTeamActive?: boolean;
   onEnableOrcaTeam?: () => void;
@@ -195,6 +198,8 @@ function areTranscriptItemRowPropsEqual(
     prev.onToast !== next.onToast ||
     !sameSenderHome(prev.senderHome, next.senderHome) ||
     !startedTasksEqual(prev.startedTasks, next.startedTasks) ||
+    prev.isBuddyThread !== next.isBuddyThread ||
+    prev.companionId !== next.companionId ||
     (((prev.item.kind === 'system_card' && prev.item.card.cardType === 'orca-team-enable') ||
       (next.item.kind === 'system_card' && next.item.card.cardType === 'orca-team-enable')) &&
       (prev.canEnableOrcaTeam !== next.canEnableOrcaTeam ||
@@ -223,6 +228,7 @@ function areTranscriptItemRowPropsEqual(
       a.isLive === b.isLive &&
       a.failedAttempt === b.failedAttempt &&
       a.stateKey === b.stateKey &&
+      JSON.stringify(a.learned) === JSON.stringify(b.learned) &&
       a.usage?.money?.amount === b.usage?.money?.amount &&
       a.usage?.money?.currency === b.usage?.money?.currency &&
       a.usage?.money?.kind === b.usage?.money?.kind &&
@@ -723,6 +729,8 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   onToast,
   senderHome,
   startedTasks,
+  isBuddyThread = false,
+  companionId,
   canEnableOrcaTeam,
   orcaTeamActive,
   onEnableOrcaTeam,
@@ -1342,6 +1350,14 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         }}
       />
       {startedTasks && <StartedTaskLinks tasks={startedTasks} executorId={executorId} />}
+      {item.learned && (
+        <LearnedNotes
+          learned={item.learned}
+          executorId={executorId}
+          isBuddyThread={isBuddyThread}
+          companionId={companionId}
+        />
+      )}
       {showActionBar && (
         <MessageActionBar
           align="left"

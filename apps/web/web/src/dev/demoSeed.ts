@@ -2547,6 +2547,14 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
         role: 'assistant',
         content: '已经帮你整理好了今天的进展：\n\n- 侧边栏与消息流已完成精简，工具调用行对齐了流光动画；\n- `Buddy` 入口已经放到左侧最上方，点击头像可直接切换你的日常伙伴对话。',
         createdAt: now - 12 * 60 * 1000,
+        agentMeta: {
+          botLearning: [
+            { kind: 'memory', key: 'project_nara_deploy.md', title: 'Nara production health check', action: 'updated' },
+            { kind: 'memory', key: 'feedback_concise_updates.md', title: 'Keep daily recaps short', action: 'created' },
+            { kind: 'memory', key: 'user_quiet_hours.md', title: 'No pings after 22:00', action: 'created', scope: 'user' },
+            { kind: 'skill', key: 'daily-recap', title: 'Daily recap', action: 'created' },
+          ],
+        },
       },
       {
         id: 'm-bc-3',
