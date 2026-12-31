@@ -2318,4 +2318,78 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
       inlineHost.remove();
     }
   });
+
+  it('puts an error to diagnose in the draft without sending it or losing a draft already typed', async () => {
+    newThreadDraftStore.updateDraft('acct-dir-mem', {
+      prompt: 'half-typed global draft',
+      executorId: 'dev-mac',
+      workingDir: '/workspace/repo-a',
+    });
+    const onSubmitDraft = vi.fn();
+    const editor = () =>
+      container.querySelector('.ProseMirror') as HTMLElement & {
+        editor: { commands: { insertContent: (text: string) => void } };
+      };
+    const draftText = () => editor().textContent ?? '';
+    const close = async () => {
+      renderModal({ open: false, onSubmitDraft });
+      await flushMicrotasks();
+    };
+    const diagnose = async (addedPrompt: string) => {
+      const target = { preferredExecutorId: 'dev-mac', preferredWorkingDir: '', onSubmitDraft };
+      renderModal({ ...target, addedPrompt });
+      renderModal({ ...target, addedPrompt: null });
+      await flushMicrotasks();
+    };
+    renderModal({ onSubmitDraft });
+    await flushMicrotasks();
+    expect(draftText()).toBe('half-typed global draft');
+    await close();
+
+    await diagnose('Diagnose error one');
+    expect(draftText()).toBe('Diagnose error one');
+    expect(container.querySelector('button[aria-label="Project directory"]')?.textContent).not.toContain('repo-a');
+    act(() => editor().editor.commands.insertContent('My own note.'));
+    const edited = draftText();
+    await close();
+
+    await diagnose('Diagnose error one');
+    expect(draftText()).toBe(edited);
+    await close();
+    await diagnose('Diagnose error two');
+    const both = `${edited}Diagnose error two`;
+    expect(draftText()).toBe(both);
+    await close();
+
+    renderModal({ onSubmitDraft, restoreDraft: { nonce: 9, executorId: 'dev-mac', prompt: 'Unrelated retry' } });
+    await flushMicrotasks();
+    expect(draftText()).toBe('Unrelated retry');
+    await close();
+    await diagnose('Diagnose error two');
+    expect(draftText()).toBe(both);
+    await close();
+
+    renderModal({ onSubmitDraft });
+    await flushMicrotasks();
+    expect(draftText()).toBe('half-typed global draft');
+    expect(onSubmitDraft).not.toHaveBeenCalled();
+  });
+
+  it('keeps a diagnosis that failed to start when its dialog is closed while another draft exists', async () => {
+    newThreadDraftStore.updateDraft('acct-dir-mem', { prompt: 'half-typed global draft', executorId: 'dev-mac' });
+    renderModal({ open: false });
+    renderModal({ preferredExecutorId: 'dev-mac', preferredWorkingDir: '' });
+    await flushMicrotasks();
+    renderModal({ open: false });
+    renderModal({ restoreDraft: { nonce: 9, executorId: 'dev-mac', prompt: 'Failed diagnosis' } });
+    await flushMicrotasks();
+    renderModal({ open: false });
+    renderModal({ preferredExecutorId: 'dev-mac', preferredWorkingDir: '' });
+    await flushMicrotasks();
+    expect(container.querySelector('.ProseMirror')?.textContent).toBe('Failed diagnosis');
+    renderModal({ open: false });
+    renderModal();
+    await flushMicrotasks();
+    expect(container.querySelector('.ProseMirror')?.textContent).toBe('half-typed global draft');
+  });
 });

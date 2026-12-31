@@ -467,6 +467,8 @@ const ptPT: MessageCatalog = {
   'thread.inputRetry': 'Tentar novamente',
   'thread.switchModelAndRetry': 'Mudar de modelo e tentar novamente',
   'thread.chooseAnotherModel': 'Escolher outro modelo',
+  'thread.diagnoseError': 'Diagnosticar este erro numa nova tarefa',
+  'thread.diagnosePrompt': 'Diagnostica este erro: encontra a causa e diz-me como o corrigir.\n\nTarefa: {sessionUrl}\nErro: {message}\nDetalhes:\n{details}\n\nSe descobrires que é um problema do próprio Cindy, avisa-me para eu poder decidir se devo abrir uma issue para a equipa do Cindy.',
   'thread.inputDismiss': 'Fechar',
   'thread.unsentLabel': 'Não enviado',
   'thread.unsentResend': 'Reenviar',

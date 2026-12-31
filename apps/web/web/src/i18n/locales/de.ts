@@ -467,6 +467,8 @@ const de: MessageCatalog = {
   'thread.inputRetry': 'Erneut',
   'thread.switchModelAndRetry': 'Modell wechseln & wiederholen',
   'thread.chooseAnotherModel': 'Anderes Modell wählen',
+  'thread.diagnoseError': 'Diesen Fehler in einer neuen Aufgabe diagnostizieren',
+  'thread.diagnosePrompt': 'Bitte diagnostiziere diesen Fehler: Finde die Ursache und erkläre mir, wie ich ihn beheben kann.\n\nAufgabe: {sessionUrl}\nFehler: {message}\nDetails:\n{details}\n\nFalls das Problem bei Cindy selbst liegt, sag mir Bescheid, damit ich entscheiden kann, ob ich es dem Cindy-Team melde.',
   'thread.inputDismiss': 'Schließen',
   'thread.unsentLabel': 'Nicht gesendet',
   'thread.unsentResend': 'Erneut senden',

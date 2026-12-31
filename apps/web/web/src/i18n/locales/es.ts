@@ -467,6 +467,8 @@ const es: MessageCatalog = {
   'thread.inputRetry': 'Reintentar',
   'thread.switchModelAndRetry': 'Cambiar modelo y reintentar',
   'thread.chooseAnotherModel': 'Elegir otro modelo',
+  'thread.diagnoseError': 'Diagnosticar este error en una nueva tarea',
+  'thread.diagnosePrompt': 'Diagnostica este error: encuentra la causa y dime cómo solucionarlo.\n\nTarea: {sessionUrl}\nError: {message}\nDetalles:\n{details}\n\nSi descubres que es un problema del propio Cindy, avísame para que pueda decidir si abro una incidencia con el equipo de Cindy.',
   'thread.inputDismiss': 'Cerrar',
   'thread.unsentLabel': 'No enviado',
   'thread.unsentResend': 'Reenviar',

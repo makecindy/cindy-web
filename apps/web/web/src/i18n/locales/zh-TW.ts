@@ -467,6 +467,8 @@ const zhTW: MessageCatalog = {
   'thread.inputRetry': '重試',
   'thread.switchModelAndRetry': '換模型重試',
   'thread.chooseAnotherModel': '換個模型',
+  'thread.diagnoseError': '在新任務中診斷這個錯誤',
+  'thread.diagnosePrompt': '請幫我診斷這個錯誤：找出原因，並告訴我怎麼解決。\n\n出錯任務：{sessionUrl}\n錯誤提示：{message}\n錯誤詳情：\n{details}\n\n如果確認是 Cindy 本身的問題，請告訴我，我可以選擇向 Cindy 團隊提交 issue。',
   'thread.inputDismiss': '關閉',
   'thread.unsentLabel': '未傳送',
   'thread.unsentResend': '重新傳送',

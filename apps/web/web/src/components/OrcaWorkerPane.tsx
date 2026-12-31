@@ -22,6 +22,7 @@ import { Spinner } from './Spinner';
 import { ThreadCrystal } from './ThreadCrystal';
 import type { ThreadRightSidebarController } from './ThreadRightSidebar';
 import { ThreadView } from './ThreadView';
+import type { ThreadViewProps } from './thread/types';
 import {
   ORCA_WORKER_ARCHIVE_REFUSAL_KEYS,
   readOrcaWorkerArchiveRefusal,
@@ -147,6 +148,7 @@ export function OrcaWorkerPane({
   rightSidebar,
   onBackToLead,
   onOpenMessageSender,
+  onDiagnoseError,
   onOpenEditWorker,
   onArchiveWorker,
   onOpenDeviceStatus,
@@ -183,6 +185,7 @@ export function OrcaWorkerPane({
   rightSidebar?: ThreadRightSidebarController;
   onBackToLead: (hash?: string) => void;
   onOpenMessageSender?: (thread: UnifiedThread, sender: MessageSender) => void;
+  onDiagnoseError?: ThreadViewProps['onDiagnoseError'];
   onOpenEditWorker: (worker: OrcaTeamWorker) => void;
   onArchiveWorker: (leadThreadId: string, worker: OrcaTeamWorker) => Promise<void>;
   onOpenDeviceStatus?: (tab: StatusTab) => void;
@@ -364,6 +367,7 @@ export function OrcaWorkerPane({
           archiveDisabled={!canManage}
           onResolveInteraction={workerSession.onResolveInteraction}
           // The Lead is the conversation this one is shown in place of.
+          onDiagnoseError={onDiagnoseError}
           onOpenMessageSender={(thread, sender) =>
             sender.kind === 'lead' ? onBackToLead(messageSenderAnchor(sender)) : onOpenMessageSender?.(thread, sender)
           }

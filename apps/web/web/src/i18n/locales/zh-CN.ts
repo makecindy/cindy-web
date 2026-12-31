@@ -467,6 +467,8 @@ const zhCN: MessageCatalog = {
   'thread.inputRetry': '重试',
   'thread.switchModelAndRetry': '换模型重试',
   'thread.chooseAnotherModel': '换个模型',
+  'thread.diagnoseError': '在新任务中诊断这个错误',
+  'thread.diagnosePrompt': '请帮我诊断这个错误：找出原因，并告诉我怎么解决。\n\n出错任务：{sessionUrl}\n错误提示：{message}\n错误详情：\n{details}\n\n如果确认是 Cindy 本身的问题，请告诉我，我可以选择向 Cindy 团队提交 issue。',
   'thread.inputDismiss': '关闭',
   'thread.unsentLabel': '未发送',
   'thread.unsentResend': '重发',

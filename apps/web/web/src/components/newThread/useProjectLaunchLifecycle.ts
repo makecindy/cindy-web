@@ -140,7 +140,7 @@ export function useProjectLaunchLifecycle({
       if (refs.preserveGlobalDraftDuringRestore) {
         const retryExec = refs.activeExecutorId;
         const retryDir = refs.workingDir.trim();
-        if (retryExec && retryDir) {
+        if (retryExec) {
           const retryKey = buildProjectLaunchKey(accountScope, retryExec, retryDir);
           const {
             readyAttachments: retryReadyAttachments,
@@ -150,10 +150,12 @@ export function useProjectLaunchLifecycle({
             refs.projectAttachmentUploadMeta,
             retryExec,
           );
+          const wouldReplaceDiagnosis = !retryDir && refs.projectLaunchDrafts.has(retryKey);
           if (
-            refs.prompt.trim().length > 0 ||
-            retryReadyAttachments.length > 0 ||
-            retryPendingFiles.length > 0
+            !wouldReplaceDiagnosis &&
+            (refs.prompt.trim().length > 0 ||
+              retryReadyAttachments.length > 0 ||
+              retryPendingFiles.length > 0)
           ) {
             refs.projectLaunchDrafts.set(retryKey, {
               launch: refs.launchChoice,

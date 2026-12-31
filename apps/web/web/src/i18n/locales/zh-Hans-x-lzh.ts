@@ -467,6 +467,8 @@ const zhHansLzh: MessageCatalog = {
   'thread.inputRetry': '再试',
   'thread.switchModelAndRetry': '易模型复试',
   'thread.chooseAnotherModel': '另择模型',
+  'thread.diagnoseError': '于新差事中诊此谬误',
+  'thread.diagnosePrompt': '请助我诊此谬误：寻其因，并告我解法。\n\n出错差事：{sessionUrl}\n谬误提示：{message}\n谬误详情：\n{details}\n\n若确系 Cindy 本身之疾，请告我，我或向 Cindy 团队提交 issue。',
   'thread.inputDismiss': '阖',
   'thread.unsentLabel': '未遣',
   'thread.unsentResend': '重遣',

@@ -465,6 +465,8 @@ export const en = {
   'thread.inputRetry': 'Retry',
   'thread.switchModelAndRetry': 'Switch model & retry',
   'thread.chooseAnotherModel': 'Choose another model',
+  'thread.diagnoseError': 'Diagnose this error in a new session',
+  'thread.diagnosePrompt': 'Diagnose this error: find the cause and tell me how to fix it.\n\nSession: {sessionUrl}\nError: {message}\nDetails:\n{details}\n\nIf you find it\'s a problem with Cindy itself, let me know so I can choose whether to file an issue with the Cindy team.',
   'thread.inputDismiss': 'Dismiss',
   'thread.unsentLabel': 'Not sent',
   'thread.unsentResend': 'Resend',

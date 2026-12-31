@@ -65,6 +65,7 @@ export function usePendingCreationsState(shared: AppSharedState) {
   }
   const [newThreadExecutorId, setNewThreadExecutorId] = useState<string | null>(null);
   const [newThreadWorkingDir, setNewThreadWorkingDir] = useState<string | null>(null);
+  const [newThreadPrompt, setNewThreadPrompt] = useState<string | null>(null);
   const [newThreadRestoreDraft, setNewThreadRestoreDraft] = useState<NewThreadDraftRestore | null>(
     null,
   );
@@ -201,6 +202,8 @@ export function usePendingCreationsState(shared: AppSharedState) {
     setNewThreadExecutorId,
     newThreadWorkingDir,
     setNewThreadWorkingDir,
+    newThreadPrompt,
+    setNewThreadPrompt,
     newThreadRestoreDraft,
     setNewThreadRestoreDraft,
     restoreDraftNonceRef,

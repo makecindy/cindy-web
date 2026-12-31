@@ -15,6 +15,7 @@ import { isTurnPermissionPolicyUnsupportedReason, localizeCodedError } from '../
 import { isConfirmedStreamingState, resolveComposerActionButton } from '../composerState';
 import { threadDraftSync } from '../draftSync';
 import { useExecutorPresence } from '../executorPresence';
+import type { ErrorDiagnosisSource } from '../errorDiagnosisPrompt';
 import type { FilePreviewTarget } from '../filePreview';
 import { useI18n } from '../i18n';
 import { isWebActionableInteraction } from '../interactionQuestionModel';
@@ -338,6 +339,7 @@ export function ThreadView({
   onOpenAutomation,
   onOpenAutomationById,
   onOpenMessageSender,
+  onDiagnoseError,
   resolveMessageSenderHome,
   onScheduleHydrated,
   buddyId = null,
@@ -2012,6 +2014,15 @@ export function ThreadView({
   const onChooseAnotherModelForTailError = hasAlternativeEngineForTailError
     ? handleChooseAnotherModelFromError
     : undefined;
+  const { executorId, sessionId } = activeThread;
+  const handleDiagnoseError = useCallback(
+    (error: ErrorDiagnosisSource) => onDiagnoseError?.(executorId, sessionId, error),
+    [executorId, onDiagnoseError, sessionId],
+  );
+  const diagnoseError =
+    onDiagnoseError && activeThread.executorOnline && !isSharedTaskPeer(executorId)
+      ? handleDiagnoseError
+      : undefined;
   const handleOpenSidebarFile = useCallback(
     (target: FilePreviewTarget) => {
       handleOpenFile(target);
@@ -2385,6 +2396,7 @@ export function ThreadView({
           providerGuidance={providerGuidance}
           waitingLabel={waitingLabel}
           onChooseAnotherModelForTailError={onChooseAnotherModelForTailError}
+          onDiagnoseError={diagnoseError}
           modelQueue={transcriptModelQueue}
           queueEditor={transcriptQueueEditor}
           outbox={outbox}
@@ -2440,6 +2452,7 @@ export function ThreadView({
           inputProjection={composerProjection}
           autoContinueWait={autoContinueWait}
           inputErrorText={inputErrorText}
+          onDiagnoseError={diagnoseError}
           safetyRefusal={safetyRefusal}
           onCancelAutoContinue={onCancelAutoContinue}
           onRetryInputError={onRetryInputError}

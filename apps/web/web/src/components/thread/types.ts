@@ -4,6 +4,7 @@ import type { MessageSender } from '@cindy/maker-shared/message-sender';
 import type { NaraSerializedAttachment } from '../../attachments';
 import type { BackgroundToolWaitStatus } from '../../backgroundToolWait';
 import type { StashedComposerDraft } from '../../composerState';
+import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
 import type { ThreadWorkDetailRef, ThreadWorkDetailsResult } from '../../net/runtimeContract';
 import type { MessageKey } from '../../i18n';
 import type { LiveGeneration } from '../../liveGeneration';
@@ -169,6 +170,7 @@ export interface ThreadViewProps {
   onOpenAutomation?: (schedule: UnifiedSchedule) => void;
   onOpenAutomationById?: (executorId: string, scheduleId: string) => void;
   onOpenMessageSender?: (thread: UnifiedThread, sender: MessageSender) => void;
+  onDiagnoseError?: (executorId: string, sessionId: string, error: ErrorDiagnosisSource) => void;
   resolveMessageSenderHome?: (
     thread: UnifiedThread,
     sender: MessageSender,

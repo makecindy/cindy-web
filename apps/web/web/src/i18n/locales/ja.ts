@@ -467,6 +467,8 @@ const ja: MessageCatalog = {
   'thread.inputRetry': '再試行',
   'thread.switchModelAndRetry': 'モデルを切り替えて再試行',
   'thread.chooseAnotherModel': '別のモデルを選ぶ',
+  'thread.diagnoseError': '新しいタスクでこのエラーを診断',
+  'thread.diagnosePrompt': 'このエラーを診断して、原因と解決方法を教えてください。\n\nエラーが起きたタスク：{sessionUrl}\nエラー表示：{message}\nエラー詳細：\n{details}\n\nCindy 自体の問題だと分かった場合は教えてください。Cindy チームに issue を提出するかどうかは私が選びます。',
   'thread.inputDismiss': '閉じる',
   'thread.unsentLabel': '未送信',
   'thread.unsentResend': '再送信',
