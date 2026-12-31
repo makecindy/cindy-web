@@ -47,6 +47,9 @@ import type { DemoScenario } from './demoScenario';
 
 export type { DemoScenario };
 
+const DEMO_GROUP_AVATAR =
+  'data:image/jpeg;base64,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';
+
 export interface DemoThreadUsage {
   contextTokens: number;
   contextWindow: number;
@@ -1085,7 +1088,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       running: false,
       needsYou: true,
       waitingOn: 'user',
-      pendingInteractionCount: 2,
+      pendingInteractionCount: 6,
       createdAt: now - 2 * HOUR,
       updatedAt: now - 5 * 60 * 1000,
     },
@@ -1123,6 +1126,53 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
           requestId: 'req-plan-1',
           kind: 'plan_review',
           plan: '### Worker Cache Policy Plan\n\n1. Enforce `Cache-Control: no-store` on every `/proxy/*` response.\n2. Strip hop-by-hop headers before forwarding to upstream auth/relay origins.\n3. Add regression assertions in `worker/index.test.ts`.',
+        },
+      },
+      {
+        request: {
+          requestId: 'req-group-avatar-1',
+          kind: 'permission',
+          toolName: 'cindy.group.avatar',
+          title: 'Change group picture',
+          description: 'Change group picture · Release crew',
+          input: { groupId: 'group-release', preview: DEMO_GROUP_AVATAR },
+        },
+      },
+      {
+        request: {
+          requestId: 'req-mcp-url-1',
+          kind: 'permission',
+          toolName: 'mcp_url',
+          title: 'Linear',
+          description: 'Sign in to Linear to continue.',
+          input: { url: 'https://linear.example.com/oauth/authorize?state=demo', serverName: 'Linear' },
+        },
+      },
+      {
+        request: {
+          requestId: 'req-share-trust-1',
+          kind: 'permission',
+          displayName: 'Shared model',
+          toolName: 'bash',
+          description: 'This task uses a model shared by Mia.',
+          input: { command: 'pnpm test' },
+          metadata: {
+            hostOwnedConfirmation: 'shared_provider_credential',
+            sharedProviderOwnerName: 'Mia',
+            sharedProviderLabel: 'Anthropic',
+          },
+          suggestions: [{ type: 'providerShareCredentialTrustShare', destination: 'localSettings' }],
+        },
+      },
+      {
+        request: {
+          requestId: 'req-forge-install-1',
+          kind: 'permission',
+          displayName: 'Release notes',
+          toolName: 'cindy.plugin.install',
+          description: 'Install the locally developed plugin “Release notes”.',
+          input: { ghost_id: 'release-notes', version: '0.1.0', operation: 'install', origin: 'forge' },
+          suggestions: [{ type: 'pluginInstallAlwaysAllowForge', destination: 'localSettings' }],
         },
       },
     ],

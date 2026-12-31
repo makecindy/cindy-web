@@ -72,12 +72,14 @@ describe('demoRuntime', () => {
     const archived = await rt.listThreads('archived');
     expect(archived.threads.length).toBeGreaterThanOrEqual(1);
 
-    // Resolve both pending interactions on the approval thread and verify needsYou clears.
+    // Resolve every pending interaction on the approval thread and verify needsYou clears.
     const approvalThreadId = 'runner-studio::sess-approval';
     const before = await rt.getThreadMessages(approvalThreadId);
-    expect(before.pendingInteractions).toHaveLength(2);
-    await rt.resolveInteraction('runner-studio', 'req-perm-1', { kind: 'permission', behavior: 'allow' });
-    await rt.resolveInteraction('runner-studio', 'req-plan-1', { kind: 'plan_review', behavior: 'allow' });
+    expect(before.pendingInteractions.length).toBeGreaterThan(1);
+    for (const entry of before.pendingInteractions) {
+      const request = (entry.request ?? entry) as { requestId: string; kind: string };
+      await rt.resolveInteraction('runner-studio', request.requestId, { kind: request.kind, behavior: 'allow' });
+    }
     const after = await rt.getThreadMessages(approvalThreadId);
     expect(after.pendingInteractions).toHaveLength(0);
 
