@@ -65,6 +65,11 @@ interface DemoBotRecord {
   linkedProjects: string[];
 }
 
+export interface DemoBuddyAutomations {
+  list: (deviceId: string, botId: string) => Array<{ id: string; name: string; detail: string; active: boolean; running: boolean }>;
+  setActive: (deviceId: string, id: string, active: boolean) => void;
+}
+
 const DEMO_BUDDY_PROJECTS = [
   { id: 'runcindy', name: 'RunCindy docs' },
   { id: 'invoices', name: 'invoices' },
@@ -310,6 +315,7 @@ export function createDemoBuddySettings(
     ready: boolean,
   ) => void,
   onBotMoved?: (fromDeviceId: string, toDeviceId: string, botId: string) => void,
+  automations?: DemoBuddyAutomations,
 ) {
   let bots = createSeedBots(scenario, now);
   const count = typeof window==='undefined'?null:new URLSearchParams(window.location.search).get('buddies');
@@ -348,7 +354,7 @@ export function createDemoBuddySettings(
     string,
     {
       botId: string;
-      op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove' | 'project';
+      op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove' | 'project' | 'automation';
       filename?: string;
     }
   >();
@@ -359,7 +365,7 @@ export function createDemoBuddySettings(
 
   const issueGrant = (
     botId: string,
-    op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove' | 'project',
+    op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove' | 'project' | 'automation',
     filename?: string,
   ): string => {
     const id = `demo-grant-${nextGrantSeq++}`;
@@ -579,6 +585,65 @@ export function createDemoBuddySettings(
             },
           ],
           actions: [{ id: removeId, label: 'Delete Skill', tone: 'destructive' }],
+        };
+      }
+      if (bot && sub === 'automations') {
+        const items = automations?.list(deviceId, bot.id) ?? [];
+        const base = { ref: request.ref, revision: JSON.stringify(items), links: [] };
+        const item = items.find((candidate) => candidate.id === entry);
+        if (item) {
+          const actionId = issueGrant(bot.id, 'automation', item.id);
+          return {
+            ...base,
+            display: { title: item.name },
+            blocks: [
+              {
+                id: 'automation',
+                primitive: 'form',
+                fallbackMarkdown: item.detail,
+                data: { actionId, values: { active: item.active } },
+              },
+            ],
+            actions: [
+              {
+                id: actionId,
+                label: 'Automations',
+                fields: [{ id: 'active', label: `Turn on “${item.name}”`, kind: 'toggle' }],
+                ...(item.running
+                  ? {
+                      confirmation: {
+                        title: `Pause automation "${item.name}"?`,
+                        body: 'This automation has 1 execution(s) currently in progress. Pausing will stop them immediately and in-progress work may be lost. Continue?',
+                        confirmLabel: 'Pause',
+                      },
+                    }
+                  : {}),
+              },
+            ],
+          };
+        }
+        if (entry) throw new Error('[IPC_ERROR] [NOT_FOUND] Automation unavailable');
+        return {
+          ...base,
+          display: { title: 'Automations' },
+          blocks: items.length
+            ? [
+                {
+                  id: 'automations',
+                  primitive: 'form',
+                  fallbackMarkdown: '',
+                  data: {
+                    values: Object.fromEntries(items.map(({ id, active }) => [id, active])),
+                    entries: items.map(({ id, name, detail }) => ({
+                      id,
+                      title: name,
+                      subtitle: detail,
+                      resourceId: `${refId}/${id}`,
+                    })),
+                  },
+                },
+              ]
+            : [{ id: 'automations', primitive: 'markdown', fallbackMarkdown: `${bot.name} has no automations yet.` }],
         };
       }
       if (bot && sub === 'projects') {
@@ -852,6 +917,24 @@ export function createDemoBuddySettings(
           ],
         },
       },
+      ...(scenario === 'legacy'
+        ? []
+        : [
+            {
+              id: 'automations',
+              primitive: 'list',
+              fallbackMarkdown: '',
+              data: {
+                entries: [
+                  {
+                    id: 'automations',
+                    title: 'Automations',
+                    resourceId: `settings:${bot.id}/automations`,
+                  },
+                ],
+              },
+            },
+          ]),
       {
         id: 'memories',
         primitive: 'list',
@@ -1363,6 +1446,10 @@ export function createDemoBuddySettings(
         if (typeof input.body === 'string') mem.body = input.body;
         mem.updatedAt = new Date().toISOString();
       }
+      return { effects: [] };
+    }
+    if (grant.op === 'automation' && grant.filename) {
+      automations?.setActive(deviceId, grant.filename, input.active === true);
       return { effects: [] };
     }
     if (grant.op === 'project' && grant.filename) {

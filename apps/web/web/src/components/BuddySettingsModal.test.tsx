@@ -1204,7 +1204,7 @@ describe('BuddySettingsModal', () => {
     const skill = { slug: 'recap', name: 'Recap', description: 'Daily', updatedAt: 'v1', enabled: true };
     vi.mocked(listBuddySkills).mockResolvedValue([skill]);
     vi.mocked(readBuddySkill).mockResolvedValue({ ...skill, body: 'Lead with blockers' });
-    const render = (section: 'skills' | 'profile' | 'lifecycle', key: string) =>
+    const render = (section: 'skills' | 'profile' | 'lifecycle' | 'automations', key: string) =>
       act(async () => {
         root.render(
           <I18nProvider>
@@ -1251,5 +1251,7 @@ describe('BuddySettingsModal', () => {
     await render('skills', 'older');
     expect(container.textContent).toContain('This computer does not report this section remotely');
     expect(listBuddySkills).not.toHaveBeenCalled();
+    await render('automations', 'older');
+    expect(container.textContent).toContain('This computer does not report this section remotely');
   });
 });
