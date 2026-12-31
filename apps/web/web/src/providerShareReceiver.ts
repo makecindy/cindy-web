@@ -146,7 +146,9 @@ export class ShareReceiver {
   }
 
   private show(next: ShareReceiveView): number {
-    const view = this.left && next.kind === 'offer' ? IDLE : next;
+    // Neither was accepted, so the link must not stay behind a closed panel.
+    const isOpen = next.kind === 'offer' || (next.kind === 'done' && canChooseAgain(next.outcome));
+    const view = this.left && isOpen ? IDLE : next;
     this.view = view;
     this.step += 1;
     this.checkFailures = 0;

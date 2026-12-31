@@ -116,6 +116,20 @@ describe('ShareReceiver', () => {
     expect(receiver.getView()).toEqual({ kind: 'offer', computer: STUDIO, offer: OFFER, problem: 'offline' });
   });
 
+  it('forgets the link when the panel was closed before the computer turned out to be too old', async () => {
+    await offered();
+    let refuse = (_error: unknown) => {};
+    send.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    const accepting = receiver.accept();
+    receiver.leave();
+    refuse(refused('Unknown provider group action'));
+    await accepting;
+    expect(receiver.getView()).toEqual({ kind: 'idle' });
+    receiver.setActive(true);
+    receiver.chooseAgain();
+    expect(receiver.getView()).toEqual({ kind: 'idle' });
+  });
+
   it('lets another computer be chosen when this one is too old', async () => {
     receiver.start(LINK);
     send.mockRejectedValueOnce(refused('[INVALID_PARAMS] unknown provider group action'));
