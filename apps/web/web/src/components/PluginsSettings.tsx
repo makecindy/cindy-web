@@ -11,6 +11,7 @@ import {
   Puzzle,
   RotateCcw,
   Settings2,
+  Store,
   Trash2,
 } from 'lucide-react';
 import { REMOTE_RESOURCE_CHANGED_CHANNEL, PLUGIN_COLLECTION } from '@cindy/device-link';
@@ -40,6 +41,7 @@ import type { DraftChange } from '../pluginCommands';
 import type { AuthState, RunnerDevice, UnifiedThread } from '../types';
 import { PluginAbout } from './PluginAbout';
 import { PluginConfirmDialog } from './PluginDialogs';
+import { PluginMarket } from './PluginMarket';
 import { PluginUpdateQuestion } from './PluginUpdateQuestion';
 import { PluginSettingsPane } from './PluginSettingsPane';
 import { PluginTaskActions } from './PluginTaskActions';
@@ -120,6 +122,7 @@ function mergeSilentCatalogRefresh(
     return {
       ...plugin,
       manifestId: preserveSnapshot ? prev.manifestId : plugin.manifestId,
+      namespace: preserveSnapshot ? prev.namespace : plugin.namespace,
       version: preserveSnapshot ? prev.version : plugin.version,
       author: preserveSnapshot ? prev.author : plugin.author,
       description: plugin.description || (preserveSnapshot ? prev.description : ''),
@@ -143,6 +146,7 @@ function mergeSilentCatalogRefresh(
     ...next,
     supportsSettingsWebview,
     pageConsent: preserveSnapshot ? previous.pageConsent : next.pageConsent,
+    hasMarket: preserveSnapshot ? previous.hasMarket : next.hasMarket,
     supportsPages: mergedPlugins.some((p) => p.surfaces.length > 0 || p.hasMobileSettingsPage),
     listAvailable: next.listAvailable || previous.listAvailable,
     snapshotAvailable: next.snapshotAvailable || previous.snapshotAvailable,
@@ -161,7 +165,9 @@ export function PluginsSettings({
   auth,
   selectedRunnerId,
   selectedPluginId,
+  market,
   onSelectPlugin,
+  onOpenMarket,
   onClearSelection,
   onOpenPluginSurface,
   onNewTask,
@@ -172,7 +178,10 @@ export function PluginsSettings({
   auth: AuthState;
   selectedRunnerId?: string;
   selectedPluginId?: string;
+  /** What the selected computer offers is shown, where the selected id is one of an entry. */
+  market?: boolean;
   onSelectPlugin: (runnerId: string, pluginId: string) => void;
+  onOpenMarket: (runnerId: string, pluginId?: string) => void;
   onClearSelection: () => void;
   onOpenPluginSurface: (runnerId: string, pluginId: string, surface: PluginPageRouteSurface) => void;
   onNewTask: (runnerId: string, change: DraftChange) => void;
@@ -467,8 +476,8 @@ export function PluginsSettings({
 
   const [uninstalling, setUninstalling] = useState<{ runnerId: string; plugin: NaraInstalledPlugin } | null>(null);
   useEffect(() => setUninstalling(null), [selectedRunnerId, selectedPluginId]);
-  const selectionRef = useRef({ runner: selectedRunnerId, plugin: selectedPluginId });
-  selectionRef.current = { runner: selectedRunnerId, plugin: selectedPluginId };
+  const selectionRef = useRef<{ runner?: string; plugin?: string }>({});
+  selectionRef.current = { runner: selectedRunnerId, plugin: market ? undefined : selectedPluginId };
   const operationOf = usePluginOperations({
     scope: authScopeKey,
     runnerIds: onlineRunners.map((runner) => runner.deviceId),
@@ -537,6 +546,23 @@ export function PluginsSettings({
     if (surface === 'taskView') return t('plugins.surface.taskView');
     return t('plugins.surface.mainView');
   };
+
+  if (selectedRunnerId && market) {
+    const catalog = catalogByRunner[selectedRunnerId]?.state;
+    return (
+      <PluginMarket
+        key={`${authScopeKey}::${selectedRunnerId}`}
+        runnerId={selectedRunnerId}
+        runner={runners.find((r) => r.deviceId === selectedRunnerId) ?? null}
+        installed={catalog?.snapshotAvailable ? catalog.plugins : null}
+        entryId={selectedPluginId}
+        onOpenEntry={(pluginId) => onOpenMarket(selectedRunnerId, pluginId)}
+        onOpenList={() => onOpenMarket(selectedRunnerId)}
+        onOpenPlugin={(pluginId) => onSelectPlugin(selectedRunnerId, pluginId)}
+        onClose={onClearSelection}
+      />
+    );
+  }
 
   if (selectedRunnerId && selectedPluginId) {
     const runner = runners.find((r) => r.deviceId === selectedRunnerId) ?? null;
@@ -855,6 +881,17 @@ export function PluginsSettings({
               {loading && <span className="nara-working-light" aria-hidden="true" />}
               {!loading && catalog?.status === 'supported' && (
                 <span className="nara-plugin-runner-count">{catalog.plugins.length}</span>
+              )}
+              {catalog?.hasMarket && (
+                <button
+                  type="button"
+                  className="nara-icon-btn"
+                  title={t('plugins.market')}
+                  aria-label={t('plugins.market')}
+                  onClick={() => onOpenMarket(runner.deviceId)}
+                >
+                  <Store size={14} aria-hidden="true" />
+                </button>
               )}
             </div>
 

@@ -30,6 +30,8 @@ export type PluginApproval =
 export interface NaraInstalledPlugin {
   id: string;
   manifestId: string;
+  /** The organization it belongs to; undefined when the computer does not tell. */
+  namespace?: string | null;
   name: string;
   description: string;
   version: string;
@@ -62,6 +64,8 @@ export interface RunnerPluginCatalogState {
   supportsPages: boolean;
   /** The computer can ask about the pages of a plugin when it updates it. */
   pageConsent?: boolean;
+  /** The computer offers plugins to install. */
+  hasMarket?: boolean;
   partial: boolean;
   listAvailable: boolean;
   snapshotAvailable: boolean;
@@ -185,6 +189,7 @@ function parseApproval(raw: unknown): PluginApproval {
 interface ParsedSnapshotGhost {
   id: string;
   manifestId: string;
+  namespace?: string | null;
   name: string;
   description: string;
   version: string;
@@ -201,26 +206,37 @@ interface ParsedSnapshotGhost {
 interface ParsedManagementSnapshot {
   settingsPage: boolean;
   pageConsent: boolean;
+  hasMarket: boolean;
   ghosts: ParsedSnapshotGhost[];
 }
 
 const SOURCE_TYPES = ['server', 'git-market', 'local-market'] as const;
 
-function findUpdate(items: unknown, ghost: Record<string, unknown>, id: string, manifestId: string): PluginUpdate | null {
+const readNamespace = (value: unknown): string | null | undefined =>
+  value === null || typeof value === 'string' ? value : undefined;
+
+/** A plugin of the same name can come from another organization. */
+export function isPluginOfMarket(
+  { id, manifestId, namespace }: Pick<NaraInstalledPlugin, 'id' | 'manifestId' | 'namespace'>,
+  item: { manifestId: unknown; namespace?: unknown },
+): boolean {
+  if (item.manifestId !== manifestId) return false;
+  return item.namespace !== undefined && namespace !== undefined
+    ? item.namespace === namespace
+    : !item.namespace && id === manifestId;
+}
+
+function findUpdate(items: unknown, plugin: Pick<NaraInstalledPlugin, 'id' | 'manifestId' | 'namespace'>): PluginUpdate | null {
   if (!Array.isArray(items)) return null;
   for (const raw of items) {
     const item = asRecord(raw);
-    if (item?.installState !== 'update-available' || item.ghostId !== manifestId) continue;
-    // A plugin of the same name can come from another organization.
-    const isSamePlace =
-      item.namespace !== undefined && ghost.namespace !== undefined
-        ? item.namespace === ghost.namespace
-        : !item.namespace && id === manifestId;
+    if (item?.installState !== 'update-available') continue;
+    if (!isPluginOfMarket(plugin, { manifestId: item.ghostId, namespace: item.namespace })) continue;
     const sourceType = SOURCE_TYPES.find((type) => type === item.sourceType);
     const { pluginId, releaseId, version } = item;
-    if (!isSamePlace || !sourceType) continue;
+    if (!sourceType) continue;
     if (typeof pluginId !== 'string' || typeof releaseId !== 'string' || typeof version !== 'string') continue;
-    return { pluginId, releaseId, version, manifestId, sourceType, source: parsePluginSource(item.sourceIdentity) };
+    return { pluginId, releaseId, version, manifestId: plugin.manifestId, sourceType, source: parsePluginSource(item.sourceIdentity) };
   }
   return null;
 }
@@ -228,6 +244,7 @@ function findUpdate(items: unknown, ghost: Record<string, unknown>, id: string, 
 function parseManagementSnapshot(raw: unknown): ParsedManagementSnapshot | null {
   const root = asRecord(raw);
   if (!root || root.version !== 1 || !Array.isArray(root.ghosts)) return null;
+  const market = asRecord(root.market);
   const ghosts: ParsedSnapshotGhost[] = [];
   for (const item of root.ghosts) {
     const rec = asRecord(item);
@@ -248,9 +265,11 @@ function parseManagementSnapshot(raw: unknown): ParsedManagementSnapshot | null 
       typeof rec.iconDataUrl === 'string' && rec.iconDataUrl.startsWith('data:image/')
         ? rec.iconDataUrl
         : null;
+    const namespace = readNamespace(rec.namespace);
     ghosts.push({
       id,
       manifestId,
+      namespace,
       name,
       description,
       version,
@@ -260,13 +279,14 @@ function parseManagementSnapshot(raw: unknown): ParsedManagementSnapshot | null 
       iconDataUrl,
       hasSettingsHtml,
       builtin: rec.builtin === true,
-      update: findUpdate(asRecord(root.market)?.items, rec, id, manifestId),
+      update: findUpdate(market?.items, { id, manifestId, namespace }),
       composer: parseComposerPlugins([rec])[0] ?? null,
     });
   }
   return {
     settingsPage: root.settingsPage === true,
     pageConsent: root.uiCapabilityApproval === true,
+    hasMarket: market !== null && market.unavailableReason !== 'UNSUPPORTED_CAPABILITY' && market.unavailableReason !== 'not-configured',
     ghosts,
   };
 }
@@ -426,6 +446,7 @@ export async function listRunnerPlugins(
     plugins.push({
       id,
       manifestId: ghost?.manifestId ?? id,
+      namespace: ghost?.namespace,
       name,
       description,
       version: ghost?.version ?? '',
@@ -459,6 +480,7 @@ export async function listRunnerPlugins(
     supportsSettingsWebview,
     supportsPages,
     pageConsent: snapshot?.pageConsent === true,
+    hasMarket: snapshot?.hasMarket === true,
     partial: !listItems || !snapshot,
     listAvailable: listItems !== null,
     snapshotAvailable: snapshot !== null,
@@ -495,7 +517,8 @@ export async function isPluginUsableInTasks(
 
 export async function invokePluginAction<T = unknown>(
   deviceId: string,
-  pluginId: string,
+  /** Null when the action is not about an installed plugin. */
+  pluginId: string | null,
   actionId: string,
   input?: Record<string, unknown>,
   opts?: { locale?: string; port?: Pick<PluginApiPort, 'remoteResourceInvoke'> },
@@ -505,11 +528,9 @@ export async function invokePluginAction<T = unknown>(
     client: createPluginClientDescriptor(opts?.locale),
     collectionId: PLUGIN_COLLECTION,
     actionId,
-    resourceRef: {
-      collectionId: PLUGIN_COLLECTION,
-      kind: 'plugin',
-      id: pluginId,
-    },
+    ...(pluginId === null
+      ? {}
+      : { resourceRef: { collectionId: PLUGIN_COLLECTION, kind: 'plugin', id: pluginId } }),
     ...(input ? { input } : {}),
   });
   return response?.result as T;

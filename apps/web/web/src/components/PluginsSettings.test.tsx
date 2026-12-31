@@ -143,6 +143,7 @@ describe('PluginsSettings', () => {
   it('lists installed plugins across desktop and headless runners and toggles enabled state', async () => {
     const onSelectPlugin = vi.fn();
     const onOpenSurface = vi.fn();
+    const onOpenMarket = vi.fn();
 
     act(() => {
       root.render(
@@ -151,6 +152,7 @@ describe('PluginsSettings', () => {
             runners={RUNNERS}
             auth={AUTH}
             onSelectPlugin={onSelectPlugin}
+            onOpenMarket={onOpenMarket}
             onClearSelection={vi.fn()}
             onOpenPluginSurface={onOpenSurface}
           />
@@ -163,6 +165,12 @@ describe('PluginsSettings', () => {
     expect(container.textContent).toContain('Feishu');
     expect(container.textContent).toContain('Linear');
     expect(container.textContent).toContain('Deploy CLI');
+
+    // Only the desktop has a market.
+    const marketButtons = container.querySelectorAll<HTMLButtonElement>('[aria-label="Plugin marketplace"]');
+    expect(marketButtons).toHaveLength(1);
+    act(() => marketButtons[0]!.click());
+    expect(onOpenMarket).toHaveBeenCalledWith('runner-studio');
 
     const githubMainBtn = container.querySelector<HTMLButtonElement>(
       '[data-testid="nara-plugin-row-cindy-github"] .nara-plugin-row-main',
@@ -199,6 +207,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId={selectedRunnerId}
               selectedPluginId={selectedPluginId}
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -241,6 +250,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId={pluginId}
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={onClearSelection}
               onOpenPluginSurface={vi.fn()}
               onNewTask={vi.fn()}
@@ -695,6 +705,7 @@ describe('PluginsSettings', () => {
             selectedRunnerId="runner-studio"
             selectedPluginId="cindy-github"
             onSelectPlugin={vi.fn()}
+            onOpenMarket={vi.fn()}
             onClearSelection={vi.fn()}
             onOpenPluginSurface={onOpenSurface}
           />
@@ -750,6 +761,7 @@ describe('PluginsSettings', () => {
             selectedRunnerId="runner-studio"
             selectedPluginId="cindy-mobile-only"
             onSelectPlugin={vi.fn()}
+            onOpenMarket={vi.fn()}
             onClearSelection={vi.fn()}
             onOpenPluginSurface={onOpenSurface}
           />
@@ -778,6 +790,7 @@ describe('PluginsSettings', () => {
             selectedRunnerId="runner-studio"
             selectedPluginId="cindy-github"
             onSelectPlugin={vi.fn()}
+            onOpenMarket={vi.fn()}
             onClearSelection={vi.fn()}
             onOpenPluginSurface={vi.fn()}
           />
@@ -836,6 +849,7 @@ describe('PluginsSettings', () => {
             runners={RUNNERS}
             auth={AUTH}
             onSelectPlugin={vi.fn()}
+            onOpenMarket={vi.fn()}
             onClearSelection={vi.fn()}
             onOpenPluginSurface={vi.fn()}
           />
@@ -922,6 +936,7 @@ describe('PluginsSettings', () => {
               runners={[RUNNERS[0]!]}
               auth={AUTH}
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -960,6 +975,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1071,6 +1087,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1120,6 +1137,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1148,6 +1166,7 @@ describe('PluginsSettings', () => {
               runners={[RUNNERS[0]!]}
               auth={AUTH}
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1217,6 +1236,7 @@ describe('PluginsSettings', () => {
             selectedRunnerId="runner-studio"
             selectedPluginId="cindy-github"
             onSelectPlugin={vi.fn()}
+            onOpenMarket={vi.fn()}
             onClearSelection={vi.fn()}
             onOpenPluginSurface={vi.fn()}
           />
@@ -1277,6 +1297,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1321,6 +1342,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1368,6 +1390,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1388,6 +1411,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1413,6 +1437,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1442,6 +1467,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1460,6 +1486,7 @@ describe('PluginsSettings', () => {
               runners={[RUNNERS[0]!]}
               auth={AUTH}
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1484,6 +1511,7 @@ describe('PluginsSettings', () => {
               selectedRunnerId="runner-studio"
               selectedPluginId="cindy-github"
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />
@@ -1500,6 +1528,7 @@ describe('PluginsSettings', () => {
               runners={[RUNNERS[0]!]}
               auth={AUTH}
               onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
               onClearSelection={vi.fn()}
               onOpenPluginSurface={vi.fn()}
             />

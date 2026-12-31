@@ -22,6 +22,7 @@ import {
   type RemoteResourceGetRequest,
 } from '@cindy/device-link';
 import { uint8ArrayToBase64 } from '../net/browserCrypto';
+import { createDemoPluginMarket } from './demoPluginMarket';
 import { createDemoPluginOperations, type DemoPluginUpdate } from './demoPluginOperations';
 import {
   NaraOauthBox,
@@ -130,6 +131,7 @@ interface DemoPluginRecord {
   enabled: boolean;
   builtin?: boolean;
   update?: DemoPluginUpdate;
+  marketId?: string;
   approvalRevision: string;
   iconDataUrl: string;
   statusLabel?: string;
@@ -739,8 +741,8 @@ export function createDemoPluginsHost(opts?: {
     update: (deviceId, pluginId) => {
       const plugin = listFor(deviceId).find((p) => p.id === pluginId);
       if (!plugin?.update) return;
-      const { releaseId, version } = plugin.update;
-      Object.assign(plugin, { version, approvalRevision: releaseId, update: undefined });
+      const { releaseId, version, pluginId: marketId } = plugin.update;
+      Object.assign(plugin, { version, approvalRevision: releaseId, update: undefined, marketId });
       opts?.onCollectionChanged?.(deviceId);
     },
     uninstall: (deviceId, pluginId) => {
@@ -753,26 +755,35 @@ export function createDemoPluginsHost(opts?: {
 
   const listFor = (deviceId: string): DemoPluginRecord[] => pluginsByDevice.get(deviceId) ?? [];
 
-  const toMarketItem = (plugin: DemoPluginRecord) =>
-    plugin.update && {
-      pluginId: plugin.update.pluginId,
-      ghostId: plugin.manifestId,
-      namespace: null,
-      name: plugin.name,
-      description: plugin.description,
-      author: plugin.author,
-      scope: 'public',
-      organizationId: null,
-      defaultInstall: false,
-      releaseId: plugin.update.releaseId,
-      version: plugin.update.version,
-      publishedAt: '2026-12-28T08:00:00.000Z',
-      icon: null,
-      installState: 'update-available',
-      enabled: plugin.enabled,
-      sourceType: 'server',
-      sourceMarketName: null,
-    };
+  const toMarketItem = (plugin: DemoPluginRecord) => {
+    const release =
+      plugin.update ??
+      (plugin.marketId && { pluginId: plugin.marketId, releaseId: plugin.approvalRevision, version: plugin.version });
+    return (
+      release && {
+        pluginId: release.pluginId,
+        ghostId: plugin.manifestId,
+        namespace: null,
+        name: plugin.name,
+        description: plugin.description,
+        author: plugin.author,
+        publisherKind: 'official',
+        scope: 'public',
+        organizationId: null,
+        defaultInstall: false,
+        releaseId: release.releaseId,
+        version: release.version,
+        publishedAt: '2026-12-28T08:00:00.000Z',
+        icon: null,
+        installState: plugin.update ? 'update-available' : 'installed',
+        enabled: plugin.enabled,
+        sourceType: 'server',
+        sourceMarketName: null,
+      }
+    );
+  };
+
+  const market = createDemoPluginMarket((deviceId) => listFor(deviceId).flatMap((plugin) => toMarketItem(plugin) || []));
 
   const toCollectionItem = (deviceId: string, plugin: DemoPluginRecord): RemoteCollectionItem => {
     const headless = isHeadlessDevice(deviceId);
@@ -1194,6 +1205,11 @@ export function createDemoPluginsHost(opts?: {
     const input = request.input ?? {};
     const plugins = listFor(deviceId);
 
+    if (request.actionId === 'management:snapshot' && input.read === 'catalog') {
+      const query = (input.query ?? {}) as Record<string, unknown>;
+      return { effects: [], result: isHeadlessDevice(deviceId) ? null : market.query(deviceId, query) };
+    }
+
     if (request.actionId === 'management:snapshot') {
       return {
         effects: [],
@@ -1218,8 +1234,8 @@ export function createDemoPluginsHost(opts?: {
             iconDataUrl: p.iconDataUrl,
           })),
           market: {
-            items: plugins.flatMap((p) => toMarketItem(p) ?? []),
-            unavailableReason: null,
+            items: plugins.flatMap((p) => toMarketItem(p) || []),
+            unavailableReason: isHeadlessDevice(deviceId) ? 'UNSUPPORTED_CAPABILITY' : null,
             customSourceNames: [],
             unavailableCustomSourceNames: [],
           },
@@ -1229,14 +1245,11 @@ export function createDemoPluginsHost(opts?: {
     }
 
     if (request.actionId === 'management:market-detail') {
-      const plugin = plugins.find((p) => p.update?.pluginId === input.pluginId);
-      return {
-        effects: [],
-        result: plugin && {
-          ...toMarketItem(plugin),
-          manifest: { schemaVersion: 3, id: plugin.manifestId, name: plugin.name, version: plugin.update!.version },
-        },
-      };
+      const detail = market.detail(deviceId, input.pluginId);
+      if (!detail || isHeadlessDevice(deviceId)) {
+        throw Object.assign(new Error('[IPC_ERROR] [NOT_FOUND] Plugin not found'), { code: 'IPC_ERROR', deviceAnswered: true });
+      }
+      return { effects: [], result: detail };
     }
 
     const operation = operations.invoke(deviceId, request);

@@ -29,6 +29,7 @@
 
 .nara-plugin-runner-count {
   flex-shrink: 0;
+  margin-left: auto;
   font-size: 0.71875rem;
   color: var(--nara-fg-muted);
   font-variant-numeric: tabular-nums;
@@ -226,6 +227,10 @@
   border-bottom: 1px solid var(--nara-border);
 }
 
+.nara-plugin-detail-meta:last-child {
+  border-bottom: none;
+}
+
 .nara-plugin-detail-desc {
   margin: 0;
   font-size: 0.78125rem;
@@ -257,6 +262,37 @@
   .nara-plugin-task-actions .nara-btn-secondary {
     min-height: 40px;
   }
+}
+
+.nara-plugin-market-tools {
+  display: flex;
+  gap: 8px;
+}
+
+.nara-plugin-market-tools .nara-search-box {
+  flex: 1;
+  min-width: 0;
+}
+
+.nara-overlay-body .nara-plugin-market-tools .nara-settings-select {
+  width: auto;
+  max-width: 50%;
+}
+
+.nara-plugin-origin {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--nara-fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.nara-plugin-origin svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .nara-plugin-state-action {

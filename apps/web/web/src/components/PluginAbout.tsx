@@ -28,7 +28,7 @@ function useLoaded<T>(load: () => Promise<T>) {
   return { ...state, retry: () => setAttempt((count) => count + 1) };
 }
 
-function Failed({ children, onRetry }: { children: string; onRetry: () => void }) {
+export function Failed({ children, onRetry }: { children: string; onRetry: () => void }) {
   const { t } = useI18n();
   return (
     <div className="nara-plugin-error-card" role="alert">
@@ -44,7 +44,7 @@ function Failed({ children, onRetry }: { children: string; onRetry: () => void }
   );
 }
 
-function Fold({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+export function Fold({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [wasOpen, setWasOpen] = useState(false);
   return (
@@ -90,7 +90,7 @@ function Readme({ deviceId, pluginId }: { deviceId: string; pluginId: string }) 
   );
 }
 
-const Entries = ({ items }: { items: { title: string; description: string }[] }) => (
+export const Entries = ({ items }: { items: { title: string; description: string }[] }) => (
   <ul className="nara-plugin-facts">
     {items.map(({ title, description }, index) => (
       <li key={index}>

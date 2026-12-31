@@ -186,7 +186,10 @@ function isValidInternalNaraPathSegments(segments: readonly string[]): boolean {
       (segments.length === 4 &&
         segments[1]!.toLowerCase() === 'plugins' &&
         Boolean(segments[2]) &&
-        Boolean(segments[3]))
+        Boolean(segments[3])) ||
+      ((segments.length === 3 || segments.length === 4) &&
+        segments[1]!.toLowerCase() === 'plugin-market' &&
+        segments.slice(2).every(Boolean))
     );
   }
   if (head === 'plugins' || head === 'plugin') {
@@ -415,7 +418,14 @@ export type NaraRoute =
       surface: PluginPageRouteSurface;
     }
   | { kind: 'status'; tab: StatusTab }
-  | { kind: 'settings'; section: SettingsSection; runnerId?: string; pluginId?: string }
+  | {
+      kind: 'settings';
+      section: SettingsSection;
+      runnerId?: string;
+      pluginId?: string;
+      /** The plugins that the computer offers, where `pluginId` is the id of an entry. */
+      market?: true;
+    }
   | { kind: 'usage' };
 
 export type WorkspaceRoute = Extract<
@@ -733,6 +743,14 @@ export function parseNaraUrl(pathname: string, search = ''): NaraRoute {
         pluginId: segments[3]!,
       };
     }
+    if (rawSection === 'plugin-market') {
+      return {
+        kind: 'settings',
+        section: 'plugins',
+        ...(segments[2] ? { runnerId: segments[2], market: true as const } : {}),
+        ...(segments[2] && segments[3] ? { pluginId: segments[3] } : {}),
+      };
+    }
     return {
       kind: 'settings',
       section: isSettingsSection(rawSection) ? rawSection : 'general',
@@ -862,7 +880,9 @@ export function formatNaraUrl(route: NaraRoute, currentSearch = ''): string {
       break;
     case 'settings':
       pathname =
-        route.section === 'plugins' && route.runnerId && route.pluginId
+        route.section === 'plugins' && route.runnerId && route.market
+          ? `/settings/plugin-market/${encodeSeg(route.runnerId)}${route.pluginId ? `/${encodeSeg(route.pluginId)}` : ''}`
+          : route.section === 'plugins' && route.runnerId && route.pluginId
           ? `/settings/plugins/${encodeSeg(route.runnerId)}/${encodeSeg(route.pluginId)}`
           : `/settings/${route.section}`;
       break;
@@ -937,7 +957,8 @@ export function routesEqual(a: NaraRoute, b: NaraRoute): boolean {
         b.kind === 'settings' &&
         a.section === b.section &&
         (a.runnerId ?? null) === (b.runnerId ?? null) &&
-        (a.pluginId ?? null) === (b.pluginId ?? null)
+        (a.pluginId ?? null) === (b.pluginId ?? null) &&
+        (a.market ?? false) === (b.market ?? false)
       );
     case 'usage':
       return true;
