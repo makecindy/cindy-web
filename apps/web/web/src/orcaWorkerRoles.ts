@@ -26,10 +26,13 @@ export const BUILTIN_ORCA_ROLE_ENTRIES: readonly OrcaWorkerRoleEntry[] = ORCA_PR
   (role) => ({ role }),
 );
 
-export function orcaRoleRoute(entry: OrcaWorkerRoleEntry | undefined): OrcaRoleRoute | null {
+export function orcaRoleRoute(
+  entry: OrcaWorkerRoleEntry | undefined,
+  supports: { modelGroups: boolean } = { modelGroups: true },
+): OrcaRoleRoute | null {
   const saved = entry?.pluginEngine ?? entry?.model;
   const group = saved ?? entry;
-  const groupFields = group?.modelGroup
+  const groupFields = supports.modelGroups && group?.modelGroup
     ? {
         modelGroup: group.modelGroup,
         ...(group.routeTaskEffort === undefined ? {} : { routeTaskEffort: group.routeTaskEffort }),
@@ -54,14 +57,16 @@ export function rememberOrcaRole(submitted: {
   permission?: OrcaWorkerPermissionMode;
   /** Only a model picked by hand, for a Worker on the computer that keeps the roles. */
   model?: { agent: RoleAgent; model: string; providerId: string | null };
+  modelGroup?: string;
 }): OrcaWorkerRolesMutation {
-  const { role, task, permission, model } = submitted;
+  const { role, task, permission, model, modelGroup } = submitted;
   const route = model && { model: model.model, agentDeviceId: null };
   return {
     kind: 'remember',
     role,
     ...(task && task.length <= ORCA_WORKER_ROLE_TASK_MAX_LENGTH ? { task } : {}),
     ...(permission ? { permission } : {}),
+    ...(modelGroup ? { modelGroup } : {}),
     ...(!model || !route
       ? {}
       : model.agent !== 'acp'

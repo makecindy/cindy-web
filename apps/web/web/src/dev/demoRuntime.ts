@@ -177,7 +177,7 @@ import type { ForkRequest } from '@cindy/maker-shared/fork-request';
 import { settleDemoRestoredQuestions } from './demoRestoredQuestions';
 import { failDemoSendOnce } from './demoSendFailure';
 import { createDemoForkRequests } from './demoFork';
-import { createDemoOrcaWorkerPrefs } from './demoOrcaWorkerPrefs';
+import { createDemoOrcaWorkerPrefs, demoModelGroups } from './demoOrcaWorkerPrefs';
 import { createDemoMcpManagement } from './demoMcpManagement';
 import { createDemoMcpAppsHost } from './demoMcpApps';
 import { createDemoDesktopVideo } from './demoDesktopVideo';
@@ -1638,6 +1638,7 @@ function createDemoController(
       projectPath?: string;
       workerDialogue?: true;
       workerPermissionMode?: 'auto' | 'bypassPermissions';
+      modelGroup?: string;
     },
     replaceExisting: boolean,
   ) => {
@@ -1663,6 +1664,7 @@ function createDemoController(
       agentKind: workerAgent,
       model: options.model ?? leadRec.thread.model ?? 'claude-opus-5-5',
       effort: options.effort ?? leadRec.thread.effort ?? 'high',
+      modelGroupRouteName: demoModelGroups(targetExecutorId).find((group) => group.id === options.modelGroup)?.name,
       title: orcaWorkerSessionTitle(options.role, options.label ?? options.role),
       ...(isRemote
         ? {
@@ -3563,6 +3565,8 @@ function createDemoController(
             })),
         };
       }
+      case 'model-groups:get':
+        return { routes: demoModelGroups(deviceId) };
       case ORCA_WORKER_ROLES_GET:
         return orcaWorkerPrefs.roles(deviceId);
       case ORCA_WORKER_ROLES_APPLY:

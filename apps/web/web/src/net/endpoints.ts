@@ -170,10 +170,12 @@ import type {
   RunnerRemoteCatalogsResult,
   ForkThreadResult,
   SsoDiscovery,
+  ModelGroupOption,
   ThreadInputProjection,
   ThreadModelSwitchIntent,
   WorktreeRemovalPreflight,
 } from '../types';
+import { parseModelGroups } from '../modelGroups';
 import {
   parseWorktreeBranches,
   parseWorktreeRepo,
@@ -1710,6 +1712,12 @@ export const HOST_ENDPOINTS = {
     retryOnFailover: true,
     parse: (raw) => parseOrcaCollaborationSettings(raw),
     onError: () => parseOrcaCollaborationSettings(null),
+  }),
+  getModelGroups: deviceEndpoint<[executorId: string], readonly ModelGroupOption[], unknown>({
+    channel: 'model-groups:get',
+    payload: () => [],
+    retryOnFailover: true,
+    parse: parseModelGroups,
   }),
   getOrcaWorkerRoles: deviceEndpoint<[executorId: string], readonly OrcaWorkerRoleEntry[], unknown>({
     channel: ORCA_WORKER_ROLES_GET,

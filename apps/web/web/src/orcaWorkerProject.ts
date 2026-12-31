@@ -32,10 +32,18 @@ export function hasOrcaWorkerProjectFields(placement: ProjectPlacement): boolean
 }
 
 export function readOrcaWorkerProjectSupport(
-  cap: { supportsOrcaWorkerProject?: boolean; supportsOrcaWorkerDialogue?: boolean } | null,
+  cap: {
+    supportsOrcaWorkerProject?: boolean;
+    supportsOrcaWorkerDialogue?: boolean;
+    supportsOrcaWorkerModelGroup?: boolean;
+  } | null,
 ): OrcaWorkerProjectSupport {
   const project = cap?.supportsOrcaWorkerProject === true;
-  return { project, dialogue: project && cap?.supportsOrcaWorkerDialogue === true };
+  return {
+    project,
+    dialogue: project && cap?.supportsOrcaWorkerDialogue === true,
+    ...(cap?.supportsOrcaWorkerModelGroup === true ? { modelGroup: true } : {}),
+  };
 }
 
 export function orcaWorkerProjectAllowed(
