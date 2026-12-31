@@ -221,6 +221,11 @@ function flattenPersistedMessages(
           if (batchHead) ev.queuedBatchHeadClientId = batchHead;
         }
         clearPersistedTurnSinceUser(index);
+      } else if (ev.kind === 'hidden_prompt') {
+        if (msgClientId) ev.clientId = msgClientId;
+        const batchHead = readString(meta?.queuedBatchHeadClientId) ?? undefined;
+        if (batchHead) ev.queuedBatchHeadClientId = batchHead;
+        clearPersistedTurnSinceUser(index);
       } else if (ev.kind === 'auto_resume') {
         if (msgClientId) ev.clientId = msgClientId;
         if (!ev.pending) clearPersistedTurnSinceUser(index);
@@ -982,6 +987,7 @@ function isToolCallTurnBoundary(ev: FlatEvent): boolean {
     (ev.kind === 'user' && ev.delivery !== 'steer') ||
     (ev.kind === 'system_card' && ev.isUserTurnBoundary === true) ||
     ev.kind === 'answer_reply' ||
+    ev.kind === 'hidden_prompt' ||
     ev.kind === 'auto_resume'
   );
 }
@@ -1178,11 +1184,21 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
       handleRouteDividerEvent(state, ev);
       break;
     case 'answer_reply':
+    case 'hidden_prompt':
       flushPendingToolResults(state);
       flushGroup(state, { settle: true });
       flushPendingTurnEndCards(state);
       state.turnIndex += 1;
       state.lastToolStep = null;
+      if (ev.kind === 'hidden_prompt') {
+        state.items.push({
+          kind: 'hidden_prompt',
+          key: ev.key,
+          ...(ev.clientId ? { clientId: ev.clientId } : {}),
+          ...(ev.timestampMs !== undefined ? { createdAtMs: ev.timestampMs } : {}),
+          ...(ev.queuedBatchHeadClientId ? { queuedBatchHeadClientId: ev.queuedBatchHeadClientId } : {}),
+        });
+      }
       break;
     case 'ask_user':
       closeGroupAtEvent(state, ev, state.inTurn);
@@ -1307,6 +1323,7 @@ function recordReplyMediaForDetails(items: readonly TranscriptItem[]): boolean {
   for (const item of items) {
     if (
       (item.kind === 'user' && item.delivery !== 'steer') ||
+      item.kind === 'hidden_prompt' ||
       item.kind === 'auto_resume' ||
       (item.kind === 'system_card' && item.isUserTurnBoundary)
     ) {

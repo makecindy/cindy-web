@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRightLeft, ArrowUpRight, Check, ChevronRight, CircleSlash, Clock, RefreshCw, X } from 'lucide-react';
+import { ArrowRightLeft, ArrowUpRight, Check, ChevronRight, CircleSlash, Clock, RefreshCw, RotateCcw, X } from 'lucide-react';
 import { sameMessageSender, type MessageSender } from '@cindy/maker-shared/message-sender';
 import type { SettingsNavigationTarget } from '@cindy/maker-shared/settings-navigation';
 import {
@@ -150,6 +150,8 @@ export interface TranscriptItemRowProps {
   onChooseAnotherModel?: () => void;
   onDiagnoseError?: (error: ErrorDiagnosisSource) => void;
   switchingModel?: boolean;
+  onRetryError?: () => void;
+  retryingError?: boolean;
 }
 
 function areTranscriptItemRowPropsEqual(
@@ -201,7 +203,9 @@ function areTranscriptItemRowPropsEqual(
     ((prev.item.kind === 'error' || next.item.kind === 'error') &&
       (prev.onChooseAnotherModel !== next.onChooseAnotherModel ||
         prev.onDiagnoseError !== next.onDiagnoseError ||
-        prev.switchingModel !== next.switchingModel)) ||
+        prev.switchingModel !== next.switchingModel ||
+        prev.onRetryError !== next.onRetryError ||
+        prev.retryingError !== next.retryingError)) ||
     prev.onLoadWorkDetails !== next.onLoadWorkDetails ||
     prev.workDetailsInvalidationRev !== next.workDetailsInvalidationRev
   ) {
@@ -727,6 +731,8 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   onChooseAnotherModel,
   onDiagnoseError,
   switchingModel = false,
+  onRetryError,
+  retryingError = false,
 }: TranscriptItemRowProps) {
   const { locale, t } = useI18n();
   const viewerAccountId = useContext(ViewerAccountContext);
@@ -799,6 +805,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         : undefined,
     [onOpenFile, executorId, executorOnline, workingDir, projectDir, sessionId, remoteHostId],
   );
+  if (item.kind === 'hidden_prompt') return null;
   if (item.kind === 'user') {
     const hasAttachments = Boolean(item.images?.length || item.files?.length);
     const origin = item.automationOrigin;
@@ -1071,7 +1078,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
     const chooseAnotherModel = isTurnPermissionPolicyUnsupportedReason(item.reason)
       ? onChooseAnotherModel
       : undefined;
-    if (!chooseAnotherModel && !onDiagnoseError) {
+    if (!chooseAnotherModel && !onDiagnoseError && !onRetryError) {
       return (
         <div className="nara-msg-error" data-transcript-key={item.key}>
           {text}
@@ -1094,6 +1101,19 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
             >
               <ArrowRightLeft size={12} aria-hidden="true" />
               <span>{t('thread.chooseAnotherModel')}</span>
+            </button>
+          )}
+          {onRetryError && (
+            <button
+              type="button"
+              className={`nara-input-icon-btn${retryingError ? ' is-retrying' : ''}`}
+              disabled={retryingError || switchingModel}
+              aria-busy={retryingError || undefined}
+              title={t('thread.inputRetry')}
+              aria-label={t('thread.inputRetry')}
+              onClick={onRetryError}
+            >
+              <RotateCcw size={13} />
             </button>
           )}
           {onDiagnoseError && (

@@ -50,6 +50,7 @@ import {
 } from '@cindy/maker-shared';
 import { readExpectedTailRecoveryId } from '@cindy/maker-shared/agent-input-projection';
 import { projectSlashCommandsInText } from '@cindy/maker-shared/composer-palette';
+import { isSyntheticTriggerContent } from '@cindy/maker-shared/synthetic-trigger';
 import {
   MCP_APPS_INVOKE,
   MCP_APP_VIEW_PACKAGE_CAPABILITY,
@@ -112,6 +113,7 @@ import { TabConnectionLeader } from '../net/tabLeader';
 import type { NaraOrcaTeamWorker } from '../orca';
 import { ORCA_WORKER_PROJECT_CONTEXT_CHANNEL } from '../orcaWorkerProject';
 import { REGION_PUBLIC_ENDPOINTS } from '../regionEndpoints';
+import { markErrorDismissed } from '../tailNotice';
 import { compareThreadsByRecency } from '../threadFilters';
 import { makeThreadKey } from '../threadKey';
 import { getPrPushSeq } from '../threadPrStatusCache';
@@ -283,6 +285,7 @@ function serializeSessionRow(rec: DemoThreadRecord): Record<string, unknown> {
   const isoUpdated = new Date(thread.updatedAt).toISOString();
   return {
     ...thread,
+    ...rec.turn,
     id: thread.sessionId,
     createdAt: new Date(thread.createdAt).toISOString(),
     updatedAt: isoUpdated,
@@ -1364,7 +1367,11 @@ function createDemoController(
     };
     rec.messages.push(userMsg);
     const restoredFromArchive = restoreArchivedDemoThreadOnSend(rec);
-    rec.thread.preview = (queued.chatMessage.content || files.map((file) => file.name).join(', ')).slice(0, 140);
+    const synthetic = isSyntheticTriggerContent(text);
+    if (!synthetic) {
+      rec.thread.preview = (queued.chatMessage.content || files.map((file) => file.name).join(', ')).slice(0, 140);
+    }
+    if (rec.turn) rec.turn = { ...rec.turn, activeTurnStartedAt: now };
     rec.thread.updatedAt = now;
     rec.thread.running = true;
     rec.thread.unreadAttention = false;
@@ -1412,7 +1419,9 @@ function createDemoController(
     }
     const persistId = `demo-reply-${nextSeq++}`;
     const replyChunks = [
-      `已收到你的消息（mode: \`${mode}\`）：\n\n> ${queued.chatMessage.content}\n\n`,
+      synthetic
+        ? '已从中断处继续。\n\n'
+        : `已收到你的消息（mode: \`${mode}\`）：\n\n> ${queued.chatMessage.content}\n\n`,
       '这是 **Demo 预览模式** 下的模拟流式回复，用来快速验证消息排版、滚动跟随与停止按钮状态。',
     ];
     activeTimers.set(threadId, [
@@ -1445,11 +1454,12 @@ function createDemoController(
         rec.thread.running = false;
         rec.thread.updatedAt = completedAt;
         rec.inTurn = false;
+        if (rec.turn) rec.turn = { ...rec.turn, lastTurnEndedAt: completedAt };
         buddySettings.recordReply(deviceId, sessionId, completedAt);
         const isoCompleted = new Date(completedAt).toISOString();
         pushRemote(deviceId, 'local-db:sessions:patched', {
           sessionId,
-          patch: { lastActivityAt: isoCompleted, updatedAt: isoCompleted },
+          patch: { lastActivityAt: isoCompleted, updatedAt: isoCompleted, ...rec.turn },
         });
         pushRemote(deviceId, 'local-db:messages:created', { sessionId, message: finalMsg });
         pushRemote(deviceId, 'local-db:sessions:activity', { sessionId, phase: 'completed' });
@@ -2369,6 +2379,28 @@ function createDemoController(
         );
         const { editLockId } = (args[3] ?? {}) as { editLockId?: string };
         return { ...rec.inputProjection, ...(editLockId ? { editLockId } : {}) };
+      }
+      case 'local-db:messages:dismiss-error': {
+        const rec = recOf(args[0]);
+        const row = rec?.messages.find((m) => m.clientId === args[1] && m.role === 'error');
+        const messages = rec && row && markErrorDismissed(rec.messages, String(args[1]));
+        if (!rec || !row) throw demoError('error message not found', { code: 'NOT_FOUND' });
+        if (messages) rec.messages = messages;
+        const message = rec.messages.find((m) => m.clientId === args[1]);
+        pushRemote(deviceId, 'local-db:messages:created', { sessionId: rec.thread.sessionId, message });
+        return message;
+      }
+      case 'local-db:sessions:ack-interrupted': {
+        const rec = recOf(args[0]);
+        if (!rec) throw demoError('session not found', { code: 'NOT_FOUND' });
+        if (rec.turn) {
+          rec.turn = { ...rec.turn, lastTurnEndedAt: Date.now() };
+          pushRemote(deviceId, 'local-db:sessions:patched', {
+            sessionId: rec.thread.sessionId,
+            patch: { lastTurnEndedAt: rec.turn.lastTurnEndedAt },
+          });
+        }
+        return { ok: true };
       }
       case 'maker:input:retry-last-error':
       case 'maker:input:clear-error': {

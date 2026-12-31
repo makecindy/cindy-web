@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import { DEMO_ATTACHMENTS_SESSION_ID, buildDemoAttachmentMessages } from './demoAttachments';
 import { DEMO_AUTO_RESUME_SESSION_ID, buildDemoAutoResumeMessages } from './demoAutoResume';
+import { buildDemoTailNoticeRecords } from './demoTailNotice';
 import {
   DEMO_QUEUE_SESSION_ID,
   buildDemoQueueMessages,
@@ -65,6 +66,11 @@ export interface DemoThreadRecord {
   pendingModelIntent?: ThreadModelSwitchIntent | null;
   inTurn: boolean;
   inputProjection?: Record<string, unknown>;
+  turn?: {
+    activeTurnStartedAt: number | null;
+    interruptedTurnStartedAt: number | null;
+    lastTurnEndedAt: number | null;
+  };
   usage?: DemoThreadUsage;
   liveStream?: {
     thinking: string;
@@ -2414,6 +2420,8 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
     pendingInteractions: [],
     messages: buildDemoAutoResumeMessages(now),
   });
+
+  buildDemoTailNoticeRecords(now, !allOffline).forEach(addRecord);
 
   addRecord({
     thread: {

@@ -19,6 +19,7 @@ import {
   readExplicitToolResultIsError,
 } from '@cindy/maker-shared/message-normalize';
 import { readMessageSender, type MessageSender } from '@cindy/maker-shared/message-sender';
+import { isSyntheticTriggerContent } from '@cindy/maker-shared/synthetic-trigger';
 import {
   cloneAutoResumeInfo,
   readAutoResumeFromAgentMeta,
@@ -56,7 +57,7 @@ import {
   parseTranscriptUserImages,
 } from './media';
 import { parseSystemCardMessage } from './systemCards';
-import { readSyntheticInputHandoffRecord } from './turnUsage';
+import { hasAttachments, readSyntheticInputHandoffRecord } from './turnUsage';
 import {
   readHookSource,
   splitUserGhostDirective,
@@ -256,6 +257,12 @@ function flattenUserMessage(
   const userSystemCard = parseSystemCardMessage(msg, parsed, sessionId);
   if (userSystemCard) {
     return [{ kind: 'system_card', key, card: userSystemCard }];
+  }
+  // The app wrote this message, for example for Continue; the user did not.
+  if (isSyntheticTriggerContent(msg.content) && !hasAttachments(asRecord(parsed))) {
+    return readString(asRecord(msg.agentMeta)?.delivery) === 'steer'
+      ? []
+      : [{ kind: 'hidden_prompt', key }];
   }
   const automationOrigin = extractMessageAutomationOrigin(msg.agentMeta);
   const sender = readMessageSender(parsed, msg.agentMeta);

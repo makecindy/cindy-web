@@ -106,6 +106,8 @@ export interface ThreadTranscriptPaneProps {
   waitingLabel?: string | null;
   onChooseAnotherModelForTailError?: () => void;
   onDiagnoseError?: (error: ErrorDiagnosisSource) => void;
+  ignoredError?: { rowKey: string; onRetry: () => void };
+  retryingIgnoredError?: boolean;
   modelQueue: Pick<
     ReturnType<typeof useThreadModelSwitchQueue>,
     'switchingModel' | 'switchingPermission' | 'threadRunnerMeta'
@@ -272,6 +274,8 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
   waitingLabel = null,
   onChooseAnotherModelForTailError,
   onDiagnoseError,
+  ignoredError,
+  retryingIgnoredError,
   modelQueue,
   queueEditor,
   outbox,
@@ -445,6 +449,12 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
             : undefined
         }
         onDiagnoseError={item.kind === 'error' ? onDiagnoseError : undefined}
+        onRetryError={
+          !inFold && item.kind === 'error' && item.key === ignoredError?.rowKey
+            ? ignoredError.onRetry
+            : undefined
+        }
+        retryingError={retryingIgnoredError}
         switchingModel={item.kind === 'error' ? switchingModel : undefined}
       />
     );

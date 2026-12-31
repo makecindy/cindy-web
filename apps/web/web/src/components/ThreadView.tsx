@@ -51,6 +51,7 @@ import {
 import type { StartedTask } from '../startedTaskReceipt';
 import { placeStartedTasks } from '../startedTasks';
 import type { StreamingState } from '../streamingReconcile';
+import { isInputQuiet } from '../tailNotice';
 import { resolveTaskMoveFence } from '../taskMove';
 import { makeThreadKey } from '../threadKey';
 import { hasReviewableTurnChanges } from '../net/gitReview';
@@ -144,6 +145,7 @@ import {
   NO_KNOWN_DEVICES,
   NO_PENDING_INTERACTIONS,
   featureTabLabel,
+  formatTabCallError,
   isDesktopPlatform,
   type ThreadViewProps,
 } from './thread/types';
@@ -175,6 +177,7 @@ import { usePromptHistory } from './thread/usePromptHistory';
 import { useQueueHold } from './thread/useQueueHold';
 import { parseSessionAction } from './thread/useSessionActions';
 import { useSessionControls } from './thread/useSessionControls';
+import { useTailNotice } from './thread/useTailNotice';
 import { useThreadSubmit } from './thread/useThreadSubmit';
 import {
   useThreadTabStrip,
@@ -278,6 +281,7 @@ export function ThreadView({
   awaitingTurnStart = false,
   loadingMessages,
   historyFresh = true,
+  turnTail,
   hasMoreOlder = false,
   loadingOlder = false,
   canLoadOlderRemote = false,
@@ -319,6 +323,7 @@ export function ThreadView({
   onRetryInputError: onRetryInputErrorProp,
   onClearInputError: onClearInputErrorProp,
   onCancelAutoContinue: onCancelAutoContinueProp,
+  onDismissTailNotice,
   onRemoveQueuedInput: onRemoveQueuedInputProp,
   onMoveQueuedInput: onMoveQueuedInputProp,
   onMutateUnsentInput: onMutateUnsentInputProp,
@@ -1021,18 +1026,87 @@ export function ThreadView({
     inputProjection?.error && inputProjection.errorPersistId
       ? inputProjection.errorPersistId
       : null;
+  const tailNotice = useTailNotice({
+    threadId: activeThread.id,
+    scope: accountScope ?? '',
+    turnTail,
+    messages,
+    blocked:
+      !acceptsInput ||
+      isSharedTaskPeer(activeThread.executorId) ||
+      creationPending ||
+      loadingMessages ||
+      inTurn ||
+      isStreaming ||
+      hasStreaming ||
+      awaitingTurnStart ||
+      activeThread.running === true ||
+      activeThread.autoContinuePending === true ||
+      !pendingInteractionsKnown ||
+      pendingInteractions.length > 0 ||
+      outboxEntries.length > 0 ||
+      !isInputQuiet(inputProjection, messages),
+    running: inTurn || inputProjection?.turnInProgress === true,
+    canSendNow: submit.canDeliverNow,
+    mountedRef,
+    onSend: sendToThread,
+    onDismissTailNotice,
+    beginSendDispatch,
+    endSendDispatch,
+    reportFailure: (err) =>
+      setSendError(
+        err === null
+          ? null
+          : localizeCodedError(formatTabCallError(err, t('account.signOutReloadOtherTabs')), t, {
+              locale,
+            }),
+      ),
+  });
+  const liveError = [
+    activeThread.id,
+    inputProjection?.tailRecovery?.id,
+    inputProjection?.error,
+  ].join('\u0000');
+  // The computer may report the client id of the saved row only while the error is being cleared.
+  const errorInstanceId = inputProjection?.errorInstanceId;
+  const clearingRef = useRef<{
+    liveError: string;
+    errorInstanceId?: string | null;
+    savedId: string | null;
+  } | null>(null);
+  // Another error took its place, or it is gone.
+  if (clearingRef.current && clearingRef.current.liveError !== liveError) clearingRef.current = null;
+  if (
+    activeErrorPersistId &&
+    clearingRef.current?.liveError === liveError &&
+    (clearingRef.current.errorInstanceId ?? errorInstanceId) === errorInstanceId
+  ) {
+    clearingRef.current.savedId ??= activeErrorPersistId;
+  }
+  const onClearInputErrorAndRow =
+    onClearInputError &&
+    (async (expectedTailRecoveryId?: string) => {
+      const clearing = { liveError, errorInstanceId, savedId: activeErrorPersistId };
+      clearingRef.current = clearing;
+      const cleared = await onClearInputError(expectedTailRecoveryId);
+      if (cleared && clearing.savedId && !isSharedTaskPeer(activeThread.executorId)) {
+        tailNotice.hideDismissedLiveError(clearing.savedId);
+      }
+    });
+  // The bar above the composer shows this error, so the transcript does not repeat it.
+  const noticeErrorId =
+    tailNotice.notice?.target.kind === 'error' ? tailNotice.notice.target.clientId : null;
+  const barErrorId = activeErrorPersistId ?? noticeErrorId;
   const visibleMessages = useMemo(() => {
-    const shown = activeErrorPersistId
+    const shown = barErrorId
       ? messages.filter(
-          (m) =>
-            m.role !== 'error' ||
-            (m.id !== activeErrorPersistId && m.clientId !== activeErrorPersistId),
+          (m) => m.role !== 'error' || (m.id !== barErrorId && m.clientId !== barErrorId),
         )
       : messages;
     if (!queueEditor.unsentClientIdsKey) return shown;
     const retained = new Set(queueEditor.unsentClientIdsKey.split('\u0000'));
     return shown.filter((m) => Boolean(m.id) || !m.clientId || !retained.has(m.clientId));
-  }, [messages, activeErrorPersistId, queueEditor.unsentClientIdsKey]);
+  }, [messages, barErrorId, queueEditor.unsentClientIdsKey]);
   visibleMessagesRef.current = visibleMessages;
 
   const pendingInteractionIds = useMemo(() => {
@@ -1793,6 +1867,7 @@ export function ThreadView({
   const hasComposerAuxStrip = Boolean(
     (pendingCreation?.status === 'error' && pendingCreation.error) ||
       inputProjection?.error ||
+      tailNotice.notice ||
       (composerProjection &&
         (composerProjection.pendingQueue.length > 0 || queuePause.showPausedStrip)) ||
       queuedPendingSends.length > 0 ||
@@ -2397,6 +2472,8 @@ export function ThreadView({
           waitingLabel={waitingLabel}
           onChooseAnotherModelForTailError={onChooseAnotherModelForTailError}
           onDiagnoseError={diagnoseError}
+          ignoredError={tailNotice.ignoredError}
+          retryingIgnoredError={tailNotice.busy === 'continue'}
           modelQueue={transcriptModelQueue}
           queueEditor={transcriptQueueEditor}
           outbox={outbox}
@@ -2456,7 +2533,8 @@ export function ThreadView({
           safetyRefusal={safetyRefusal}
           onCancelAutoContinue={onCancelAutoContinue}
           onRetryInputError={onRetryInputError}
-          onClearInputError={onClearInputError}
+          onClearInputError={onClearInputErrorAndRow}
+          tailNotice={tailNotice}
           sendError={sendError}
           setSendError={setSendError}
           taskMoveFence={taskMoveFence}

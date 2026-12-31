@@ -37,6 +37,7 @@ import {
   subscribeAllPrRefsInvalidations,
 } from '../../threadPrStatusCache';
 import { clearDevicePrRefsPrewarm, invalidateSessionPrRefsPrewarm } from './projects';
+import { stopSharingThreadReads } from './leaderProxy';
 import { draftCloudSocket } from '../../draftCloudSocket';
 import {
   evictSlashCommandCacheForDevice,
@@ -585,6 +586,7 @@ export function bindControllerEvents(runtime: BrowserRuntimeContext): () => void
       const nextStatus = (ev.data as { status?: string }).status;
       if (nextStatus !== 'online') {
         runtime.confirmedThreadSubscriptions.clear();
+        stopSharingThreadReads(runtime);
         invalidateAllUnsupportedModelAutoRefresh(runtime);
         resetSlashCommandCache();
         runtime.dropLiveGenerations();

@@ -11,8 +11,10 @@ import {
 } from '../sideChatHistory';
 import { loadBuddySettings, runBuddyLifecycle } from '../net/buddySettings';
 import { createDemoRuntime, parseDemoScenario } from './demoRuntime';
+import { readTurnTail, resolveTailNotice } from '../tailNotice';
 import { buildTranscriptItems } from '../transcriptModel';
 import { buildTranscriptRows } from '../turnFold';
+import type { RawMessage } from '../types';
 
 describe('demoRuntime', () => {
   it('parses ?demo query scenarios and ignores falsy values', () => {
@@ -961,5 +963,24 @@ describe('demoRuntime', () => {
     ).rejects.toThrow();
     rt.dispose();
     legacy.dispose();
+  });
+
+  it('continues an interrupted demo task and keeps an ignored error ignored', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const cut = 'runner-studio::sess-tail-interrupted';
+    const failed = 'runner-studio::sess-tail-error';
+    const notice = async (threadId: string) => {
+      const read = await rt.getThreadMessages(threadId);
+      return resolveTailNotice(readTurnTail(threadId, read)!, read.messages as RawMessage[]);
+    };
+    expect((await notice(cut))?.target.kind).toBe('interrupted');
+    await rt.ackThreadInterruption(cut);
+    expect(await notice(cut)).toBeNull();
+
+    expect((await notice(failed))?.target.kind).toBe('error');
+    await rt.dismissThreadError(failed, 'm-tail-err-3');
+    expect(await notice(failed)).toBeNull();
+    await expect(rt.dismissThreadError(failed, 'missing')).rejects.toThrow();
   });
 });

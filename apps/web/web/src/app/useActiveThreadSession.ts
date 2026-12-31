@@ -55,6 +55,7 @@ import { TRANSCRIPT_TRIM_KEEP_MESSAGES, TRANSCRIPT_TRIM_MIN_MESSAGES } from '../
 import type { NaraRoute } from '../router';
 import { EMPTY_STREAMING, reconcileStreamingWithMessages } from '../streamingReconcile';
 import { pushSyncRun } from '../syncDiagnostics';
+import { findSavedErrorTail, readTurnTail } from '../tailNotice';
 import { isThreadOnDevice } from '../threadKey';
 import {
   SessionModelFieldRevisions,
@@ -518,6 +519,7 @@ export function useActiveThreadSession({
       const silent = opts?.silent ?? false;
       const forceReplace = opts?.forceReplace ?? false;
       const startRev = store.liveRevision;
+      const startReadEpoch = store.readEpoch;
       const startedSettling = Boolean(store.getSnapshot().streaming.settling);
       const startAuthScope = shared.authScopeKeyRef.current;
       const startAuthSessionGen = shared.authSessionGenRef.current;
@@ -562,7 +564,7 @@ export function useActiveThreadSession({
           void api
             .getThreadInputProjection(threadId)
             .then((proj) => {
-              const accepted = store.applyInputProjection(threadId, proj);
+              const accepted = store.applyReadInputProjection(threadId, proj, startReadEpoch);
               if (accepted && proj?.turnInProgress === false) {
                 clearAwaitingTurnStart();
               }
@@ -745,7 +747,7 @@ export function useActiveThreadSession({
           });
         }
         store.batch(() => {
-          store.markFreshHistory(threadId);
+          store.markFreshHistory(threadId, data, startReadEpoch);
           if (olderCursorInvalidated) {
             cancelInFlightOlderLoad();
           }
@@ -845,6 +847,9 @@ export function useActiveThreadSession({
         const message = err instanceof Error ? err.message : String(err);
         if (store.getSnapshot().freshHistoryThreadId === threadId) {
           store.patch({ freshHistoryThreadId: null });
+        }
+        if (messageLoadSeqRef.current === loadSeq && store.getTargetThreadId() === threadId) {
+          store.patch({ turnTail: null });
         }
         shared.appendLog({ at: finishedAt, level: 'error', message: `加载消息失败: ${message}` });
         shared.setSyncDiag((prev) =>
@@ -1184,6 +1189,7 @@ export function useActiveThreadSession({
         store.setThreadId(thread.id);
         if (!sameThread) {
           store.patch({ freshHistoryThreadId: null });
+          store.forgetTurnTail();
         }
         const initialUsage =
           liveSnapshot?.sessionUsage ??
@@ -1432,6 +1438,11 @@ export function useActiveThreadSession({
           opts.prefetchedData.hasMoreOlder !== undefined
             ? opts.prefetchedData.hasMoreOlder
             : nextMessages.length >= 80;
+        // This read may have started on an earlier connection, so an unfinished turn is read again.
+        const prefetchedTail = readTurnTail(thread.id, opts.prefetchedData);
+        const verifyTail =
+          prefetchedTail?.session?.interruptedTurnStartedAt != null ||
+          findSavedErrorTail(nextMessages) !== null;
         store.batch(() => {
           resetOlderMessagesState(
             prefetchedHasMore,
@@ -1439,6 +1450,7 @@ export function useActiveThreadSession({
           );
           store.patch({
             freshHistoryThreadId: thread.id,
+            turnTail: verifyTail ? null : prefetchedTail,
             messages: nextMessages,
             pendingInteractions: Array.isArray(opts.prefetchedData!.pendingInteractions)
               ? opts.prefetchedData!.pendingInteractions
@@ -1453,9 +1465,10 @@ export function useActiveThreadSession({
             );
           }
         });
+        const readEpoch = store.readEpoch;
         void api
           .getThreadInputProjection(thread.id)
-          .then((proj) => store.applyInputProjection(thread.id, proj))
+          .then((proj) => store.applyReadInputProjection(thread.id, proj, readEpoch))
           .catch(() => undefined);
         const startIntentRev = modelIntentRevisionRef.current;
         void api
@@ -1472,6 +1485,7 @@ export function useActiveThreadSession({
           .catch(() => undefined);
         if (thread.executorOnline && shared.controllerStatusRef.current === 'online') {
           await subscribeActiveThread(thread.id, subscribedThreadIdRef.current ?? prevId);
+          if (verifyTail) await loadMessagesForThread(thread.id, 'open', { silent: true });
         } else {
           releasePreviousSubscription();
           pendingSubscribeThreadIdRef.current = thread.id;

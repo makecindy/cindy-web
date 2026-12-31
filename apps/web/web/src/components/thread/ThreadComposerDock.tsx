@@ -16,6 +16,7 @@ import {
   MonitorUp,
   Paperclip,
   Pencil,
+  Play,
   RotateCcw,
   Sparkles,
   Square,
@@ -95,12 +96,13 @@ import {
 } from './errorModelRecovery';
 import { DiagnoseErrorButton } from './DiagnoseErrorButton';
 import { ThreadQueuedInputsStrip, type QueueMoveController } from './ThreadQueueStrip';
-import { formatErrorMessage } from './types';
+import { formatErrorMessage, formatTabCallError } from './types';
 import type { useQueuedItemEditor } from './useQueuedItemEditor';
 import type { OutboxActions } from './useThreadOutbox';
 import type { QueueHoldControl } from './useQueueHold';
 import type { SessionControls } from './useSessionControls';
 import type { SafetyRefusalRecoveryState } from './useSafetyRefusalRecovery';
+import type { TailNoticeControl } from './useTailNotice';
 import type { useThreadDraftBridge } from './useThreadDraftBridge';
 import type { useThreadModelSwitchQueue } from './useThreadModelSwitchQueue';
 
@@ -154,6 +156,7 @@ export interface ThreadComposerDockProps {
     expectedTailRecoveryId?: string,
   ) => Promise<void>;
   onClearInputError?: (expectedTailRecoveryId?: string) => Promise<void>;
+  tailNotice: TailNoticeControl;
   sendError: string | null;
   setSendError: Dispatch<SetStateAction<string | null>>;
   taskMoveFence: ReturnType<typeof resolveTaskMoveFence>;
@@ -352,6 +355,7 @@ export function ThreadComposerDock({
   onCancelAutoContinue,
   onRetryInputError,
   onClearInputError,
+  tailNotice,
   sendError,
   setSendError,
   taskMoveFence,
@@ -814,22 +818,74 @@ export function ThreadComposerDock({
                     safetyRefusal.disarmAutoRetry();
                     const expectedTailRecoveryId = inputProjection.tailRecovery?.id;
                     void onClearInputError(expectedTailRecoveryId).catch((err) => {
-                      const code =
-                        err && typeof err === 'object'
-                          ? (err as { code?: unknown }).code
-                          : undefined;
-                      const message = formatErrorMessage(err);
-                      setSendError(
-                        code === 'UNKNOWN_RPC' || /Unknown cross-tab RPC method/i.test(message)
-                          ? t('account.signOutReloadOtherTabs')
-                          : message,
-                      );
+                      setSendError(formatTabCallError(err, t('account.signOutReloadOtherTabs')));
                     });
                   }}
                 >
                   <X size={13} />
                 </button>
               )}
+            </span>
+          </div>
+        )}
+        {tailNotice.notice && (
+          <div className="nara-msg-error nara-input-error-bar" role="alert">
+            <span className="nara-input-error-text">
+              <AlertCircle size={14} className="nara-input-error-icon" />
+              <span>
+                {tailNotice.notice.error
+                  ? localizeCodedError(tailNotice.notice.error.text, t, {
+                      locale,
+                      reason: tailNotice.notice.error.reason,
+                    })
+                  : t('thread.tail.interrupted')}
+              </span>
+            </span>
+            <span className="nara-input-error-actions">
+              {tailNotice.notice.prompt && (
+                <button
+                  type="button"
+                  className={`nara-input-icon-btn${
+                    tailNotice.busy === 'continue' ? ' is-retrying' : ''
+                  }`}
+                  disabled={
+                    tailNotice.busy !== null ||
+                    !tailNotice.canContinue ||
+                    Boolean(optimisticModelSelection)
+                  }
+                  aria-busy={tailNotice.busy === 'continue' || undefined}
+                  title={t('thread.tail.continue')}
+                  aria-label={t('thread.tail.continue')}
+                  onClick={tailNotice.onContinue}
+                >
+                  <Play size={13} />
+                </button>
+              )}
+              {tailNotice.notice.error && onDiagnoseError && (
+                <DiagnoseErrorButton
+                  onClick={() => {
+                    const { text, reason } = tailNotice.notice!.error!;
+                    onDiagnoseError({
+                      message: localizeCodedError(text, t, { locale, reason }),
+                      details: text,
+                      reason,
+                    });
+                  }}
+                />
+              )}
+              <button
+                type="button"
+                className={`nara-input-icon-btn${
+                  tailNotice.busy === 'dismiss' ? ' is-retrying' : ''
+                }`}
+                disabled={tailNotice.busy !== null}
+                aria-busy={tailNotice.busy === 'dismiss' || undefined}
+                title={t('thread.tail.ignore')}
+                aria-label={t('thread.tail.ignore')}
+                onClick={tailNotice.onDismiss}
+              >
+                <X size={13} />
+              </button>
             </span>
           </div>
         )}

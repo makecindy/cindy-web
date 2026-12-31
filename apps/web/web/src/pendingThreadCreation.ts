@@ -7,7 +7,9 @@ import { readToolProcessMedia } from '@cindy/maker-shared/tool-process-media';
 import type { api } from './api';
 import { stringifyPersistedUserContent, type NaraSerializedAttachment } from './attachments';
 import type { ModelSelectionState } from './modelPicker';
+import { markErrorDismissed } from './tailNotice';
 import { readBotAuthorization } from './transcript/botAuthorization';
+import { parseContent } from './transcript/contentParsing';
 import type { CreateThreadPayload, RawMessage, UnifiedThread } from './types';
 
 export interface PreservedDraftAttachment {
@@ -430,6 +432,16 @@ function replaceWithAuthorizationRow(
   return next;
 }
 
+/** Ignoring a saved error re-sends its row with `dismissed` set. */
+function replaceWithDismissedErrorRow(
+  prev: readonly RawMessage[],
+  incoming: RawMessage,
+): RawMessage[] | null {
+  if (incoming.role !== 'error' || !incoming.clientId) return null;
+  if (asRecord(parseContent(incoming.content))?.dismissed !== true) return null;
+  return markErrorDismissed(prev, incoming.clientId);
+}
+
 export function replaceWithSettledRow(prev: readonly RawMessage[], incoming: RawMessage): RawMessage[] | null {
   return (
     replaceWithClosingPlanRow(prev, incoming) ??
@@ -438,7 +450,8 @@ export function replaceWithSettledRow(prev: readonly RawMessage[], incoming: Raw
     replaceWithAgentSwitchRow(prev, incoming) ??
     replaceWithToolProcessMediaRow(prev, incoming) ??
     replaceWithBackgroundTaskEndRow(prev, incoming) ??
-    replaceWithAuthorizationRow(prev, incoming)
+    replaceWithAuthorizationRow(prev, incoming) ??
+    replaceWithDismissedErrorRow(prev, incoming)
   );
 }
 
