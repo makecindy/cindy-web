@@ -14,10 +14,16 @@ import {
 import { makeThreadKey } from './threadKey';
 
 const PREVIEW_DELAY_MS = 250;
+const PREVIEW_RETRY_MS = 30_000;
 
 export interface TaskLinkItem extends TaskLink {
   title: string | null;
   state: TaskLinkState | 'checking' | 'shared' | 'limit';
+}
+
+interface WantedPreview {
+  previewKey: string;
+  link: TaskLink;
 }
 
 export interface TaskLinksControl {
@@ -56,7 +62,8 @@ export function useTaskLinks(
   );
 
   let messages = 0;
-  const wanted: Array<{ previewKey: string; link: TaskLink }> = [];
+  const wanted: WantedPreview[] = [];
+  const failed: WantedPreview[] = [];
   const shown = new Set<string>();
   const items = links.map((link): TaskLinkItem => {
     const known = threadOf(makeThreadKey(link.deviceId, link.sessionId));
@@ -77,6 +84,7 @@ export function useTaskLinks(
     shown.add(previewKey);
     const preview = previews[previewKey];
     if (!preview) wanted.push({ previewKey, link });
+    else if (preview.state !== 'ready') failed.push({ previewKey, link });
     return settle(preview?.state ?? 'checking', preview?.title);
   });
 
@@ -91,27 +99,44 @@ export function useTaskLinks(
     });
   }, [shownKey]);
 
-  const wantedKey = wanted.map(({ previewKey }) => previewKey).join('\u0001');
+  const ask = (previewsToAsk: readonly WantedPreview[]) => {
+    for (const { previewKey, link } of previewsToAsk.slice(0, MAX_TASK_REFERENCES)) {
+      if (askedRef.current.has(previewKey)) continue;
+      askedRef.current.add(previewKey);
+      void api
+        .previewTaskLink(target.deviceId, link)
+        .catch((): TaskLinkPreview => ({ title: null, state: 'offline' }))
+        .then((preview) => {
+          if (!mountedRef.current) return;
+          askedRef.current.delete(previewKey);
+          if (!shownRef.current.has(previewKey)) return;
+          setPreviews((current) => ({ ...current, [previewKey]: preview }));
+        });
+    }
+  };
+
+  const keysOf = (previewsToAsk: readonly WantedPreview[]) =>
+    previewsToAsk.map(({ previewKey }) => previewKey).join('\u0001');
+  const wantedKey = keysOf(wanted);
   useEffect(() => {
     if (!wantedKey) return undefined;
-    const timer = setTimeout(() => {
-      // The rest follow as these are answered.
-      for (const { previewKey, link } of wanted.slice(0, MAX_TASK_REFERENCES)) {
-        if (askedRef.current.has(previewKey)) continue;
-        askedRef.current.add(previewKey);
-        void api
-          .previewTaskLink(target.deviceId, link)
-          .catch((): TaskLinkPreview => ({ title: null, state: 'offline' }))
-          .then((preview) => {
-            if (!mountedRef.current) return;
-            askedRef.current.delete(previewKey);
-            if (!shownRef.current.has(previewKey)) return;
-            setPreviews((current) => ({ ...current, [previewKey]: preview }));
-          });
-      }
-    }, PREVIEW_DELAY_MS);
+    // The rest follow as these are answered.
+    const timer = setTimeout(() => ask(wanted), PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
   }, [wantedKey]);
+
+  const failedKey = keysOf(failed);
+  useEffect(() => {
+    if (!failedKey) return undefined;
+    // The message may arrive, or the computer come back, while the link stays in the composer.
+    let next = 0;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      ask(failed.slice(next));
+      next = next + MAX_TASK_REFERENCES < failed.length ? next + MAX_TASK_REFERENCES : 0;
+    }, PREVIEW_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [failedKey]);
 
   const itemsRef = useRef(items);
   itemsRef.current = items;

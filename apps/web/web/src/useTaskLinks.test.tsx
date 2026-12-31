@@ -127,6 +127,36 @@ describe('task links in the composer', () => {
     }
   });
 
+  it('notices when a message it could not read becomes available', async () => {
+    answers = { late: { title: null, state: 'missing' } };
+    await write(`${link('late')} ${link('a')}`);
+    await settle();
+    expect(goingAlong(link('late'))).toEqual([]);
+    const later = () => act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await later();
+    expect(preview).toHaveBeenCalledTimes(2);
+    visibility.mockRestore();
+    await later();
+    expect(preview).toHaveBeenCalledTimes(3);
+    answers = {};
+    await later();
+    expect(goingAlong(link('late'))).toEqual(['late']);
+    await later();
+    expect(preview).toHaveBeenCalledTimes(4);
+  });
+
+  it('comes back to every link it could not read, a few at a time', async () => {
+    const ids = Array.from({ length: 10 }, (_, index) => `t-${index}`);
+    answers = Object.fromEntries(ids.map((id) => [id, { title: null, state: 'missing' }]));
+    await write(ids.map((id) => `cindy://session/${id}?device=dev-2`).join(' '));
+    await settle();
+    await settle();
+    preview.mockClear();
+    await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+    expect(preview.mock.calls.map(([, { sessionId }]) => sessionId)).toEqual(ids);
+  });
+
   it('takes eight messages at most, and says so', async () => {
     const text = Array.from({ length: 9 }, (_, index) => link(`t${index}`)).join(' ');
     await write(text);
