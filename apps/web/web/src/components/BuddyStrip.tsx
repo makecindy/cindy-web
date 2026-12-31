@@ -16,6 +16,7 @@ import {
   type BotGroupLocalReadState,
   type UnifiedBotGroup,
 } from '../net/botGroups';
+import { buddyPinTargets } from '../net/buddyPin';
 import { isBuddyMainThread, pickPrimaryThreadForBuddy } from '../net/buddies';
 import {
   buildDispatchedTasksByBuddy,
@@ -118,6 +119,8 @@ export function BuddyStrip({
   onSelectBuddy,
   onSelectGroup,
   onOpenBuddySettings,
+  onTogglePin,
+  pinningId = null,
   onThreadContextMenu,
 }: {
   creation?: import('../useBuddyCreation').CreationActions;
@@ -136,6 +139,9 @@ export function BuddyStrip({
   onSelectBuddy: (buddy: BuddyProfile, action: 'avatar' | 'mainChat' | 'showTasks') => void;
   onSelectGroup?: (group: UnifiedBotGroup) => void;
   onOpenBuddySettings?: (buddy: BuddyProfile, deviceId?: string) => void;
+  onTogglePin?: (buddy: BuddyProfile) => void;
+  /** The buddy whose pin is being changed. */
+  pinningId?: string | null;
   onThreadContextMenu?: (
     thread: UnifiedThread,
     position: Point,
@@ -480,6 +486,7 @@ export function BuddyStrip({
               aria-label={label}
               title={label}
               aria-current={selected === key ? 'page' : undefined}
+              aria-busy={(buddy && pinningId === buddy.id) || undefined}
               aria-haspopup={buddy ? 'menu' : undefined}
               aria-expanded={buddy ? menu?.id === key : undefined}
               tabIndex={tabKey === key ? 0 : -1}
@@ -490,7 +497,7 @@ export function BuddyStrip({
                 offline && 'offline',
                 needs && 'needs',
                 running && 'running',
-                buddy && stages?.[buddy.id] === 'preparing' && 'preparing',
+                buddy && (pinningId === buddy.id || stages?.[buddy.id] === 'preparing') && 'preparing',
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -538,7 +545,7 @@ export function BuddyStrip({
             ref={menuRef}
             style={{
               left: Math.max(8, Math.min(innerWidth - 290, menu.point.x)),
-              top: Math.max(8, Math.min(innerHeight - 180, menu.point.y)),
+              top: Math.max(8, Math.min(innerHeight - 210, menu.point.y)),
             }}
             aria-label={buddy.name}
             onKeyDown={handleMenuKeyDown}
@@ -561,6 +568,16 @@ export function BuddyStrip({
             >
               {t('buddy.strip.tasks', { name: buddy.name })}
             </button>
+            {onTogglePin && buddyPinTargets(buddy).length > 0 && (
+              <button
+                className="nara-ctx-item"
+                role="menuitem"
+                disabled={!buddy.executorOnline || pinningId !== null}
+                onClick={() => onTogglePin(buddy)}
+              >
+                {t(buddy.pinnedAt ? 'threadMenu.unpin' : 'threadMenu.pin')}
+              </button>
+            )}
             <button
               className="nara-ctx-item"
               role="menuitem"

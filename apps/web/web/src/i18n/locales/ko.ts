@@ -64,6 +64,8 @@ const ko: MessageCatalog = {
   'buddy.mainChat': '{name} · 기본 채팅',
   'buddy.empty': '{name}님과의 대화가 아직 없습니다',
   'buddy.pinned': '고정됨',
+  'buddy.pinFailed': '동반자 고정 상태를 변경하지 못했습니다.',
+  'buddy.unpinned': '고정 해제됨',
   'buddy.offlineLabel': '{name} (오프라인)',
   'buddy.searchPlaceholder': '동반자 검색…',
   'buddy.listEmpty': '아직 동반자가 없습니다',

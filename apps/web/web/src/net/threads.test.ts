@@ -5982,6 +5982,7 @@ describe('BrowserThreadAggregator running state and persisted recency ordering',
     expect(initial.buddies[0]).toMatchObject({
       executorId: 'siena',
       pinnedAt: 3000,
+      pinHosts: [{ executorId: 'siena', botId: 'ruk', pinned: true }],
       lastMessagePreview: 'Migrated to siena',
       sessionIds: ['sess-siena', 'sess-siena-dm-topic'],
       migratedMemberKeys: [{ executorId: 'evora', botId: 'ruk' }],

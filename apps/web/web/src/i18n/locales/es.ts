@@ -64,6 +64,8 @@ const es: MessageCatalog = {
   'buddy.mainChat': '{name} · Conversación principal',
   'buddy.empty': 'Aún no hay conversaciones con {name}',
   'buddy.pinned': 'Fijado',
+  'buddy.pinFailed': 'No se pudo cambiar la fijación del amigo.',
+  'buddy.unpinned': 'Desfijado',
   'buddy.offlineLabel': '{name} (sin conexión)',
   'buddy.searchPlaceholder': 'Buscar amigos…',
   'buddy.listEmpty': 'Aún no hay amigos',

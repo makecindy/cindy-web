@@ -64,6 +64,8 @@ const de: MessageCatalog = {
   'buddy.mainChat': '{name} · Haupt-Chat',
   'buddy.empty': 'Noch keine Unterhaltungen mit {name}',
   'buddy.pinned': 'Angeheftet',
+  'buddy.pinFailed': 'Das Anheften des Freundes konnte nicht geändert werden.',
+  'buddy.unpinned': 'Gelöst',
   'buddy.offlineLabel': '{name} (offline)',
   'buddy.searchPlaceholder': 'Freunde suchen…',
   'buddy.listEmpty': 'Noch keine Freunde',

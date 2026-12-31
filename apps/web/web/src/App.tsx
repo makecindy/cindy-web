@@ -43,6 +43,7 @@ import { useBotGroups } from './useBotGroups';
 import type { ThreadViewProps } from './components/thread/types';
 import type { WebPluginAuthIdentity } from './net/pluginOauthClient';
 import { resetBuddyMoves } from './net/buddyHome';
+import { toggleBuddyPin } from './net/buddyPin';
 import { useDismissableLayer } from './components/useDismissableLayer';
 import { deviceRemovedNoticeKey, isAgentNetDegradedIssue } from './controllerIssueDiagnostic';
 import { addToDraft, buildErrorDiagnosisPrompt, type ErrorDiagnosisSource } from './errorDiagnosisPrompt';
@@ -1541,6 +1542,20 @@ export function App() {
     [prefs.isMobile, prefs.setMobileDrawerOpen, routing.navigate],
   );
 
+  const [pinningBuddyId, setPinningBuddyId] = useState<string | null>(null);
+  const handleToggleBuddyPin = (buddy: BuddyProfile) => {
+    if (pinningBuddyId) return;
+    setPinningBuddyId(buddy.id);
+    void toggleBuddyPin(buddy, {
+      runners: runnersRef.current,
+      accountScope: () => authScopeKeyRef.current,
+      locale,
+      t,
+      showToast: actions.showToast,
+      refresh: (deviceIds) => sync.runThreadsSyncNow('buddy-pin', undefined, undefined, true, deviceIds),
+    }).finally(() => setPinningBuddyId(null));
+  };
+
   const handleBuddyDeleted = useCallback(
     (deletedBuddyId: string, deletedDeviceId: string, deletedBotId: string) => {
       const remaining = removeBuddyMemberFromList(
@@ -2084,6 +2099,8 @@ export function App() {
       onSelectThreadsNav={handleSelectThreadsNav}
       onSelectBotGroup={handleSelectBotGroup}
       onOpenBuddySettings={handleOpenBuddySettings}
+      onToggleBuddyPin={handleToggleBuddyPin}
+      pinningBuddyId={pinningBuddyId}
       onOpenNewThread={openNewThread}
       onOpenNewProject={() => setNewProjectOpen(true)}
       onSelectSearchResult={(target) => {
