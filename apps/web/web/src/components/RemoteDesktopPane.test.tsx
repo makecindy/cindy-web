@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RemoteDesktopPermissions } from '@cindy/device-link';
 import type { ViewerSnapshot } from '../remoteDesktop/viewerController';
 
 const viewers = vi.hoisted(() => {
@@ -48,6 +49,7 @@ vi.mock('../remoteDesktop/viewerController', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../remoteDesktop/viewerController')>();
   return {
     leavingStop: actual.leavingStop,
+    viewerFailureOf: actual.viewerFailureOf,
     NaraDesktopViewer: class {
       constructor(
         _transport: unknown,
@@ -494,6 +496,167 @@ describe('RemoteDesktopPane safety', () => {
     expect(retry).not.toBeNull();
     act(() => retry!.click());
     expect(viewers[0]!.retry).toHaveBeenCalledTimes(1);
+  });
+
+  describe('missing system permissions', () => {
+    const refuse = (permissions?: RemoteDesktopPermissions) =>
+      act(() =>
+        viewers.at(-1)!.changed({
+          ...SNAPSHOT,
+          status: 'reconnecting',
+          ready: false,
+          controlling: false,
+          error: 'permissionHint',
+          caps: { ...SNAPSHOT.caps!, permissions },
+        }),
+      );
+    const rows = () => [...container.querySelectorAll('.nara-rd-permissions li')].map((row) => row.textContent);
+    const panel = () => container.querySelector('.nara-rd-permissions');
+    const guideButton = () => panel()?.querySelector('button') ?? null;
+    const missing = { screenRecording: 'missing', accessibility: 'granted' } as const;
+    const granted = { screenRecording: 'granted', accessibility: 'granted' } as const;
+    const answer = (reply: (action: string) => unknown) =>
+      vi.mocked(api.remoteDesktopRequest).mockImplementation(async (_deviceId, request) =>
+        reply((request as { action: string }).action),
+      );
+    const sent = () => vi.mocked(api.remoteDesktopRequest).mock.calls.map(([deviceId, request]) => [deviceId, request]);
+
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.mocked(api.remoteDesktopRequest).mockReset().mockResolvedValue({});
+    });
+
+    it('says which one is missing and follows it until it is granted', async () => {
+      let status: RemoteDesktopPermissions = missing;
+      answer(() => status);
+      render();
+      refuse(missing);
+      await act(async () => {});
+      expect(rows()).toEqual(['Screen recordingNot granted', 'Keyboard and mouse controlGranted']);
+      status = granted;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+      expect(rows()[0]).toBe('Screen recordingGranted');
+      expect(guideButton()).toBeNull();
+      expect(panel()!.textContent).toContain('Reconnect to continue');
+      vi.mocked(api.remoteDesktopRequest).mockClear();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+      expect(sent()).toEqual([]);
+      expect(viewers[0]!.retry).not.toHaveBeenCalled();
+    });
+
+    it('opens the guide on the computer shown, once per click', async () => {
+      let open = (_: unknown) => {};
+      answer((action) => (action === 'guide' ? new Promise((resolve) => (open = resolve)) : missing));
+      render({ deviceId: 'mac-2' });
+      refuse(missing);
+      act(() => guideButton()!.click());
+      act(() => guideButton()!.click());
+      expect(sent().filter(([, request]) => (request as { action: string }).action === 'guide')).toEqual([
+        ['mac-2', { op: 'permissions', action: 'guide' }],
+      ]);
+      expect(guideButton()!.disabled).toBe(true);
+      await act(async () => open(missing));
+      expect(panel()!.textContent).toContain('Guide opened. Continue on that computer.');
+    });
+
+    it('says when the guide did not open, and why if the computer turned remote desktop off', async () => {
+      let refusal: string | null = 'INVOKE_TIMEOUT';
+      answer((action) => {
+        if (refusal && (action === 'guide' || refusal !== 'INVOKE_TIMEOUT')) {
+          throw Object.assign(new Error(refusal), { code: 'IPC_ERROR' });
+        }
+        return missing;
+      });
+      render();
+      refuse(missing);
+      await act(async () => guideButton()!.click());
+      expect(panel()!.textContent).toContain("Couldn't open the guide on that computer");
+      refusal = '[IPC_ERROR] DESKTOP_DISABLED';
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+      expect(panel()!.textContent).toContain('Remote desktop is off on that computer');
+      await act(async () => guideButton()!.click());
+      expect(panel()!.textContent).toContain('Remote desktop is off on that computer');
+      refusal = null;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+      expect(panel()!.textContent).not.toContain('Remote desktop is off');
+      expect(panel()!.textContent).toContain("Couldn't open the guide on that computer");
+    });
+
+    it('keeps the last known state through a failed check and recovers by itself', async () => {
+      let online = false;
+      answer(() => {
+        if (!online) throw new Error('INVOKE_TIMEOUT');
+        return missing;
+      });
+      render();
+      refuse(missing);
+      await act(async () => {});
+      expect(rows()[0]).toBe('Screen recordingNot granted');
+      expect(panel()!.textContent).toContain("Couldn't check the permissions on that computer");
+      online = true;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+      expect(panel()!.textContent).not.toContain("Couldn't check");
+    });
+
+    it('says how opening the guide went while the checks fail', async () => {
+      let refused = true;
+      answer((action) => {
+        if (action === 'check' || refused) throw new Error('INVOKE_TIMEOUT');
+        return missing;
+      });
+      render();
+      refuse(missing);
+      await act(async () => {});
+      expect(panel()!.textContent).toContain("Couldn't check");
+      await act(async () => guideButton()!.click());
+      expect(panel()!.textContent).toContain("Couldn't open the guide");
+      refused = false;
+      await act(async () => guideButton()!.click());
+      expect(panel()!.textContent).toContain('Guide opened');
+    });
+
+    it('ignores a check that an opened guide overtook', async () => {
+      let late = (_: unknown) => {};
+      let checks = 0;
+      answer((action) =>
+        action === 'check' && ++checks === 1
+          ? new Promise((resolve) => (late = resolve))
+          : { screenRecording: 'granted', accessibility: 'missing' },
+      );
+      render();
+      refuse(missing);
+      await act(async () => guideButton()!.click());
+      await act(async () => late(missing));
+      expect(rows()).toEqual(['Screen recordingGranted', 'Keyboard and mouse controlNot granted']);
+    });
+
+    it('stops asking once the computer goes offline', async () => {
+      answer(() => missing);
+      render();
+      refuse(missing);
+      await act(async () => {});
+      render({ online: false });
+      vi.mocked(api.remoteDesktopRequest).mockClear();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+      expect(panel()).toBeNull();
+      expect(sent()).toEqual([]);
+    });
+
+    it('offers no guide on a computer that has none', () => {
+      render();
+      for (const permissions of [
+        undefined,
+        { screenRecording: 'notRequired', accessibility: 'notRequired' } as const,
+      ]) {
+        refuse(permissions);
+        expect(panel()).toBeNull();
+        expect(container.querySelector('.nara-rd-notice')!.textContent).toBe(
+          'Allow screen recording and accessibility on that computer',
+        );
+      }
+      expect(sent()).toEqual([]);
+    });
   });
 
   it('shows the follow-window toggle only for multi-display hosts with windowDisplay capability', () => {

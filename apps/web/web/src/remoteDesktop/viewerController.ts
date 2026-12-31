@@ -235,6 +235,10 @@ function failureOf(code: string): ViewerFailure | null {
   return /DESKTOP_LEASE_EXPIRED/.test(code) ? 'disconnected' : null;
 }
 
+export function viewerFailureOf(error: unknown): ViewerFailure | null {
+  return failureOf(remoteDesktopErrorCode(error));
+}
+
 /** A Wayland computer asks its user to share the screen and waits two minutes for the answer. */
 function connectionBudget(caps: RemoteDesktopCapabilities | null): number {
   return (

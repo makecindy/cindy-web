@@ -29,6 +29,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import {
   NaraDesktopViewer,
   leavingStop,
+  viewerFailureOf,
   type ViewerFailure,
   type ViewerResume,
   type ViewerSnapshot,
@@ -47,6 +48,7 @@ import { RemoteDesktopTouchSurface } from '../remoteDesktop/touchSurface';
 import { detectIsMac } from '../shortcuts';
 import { LatencyBars } from './deviceVisuals';
 import { RemoteDesktopExtraKeys } from './RemoteDesktopExtraKeys';
+import { RemoteDesktopPermissions, hasPermissionGuide } from './RemoteDesktopPermissions';
 import { RemoteDesktopVideoMenu } from './RemoteDesktopVideoMenu';
 
 const FAILURE_KEYS: Record<ViewerFailure, MessageKey> = {
@@ -63,6 +65,11 @@ const FAILURE_KEYS: Record<ViewerFailure, MessageKey> = {
   controlUnavailable: 'remoteDesktop.error.controlUnavailable',
   disconnected: 'remoteDesktop.error.disconnected',
 };
+
+function failureKeyOf(error: unknown): MessageKey | null {
+  const failure = viewerFailureOf(error);
+  return failure && failure !== 'permissionHint' ? FAILURE_KEYS[failure] : null;
+}
 
 /** Chromium only: lets a full-screen page receive Esc and the system shortcuts. */
 type KeyboardLock = { lock?: () => Promise<void>; unlock?: () => void };
@@ -824,7 +831,17 @@ export function RemoteDesktopPane({
         {notice && (
           <div className="nara-rd-notice" role="status">
             {waiting && !state?.error && <span className="nara-working-light" aria-hidden="true" />}
-            <span>{notice}</span>
+            {online && state?.error === 'permissionHint' && hasPermissionGuide(state.caps?.permissions) ? (
+              <RemoteDesktopPermissions
+                key={deviceId}
+                deviceId={deviceId}
+                initial={state.caps.permissions}
+                active={active}
+                failureKey={failureKeyOf}
+              />
+            ) : (
+              <span>{notice}</span>
+            )}
             {state?.error && (
               <button
                 type="button"
