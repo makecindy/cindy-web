@@ -35,6 +35,8 @@ import {
 } from '../remoteDesktop/viewerController';
 import {
   DESKTOP_KEY_CODES,
+  REMOTE_DESKTOP_DEFAULT_IDLE_MINUTES,
+  REMOTE_DESKTOP_IDLE_MINUTES,
   REMOTE_DESKTOP_VIDEO_QUALITIES,
   type RemoteDesktopVideoSettings,
 } from '@cindy/device-link';
@@ -71,6 +73,8 @@ const TRACKPAD_STORAGE_KEY = 'nara:rd-trackpad';
 const VIDEO_STORAGE_KEY = 'nara:rd-video';
 const privacyScreenStorageKey = (deviceId: string) => `nara:rd-privacy-screen:${encodeURIComponent(deviceId)}`;
 const swapCmdCtrlStorageKey = (deviceId: string) => `nara:rd-swap-cmd-ctrl:${encodeURIComponent(deviceId)}`;
+const lockOnExitStorageKey = (deviceId: string) => `nara:rd-lock-on-exit:${encodeURIComponent(deviceId)}`;
+const idleMinutesStorageKey = (deviceId: string) => `nara:rd-idle-minutes:${encodeURIComponent(deviceId)}`;
 const PASTE_PACE_MS = 120;
 const UNLOAD_CANCELLED_MS = 3000;
 const PASTE_DENIED_MS = 2500;
@@ -95,7 +99,27 @@ function readFlag(key: string): boolean | null {
   }
 }
 
-function writeFlag(key: string, value: boolean): void {
+function readIdleMinutes(deviceId: string): number {
+  let stored: string | null = null;
+  try {
+    stored = window.localStorage.getItem(idleMinutesStorageKey(deviceId));
+  } catch {
+    // Unreadable means the default.
+  }
+  return (
+    REMOTE_DESKTOP_IDLE_MINUTES.find((minutes) => String(minutes) === stored) ?? REMOTE_DESKTOP_DEFAULT_IDLE_MINUTES
+  );
+}
+
+function readLockChoices(deviceId: string) {
+  return {
+    deviceId,
+    lockOnExit: readFlag(lockOnExitStorageKey(deviceId)) ?? false,
+    idleMinutes: readIdleMinutes(deviceId),
+  };
+}
+
+function writeFlag(key: string, value: boolean | number): void {
   try {
     window.localStorage.setItem(key, String(value));
   } catch {
@@ -128,10 +152,13 @@ function writeVideo({ fps, quality }: RemoteDesktopVideoSettings): void {
 
 type KeptResume = { deviceId: string; handoff?: string; resume: ViewerResume };
 
-function leaveKept(ref: MutableRefObject<KeptResume | null>): void {
+function leaveKept(ref: MutableRefObject<KeptResume | null>, onLockFailed: () => void): void {
   const kept = ref.current;
   ref.current = null;
-  if (kept) void api.remoteDesktopRequest(kept.deviceId, leavingStop(kept.resume)).catch(() => {});
+  if (kept)
+    void api.remoteDesktopRequest(kept.deviceId, leavingStop(kept.resume)).catch(() => {
+      if (kept.resume.lockScreen) onLockFailed();
+    });
 }
 
 export function RemoteDesktopPane({
@@ -140,6 +167,7 @@ export function RemoteDesktopPane({
   active,
   linkDirect,
   handoff,
+  onToast,
 }: {
   deviceId: string;
   online: boolean;
@@ -147,8 +175,12 @@ export function RemoteDesktopPane({
   /** In front: a pane behind another one pauses the picture and lets go of the keys. */
   active: boolean;
   handoff?: string;
+  onToast?: (message: string, kind?: 'info' | 'error') => void;
 }) {
   const { t } = useI18n();
+  const reportLockFailed = useRef(() => {});
+  reportLockFailed.current = () => onToast?.(t('remoteDesktop.lockOnExitFailed'), 'error');
+  const [onLockFailed] = useState(() => () => reportLockFailed.current());
   const paneRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<NaraDesktopViewer | null>(null);
@@ -157,6 +189,8 @@ export function RemoteDesktopPane({
   const surfaceRef = useRef<RemoteDesktopTouchSurface | null>(null);
   const [video, setVideo] = useState(readVideo);
   const videoRef = useRef(video);
+  const hostMuteRef = useRef(false);
+  const lockRef = useRef({ deviceId: '', lockOnExit: false, idleMinutes: 0 });
   const videoOwnerRef = useRef({ deviceId, handoff });
   const linkDirectRef = useRef(linkDirect);
   linkDirectRef.current = linkDirect;
@@ -248,7 +282,7 @@ export function RemoteDesktopPane({
 
   useEffect(() => {
     if (resumeRef.current?.deviceId !== deviceId || resumeRef.current?.handoff !== handoff) {
-      leaveKept(resumeRef);
+      leaveKept(resumeRef, onLockFailed);
     }
     if (followWindowRef.current?.deviceId !== deviceId || followWindowRef.current?.handoff !== handoff) {
       followWindowRef.current = null;
@@ -256,8 +290,10 @@ export function RemoteDesktopPane({
     if (videoOwnerRef.current.deviceId !== deviceId || videoOwnerRef.current.handoff !== handoff) {
       videoOwnerRef.current = { deviceId, handoff };
       videoRef.current = { ...videoRef.current, audio: false };
+      hostMuteRef.current = false;
       setVideo(videoRef.current);
     }
+    if (lockRef.current.deviceId !== deviceId) lockRef.current = readLockChoices(deviceId);
     const root = rootRef.current;
     if (!root || !online) return;
     const resume = resumeRef.current?.resume;
@@ -273,6 +309,8 @@ export function RemoteDesktopPane({
       root,
       (next) => {
         followWindowRef.current = { deviceId, handoff, followWindow: next.followWindow };
+        hostMuteRef.current = next.hostMute;
+        lockRef.current = { deviceId, lockOnExit: next.lockOnExit, idleMinutes: next.idleMinutes };
         syncRemoteKeys(next.controlling, next.swapCmdCtrl === true, next.status);
         setState(next);
       },
@@ -280,6 +318,10 @@ export function RemoteDesktopPane({
         macKeyboard: detectIsMac(),
         linkDirect: linkDirectRef.current,
         privacyScreen: readFlag(privacyScreenStorageKey(deviceId)) ?? true,
+        hostMute: hostMuteRef.current,
+        lockOnExit: lockRef.current.lockOnExit,
+        idleMinutes: lockRef.current.idleMinutes,
+        onLockFailed,
         viewerPlatform: browserDesktopPlatform(),
         swapCmdCtrl: readFlag(swapCmdCtrlStorageKey(deviceId)) ?? true,
         video: videoRef.current,
@@ -383,7 +425,7 @@ export function RemoteDesktopPane({
       setKeyboardOpen(false);
       setSticky([]);
     };
-  }, [deviceId, handoff, online, pageShows, remoteHeld, syncRemoteKeys]);
+  }, [deviceId, handoff, online, onLockFailed, pageShows, remoteHeld, syncRemoteKeys]);
 
   useEffect(() => {
     let stayed: ReturnType<typeof setTimeout> | null = null;
@@ -393,7 +435,7 @@ export function RemoteDesktopPane({
     };
     const unloading = () => {
       viewerRef.current?.dispose();
-      leaveKept(resumeRef);
+      leaveKept(resumeRef, onLockFailed);
       followWindowRef.current = null;
       settle();
       stayed = setTimeout(() => {
@@ -404,7 +446,7 @@ export function RemoteDesktopPane({
     const hide = () => {
       settle();
       viewerRef.current?.dispose();
-      leaveKept(resumeRef);
+      leaveKept(resumeRef, onLockFailed);
       followWindowRef.current = null;
     };
     const show = (event: PageTransitionEvent) => {
@@ -415,13 +457,13 @@ export function RemoteDesktopPane({
     window.addEventListener('pageshow', show);
     return () => {
       settle();
-      leaveKept(resumeRef);
+      leaveKept(resumeRef, onLockFailed);
       followWindowRef.current = null;
       window.removeEventListener('beforeunload', unloading, true);
       window.removeEventListener('pagehide', hide, true);
       window.removeEventListener('pageshow', show);
     };
-  }, []);
+  }, [onLockFailed]);
 
   useEffect(() => {
     viewerRef.current?.setLinkDirect(linkDirect);
@@ -535,6 +577,14 @@ export function RemoteDesktopPane({
   const togglePrivacyScreen = () => {
     writeFlag(privacyScreenStorageKey(deviceId), !privacyScreen);
     viewerRef.current?.setPrivacyScreen(!privacyScreen);
+  };
+  const toggleLockOnExit = () => {
+    writeFlag(lockOnExitStorageKey(deviceId), !state?.lockOnExit);
+    viewerRef.current?.setLockOnExit(!state?.lockOnExit);
+  };
+  const chooseIdleMinutes = (minutes: number) => {
+    writeFlag(idleMinutesStorageKey(deviceId), minutes);
+    viewerRef.current?.setIdleMinutes(minutes);
   };
   const swapCmdCtrl = state?.swapCmdCtrl ?? null;
   const toggleSwapCmdCtrl = () => {
@@ -693,8 +743,16 @@ export function RemoteDesktopPane({
             <Command size={14} />
           </button>
         )}
-        {state?.caps?.videoSettings === true && (
-          <RemoteDesktopVideoMenu video={video} canHear={state.caps.systemAudio === true} onChange={changeVideo} />
+        {state?.caps && (
+          <RemoteDesktopVideoMenu
+            video={video}
+            state={state}
+            caps={state.caps}
+            onChange={changeVideo}
+            onHostMute={() => viewerRef.current?.setHostMute(!state.hostMute)}
+            onLockOnExit={toggleLockOnExit}
+            onIdleMinutes={chooseIdleMinutes}
+          />
         )}
         {coarse && (
           <button
