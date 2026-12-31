@@ -835,8 +835,8 @@ function createDemoController(
       }
     } else {
       if (!next.some((favorite) => sameModelFavorite(favorite, mutation.expected))) {
-        throw demoError('[PRECONDITION_FAILED] Favorites were not confirmed; refresh before retrying', {
-          code: 'PRECONDITION_FAILED',
+        throw demoError('[IPC_ERROR] [PRECONDITION_FAILED] Favorites were not confirmed; refresh before retrying', {
+          code: 'IPC_ERROR',
         });
       }
       next = next.flatMap((favorite) => {
@@ -984,7 +984,9 @@ function createDemoController(
     pushRemote('runner-studio', PR_STATUS_CHANGED_CHANNEL, status),
   );
 
-  const prLinks = createDemoPrLinks((code, message) => demoError(`[${code}] ${message}`, { code }));
+  const prLinks = createDemoPrLinks((code, message) =>
+    demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR' }),
+  );
   const demoLinkedPrs = (deviceId: string, sessionId: string): SessionPrRef[] => {
     const now = Date.now();
     if (deviceId === 'runner-studio' && isDemoPrSession(sessionId)) return demoPrRefs(sessionId, now);

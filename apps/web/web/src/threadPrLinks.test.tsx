@@ -66,8 +66,10 @@ const status = (prNumber: number): PrStatusResult => ({
   branch: 'b',
   unresolvedCount: 0,
 });
-const hostError = (code: string, message = 'refused') =>
+const linkError = (code: string, message = 'refused') =>
   Object.assign(new Error(`[${code}] ${message}`), { code });
+/** What a computer's own refusal looks like once it arrives. */
+const hostError = (code: string) => linkError('IPC_ERROR', `[${code}] refused`);
 const deferred = <T,>() => {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
@@ -230,7 +232,7 @@ describe('managing the links of a task', () => {
     await render();
     answerEdit = async () => {
       held = [link(1, { removedAt: 9 }), link(2)];
-      throw hostError('INVOKE_TIMEOUT');
+      throw linkError('INVOKE_TIMEOUT');
     };
     await expand(1);
     await press(button('Remove PR'));
@@ -268,7 +270,7 @@ describe('managing the links of a task', () => {
 
   it('follows changes made elsewhere even while statuses cannot be read', async () => {
     await render();
-    getThreadPrStatus.mockRejectedValue(hostError('INVOKE_TIMEOUT'));
+    getThreadPrStatus.mockRejectedValue(linkError('INVOKE_TIMEOUT'));
     held = [link(1, { removedAt: 9 }), link(2), link(3)];
     notifyPrRefsChanged('dev', 's1');
     await settle(1_000);
@@ -285,7 +287,7 @@ describe('managing the links of a task', () => {
     links.resolve(held);
     await settle();
     expect(shown()).toEqual([]);
-    statuses.reject(hostError('INVOKE_TIMEOUT'));
+    statuses.reject(linkError('INVOKE_TIMEOUT'));
     await settle();
     expect(shown().sort()).toEqual(['#1', '#2']);
   });
@@ -296,7 +298,7 @@ describe('managing the links of a task', () => {
     getThreadPrStatus.mockReturnValueOnce(slow.promise);
     notifyPrRefsChanged('dev', 's1');
     await settle();
-    getThreadPrStatus.mockRejectedValue(hostError('INVOKE_TIMEOUT'));
+    getThreadPrStatus.mockRejectedValue(linkError('INVOKE_TIMEOUT'));
     held = [link(1, { removedAt: 9 }), link(2)];
     notifyPrRefsChanged('dev', 's1');
     await settle();
@@ -314,7 +316,7 @@ describe('managing the links of a task', () => {
     await render();
     links.resolve(held);
     await settle();
-    getThreadPrStatus.mockRejectedValue(hostError('INVOKE_TIMEOUT'));
+    getThreadPrStatus.mockRejectedValue(linkError('INVOKE_TIMEOUT'));
     held = [link(1, { removedAt: 9 }), link(2)];
     notifyPrRefsChanged('dev', 's1');
     await settle();
@@ -328,7 +330,7 @@ describe('managing the links of a task', () => {
     getThreadPrStatus.mockReturnValueOnce(first.promise);
     manageThreadPrLinks.mockReturnValueOnce(new Promise(() => {}));
     await render();
-    getThreadPrStatus.mockRejectedValue(hostError('INVOKE_TIMEOUT'));
+    getThreadPrStatus.mockRejectedValue(linkError('INVOKE_TIMEOUT'));
     held = [link(1, { removedAt: 9 }), link(2)];
     notifyPrRefsChanged('dev', 's1');
     await settle();
@@ -339,7 +341,7 @@ describe('managing the links of a task', () => {
 
   it('leaves statuses due for a read when only the links were read', async () => {
     await render();
-    getThreadPrStatus.mockRejectedValue(hostError('INVOKE_TIMEOUT'));
+    getThreadPrStatus.mockRejectedValue(linkError('INVOKE_TIMEOUT'));
     notifyPrRefsChanged('dev', 's1');
     await settle(1_000);
     expect(threadPrCache.entries.get(THREAD)!.expired).toBe(true);
@@ -368,7 +370,7 @@ describe('managing the links of a task', () => {
 
   it('catches up with links it could not read once the computer answers again', async () => {
     await render();
-    manageThreadPrLinks.mockRejectedValue(hostError('INVOKE_TIMEOUT'));
+    manageThreadPrLinks.mockRejectedValue(linkError('INVOKE_TIMEOUT'));
     held = [link(1), link(2, { removedAt: 9 })];
     await settle(10 * 60_000);
     expect(container.querySelector('.nara-pr-fold.is-removed')).toBeNull();
@@ -544,7 +546,7 @@ describe('managing the links of a task', () => {
     await expand(1);
     await press(button('Remove PR'));
     await render(false);
-    answer.reject(hostError('NOT_CONNECTED'));
+    answer.reject(linkError('NOT_CONNECTED'));
     await settle();
     act(() => root.render(null));
     await render();
@@ -556,7 +558,7 @@ describe('managing the links of a task', () => {
     await press(button('Add PR Link'));
     answerEdit = async () => {
       held = [link(7), ...held];
-      throw hostError('INVOKE_TIMEOUT');
+      throw linkError('INVOKE_TIMEOUT');
     };
     await submit(' https://github.com/acme/app/pull/7');
     await settle(5_000);
@@ -609,7 +611,7 @@ describe('managing the links of a task', () => {
 
   it('stays read-only on a computer too old to manage links, until it is updated', async () => {
     manageThreadPrLinks.mockRejectedValue(
-      hostError('CHANNEL_NOT_ALLOWED', "channel 'git-context:pr-refs:manage' not allowed remotely"),
+      linkError('CHANNEL_NOT_ALLOWED', "channel 'git-context:pr-refs:manage' not allowed remotely"),
     );
     await render();
     expect(shown()).toEqual(['#1', '#2']);
@@ -636,7 +638,7 @@ describe('managing the links of a task', () => {
   it('drops the controls of every task on a computer that stopped managing links', async () => {
     threadPrCache.links.set(THREAD, held);
     manageThreadPrLinks.mockRejectedValue(
-      hostError('CHANNEL_NOT_ALLOWED', "channel 'git-context:pr-refs:manage' not allowed remotely"),
+      linkError('CHANNEL_NOT_ALLOWED', "channel 'git-context:pr-refs:manage' not allowed remotely"),
     );
     await render();
     expect(button('Add PR Link')).toBeUndefined();
@@ -648,13 +650,13 @@ describe('managing the links of a task', () => {
   });
 
   it('tries a failed first read again a few times, then leaves it', async () => {
-    manageThreadPrLinks.mockRejectedValueOnce(hostError('INVOKE_TIMEOUT'));
+    manageThreadPrLinks.mockRejectedValueOnce(linkError('INVOKE_TIMEOUT'));
     await render();
     expect(button('Add PR Link')).toBeUndefined();
     await settle(5_000);
     expect(button('Add PR Link')).toBeDefined();
 
-    manageThreadPrLinks.mockClear().mockRejectedValue(hostError('INVOKE_TIMEOUT'));
+    manageThreadPrLinks.mockClear().mockRejectedValue(linkError('INVOKE_TIMEOUT'));
     notifyPrRefsChanged('dev', 's1');
     await settle(10 * 60_000);
     expect(manageThreadPrLinks).toHaveBeenCalledTimes(4);

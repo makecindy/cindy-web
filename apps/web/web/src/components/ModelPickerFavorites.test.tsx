@@ -228,7 +228,7 @@ describe('ModelPicker favorite star', () => {
     act(() => setMeta(metaWith([OPUS])));
     expect(isOn('Opus')).toBe(false);
 
-    const refusal = Object.assign(new Error('[PRECONDITION_FAILED] Favorites were not confirmed'), { code: 'PRECONDITION_FAILED' });
+    const refusal = Object.assign(new Error('[IPC_ERROR] [PRECONDITION_FAILED] Favorites were not confirmed'), { code: 'IPC_ERROR' });
     await act(async () => answer.reject(refusal));
     expect(isOn('Opus')).toBe(true);
     const alert = container.querySelector('[role="alert"]')!;

@@ -13,7 +13,7 @@ import { beginQueueEditLock, queueEditUnlock } from './queueEditLock';
 import { getManagedDesktopAttachmentUrl, type NaraSerializedAttachment } from '../../attachments';
 import type { MessageKey } from '../../i18n';
 import { randomUuid } from '../../net/browserCrypto';
-import { extractErrorCode } from '../../net/channelErrors';
+import { readHostErrorCode } from '../../net/channelErrors';
 import { isUncertainDeliveryError } from '../../net/tabSyncHub';
 import { resolveQueuePauseState } from '../../queuePauseState';
 import type {
@@ -424,7 +424,7 @@ export function useQueuedItemEditor({
         try {
           lockedProjection = await pendingToken.acquisition;
         } catch (lockErr) {
-          if (extractErrorCode(lockErr) === 'PRECONDITION_FAILED') {
+          if (readHostErrorCode(lockErr) === 'PRECONDITION_FAILED') {
             maybeLocked = false;
             if (priorPending) {
               uncertainWithdrawalsRef.current.set(lockKey, priorPending);

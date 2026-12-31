@@ -57,6 +57,16 @@ export function extractErrorCode(error: unknown): string | undefined {
   return trimmed ? trimmed : undefined;
 }
 
+/**
+ * Why a computer refused a request. A real computer always answers `IPC_ERROR` and puts its own code
+ * in front of the message, so the outer code alone never tells.
+ */
+export function readHostErrorCode(error: unknown): string | undefined {
+  const code = extractErrorCode(error);
+  if (code && code !== 'IPC_ERROR') return code;
+  return /^\[([A-Z][A-Z0-9_]*)\]/.exec(stripTransportWrappers(readErrorMessage(error)))?.[1] ?? code;
+}
+
 export function isTransportOrAccessRefusalError(error: unknown): boolean {
   const message = stripTransportWrappers(readErrorMessage(error));
   const code = extractErrorCode(error);

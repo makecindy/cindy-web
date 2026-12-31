@@ -4,7 +4,22 @@ import {
   isDeviceMissingChannelError,
   isExplicitUnsupportedChannelError,
   isUnsupportedChannelError,
+  readHostErrorCode,
 } from './channelErrors';
+
+describe('readHostErrorCode', () => {
+  it.each([
+    [Object.assign(new Error('[IPC_ERROR] [PRECONDITION_FAILED] changed'), { code: 'IPC_ERROR' }), 'PRECONDITION_FAILED'],
+    [Object.assign(new Error('[PRECONDITION_FAILED] changed'), { code: 'PRECONDITION_FAILED' }), 'PRECONDITION_FAILED'],
+    [Object.assign(new Error('[INVOKE_TIMEOUT] [NOT_FOUND] x'), { code: 'INVOKE_TIMEOUT' }), 'INVOKE_TIMEOUT'],
+    [Object.assign(new Error('[IPC_ERROR] a [NOT_FOUND] later in the text'), { code: 'IPC_ERROR' }), 'IPC_ERROR'],
+    [new Error('[IPC_ERROR] [ALREADY_EXISTS] x'), 'ALREADY_EXISTS'],
+    [new Error('plain'), undefined],
+    [null, undefined],
+  ])('reads %s as %s', (error, code) => {
+    expect(readHostErrorCode(error)).toBe(code);
+  });
+});
 
 describe('channel error classifiers', () => {
   it('matches strict missing-channel errors across Error, plain objects, strings, and transport wrappers', () => {

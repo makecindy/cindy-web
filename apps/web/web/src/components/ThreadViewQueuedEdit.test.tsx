@@ -801,7 +801,9 @@ describe('ThreadView queued prompt edit (withdraw + prefill)', () => {
 
   it('treats host PRECONDITION_FAILED on edit-lock acquisition as a stale row without showing an error or unlocking', async () => {
     const onSetQueuedInputEditLock = vi.fn().mockRejectedValue(
-      Object.assign(new Error('Queued message is no longer editable'), { code: 'PRECONDITION_FAILED' }),
+      Object.assign(new Error('[IPC_ERROR] [PRECONDITION_FAILED] Queued message is no longer editable'), {
+        code: 'IPC_ERROR',
+      }),
     );
     const onWithdrawQueuedInput = vi.fn();
     renderView({
