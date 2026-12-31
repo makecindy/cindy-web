@@ -322,9 +322,12 @@ function escapeTableTextPipes(text: string): string {
   return escapeLineBreakTags(text.replace(/[\\|]/g, '\\$&'));
 }
 
+/** A whole HTML comment or tag, so that a `<br>` inside one is not taken for a tag of its own. */
+const HTML_TAG_RE = /<!--[\s\S]*?-->|<[a-z](?:"[^"]*"|'[^']*'|[^'"<>])*>/gi;
+
 /** `<br>` breaks the line in a table cell, so one that was shown as text is escaped. */
 function escapeLineBreakTags(text: string): string {
-  return text.replace(/<(?=br\s*\/?>)/gi, '\\<');
+  return text.replace(HTML_TAG_RE, (tag) => (/^<br\s*\/?>$/i.test(tag) ? `\\${tag}` : tag));
 }
 
 function inlineCode(text: string, inTableCell = false): string {
