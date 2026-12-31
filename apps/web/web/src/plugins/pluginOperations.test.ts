@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { invalidateAllAccountStores } from '../scopedStorage';
 import {
   answerPluginOperation,
+  installKey,
+  installPlugin,
   listPluginOperations,
   lookUpPluginOperation,
   uninstallPlugin,
@@ -337,6 +339,99 @@ describe('plugin operations', () => {
         port,
       );
       expect(only().phase).toBe('succeeded');
+    });
+  });
+
+  describe('installing', () => {
+    const ENTRY = {
+      name: 'Linear',
+      pluginId: 'linear',
+      releaseId: 'rel-2',
+      version: '2.0.0',
+      manifestId: 'linear',
+      namespace: 'studio',
+      sourceType: 'server' as const,
+      source: null,
+      iconUrl: 'https://cdn.test/signed',
+    };
+    const DETAIL = { ...ENTRY, ghostId: 'linear', installState: 'not-installed' };
+
+    it('begins once for the release that was shown, about no installed plugin', async () => {
+      answerWith(({ actionId, input }) => {
+        if (actionId === 'management:market-detail') return DETAIL;
+        if (actionId === 'management:begin') throw lost();
+        return { operationId: input.operationId, phase: 'running' };
+      });
+      await installPlugin(PLACE, ENTRY, { port, pageConsent: true });
+      await installPlugin(PLACE, ENTRY, { port, pageConsent: true });
+      await lookUp();
+      expect(sent('management:begin')).toHaveLength(1);
+      const request = sent('management:begin')[0]![1] as Request;
+      expect(request.input).toEqual({
+        operationId: only().operationId,
+        kind: 'install',
+        pluginId: 'linear',
+        expectedReleaseId: 'rel-2',
+        uiConsentVersion: 1,
+      });
+      for (const [, sentRequest] of port.remoteResourceInvoke.mock.calls) expect(sentRequest).not.toHaveProperty('resourceRef');
+      // Nothing that only the page needs is kept, and the installed plugin of that id is not concerned.
+      expect(only().update).not.toHaveProperty('iconUrl');
+      expect(only().pluginId).toBe(installKey('linear'));
+      await uninstallPlugin(PLACE, PLUGIN, port);
+      expect(listPluginOperations(PLACE)).toHaveLength(2);
+    });
+
+    it.each([
+      ['PLUGIN_RELEASE_CHANGED', { releaseId: 'rel-3' }],
+      ['PLUGIN_RELEASE_CHANGED', { namespace: 'other' }],
+      ['PLUGIN_INSTALL_CHANGED', { installState: 'installed' }],
+      ['PLUGIN_INSTALL_CHANGED', { installState: 'conflict' }],
+    ])('does not begin when the market says something else by now (%s)', async (code, change) => {
+      answerWith(() => ({ ...DETAIL, ...change }));
+      await installPlugin(PLACE, ENTRY, { port });
+      expect(only()).toMatchObject({ phase: 'failed', code });
+      expect(sent('management:begin')).toHaveLength(0);
+    });
+
+    it.each([
+      [{ installState: 'installed' }, 'succeeded'],
+      [{ installState: 'not-installed' }, 'unconfirmed'],
+      // The plugin of that name came from somewhere else.
+      [{ installState: 'conflict' }, 'unconfirmed'],
+      // Somebody else installed another release.
+      [{ installState: 'update-available' }, 'unconfirmed'],
+      [{ installState: 'installed', releaseId: 'rel-3' }, 'unconfirmed'],
+    ])('tells from what is installed what became of it when the computer no longer knows (%o)', async (change, phase) => {
+      let details = 0;
+      answerWith(({ actionId, input }) => {
+        if (actionId === 'management:market-detail') return (details += 1) === 1 ? DETAIL : { ...DETAIL, ...change };
+        if (actionId === 'management:operation') throw refusal('NOT_FOUND');
+        return { operationId: input.operationId, phase: 'running' };
+      });
+      await installPlugin(PLACE, ENTRY, { port });
+      await lookUp();
+      expect(only().phase).toBe(phase);
+    });
+
+    it('keeps asking while the market cannot be read, but takes back a question nobody waits for', async () => {
+      let reason = '';
+      const consent = { requestId: 'q', origin: 'market', facts: { kind: 'install', ghostId: 'linear', version: '2.0.0', permissions: [] } };
+      answerWith(({ actionId, input }) => {
+        if (actionId === 'management:market-detail' && reason) throw refusal(reason);
+        if (actionId === 'management:market-detail') return DETAIL;
+        if (actionId === 'management:operation') throw refusal('NOT_FOUND');
+        return { operationId: input.operationId, phase: 'confirmation', consent };
+      });
+      await installPlugin(PLACE, ENTRY, { port });
+      expect(only().question).toBeDefined();
+      reason = 'PRECONDITION_FAILED';
+      await lookUp();
+      expect(only()).toMatchObject({ phase: 'running', question: undefined });
+      // It never will.
+      reason = 'UNSUPPORTED_CAPABILITY';
+      await lookUp();
+      expect(only().phase).toBe('unconfirmed');
     });
   });
 });

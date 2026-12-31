@@ -19,15 +19,16 @@ const MAX_LOOK_MS = 5_000;
 /** A request can take this long to reach a computer, connecting to it included. */
 const MAX_TRAVEL_MS = 75_000;
 
-/** A change of an installed plugin that a computer carries out under an id chosen here. */
+/** A change of the plugins of a computer that it carries out under an id chosen here. */
 interface OperationRequest {
   operationId: string;
-  kind: 'uninstall' | 'update';
-  /** What an update installs. */
+  kind: 'uninstall' | 'update' | 'install';
+  /** What an update or an installation installs. */
   update?: PluginUpdate;
+  /** The installed plugin; for one that is not, see `installKey`. */
   pluginId: string;
   name: string;
-  /** The installation it is for; the computer refuses when another one took its place. */
+  /** The installation it is for; the computer refuses when another one took its place. Empty for a new one. */
   approval: string;
   beganAt: number;
   /** The user's last answer was a no. */
@@ -58,6 +59,12 @@ export interface OperationPlace {
   scope: string;
   runnerId: string;
 }
+
+/** Stands for a plugin of the market, and cannot be mistaken for an installed one. */
+export const installKey = (marketId: string): string => `market\n${marketId}`;
+
+/** A computer only wants to know which installed plugin a request is about. */
+const targetOf = ({ kind, pluginId }: OperationRequest): string | null => (kind === 'install' ? null : pluginId);
 
 type Port = Pick<PluginApiPort, 'remoteResourceInvoke'>;
 
@@ -91,11 +98,13 @@ function isRequest(value: unknown): value is OperationRequest {
   const update = asRecord(item?.update);
   return (
     (item?.kind === 'uninstall' ||
-      (item?.kind === 'update' &&
+      ((item?.kind === 'update' || item?.kind === 'install') &&
         [update?.pluginId, update?.releaseId, update?.version, update?.manifestId, update?.sourceType].every(
           (part) => typeof part === 'string',
         ))) &&
-    [item.operationId, item.pluginId, item.name, item.approval].every((part) => typeof part === 'string' && part) &&
+    [item.operationId, item.pluginId, item.name].every((part) => typeof part === 'string' && part) &&
+    typeof item.approval === 'string' &&
+    Boolean(item.approval) === (item.kind !== 'install') &&
     typeof item.beganAt === 'number'
   );
 }
@@ -187,14 +196,14 @@ function accept(place: OperationPlace, { operationId }: PluginOperation, raw: un
       else finish(place, operationId, 'failed', code);
       return true;
     case 'confirmation': {
-      const question = operation.kind === 'update' ? parsePluginQuestion(receipt.consent) : null;
+      const question = operation.update ? parsePluginQuestion(receipt.consent) : null;
       if (question) {
         const isAnswered = question.requestId === operation.answered;
         update(place, operationId, { known: true, refusal: undefined, question: isAnswered ? undefined : question });
         return true;
       }
       // The computer has taken the question back, and is about to end the operation.
-      if (receipt.consent === undefined && operation.kind === 'update') break;
+      if (receipt.consent === undefined && operation.update) break;
       // Nothing here can show the question, and only the user may say yes.
       update(place, operationId, { unreadable: true });
       void withdraw(place, operation, port).catch(() => undefined);
@@ -209,8 +218,14 @@ function accept(place: OperationPlace, { operationId }: PluginOperation, raw: un
   return true;
 }
 
-const withdraw = (place: OperationPlace, { operationId, pluginId }: PluginOperation, port: Port) =>
-  invokePluginAction(place.runnerId, pluginId, 'management:cancel', { operationId }, { port });
+const withdraw = (place: OperationPlace, operation: PluginOperation, port: Port) =>
+  invokePluginAction(
+    place.runnerId,
+    targetOf(operation),
+    'management:cancel',
+    { operationId: operation.operationId },
+    { port },
+  );
 
 /** Passes on what the user decided about the question. A no also takes back a yes that got lost. */
 export async function answerPluginOperation(
@@ -234,7 +249,7 @@ export async function answerPluginOperation(
     const receipt = allowed
       ? await invokePluginAction(
           place.runnerId,
-          operation.pluginId,
+          targetOf(operation),
           'management:answer',
           {
             operationId,
@@ -256,13 +271,19 @@ const answered = (error: unknown) => (error as { deviceAnswered?: unknown } | nu
 type Plugin = Pick<NaraInstalledPlugin, 'id' | 'name' | 'approvalToken'>;
 
 /** Null when something is under way for the plugin already. */
-function start(place: OperationPlace, plugin: Plugin, change?: PluginUpdate): PluginOperation | null {
+function start(
+  place: OperationPlace,
+  plugin: Plugin,
+  kind: OperationRequest['kind'],
+  change?: PluginUpdate,
+): PluginOperation | null {
   adoptStored(place);
   const known = listPluginOperations(place);
   if (known.some(({ pluginId, phase }) => pluginId === plugin.id && phase === 'running')) return null;
   const request: OperationRequest = {
     operationId: randomUuid(),
-    ...(change ? { kind: 'update', update: change } : { kind: 'uninstall' }),
+    kind,
+    ...(change ? { update: change } : {}),
     pluginId: plugin.id,
     name: plugin.name,
     approval: plugin.approvalToken,
@@ -275,16 +296,16 @@ function start(place: OperationPlace, plugin: Plugin, change?: PluginUpdate): Pl
 
 /** Sends the request once. If its answer gets lost, following it tells what became of it. */
 async function begin(place: OperationPlace, operation: PluginOperation, input: Record<string, unknown>, port: Port) {
-  const { operationId, pluginId, approval } = operation;
+  const { operationId, approval } = operation;
   const request = { ...toRequest(operation), beganAt: Date.now() };
   store.set(place, [...store.get(place, { fresh: true }), request]);
   update(place, operationId, { beganAt: request.beganAt, sent: true });
   try {
     const receipt = await invokePluginAction(
       place.runnerId,
-      pluginId,
+      targetOf(operation),
       'management:begin',
-      { operationId, expectedInstalledApproval: approval, ...input },
+      { operationId, ...(approval ? { expectedInstalledApproval: approval } : {}), ...input },
       { port },
     );
     accept(place, operation, receipt, port);
@@ -301,36 +322,65 @@ async function begin(place: OperationPlace, operation: PluginOperation, input: R
 }
 
 export async function uninstallPlugin(place: OperationPlace, plugin: Plugin, port: Port = api): Promise<void> {
-  const operation = start(place, plugin);
+  const operation = start(place, plugin, 'uninstall');
   if (operation) await begin(place, operation, { kind: 'uninstall' }, port);
 }
 
+type InstallOptions = { pageConsent?: boolean; port?: Port };
+
+export const updatePlugin = (place: OperationPlace, plugin: Plugin, change: PluginUpdate, opts?: InstallOptions) =>
+  installRelease(place, plugin, 'update', change, opts);
+
+/** Installs a plugin that the computer does not have. */
+export function installPlugin(
+  place: OperationPlace,
+  { name, pluginId, releaseId, version, manifestId, namespace, sourceType, source }: PluginUpdate & { name: string },
+  opts?: InstallOptions,
+): Promise<void> {
+  const plugin = { id: installKey(pluginId), name, approvalToken: '' };
+  const change = { pluginId, releaseId, version, manifestId, namespace, sourceType, source };
+  return installRelease(place, plugin, 'install', change, opts);
+}
+
+const isRelease = (detail: Record<string, unknown>, change: PluginUpdate): boolean =>
+  detail.pluginId === change.pluginId &&
+  detail.releaseId === change.releaseId &&
+  detail.version === change.version &&
+  detail.ghostId === change.manifestId &&
+  detail.sourceType === change.sourceType &&
+  (change.namespace === undefined || (detail.namespace ?? null) === change.namespace) &&
+  (change.sourceType === 'server' || isSamePluginSource(parsePluginSource(detail.sourceIdentity), change.source));
+
 /** Installs exactly the release that was shown, unless the computer offers another one by now. */
-export async function updatePlugin(
+async function installRelease(
   place: OperationPlace,
   plugin: Plugin,
+  kind: 'update' | 'install',
   change: PluginUpdate,
-  opts: { pageConsent?: boolean; port?: Port } = {},
+  opts: InstallOptions = {},
 ): Promise<void> {
   const port = opts.port ?? api;
-  const operation = start(place, plugin, change);
+  const operation = start(place, plugin, kind, change);
   if (!operation) return;
   let detail: Record<string, unknown> | null;
   try {
     detail = asRecord(
-      await invokePluginAction(place.runnerId, plugin.id, 'management:market-detail', { pluginId: change.pluginId }, { port }),
+      await invokePluginAction(
+        place.runnerId,
+        targetOf(operation),
+        'management:market-detail',
+        { pluginId: change.pluginId },
+        { port },
+      ),
     );
   } catch (error) {
     finish(place, operation.operationId, 'failed', readHostErrorCode(error));
     return;
   }
-  const isSame =
-    detail?.releaseId === change.releaseId &&
-    detail.version === change.version &&
-    detail.ghostId === change.manifestId &&
-    detail.sourceType === change.sourceType &&
-    (change.sourceType === 'server' || isSamePluginSource(parsePluginSource(detail.sourceIdentity), change.source));
-  if (!detail || !isSame) return finish(place, operation.operationId, 'failed', 'PLUGIN_RELEASE_CHANGED');
+  if (!detail || !isRelease(detail, change)) return finish(place, operation.operationId, 'failed', 'PLUGIN_RELEASE_CHANGED');
+  if (kind === 'install' && detail.installState !== 'not-installed') {
+    return finish(place, operation.operationId, 'failed', 'PLUGIN_INSTALL_CHANGED');
+  }
   // Signed out in the meantime.
   if (!find(place, operation.operationId)) return;
   // Another tab was faster.
@@ -355,6 +405,18 @@ export async function updatePlugin(
 /** What is installed on a computer, or null when it does not tell. */
 type ReadInstalled = () => Promise<readonly Pick<NaraInstalledPlugin, 'id' | 'version' | 'approvalToken'>[] | null>;
 
+/** Whether exactly this release is installed, or null when the computer does not tell. */
+async function isReleaseInstalled({ runnerId }: OperationPlace, change: PluginUpdate, port: Port): Promise<boolean | null> {
+  try {
+    const { pluginId } = change;
+    const detail = asRecord(await invokePluginAction(runnerId, null, 'management:market-detail', { pluginId }, { port }));
+    return detail && detail.installState === 'installed' && isRelease(detail, change);
+  } catch (error) {
+    const isFinal = ['NOT_FOUND', 'UNSUPPORTED_CAPABILITY', 'INVALID_PARAMS'].includes(readHostErrorCode(error) ?? '');
+    return answered(error) && isFinal ? false : null;
+  }
+}
+
 /** Asks the computer once how an operation is going. */
 export async function lookUpPluginOperation(
   place: OperationPlace,
@@ -366,7 +428,7 @@ export async function lookUpPluginOperation(
   if (asked?.phase !== 'running' || !asked.sent) return;
   let dropped = false;
   try {
-    const receipt = await invokePluginAction(place.runnerId, asked.pluginId, 'management:operation', { operationId }, { port });
+    const receipt = await invokePluginAction(place.runnerId, targetOf(asked), 'management:operation', { operationId }, { port });
     if (accept(place, asked, receipt, port)) return;
   } catch (error) {
     const refusal = find(place, operationId)?.refusal;
@@ -378,7 +440,14 @@ export async function lookUpPluginOperation(
   if (operation?.phase !== 'running') return;
   // The request may still be on its way.
   if (!dropped && Date.now() - operation.beganAt < MAX_TRAVEL_MS) return;
+  if (dropped) update(place, operationId, { question: undefined });
   // The computer keeps the outcome for a while only, so what is installed has to tell.
+  if (operation.kind === 'install') {
+    // The list would not tell a plugin of the same name from another source apart.
+    const isInstalled = await isReleaseInstalled(place, operation.update!, port);
+    if (isInstalled !== null) finish(place, operationId, isInstalled ? 'succeeded' : 'unconfirmed');
+    return;
+  }
   const installed = await readInstalled();
   if (!installed) return;
   const plugin = installed.find(({ id }) => id === operation.pluginId);

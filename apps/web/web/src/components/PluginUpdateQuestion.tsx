@@ -9,21 +9,24 @@ import {
   type PluginUpdate,
 } from '../plugins/pluginConsent';
 
-/** What an update changes about a plugin, for the user to allow or not. */
+/** What an update changes about a plugin, or what a new one may do, for the user to allow or not. */
 export function PluginUpdateQuestion({
   question,
   update,
   installedVersion,
+  isNew = false,
   onAnswer,
 }: {
   question: PluginQuestion;
   update: PluginUpdate;
   /** Null when the plugin that the question is about is not there (any more). */
   installedVersion: string | null;
+  /** Nothing is there yet, nor is it expected to be. */
+  isNew?: boolean;
   onAnswer: (allowed: boolean) => void;
 }) {
   const { t } = useI18n();
-  const allowable = installedVersion !== null && canAllowUpdate(question, update, t);
+  const allowable = (isNew || installedVersion !== null) && canAllowUpdate(question, update, t, isNew);
   const { source } = question;
   const origin =
     question.origin !== 'custom-market'
@@ -84,7 +87,7 @@ export function PluginUpdateQuestion({
       {!allowable && (
         <p className="nara-plugin-question-note" role="alert">
           <AlertCircle size={14} aria-hidden="true" />
-          <span>{t('plugins.update.blocked')}</span>
+          <span>{t(isNew ? 'plugins.install.blocked' : 'plugins.update.blocked')}</span>
         </p>
       )}
       <div className="nara-plugin-question-actions">

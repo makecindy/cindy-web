@@ -5,6 +5,7 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
+  Download,
   Folder,
   Monitor,
   Search,
@@ -26,7 +27,9 @@ import {
   type MarketProblem,
 } from '../plugins/pluginMarket';
 import type { RunnerDevice } from '../types';
+import type { PluginOperation } from '../plugins/pluginOperations';
 import { Entries, Failed, Fold } from './PluginAbout';
+import { PluginUpdateQuestion } from './PluginUpdateQuestion';
 
 const SEARCH_DELAY_MS = 300;
 
@@ -66,12 +69,31 @@ function OriginMark({ origin }: { origin: MarketOrigin }) {
   );
 }
 
-function Loading() {
+export function InstallState({ operation }: { operation: PluginOperation }) {
+  const { t } = useI18n();
+  if (operation.phase === 'succeeded' || operation.phase === 'cancelled') return null;
+  const isRunning = operation.phase === 'running' && !operation.question;
+  const key = isRunning
+    ? 'plugins.install.running'
+    : operation.question
+      ? 'plugins.update.waiting'
+      : operation.phase === 'unconfirmed'
+        ? 'plugins.install.unsure'
+        : 'plugins.install.failed';
+  return (
+    <span className={`nara-settings-pill${isRunning ? '' : ' nara-plugin-pill-warn'}`}>
+      {isRunning && <span className="nara-working-light" aria-hidden="true" />}
+      {t(key)}
+    </span>
+  );
+}
+
+function Loading({ label }: { label?: string }) {
   const { t } = useI18n();
   return (
     <div className="nara-plugin-loading-row" role="status">
       <span className="nara-working-light" aria-hidden="true" />
-      <span>{t('plugins.loading')}</span>
+      <span>{label ?? t('plugins.loading')}</span>
     </div>
   );
 }
@@ -83,6 +105,14 @@ function Problem({ problem, onRetry }: { problem: MarketProblem; onRetry: () => 
     return <div className="nara-plugin-state-note">{t(key)}</div>;
   }
   return <Failed onRetry={onRetry}>{t('plugins.market.failed')}</Failed>;
+}
+
+interface InstallControls {
+  operationOf: (pluginId: string) => PluginOperation | undefined;
+  problemOf: (operation: PluginOperation | undefined) => string | null;
+  onInstall: (entry: MarketEntry) => void;
+  onAnswer: (operation: PluginOperation, allowed: boolean) => void;
+  onForget: (operation: PluginOperation) => void;
 }
 
 interface MarketList {
@@ -106,7 +136,8 @@ export function PluginMarket({
   onOpenList,
   onOpenPlugin,
   onClose,
-}: {
+  ...controls
+}: InstallControls & {
   runnerId: string;
   /** Null when the account has no such computer. */
   runner: RunnerDevice | null;
@@ -218,6 +249,7 @@ export function PluginMarket({
         onMissing={forgetEntry}
         onBack={onOpenList}
         onOpenPlugin={onOpenPlugin}
+        {...controls}
       />
     );
   }
@@ -296,26 +328,30 @@ export function PluginMarket({
             ))}
             {page && page.entries.length > 0 && (
               <div className="nara-plugin-list">
-                {page.entries.map((entry) => (
-                  <div key={entry.pluginId} className="nara-plugin-row">
-                    <button type="button" className="nara-plugin-row-main" onClick={() => onOpenEntry(entry.pluginId)}>
-                      <EntryIcon entry={entry} />
-                      <span className="nara-plugin-row-copy">
-                        <span className="nara-plugin-row-title-line">
-                          <span className="nara-plugin-row-name">{entry.name}</span>
-                          {entry.origins.map((origin) => (
-                            <OriginMark key={origin} origin={origin} />
-                          ))}
-                          {(entry.state === 'installed' || entry.state === 'update-available') && (
-                            <span className="nara-settings-pill">{t('plugins.market.installed')}</span>
-                          )}
+                {page.entries.map((entry) => {
+                  const operation = controls.operationOf(entry.pluginId);
+                  return (
+                    <div key={entry.pluginId} className="nara-plugin-row">
+                      <button type="button" className="nara-plugin-row-main" onClick={() => onOpenEntry(entry.pluginId)}>
+                        <EntryIcon entry={entry} />
+                        <span className="nara-plugin-row-copy">
+                          <span className="nara-plugin-row-title-line">
+                            <span className="nara-plugin-row-name">{entry.name}</span>
+                            {entry.origins.map((origin) => (
+                              <OriginMark key={origin} origin={origin} />
+                            ))}
+                            {operation && <InstallState operation={operation} />}
+                            {(entry.state === 'installed' || entry.state === 'update-available') && (
+                              <span className="nara-settings-pill">{t('plugins.market.installed')}</span>
+                            )}
+                          </span>
+                          {entry.description && <span className="nara-plugin-row-desc">{entry.description}</span>}
                         </span>
-                        {entry.description && <span className="nara-plugin-row-desc">{entry.description}</span>}
-                      </span>
-                      <ChevronRight size={15} aria-hidden="true" />
-                    </button>
-                  </div>
-                ))}
+                        <ChevronRight size={15} aria-hidden="true" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
             {problem ? (
@@ -360,7 +396,12 @@ function Entry({
   onMissing,
   onBack,
   onOpenPlugin,
-}: {
+  operationOf,
+  problemOf,
+  onInstall,
+  onAnswer,
+  onForget,
+}: InstallControls & {
   runnerId: string;
   runner: RunnerDevice | null;
   online: boolean;
@@ -376,13 +417,22 @@ function Entry({
   const [detail, setDetail] = useState<MarketEntryDetail | null>(null);
   const [problem, setProblem] = useState<MarketProblem | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // Only what the market says after an installation has ended tells whether there is still one to begin.
+  const [isFresh, setFresh] = useState(false);
+  const operation = operationOf(entryId);
+  const isBusy = operation?.phase === 'running';
 
   useEffect(() => {
+    setFresh(false);
     if (!online) return;
     let stopped = false;
     setProblem(null);
     readMarketEntry(runnerId, entryId, { locale }).then(
-      (next) => !stopped && setDetail(next),
+      (next) => {
+        if (stopped) return;
+        setDetail(next);
+        setFresh(!isBusy);
+      },
       (error: unknown) => {
         if (stopped) return;
         const next = readMarketProblem(error);
@@ -394,12 +444,18 @@ function Entry({
     );
     return () => void (stopped = true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runnerId, entryId, online, locale, installedKey, attempt]);
+  }, [runnerId, entryId, online, locale, installedKey, attempt, isBusy]);
 
-  const entry = problem === 'missing' ? null : (detail ?? listed);
+  const latest = problem === 'missing' ? null : (detail ?? listed);
+  // The market can offer another release by now than the one the computer asks about.
+  const entry = isBusy && latest?.releaseId !== operation.update?.releaseId ? null : latest;
   const isInstalled = entry?.state === 'installed' || entry?.state === 'update-available';
-  const plugin = isInstalled ? installed?.find((candidate) => isPluginOfMarket(candidate, entry)) : undefined;
+  const plugin = entry && installed?.find((candidate) => isPluginOfMarket(candidate, entry));
   const { source } = entry ?? {};
+  const isVerified = entry?.sourceType === 'server' || Boolean(source);
+  const canInstall =
+    online && !isBusy && isFresh && !problem && installed !== null && !plugin && entry?.state === 'not-installed' && isVerified;
+  const failure = problemOf(operation);
 
   return (
     <div className="nara-settings-stack nara-plugin-detail" data-testid="nara-plugin-market-entry">
@@ -409,7 +465,10 @@ function Entry({
           className="nara-icon-btn"
           aria-label={t('plugins.market')}
           title={t('plugins.market')}
-          onClick={onBack}
+          onClick={() => {
+            if (operation && !isBusy) onForget(operation);
+            onBack();
+          }}
         >
           <ChevronLeft size={16} aria-hidden="true" />
         </button>
@@ -417,7 +476,7 @@ function Entry({
           {entry && <EntryIcon entry={entry} />}
           <div className="nara-plugin-detail-titles">
             <div className="nara-plugin-detail-name-row">
-              <span className="nara-plugin-detail-name">{entry?.name ?? t('plugins.market')}</span>
+              <span className="nara-plugin-detail-name">{entry?.name ?? operation?.name ?? t('plugins.market')}</span>
               {entry && <span className="nara-plugin-version">v{entry.version}</span>}
             </div>
             <DeviceName runner={runner} />
@@ -427,6 +486,38 @@ function Entry({
 
       <section className="nara-settings-card nara-plugin-detail-card">
         {!online && <div className="nara-plugin-state-note">{t('plugins.runnerOffline')}</div>}
+        {online && failure && (
+          <div className="nara-plugin-error-card" role="alert">
+            <div className="nara-plugin-error-row">
+              <AlertCircle size={15} aria-hidden="true" />
+              <span>{failure}</span>
+            </div>
+          </div>
+        )}
+        {online && isBusy && operation.question && operation.update ? (
+          <PluginUpdateQuestion
+            key={operation.question.requestId}
+            question={operation.question}
+            update={operation.update}
+            installedVersion={null}
+            isNew
+            onAnswer={(allowed) => onAnswer(operation, allowed)}
+          />
+        ) : (
+          online && isBusy && <Loading label={t('plugins.install.running')} />
+        )}
+        {canInstall && (
+          <div className="nara-plugin-task-actions">
+            <button type="button" className="nara-btn-primary" onClick={() => onInstall(entry)}>
+              <Download size={14} aria-hidden="true" />
+              <span>{t('plugins.install.to', { device: runner!.name })}</span>
+            </button>
+            <p className="nara-plugin-origin">{t('plugins.install.note')}</p>
+          </div>
+        )}
+        {entry?.state === 'not-installed' && !isVerified && (
+          <div className="nara-plugin-state-note">{t('plugins.install.unverified')}</div>
+        )}
         {entry && (
           <>
             {(isInstalled || entry.state === 'conflict') && (
@@ -436,7 +527,7 @@ function Entry({
                 ) : (
                   <span className="nara-settings-pill">{t('plugins.market.installed')}</span>
                 )}
-                {plugin && (
+                {isInstalled && plugin && (
                   <button type="button" className="nara-btn-secondary" onClick={() => onOpenPlugin(plugin.id)}>
                     {t('plugins.market.manage')}
                   </button>

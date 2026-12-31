@@ -31,6 +31,9 @@ import {
 import {
   answerPluginOperation,
   forgetPluginOperation,
+  installKey,
+  installPlugin,
+  listPluginOperations,
   uninstallPlugin,
   updatePlugin,
   usePluginOperations,
@@ -41,7 +44,7 @@ import type { DraftChange } from '../pluginCommands';
 import type { AuthState, RunnerDevice, UnifiedThread } from '../types';
 import { PluginAbout } from './PluginAbout';
 import { PluginConfirmDialog } from './PluginDialogs';
-import { PluginMarket } from './PluginMarket';
+import { InstallState, PluginMarket } from './PluginMarket';
 import { PluginUpdateQuestion } from './PluginUpdateQuestion';
 import { PluginSettingsPane } from './PluginSettingsPane';
 import { PluginTaskActions } from './PluginTaskActions';
@@ -496,6 +499,11 @@ export function PluginsSettings({
           if (!state) return prev;
           return { ...prev, [runnerId]: { ...prev[runnerId]!, state: { ...state, plugins: change(state.plugins) } } };
         });
+      if (operation.kind === 'install') {
+        const device = runners.find((runner) => runner.deviceId === runnerId)?.name ?? '';
+        onToast?.(t('plugins.install.done', { name: operation.name, device }), 'info');
+        return;
+      }
       if (operation.update) {
         const { version } = operation.update;
         onToast?.(t('plugins.update.done', { name: operation.name, version }), 'info');
@@ -526,7 +534,14 @@ export function PluginsSettings({
       });
     },
   });
-  const problemOf = (operation: PluginOperation | undefined, version: string | undefined): string | null => {
+  const problemOf = (operation: PluginOperation | undefined, version?: string): string | null => {
+    if (operation?.kind === 'install') {
+      if (operation.phase === 'unconfirmed') return t('plugins.install.unconfirmed');
+      if (operation.phase !== 'failed') return null;
+      return operation.code
+        ? t('plugins.install.failedCode', { code: operation.code })
+        : t('plugins.install.failed');
+    }
     if (operation?.update) {
       if (operation.phase === 'unconfirmed' && version) return t('plugins.update.unconfirmed', { version });
       if (operation.phase !== 'failed' && operation.phase !== 'unconfirmed') return null;
@@ -549,6 +564,7 @@ export function PluginsSettings({
 
   if (selectedRunnerId && market) {
     const catalog = catalogByRunner[selectedRunnerId]?.state;
+    const place = { scope: authScopeKey, runnerId: selectedRunnerId };
     return (
       <PluginMarket
         key={`${authScopeKey}::${selectedRunnerId}`}
@@ -560,6 +576,11 @@ export function PluginsSettings({
         onOpenList={() => onOpenMarket(selectedRunnerId)}
         onOpenPlugin={(pluginId) => onSelectPlugin(selectedRunnerId, pluginId)}
         onClose={onClearSelection}
+        operationOf={(pluginId) => operationOf(selectedRunnerId, installKey(pluginId))}
+        problemOf={problemOf}
+        onInstall={(entry) => void installPlugin(place, entry, { pageConsent: catalog?.pageConsent })}
+        onAnswer={(operation, allowed) => void answerPluginOperation(place, operation, allowed)}
+        onForget={(operation) => forgetPluginOperation(place, operation.operationId)}
       />
     );
   }
@@ -895,6 +916,25 @@ export function PluginsSettings({
               )}
             </div>
 
+            {listPluginOperations({ scope: authScopeKey, runnerId: runner.deviceId })
+              .filter((operation) => operation.kind === 'install')
+              .map((operation) => (
+                <div key={operation.operationId} className="nara-plugin-row">
+                  <button
+                    type="button"
+                    className="nara-plugin-row-main"
+                    onClick={() => onOpenMarket(runner.deviceId, operation.update!.pluginId)}
+                  >
+                    <span className="nara-plugin-row-copy">
+                      <span className="nara-plugin-row-title-line">
+                        <span className="nara-plugin-row-name">{operation.name}</span>
+                        <InstallState operation={operation} />
+                      </span>
+                    </span>
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
             {loading && !catalog ? (
               <div className="nara-plugin-loading-row">
                 <span className="nara-working-light" aria-hidden="true" />

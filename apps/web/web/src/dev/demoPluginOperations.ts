@@ -28,7 +28,7 @@ const refuse = (code: string, message: string): never => {
 };
 const gone = () => refuse('NOT_FOUND', 'Plugin management request is no longer available');
 
-/** Carries out changes of installed plugins the way a computer does: they go on without the page. */
+/** Carries out changes of the plugins the way a computer does: they go on without the page. */
 export function createDemoPluginOperations(host: {
   find(
     deviceId: string,
@@ -36,6 +36,8 @@ export function createDemoPluginOperations(host: {
   ): { approval: string; builtin?: boolean; update?: DemoPluginUpdate } | undefined;
   uninstall(deviceId: string, pluginId: string): void;
   update(deviceId: string, pluginId: string): void;
+  offer(deviceId: string, marketId: unknown): { item: Record<string, unknown>; consent: Record<string, unknown> } | undefined;
+  install(deviceId: string, item: Record<string, unknown>): void;
 }) {
   const operations = new Map<string, DemoOperation>();
 
@@ -53,6 +55,19 @@ export function createDemoPluginOperations(host: {
     const known = operations.get(id);
     if (known) return known;
     if (kind !== 'uninstall' && kind !== 'install') return refuse('INVALID_PARAMS', 'Invalid plugin management request');
+    const ask = (consent: Record<string, unknown>) => ({
+      operationId: id,
+      phase: 'confirmation' as const,
+      consent: { ...consent, requestId: randomUuid() },
+    });
+    if (kind === 'install' && !request.resourceRef) {
+      const offer = host.offer(deviceId, request.input?.pluginId);
+      if (!offer) return refuse('ALREADY_EXISTS', 'The plugin is installed or not available');
+      if (offer.item.releaseId !== expectedReleaseId) return refuse('PLUGIN_RELEASE_CHANGED', 'Another release is offered');
+      const operation = { deviceId, receipt: ask(offer.consent), carryOut: () => host.install(deviceId, offer.item) };
+      operations.set(id, operation);
+      return operation;
+    }
     const pluginId = request.resourceRef?.id ?? '';
     const plugin = host.find(deviceId, pluginId);
     if (!plugin || plugin.approval !== expectedInstalledApproval) return gone();
@@ -64,7 +79,7 @@ export function createDemoPluginOperations(host: {
     };
     operations.set(id, operation);
     const consent = kind === 'install' ? plugin.update?.consent : undefined;
-    if (consent) operation.receipt = { operationId: id, phase: 'confirmation', consent: { ...consent, requestId: randomUuid() } };
+    if (consent) operation.receipt = ask(consent);
     else run(operation);
     return operation;
   };
