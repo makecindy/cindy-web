@@ -1132,7 +1132,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
       <div
         className="nara-tcard-anchor"
         data-transcript-key={item.key}
-        data-message-client-id={item.answerClientId}
+        data-message-client-id={item.answerClientId ?? item.persistId}
       >
         <TranscriptAskUserCard
           classification={item.classification}

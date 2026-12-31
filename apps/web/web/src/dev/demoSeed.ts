@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import { DEMO_ATTACHMENTS_SESSION_ID, buildDemoAttachmentMessages } from './demoAttachments';
 import { DEMO_AUTO_RESUME_SESSION_ID, buildDemoAutoResumeMessages } from './demoAutoResume';
+import { DEMO_RESTORED_QUESTIONS } from './demoRestoredQuestions';
 import { buildDemoTailNoticeRecords } from './demoTailNotice';
 import {
   DEMO_QUEUE_SESSION_ID,
@@ -1605,6 +1606,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
     },
     inTurn: false,
     pendingInteractions: [],
+    inputProjection: { pendingQueue: [], error: null, ...DEMO_RESTORED_QUESTIONS },
     usage: {
       contextTokens: 184_000,
       contextWindow: 200_000,
@@ -1635,6 +1637,24 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
           ],
         }),
         createdAt: now - 100 * 60 * 1000,
+      },
+      {
+        id: 'm-long-ask-notify',
+        clientId: 'm-long-ask-notify',
+        role: 'ask_user',
+        content: JSON.stringify({
+          requestId: 'req-long-ask-notify',
+          status: 'cancelled',
+          delivery: 'async',
+          questions: [
+            {
+              id: 'notify',
+              question: '重连成功后要不要提示用户？',
+              options: [{ label: '要' }, { label: '不要' }],
+            },
+          ],
+        }),
+        createdAt: now - 98 * 60 * 1000,
       },
       {
         id: 'm-long-2',

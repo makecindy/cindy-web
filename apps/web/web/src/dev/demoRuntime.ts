@@ -158,6 +158,7 @@ import {
 import { DEMO_GHOST_CARDS_SESSION_ID, createDemoGhostCardController } from './demoGhostCards';
 import { demoWorkspaceFileText, invokeDemoFileBrowser, invokeDemoGitReview } from './demoWorkspace';
 import { seedDemoOutbox } from './demoOutbox';
+import { settleDemoRestoredQuestions } from './demoRestoredQuestions';
 import { failDemoSendOnce } from './demoSendFailure';
 import { createDemoMcpManagement } from './demoMcpManagement';
 import { createDemoMcpAppsHost } from './demoMcpApps';
@@ -1350,6 +1351,14 @@ function createDemoController(
 
   const orcaAssignmentClaims = new Set<string>();
   const orcaTurnEnds = new Map<string, () => void>();
+
+  const pushRestoredQuestions = (deviceId: string, rec: DemoThreadRecord, clientId?: string) => {
+    const projection = settleDemoRestoredQuestions(rec.inputProjection, rec.messages, clientId);
+    if (projection) {
+      pushRemote(deviceId, 'maker:input:projection', { ...projection, sessionId: rec.thread.sessionId });
+    }
+  };
+
   const handleEnqueue = (deviceId: string, sessionId: string, queued: QueuedMessagePayload, mode: 'enqueue' | 'steer') => {
     const threadId = makeThreadKey(deviceId, sessionId);
     const rec = records.get(threadId);
@@ -1439,6 +1448,7 @@ function createDemoController(
     pushRemote(deviceId, 'local-db:messages:created', { sessionId, message: userMsg });
     pushRemote(deviceId, 'local-db:sessions:activity', { sessionId, phase: 'running' });
 
+    pushRestoredQuestions(deviceId, rec, queued.clientId);
     clearThreadTimers(threadId);
     if (sessionId === DEMO_WORK_FOLD_SESSION_ID || sessionId === DEMO_WORK_DETAILS_SESSION_ID) {
       playWorkScript(threadId, rec);
@@ -2419,6 +2429,12 @@ function createDemoController(
         const message = rec.messages.find((m) => m.clientId === args[1]);
         pushRemote(deviceId, 'local-db:messages:created', { sessionId: rec.thread.sessionId, message });
         return message;
+      }
+      case 'agent-island:completion-action': {
+        const rec = recOf(args[0]);
+        if (!rec || rec.inputProjection?.restoredQuestionBatch !== args[2]) return false;
+        pushRestoredQuestions(deviceId, rec);
+        return true;
       }
       case 'local-db:sessions:ack-interrupted': {
         const rec = recOf(args[0]);

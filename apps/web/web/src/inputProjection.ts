@@ -247,6 +247,30 @@ function readRecovery(raw: unknown): { kind: ThreadInputRecoveryKind; clientId: 
   return clientId ? { kind: rec.kind, clientId } : null;
 }
 
+const RESTORED_QUESTION_LIMIT = 50;
+
+function readRestoredQuestions(rec: Record<string, unknown>): ThreadInputProjection['restoredQuestions'] {
+  // Not in the shared types; a computer that does not know them sends neither field.
+  if (!Array.isArray(rec.restoredQuestionClientIds)) return undefined;
+  const batch = rec.restoredQuestionBatch;
+  return {
+    clientIds: normalizeTrimmedIdList(rec.restoredQuestionClientIds).slice(0, RESTORED_QUESTION_LIMIT),
+    ...(typeof batch === 'string' && batch ? { batch } : {}),
+  };
+}
+
+/** Answers to queue changes leave the restored questions out, which does not mean they are gone. */
+export function keepRestoredQuestions(
+  current: ThreadInputProjection | null | undefined,
+  next: ThreadInputProjection,
+): ThreadInputProjection {
+  return next.restoredQuestions === undefined &&
+    current?.restoredQuestions &&
+    current.queueSnapshot?.host === next.queueSnapshot?.host
+    ? { ...next, restoredQuestions: current.restoredQuestions }
+    : next;
+}
+
 export function normalizeInputProjection(raw: unknown): ThreadInputProjection | null {
   const rec = asRecord(raw);
   if (!rec) return null;
@@ -303,6 +327,7 @@ export function normalizeInputProjection(raw: unknown): ThreadInputProjection | 
     rec.continuationTurnClientId,
     rec.continuationInFlightClientId,
   ]);
+  const restoredQuestions = readRestoredQuestions(rec);
   const autoResumeRecovery = readAutoResumeRecovery(rec.autoResumePending);
   const autoResumePending = readPendingAutoResume(rec.autoResumePending);
   const usageLimitWait = readUsageLimitWait(rec.usageLimitWait);
@@ -314,6 +339,7 @@ export function normalizeInputProjection(raw: unknown): ThreadInputProjection | 
     ...(unsentInputs.length > 0 ? { unsentInputs } : {}),
     ...(hasHiddenQueuedInput ? { hasHiddenQueuedInput: true } : {}),
     ...(deliveringClientIds.length > 0 ? { deliveringClientIds } : {}),
+    ...(restoredQuestions ? { restoredQuestions } : {}),
     queuePaused,
     ...(hasTurnInProgress ? { turnInProgress } : {}),
     ...(steerUnsupported ? { steerUnsupported: true } : {}),

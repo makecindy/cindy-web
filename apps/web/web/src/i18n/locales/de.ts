@@ -1038,6 +1038,8 @@ const de: MessageCatalog = {
   'thread.interaction.answeredBelow': 'Unten nachträglich beantwortet',
   'thread.interaction.answerSending': 'Antwort wird gesendet…',
   'thread.interaction.alreadyAnswered': 'Diese Frage wurde bereits beantwortet. Es wurde nichts gesendet.',
+  'thread.interaction.restoredTitle': 'Fragen vor dem Neustart · {count}',
+  'thread.interaction.restoredDismiss': 'Nicht mehr erinnern',
   'thread.interaction.status.answered': 'Beantwortet',
   'thread.interaction.status.skipped': 'Übersprungen',
   'thread.interaction.status.withdrawn': 'Zurückgezogen',

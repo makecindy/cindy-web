@@ -96,7 +96,8 @@ import { useTurnChangeSets } from '../useTurnChangeSets';
 import { useAutoContinueWait } from './AutoContinueWaitLabel';
 import { AuthorizationCardHostContext } from './BotAuthorizationCard';
 import { PastQuestionContext } from './interactions/PastQuestion';
-import { collectQuestionReplies, type QuestionReply } from '../questionReplies';
+import { RestoredQuestionsBar } from './interactions/RestoredQuestionsBar';
+import { collectQuestionReplies, findRestoredQuestions, type QuestionReply } from '../questionReplies';
 import { findQuestionSource } from '../questionSource';
 import {
   ImageLightbox,
@@ -1028,6 +1029,14 @@ export function ThreadView({
     inputProjection?.error && inputProjection.errorPersistId
       ? inputProjection.errorPersistId
       : null;
+  const reportFailure = (err: unknown) =>
+    setSendError(
+      err === null
+        ? null
+        : localizeCodedError(formatTabCallError(err, t('account.signOutReloadOtherTabs')), t, {
+            locale,
+          }),
+    );
   const tailNotice = useTailNotice({
     threadId: activeThread.id,
     scope: accountScope ?? '',
@@ -1055,14 +1064,7 @@ export function ThreadView({
     onDismissTailNotice,
     beginSendDispatch,
     endSendDispatch,
-    reportFailure: (err) =>
-      setSendError(
-        err === null
-          ? null
-          : localizeCodedError(formatTabCallError(err, t('account.signOutReloadOtherTabs')), t, {
-              locale,
-            }),
-      ),
+    reportFailure,
   });
   const liveError = [
     activeThread.id,
@@ -2217,14 +2219,18 @@ export function ThreadView({
   );
   const canAnswerPastQuestions = acceptsInput && !creationPending;
   const showMessage = deepLink.handleThreadHashNavigate;
+  const [openQuestion, setOpenQuestion] = useState<{ threadId: string; clientId: string } | null>(null);
+  const openQuestionId = openQuestion?.threadId === activeThread.id ? openQuestion.clientId : null;
   const pastQuestionHost = useMemo(
     () => ({
       threadId: activeThread.id,
       canAnswer: canAnswerPastQuestions,
       replies: new Map(JSON.parse(questionRepliesKey) as [string, QuestionReply][]),
       onShowMessage: showMessage,
+      openQuestionId,
+      onQuestionOpened: () => setOpenQuestion(null),
     }),
-    [activeThread.id, canAnswerPastQuestions, questionRepliesKey, showMessage],
+    [activeThread.id, canAnswerPastQuestions, openQuestionId, questionRepliesKey, showMessage],
   );
 
   const questionSourceId = useMemo(
@@ -2551,6 +2557,22 @@ export function ThreadView({
           onRetryInputError={onRetryInputError}
           onClearInputError={onClearInputErrorAndRow}
           tailNotice={tailNotice}
+          restoredQuestionsBar={
+            <RestoredQuestionsBar
+              key={`restored:${activeThread.id}`}
+              threadId={activeThread.id}
+              questions={{
+                clientIds: findRestoredQuestions(inputProjection, transcriptItems, pastQuestionHost.replies),
+                batch: inputProjection?.restoredQuestions?.batch,
+              }}
+              hidden={hideComposerForInteraction || !canAnswerPastQuestions}
+              onOpen={(clientId) => {
+                setOpenQuestion({ threadId: activeThread.id, clientId });
+                showMessage(`#msg=${encodeURIComponent(clientId)}`);
+              }}
+              onError={reportFailure}
+            />
+          }
           sendError={sendError}
           setSendError={setSendError}
           taskMoveFence={taskMoveFence}

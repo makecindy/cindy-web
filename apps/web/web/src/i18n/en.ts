@@ -913,6 +913,8 @@ export const en = {
   'thread.interaction.answeredBelow': 'Followed up below',
   'thread.interaction.answerSending': 'Sending follow-up…',
   'thread.interaction.alreadyAnswered': 'This question was already answered. Nothing was sent.',
+  'thread.interaction.restoredTitle': 'Questions from before restart · {count}',
+  'thread.interaction.restoredDismiss': 'Stop reminding',
   'thread.interaction.status.answered': 'Answered',
   'thread.interaction.status.skipped': 'Skipped',
   'thread.interaction.status.withdrawn': 'Withdrawn',

@@ -372,6 +372,7 @@ async function sendMessageLocal(
         planMode?: boolean;
         displayText?: string;
         assertCurrent?: () => void;
+        restoredQuestion?: boolean;
       },
   initialStopGen?: number,
 ): Promise<ThreadInputProjection | null> {
@@ -408,6 +409,7 @@ async function sendMessageLocal(
     beforeDispatch: assertNotStopped,
   };
 
+  const restoredOpts = opts?.restoredQuestion ? { restoredQuestion: true } : {};
   const steerKey = `${threadId}::${queued.clientId}`;
 
   if (runtime.pendingTimedOutSteers.has(steerKey)) {
@@ -445,7 +447,7 @@ async function sendMessageLocal(
       const steered = await runtime.controller.invoke<boolean | undefined>(
         parsed.executorId,
         'maker:input:steer',
-        [parsed.sessionId, queued, { touchUserSend: true }],
+        [parsed.sessionId, queued, { touchUserSend: true, ...restoredOpts }],
         invokeOpts,
       );
       if (steered === false) {
@@ -453,7 +455,7 @@ async function sendMessageLocal(
         const fallbackProj = await runtime.controller.invoke<unknown>(
           parsed.executorId,
           'maker:input:enqueue',
-          [parsed.sessionId, queued, { sendAtMs: Date.now() }],
+          [parsed.sessionId, queued, { sendAtMs: Date.now(), ...restoredOpts }],
           invokeOpts,
         );
         return normalizeInputProjection(fallbackProj);
@@ -483,7 +485,7 @@ async function sendMessageLocal(
     const projection = await runtime.controller.invoke<unknown>(
       parsed.executorId,
       'maker:input:enqueue',
-      [parsed.sessionId, queued, { sendAtMs: Date.now() }],
+      [parsed.sessionId, queued, { sendAtMs: Date.now(), ...restoredOpts }],
       invokeOpts,
     );
     if (runtime.cancelledEnqueueClientIds.delete(cancelKey)) {
@@ -760,6 +762,12 @@ export async function sendQuestionSupplement(
             planMode: false,
             displayText: formatAsyncQuestionReplyDisplay(questions, answers),
             assertCurrent: assertSameAccount,
+            // Lets the computer refuse this answer when another device was faster.
+            restoredQuestion: Boolean(
+              followUp &&
+                persistId &&
+                live?.inputProjection?.restoredQuestions?.clientIds.includes(persistId),
+            ),
           },
           stopGenBeforeSend,
         );

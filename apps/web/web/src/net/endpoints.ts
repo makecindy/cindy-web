@@ -844,6 +844,11 @@ export const HOST_ENDPOINTS = {
     channel: 'local-db:messages:dismiss-error',
     parse: () => undefined,
   }),
+  dismissRestoredQuestions: threadEndpoint<[threadId: string, batch: string], boolean, unknown>({
+    channel: 'agent-island:completion-action',
+    payload: (sessionId, batch) => [sessionId, 'dismiss-restored-questions', batch],
+    parse: (raw) => raw === true,
+  }),
   ackThreadInterruption: threadEndpoint<[threadId: string], void, unknown>({
     channel: 'local-db:sessions:ack-interrupted',
     parse: () => undefined,

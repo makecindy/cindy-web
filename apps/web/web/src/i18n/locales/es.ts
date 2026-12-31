@@ -1038,6 +1038,8 @@ const es: MessageCatalog = {
   'thread.interaction.answeredBelow': 'Respondido más abajo',
   'thread.interaction.answerSending': 'Enviando respuesta…',
   'thread.interaction.alreadyAnswered': 'Esta pregunta ya tiene respuesta. No se ha enviado nada.',
+  'thread.interaction.restoredTitle': 'Preguntas de antes del reinicio · {count}',
+  'thread.interaction.restoredDismiss': 'Dejar de recordar',
   'thread.interaction.status.answered': 'Respondido',
   'thread.interaction.status.skipped': 'Omitido',
   'thread.interaction.status.withdrawn': 'Retirado',

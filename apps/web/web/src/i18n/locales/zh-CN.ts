@@ -912,6 +912,8 @@ const zhCN: MessageCatalog = {
   'thread.interaction.answeredBelow': '已在下方补答',
   'thread.interaction.answerSending': '补答发送中…',
   'thread.interaction.alreadyAnswered': '这个问题已经回答过，没有重复发送。',
+  'thread.interaction.restoredTitle': '重启前的问题 · {count}',
+  'thread.interaction.restoredDismiss': '不再提醒',
   'thread.interaction.status.answered': '已回答',
   'thread.interaction.status.skipped': '已跳过',
   'thread.interaction.status.withdrawn': '已撤回',

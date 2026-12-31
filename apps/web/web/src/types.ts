@@ -674,6 +674,8 @@ export interface ThreadInputProjection {
   steeringQueueClientIds?: string[];
   /** Inputs on their way from the queue to the task, listed neither there nor in the history yet. */
   deliveringClientIds?: string[];
+  /** Questions from before the computer restarted. Missing when this answer did not carry them. */
+  restoredQuestions?: { clientIds: string[]; batch?: string };
   queueEditLocks?: string[];
   queueInteractionLocks?: string[];
   queueHoldPerMessage?: boolean;

@@ -21,6 +21,7 @@ import {
   sameBackgroundToolWaitStatus,
   type BackgroundToolWaitStatus,
 } from './backgroundToolWait';
+import { keepRestoredQuestions } from './inputProjection';
 import { sameModelRetryProgress, settlesMakerTurn, type ModelRetryProgress } from './modelRetry';
 import {
   resolveSessionPatchModelSwitchIntent,
@@ -849,7 +850,7 @@ export class ThreadSessionStore {
   ): boolean => {
     if (this.targetThreadId !== targetThreadId || !next) return false;
     if (!shouldAcceptInputProjection(this.snapshot.inputProjection, next)) return false;
-    this.patch({ inputProjection: next });
+    this.patch({ inputProjection: keepRestoredQuestions(this.snapshot.inputProjection, next) });
     return true;
   };
 
