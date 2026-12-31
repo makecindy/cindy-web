@@ -59,13 +59,14 @@ function parseWebLink(url: string, origin: string): SessionDeepLink | null {
   }
 }
 
-const CODE_RE = /(`{3,})[^`][\s\S]*?(?:\1|$)|(`{1,2})(?!`)[^\n]*?[^`\n]\2(?!`)/g;
+const CODE_RE =
+  /(`{3,})[^`][\s\S]*?(?:\1|$)|(`{1,2})(?!`)[^\n]*?[^`\n]\2(?!`)|(?:^|\n) {0,3}(~{3,})[^\n]*(?:\n(?! {0,3}\3~*[ \t]*(?:\n|$))[^\n]*)*(?:\n {0,3}\3~*[ \t]*(?=\n|$))?/g;
 // The rest of a web address, which may hold a task link of its own. The next address after a comma is not part of it.
 const ADDRESS_REST_RE = /(?:(?![,;][a-z-]+:\/\/)[^\s<>"'`\u007f-\uffff])*/y;
 
 function matchLinks(source: string, origin: string) {
   // A sample or a log in code is not a link, here as in the conversation.
-  const text = source.includes('`') ? source.replace(CODE_RE, (code) => ' '.repeat(code.length)) : source;
+  const text = source.replace(CODE_RE, (code) => ' '.repeat(code.length));
   let addressEnd = 0;
   return [...text.matchAll(LINK_RE)].flatMap((match) => {
     const end = match.index + match[0].length;

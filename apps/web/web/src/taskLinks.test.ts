@@ -88,6 +88,18 @@ describe('links to tasks in a message', () => {
     expect(readTaskLinks('https://x.example/a,cindy://session/a', context)).toHaveLength(1);
   });
 
+  it.each([
+    ['~~~text\ncindy://session/s-listed?message=m\n~~~', 0],
+    ['See\n~~~~\n~~~\ncindy://session/s-listed?message=m', 0],
+    ['~~~\nx\n~~~\ncindy://session/a', 1],
+    ['```\n~~~\n```\ncindy://session/a', 1],
+    ['~~~\n```\n~~~\ncindy://session/a', 1],
+    ['about ~~~ cindy://session/a', 1],
+  ])('leaves code between tildes alone: %j', (text, count) => {
+    expect(readTaskLinks(text, context)).toHaveLength(count);
+    if (count === 0) expect(qualifyTaskLinks(text, context)).toBe(text);
+  });
+
   it('keeps the same task on two computers apart', () => {
     const text = 'cindy://session/s?message=m&device=dev-2 cindy://session/s?message=m&device=dev-3';
     expect(readTaskLinks(text, context).map(({ deviceId }) => deviceId)).toEqual(['dev-2', 'dev-3']);
