@@ -596,6 +596,7 @@ export function useThreadScrollPagination({
   const maybeTrimToRecentWindow = useCallback(
     (el: HTMLDivElement, opts: { nearBottom: boolean; scrolledUp: boolean }) => {
       if (
+        !onTrimToRecentWindowRef.current ||
         !opts.nearBottom ||
         opts.scrolledUp ||
         !isChatTabActiveRef.current ||

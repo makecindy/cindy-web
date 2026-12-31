@@ -2702,6 +2702,7 @@ export function App() {
                             resolveMessageSenderHome={actions.resolveSenderHome}
                             onScheduleHydrated={actions.handleScheduleHydrated}
                             buddyId={workspaceNavSection === 'buddy' ? (activeBuddy?.id ?? null) : null}
+                            buddyName={workspaceNavSection === 'buddy' ? activeBuddy?.name : undefined}
                             forkingMessageClientId={actions.forkingMessageClientId}
                             onForkMessage={actions.handleOpenForkMessageModal}
                             onContinueInNewTask={actions.handleContinueInNewTask}

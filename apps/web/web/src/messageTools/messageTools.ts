@@ -11,6 +11,8 @@ export interface MessageSubject {
   clientId: string | undefined;
   author: 'user' | 'other-user' | 'agent';
   text: string;
+  /** Row key of a message that can be selected for sharing. */
+  shareKey?: string;
   hasAttachments?: boolean;
   queuedBatchHeadClientId?: string;
 }
@@ -26,6 +28,7 @@ export interface MessageToolsValue {
   onQuote: (text: string) => void;
   onRewind: (subject: MessageSubject) => void;
   onEdit: (clientId: string) => void;
+  onSelect?: (rowKey: string) => void;
 }
 
 const nothing = () => undefined;
@@ -48,6 +51,7 @@ export interface MessageToolActions {
   edit?: () => void;
   quote?: () => void;
   rewind?: () => void;
+  select?: () => void;
 }
 
 export function resolveMessageToolActions(
@@ -67,6 +71,9 @@ export function resolveMessageToolActions(
       ? { edit: () => tools.onEdit(clientId!) }
       : {}),
     ...(tools.canQuote && subject.text.trim() ? { quote: () => tools.onQuote(subject.text) } : {}),
+    ...(subject.shareKey && tools.onSelect
+      ? { select: () => tools.onSelect!(subject.shareKey!) }
+      : {}),
     ...(own && tools.canRewind ? { rewind: () => tools.onRewind(subject) } : {}),
   };
 }

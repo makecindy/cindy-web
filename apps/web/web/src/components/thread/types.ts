@@ -196,6 +196,7 @@ export interface ThreadViewProps {
   ) => MessageSenderHome | undefined;
   onScheduleHydrated?: (schedule: UnifiedSchedule) => void;
   buddyId?: string | null;
+  buddyName?: string;
   forkingMessageClientId?: string | null;
   onForkMessage?: (thread: UnifiedThread, messageClientId: string, draftText?: string) => void;
   /** Resolves once the new task exists; `stillWanted` tells whether to open it. */

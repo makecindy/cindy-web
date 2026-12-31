@@ -506,3 +506,62 @@ button.nara-device-version:hover {
     animation: none;
   }
 }
+
+.nara-thread-column.is-picking [data-transcript-key]:has(.nara-msg-pick) {
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.is-picking .nara-msg-pick {
+  position: absolute;
+  top: 5px;
+  left: -20px;
+}
+
+@media (max-width: 767px) {
+  .nara-thread-column.is-picking {
+    padding-left: 14px;
+  }
+}
+
+.nara-msg-pick:focus-visible {
+  outline: 2px solid var(--nara-ring);
+  outline-offset: 2px;
+}
+
+.is-picking .nara-msg-action-bar {
+  visibility: hidden;
+}
+
+/* The box of a message in an open fold sits outside the fold. */
+.is-picking .nara-fold-section[data-open='true'] > .nara-fold-section-clip {
+  overflow: visible;
+}
+
+.nara-msg-share-bar {
+  width: 100%;
+  max-width: calc(var(--thread-max-width) + 48px);
+  margin: 0 auto;
+  padding: 0 24px 6px;
+  flex-shrink: 0;
+  animation: nara-m-pop var(--nara-t-state) var(--nara-ease-out) backwards;
+}
+
+.nara-msg-share-bar .nara-find-older {
+  padding: 0 6px;
+  border-top: 0;
+}
+
+.nara-msg-share-bar .nara-bulk-bar {
+  padding: 4px 0;
+}
+
+@media (pointer: coarse) {
+  .nara-msg-pick::before {
+    content: '';
+    position: absolute;
+    inset: -11px;
+  }
+}

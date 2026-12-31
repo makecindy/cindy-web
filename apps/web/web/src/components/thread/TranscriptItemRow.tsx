@@ -10,6 +10,7 @@ import {
 } from '../../autoResume';
 import { isTurnPermissionPolicyUnsupportedReason, localizeCodedError } from '../../codedError';
 import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
+import { isShareable } from '../../messageShare';
 import { resolveFilePreviewTarget, type FilePreviewTarget } from '../../filePreview';
 import {
   filterGhostCardActivitySteps,
@@ -155,6 +156,8 @@ export interface TranscriptItemRowProps {
   switchingModel?: boolean;
   onRetryError?: () => void;
   retryingError?: boolean;
+  /** While messages are being selected: whether this one is. */
+  picked?: boolean;
 }
 
 function areTranscriptItemRowPropsEqual(
@@ -212,7 +215,8 @@ function areTranscriptItemRowPropsEqual(
         prev.onRetryError !== next.onRetryError ||
         prev.retryingError !== next.retryingError)) ||
     prev.onLoadWorkDetails !== next.onLoadWorkDetails ||
-    prev.workDetailsInvalidationRev !== next.workDetailsInvalidationRev
+    prev.workDetailsInvalidationRev !== next.workDetailsInvalidationRev ||
+    prev.picked !== next.picked
   ) {
     return false;
   }
@@ -741,6 +745,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   switchingModel = false,
   onRetryError,
   retryingError = false,
+  picked,
 }: TranscriptItemRowProps) {
   const { locale, t } = useI18n();
   const viewerAccountId = useContext(ViewerAccountContext);
@@ -814,6 +819,18 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
     [onOpenFile, executorId, executorOnline, workingDir, projectDir, sessionId, remoteHostId],
   );
   if (item.kind === 'hidden_prompt') return null;
+  // The transcript takes the click, so that all of the message can be pressed.
+  const pick = picked !== undefined && (item.kind === 'user' || item.kind === 'assistant') && (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={picked}
+      aria-label={item.text.trim().slice(0, 120) || t('taskBulk.selectOne')}
+      className={`nara-msg-pick nara-pick-box${picked ? ' is-on' : ''}`}
+    >
+      {picked && <Check size={11} strokeWidth={2.8} />}
+    </button>
+  );
   if (item.kind === 'user') {
     const hasAttachments = Boolean(item.images?.length || item.files?.length);
     const origin = item.automationOrigin;
@@ -835,9 +852,15 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
       />
     ) : null;
     const sender = item.sender;
-    const fallbackNotice = item.fallbackRoute ? (
-      <FallbackRouteNotice route={item.fallbackRoute} />
-    ) : null;
+    const route = item.fallbackRoute && <FallbackRouteNotice route={item.fallbackRoute} />;
+    const fallbackNotice = pick ? (
+      <>
+        {pick}
+        {route}
+      </>
+    ) : (
+      route
+    );
     const actionBar = showActionBar ? (
       <MessageActionBar
         align={sender || origin || item.hookSource ? 'left' : 'right'}
@@ -856,6 +879,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         onCopiedLink={onCopiedLink}
         subject={{
           clientId,
+          shareKey: isShareable(item) ? item.key : undefined,
           author: sender || origin || item.hookSource || item.ghostDirective ? 'other-user' : 'user',
           hasAttachments,
           queuedBatchHeadClientId: item.queuedBatchHeadClientId,
@@ -1325,6 +1349,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
       data-transcript-key={item.key}
       data-message-client-id={clientId}
     >
+      {pick}
       {item.failedAttempt && (
         <div className="nara-msg-failed-attempt">
           <CircleSlash size={12} aria-hidden="true" />
@@ -1372,7 +1397,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
           onFork={canFork && clientId && onFork ? () => onFork(clientId) : undefined}
           onDelete={canDelete && clientId && onDelete ? () => onDelete(clientId) : undefined}
           onCopiedLink={onCopiedLink}
-          subject={{ clientId, author: 'agent' }}
+          subject={{ clientId, shareKey: isShareable(item) ? item.key : undefined, author: 'agent' }}
         />
       )}
     </div>
