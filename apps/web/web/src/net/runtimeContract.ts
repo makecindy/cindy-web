@@ -259,6 +259,7 @@ export interface RemoteMediaBlobResult {
 export interface QueuedInputSteerItem {
   clientId: string;
   text: string;
+  pluginDirective?: string;
   files?: readonly NaraSerializedAttachment[];
   slashCommandRanges?: readonly SlashCommandRange[];
   uiLanguage?: string | null;

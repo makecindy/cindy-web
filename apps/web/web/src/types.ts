@@ -627,6 +627,7 @@ export interface PendingInteractionEntry {
 export interface QueuedInputItem {
   clientId: string;
   text: string;
+  pluginDirective?: string;
   filesCount?: number;
   files?: NaraSerializedAttachment[];
   slashCommandRanges?: Array<{ start: number; end: number }>;

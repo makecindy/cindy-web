@@ -95,6 +95,7 @@ import {
   parseOrcaWorkerProjectContext,
   parseOrcaWorkerProjectInfo,
 } from '../orcaWorkerProject';
+import { parseComposerPlugins, type ComposerPlugin } from '../pluginCommands';
 import { isSessionPrRef } from '../prStatus';
 import type { SchedulePatch, ScheduleRecord, ScheduleWriteSupport } from '../scheduleEditing';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
@@ -763,6 +764,16 @@ export const HOST_ENDPOINTS = {
     retryOnFailover: true,
     parse: parseAtResources,
     onError: () => null,
+  }),
+  listComposerPlugins: deviceEndpoint<
+    [deviceId: string, workingDir: string],
+    ComposerPlugin[],
+    unknown
+  >({
+    channel: 'ghosts:composer-list',
+    payload: (workingDir) => (workingDir ? [workingDir] : []),
+    retryOnFailover: true,
+    parse: parseComposerPlugins,
   }),
   resumeThreadQueue: threadEndpoint<[threadId: string], ThreadInputProjection | null, unknown>({
     channel: 'maker:input:resume',

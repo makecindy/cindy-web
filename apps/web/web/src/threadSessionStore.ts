@@ -586,6 +586,7 @@ export function createSharedThreadInputActions(
       const res = await api.steerQueuedInput(targetId, {
         clientId: item.clientId,
         text: item.text,
+        ...(item.pluginDirective ? { pluginDirective: item.pluginDirective } : {}),
         files: item.files,
         slashCommandRanges: item.slashCommandRanges,
       });

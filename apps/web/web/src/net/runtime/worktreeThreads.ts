@@ -8,6 +8,7 @@ import { randomUuid } from '../browserCrypto';
 import { isDeviceMissingChannelError as deviceLacksChannel } from '../channelErrors';
 import { CREATE_AND_ENQUEUE_TIMEOUT_MS } from './constants';
 import type { BrowserRuntimeContext } from './context';
+import { expandPluginCommand } from './pluginCommands';
 import { endPlanModeAfterFirstMessage } from './sessionReset';
 import {
   attachmentInvokeTimeoutMs,
@@ -82,6 +83,9 @@ export async function createWorktreeThread(
     uiLanguage: payload.uiLanguage ?? readRuntimeLocale(),
     ...(payload.planMode ? { planMode: true } : {}),
   });
+  firstMessage.text = await expandPluginCommand(runtime, executorId, text, workingDir, () =>
+    assertNotStopped(created.threadId),
+  );
   const request = {
     id: sessionId,
     agentKind,
