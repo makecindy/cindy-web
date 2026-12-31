@@ -11,6 +11,7 @@ import type { PluginNames } from '../pluginCalls';
 import type { FallbackDispatchRoute, RouteDivider } from '../routeDivider';
 import type { SharedAuthor } from '../sharedAuthor';
 import type { TaskMoveDivider } from '../taskMove';
+import type { ChatReplyQuote } from '../replyQuote';
 import type { MessageAutomationOriginInfo, ThreadForkOrigin } from '../types';
 import type { TranscriptSystemCard } from './systemCards';
 import type { TranscriptGhostDirective, TranscriptHookSource } from './userOrigins';
@@ -76,6 +77,7 @@ export type TranscriptItem =
       fallbackRoute?: FallbackDispatchRoute;
       hookSource?: TranscriptHookSource;
       ghostDirective?: TranscriptGhostDirective;
+      replyQuote?: ChatReplyQuote;
     }
   | {
       kind: 'assistant';
@@ -277,6 +279,7 @@ export type FlatEvent =
       fallbackRoute?: FallbackDispatchRoute;
       hookSource?: TranscriptHookSource;
       ghostDirective?: TranscriptGhostDirective;
+      replyQuote?: ChatReplyQuote;
       timestampMs?: number;
       clock?: TimestampClock;
     }

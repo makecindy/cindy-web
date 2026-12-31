@@ -2766,7 +2766,16 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       {
         id: 'm-da-1',
         role: 'user',
-        content: 'Check whether tonight’s canary build is green before deployment.',
+        content: JSON.stringify({
+          text: 'Check whether tonight’s canary build is green before deployment.',
+          images: [],
+          files: [],
+          replyQuote: {
+            clientId: 'm-da-h100',
+            role: 'assistant',
+            excerpt: 'Check #101: all suites green, bundle size steady.',
+          },
+        }),
         createdAt: now - 2 * HOUR - 60_000,
       },
       {

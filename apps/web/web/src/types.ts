@@ -675,6 +675,7 @@ export interface QueuedInputItem {
   files?: NaraSerializedAttachment[];
   slashCommandRanges?: Array<{ start: number; end: number }>;
   taskReferences?: import('./taskLinks').TaskReference[];
+  replyQuote?: import('./replyQuote').ChatReplyQuote;
   synthetic?: boolean;
   nonEditable?: boolean;
   nonSteerable?: boolean;

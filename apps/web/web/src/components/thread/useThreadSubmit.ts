@@ -6,6 +6,7 @@ import { threadDraftSync } from '../../draftSync';
 import { isAuthoritativeSessionNotFoundError } from '../../net/channelErrors';
 import { putOutboxEntry, stageLocalAttachment, turnsPlanOff, type OutboxEntry } from '../../outbox';
 import { kickOutbox, outboxNotReady, registerOutboxRoute } from '../../outboxRunner';
+import { getDraftQuote } from '../../draftQuote';
 import { createPendingSend } from '../../pendingSends';
 import type { SlashCommandRange } from '../../slashCommands';
 import { startThreadGoalOnce, withdrawThreadGoal } from '../../threadGoalStart';
@@ -126,6 +127,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         text,
         attachments: entry.attachments,
         slashCommandRanges,
+        replyQuote: entry.replyQuote,
         now: entry.createdAt,
       });
       latest.draftBridge.updatePendingSends(pendingKey, (list) => [
@@ -154,6 +156,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         ...(resolved.slashCommandRanges ? { slashCommandRanges: resolved.slashCommandRanges } : {}),
         ...(entry.planMode !== undefined ? { planMode: entry.planMode } : {}),
         ...(entry.taskReferences ? { taskReferences: entry.taskReferences } : {}),
+        ...(entry.replyQuote ? { replyQuote: entry.replyQuote } : {}),
       });
       if (turnsPlanOff(latest.outboxScope, targetId, entry)) void api.setThreadPlanMode(targetId, false).catch(() => undefined);
       show(resolved.text, true, resolved.slashCommandRanges);
@@ -246,6 +249,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     if (!outgoing) return;
     const planMode = plan.takeForSend();
     const linked = taskLinks.prepare(text);
+    const replyQuote = getDraftQuote(accountScope, threadId);
     const saved = putOutboxEntry(
       outboxScope,
       threadId,
@@ -262,6 +266,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         reason: '',
         ...(planMode !== undefined ? { planMode } : {}),
         ...(linked.taskReferences ? { taskReferences: linked.taskReferences } : {}),
+        ...(replyQuote ? { replyQuote } : {}),
       },
       { files: outgoing.flatMap(({ file, uploaded }) => (uploaded ? [{ file, uploaded }] : [])) },
     );

@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, CircleCheck, Copy, Ellipsis, Link2, PencilLine, Split, TextQuote, Trash2, Undo2 } from 'lucide-react';
+import { Check, CircleCheck, Copy, Ellipsis, Link2, PencilLine, Reply, Split, TextQuote, Trash2, Undo2 } from 'lucide-react';
 import {
   messageCostParts,
   type UsageCostMoney,
@@ -333,6 +333,22 @@ export function MessageActionBar({
     </button>
   ) : null;
 
+  const replyBtn = extra.reply ? (
+    <button
+      key="reply"
+      type="button"
+      className="nara-msg-action-btn"
+      data-tooltip={t('selection.reply')}
+      aria-label={t('selection.reply')}
+      onClick={(e) => {
+        e.stopPropagation();
+        extra.reply?.();
+      }}
+    >
+      <Reply size={14} strokeWidth={2} />
+    </button>
+  ) : null;
+
   const moreBtn = hasMoreItems ? (
     <button
       key="more"
@@ -384,6 +400,7 @@ export function MessageActionBar({
     >
       {align === 'left' ? (
         <>
+          {replyBtn}
           {copyBtn}
           {forkBtn}
           {moreBtn}
@@ -395,6 +412,7 @@ export function MessageActionBar({
         <>
           {timeEl}
           {editBtn}
+          {replyBtn}
           {copyBtn}
           {forkBtn}
           {moreBtn}

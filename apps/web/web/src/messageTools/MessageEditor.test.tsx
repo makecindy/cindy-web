@@ -106,7 +106,9 @@ it('resends a message that has only attachments, without the removed one', async
   expect(chips()).toEqual(['a.md', 'b.md']);
   expect(note).toHaveBeenLastCalledWith(null);
   await act(async () => button('Remove a.md').click());
-  expect(note).toHaveBeenLastCalledWith({ text: '', files: [{ file: null, uploaded: attachment('b.md') }] });
+  expect(note).toHaveBeenLastCalledWith(
+    expect.objectContaining({ text: '', files: [{ file: null, uploaded: attachment('b.md') }] }),
+  );
   await act(async () => send().click());
   expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '' }));
   expect(sentFiles()).toEqual(['b.md']);

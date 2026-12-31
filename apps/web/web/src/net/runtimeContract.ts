@@ -73,6 +73,7 @@ import type {
   ScopePrefsPatch,
 } from './localCache';
 import type { ProviderUsageDeviceRead } from './providerUsageRead';
+import type { ChatReplyQuote } from '../replyQuote';
 import type { TabLeadershipState } from './tabLeader';
 import type { ThreadHostTurnState, ThreadLiveSnapshot } from './threadLiveState';
 
@@ -217,6 +218,8 @@ export interface SendMessageOptions {
   planMode?: boolean;
   /** Messages of other tasks to send along; only those the composer named. */
   taskReferences?: readonly TaskReference[];
+  /** The message of the same buddy chat that this one answers. */
+  replyQuote?: ChatReplyQuote;
 }
 
 export interface QuestionSupplement {

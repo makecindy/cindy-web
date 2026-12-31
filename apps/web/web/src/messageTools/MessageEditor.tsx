@@ -154,10 +154,14 @@ function MessageEditor({
     if (busy) return;
     note(
       (textTouched || filesTouched) && (text.trim() || items.length > 0)
-        ? { text, files: items.map(({ file, uploaded }) => ({ file, uploaded })) }
+        ? {
+            text,
+            files: items.map(({ file, uploaded }) => ({ file, uploaded })),
+            batchClientIds: preview?.batch.map((entry) => entry.clientId),
+          }
         : null,
     );
-  }, [busy, note, text, textTouched, items, filesTouched]);
+  }, [busy, note, text, textTouched, items, filesTouched, preview]);
 
   const addFiles = (files: Iterable<File> | FileList | null) => {
     setFilesTouched(true);

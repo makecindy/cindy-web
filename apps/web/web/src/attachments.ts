@@ -13,6 +13,7 @@ import {
   parseAttachmentOssRef,
   parsePeerAttachmentRef,
 } from '@cindy/device-link';
+import type { ChatReplyQuote } from '@cindy/maker-shared/chat-reply-quote';
 import {
   sanitizeAnnotationRegions,
   type AnnotationRegion,
@@ -316,11 +317,12 @@ export function stringifyPersistedUserContent(
   text: string,
   attachments: readonly NaraSerializedAttachment[],
   slashCommandRanges?: readonly { start: number; end: number }[],
+  replyQuote?: ChatReplyQuote | null,
 ): string {
   // Distinguish an explicit empty `[]` ("confirmed no slash command", e.g. `/tmp/build.log`)
   // from `undefined` (not evaluated / ordinary non-slash text).
   const hasRanges = Array.isArray(slashCommandRanges);
-  if (attachments.length === 0 && !hasRanges) return text;
+  if (attachments.length === 0 && !hasRanges && !replyQuote) return text;
   return JSON.stringify({
     text,
     images: buildPersistImageRefs(attachments),
@@ -328,6 +330,7 @@ export function stringifyPersistedUserContent(
     ...(hasRanges
       ? { slashCommandRanges: slashCommandRanges.map((r) => ({ start: r.start, end: r.end })) }
       : {}),
+    ...(replyQuote ? { replyQuote } : {}),
   });
 }
 

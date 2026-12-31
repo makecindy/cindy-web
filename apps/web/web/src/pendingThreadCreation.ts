@@ -10,6 +10,7 @@ import { stringifyPersistedUserContent, type NaraSerializedAttachment } from './
 import type { ModelSelectionState } from './modelPicker';
 import { startThreadGoalOnce } from './threadGoalStart';
 import { markErrorDismissed } from './tailNotice';
+import type { ChatReplyQuote } from './replyQuote';
 import { readBotAuthorization } from './transcript/botAuthorization';
 import { parseContent } from './transcript/contentParsing';
 import type { CreateThreadPayload, RawMessage, UnifiedThread } from './types';
@@ -181,6 +182,7 @@ export function buildOptimisticUserMessage(input: {
   prompt?: string;
   attachments?: readonly NaraSerializedAttachment[];
   slashCommandRanges?: readonly { start: number; end: number }[];
+  replyQuote?: ChatReplyQuote;
   now?: number;
 }): RawMessage | null {
   const trimmedPrompt = input.prompt?.trim() ?? '';
@@ -190,7 +192,12 @@ export function buildOptimisticUserMessage(input: {
   return {
     clientId: input.clientId,
     role: 'user',
-    content: stringifyPersistedUserContent(trimmedPrompt, attachments, input.slashCommandRanges),
+    content: stringifyPersistedUserContent(
+      trimmedPrompt,
+      attachments,
+      input.slashCommandRanges,
+      input.replyQuote,
+    ),
     createdAt: new Date(now).toISOString(),
   };
 }

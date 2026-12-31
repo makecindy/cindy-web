@@ -74,12 +74,21 @@ export interface DraftSyncStashedDraft {
   attachments: DraftSyncUploadedAttachment[];
   createdAt: number;
   sendClientId?: string;
+  replyQuote?: DraftSyncReplyQuote;
+}
+
+export interface DraftSyncReplyQuote {
+  clientId: string;
+  role: 'user' | 'assistant';
+  excerpt: string;
 }
 
 export interface DraftSyncThreadRecord {
   schemaVersion: 1;
   threadId: string;
   text: string;
+  /** Travels with `text`. */
+  replyQuote?: DraftSyncReplyQuote;
   attachments: DraftSyncUploadedAttachment[];
   stashedDrafts: DraftSyncStashedDraft[];
   rev: number;
@@ -110,6 +119,8 @@ export interface ParsedNewThreadUpsertInput {
 export interface ParsedThreadUpsertInput {
   threadId: string;
   text: string;
+  /** Travels with `text`. */
+  replyQuote?: DraftSyncReplyQuote;
   attachments: DraftSyncUploadedAttachment[];
   stashedDrafts: DraftSyncStashedDraft[];
   rev: number;
@@ -371,6 +382,14 @@ export function parseNewThreadUpsertInput(raw: unknown, nowMs: number): ParsedNe
   };
 }
 
+function sanitizeReplyQuote(raw: unknown): { replyQuote?: DraftSyncReplyQuote } {
+  if (!raw || typeof raw !== 'object') return {};
+  const { clientId, role, excerpt } = raw as Record<string, unknown>;
+  if (typeof clientId !== 'string' || !clientId || clientId.length > 256) return {};
+  if ((role !== 'user' && role !== 'assistant') || typeof excerpt !== 'string') return {};
+  return { replyQuote: { clientId, role, excerpt: excerpt.slice(0, 280) } };
+}
+
 export function parseThreadUpsertInput(
   raw: unknown,
   threadIdHint: string | undefined,
@@ -415,6 +434,7 @@ export function parseThreadUpsertInput(
         ...(typeof e.sendClientId === 'string' && e.sendClientId.trim() && e.sendClientId.length <= 128
           ? { sendClientId: e.sendClientId.trim() }
           : {}),
+        ...sanitizeReplyQuote(e.replyQuote),
       });
     }
   }
@@ -431,6 +451,7 @@ export function parseThreadUpsertInput(
   return {
     threadId,
     text: obj.text,
+    ...sanitizeReplyQuote(obj.replyQuote),
     attachments,
     stashedDrafts,
     rev,

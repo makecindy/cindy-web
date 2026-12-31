@@ -170,6 +170,7 @@ export function useOutboxDelivery(params: OutboxDeliveryParams): void {
                 : {}),
               ...(entry.planMode !== undefined ? { planMode: entry.planMode } : {}),
               ...(entry.taskReferences ? { taskReferences: entry.taskReferences } : {}),
+              ...(entry.replyQuote ? { replyQuote: entry.replyQuote } : {}),
             },
           );
           if (turnsPlanOff(scope, threadId, entry)) void api.setThreadPlanMode(threadId, false).catch(() => undefined);

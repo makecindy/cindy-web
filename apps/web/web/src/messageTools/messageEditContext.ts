@@ -1,5 +1,6 @@
 import { createContext } from 'react';
 import type { StashedDraftAttachment } from '../composerState';
+import type { ChatReplyQuote } from '../replyQuote';
 import type { MessageAttachments } from './messageAttachments';
 
 export interface MessageEditSubmission {
@@ -13,6 +14,8 @@ export interface MessageEditSubmission {
 export interface UnsentEdit {
   text: string;
   files: readonly { file: File | null; uploaded: StashedDraftAttachment['uploaded'] | null }[];
+  batchClientIds?: readonly string[];
+  replyQuote?: ChatReplyQuote | null;
 }
 
 export interface MessageEditValue {

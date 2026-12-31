@@ -59,6 +59,7 @@ export class ThreadDraftSyncStore {
 
   private readonly cache = new Map<string, SyncedThreadDraft>();
   private readonly listeners = new Map<string, Set<(draft: SyncedThreadDraft) => void>>();
+  private readonly quoteListeners = new Map<string, Set<(draft: SyncedThreadDraft) => void>>();
   private readonly outboundListeners = new Set<(event: ThreadDraftOutboundEvent) => void>();
   private readonly cloudSeqByKey = new Map<string, number>();
   private readonly persistScheduler = new DebouncedKeyedScheduler();
@@ -153,6 +154,17 @@ export class ThreadDraftSyncStore {
       });
     }
     return unsubscribe;
+  }
+
+  /** Unlike `subscribe`, also reports a quote set or removed in this tab. */
+  subscribeReplyQuote(scope: string, threadId: string, listener: () => void): () => void {
+    if (!scope || !threadId) return () => undefined;
+    const key = makeCompositeKey(scope, threadId);
+    const stops = [
+      this.subscribe(scope, threadId, listener),
+      addKeyedListener(this.quoteListeners, key, listener),
+    ];
+    return () => stops.forEach((stop) => stop());
   }
 
   isImeComposing(scope: string, threadId: string): boolean {
@@ -310,6 +322,9 @@ export class ThreadDraftSyncStore {
     }
 
     this.emitOutboundUpdate(scope, threadId, next);
+    if (patch.replyQuote !== undefined) {
+      emitToKeyedListeners(this.quoteListeners, key, next, cloneThreadDraft);
+    }
     return cloneThreadDraft(next);
   }
 

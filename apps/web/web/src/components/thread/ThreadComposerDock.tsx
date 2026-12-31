@@ -115,6 +115,7 @@ import type { useThreadModelSwitchQueue } from './useThreadModelSwitchQueue';
 
 export interface ThreadComposerDockProps {
   activeThread: UnifiedThread;
+  replyQuote?: ReactNode;
   acceptsInput: boolean;
   canCompose: boolean;
   executorPresence: string;
@@ -438,6 +439,7 @@ export function ThreadComposerDock({
   draftBridge,
   queueEditor,
   modelQueue,
+  replyQuote,
 }: ThreadComposerDockProps) {
   const {
     draftRef,
@@ -970,7 +972,7 @@ export function ThreadComposerDock({
                       'thread.queueAttachmentCountOne',
                       'thread.queueAttachmentCount',
                     )
-                  : '');
+                  : (stashed.replyQuote?.excerpt ?? ''));
               return (
                 <div key={stashed.id} className="nara-stashed-draft-row" role="listitem">
                   <button
@@ -1144,6 +1146,7 @@ export function ThreadComposerDock({
               <span>{t('composer.attachDropHint')}</span>
             </div>
           )}
+          {replyQuote}
           <div className="nara-dock-body">
             <ComposerAttachmentTray
               items={attachments.items}

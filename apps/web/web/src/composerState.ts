@@ -1,4 +1,5 @@
 import type { NaraSerializedAttachment } from './attachments';
+import type { ChatReplyQuote } from './replyQuote';
 import type { ThreadInputProjection } from './types';
 
 export type ComposerActionButtonKind = 'send' | 'stop';
@@ -33,6 +34,7 @@ export interface StashedComposerDraft {
   attachments: readonly StashedDraftAttachment[];
   createdAt: number;
   sendClientId?: string;
+  replyQuote?: ChatReplyQuote;
 }
 
 /**
@@ -91,15 +93,16 @@ export function resolveComposerActionButton(
 export function hasDraftContent(
   text: string,
   attachments: readonly { uploaded?: NaraSerializedAttachment | null }[],
+  replyQuote?: ChatReplyQuote | null,
 ): boolean {
-  return text.trim().length > 0 || attachments.length > 0;
+  return text.trim().length > 0 || attachments.length > 0 || Boolean(replyQuote);
 }
 
 export function pushStashedDraft(
   stack: readonly StashedComposerDraft[],
   draft: StashedComposerDraft,
 ): StashedComposerDraft[] {
-  if (!draft.text.trim() && draft.attachments.length === 0) {
+  if (!hasDraftContent(draft.text, draft.attachments, draft.replyQuote)) {
     return [...stack];
   }
   return [...stack, draft];

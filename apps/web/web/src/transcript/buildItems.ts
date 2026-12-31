@@ -1125,6 +1125,7 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
         ...(ev.fallbackRoute ? { fallbackRoute: ev.fallbackRoute } : {}),
         ...(ev.hookSource ? { hookSource: ev.hookSource } : {}),
         ...(ev.ghostDirective ? { ghostDirective: ev.ghostDirective } : {}),
+        ...(ev.replyQuote ? { replyQuote: ev.replyQuote } : {}),
       });
       break;
     case 'assistant': {
