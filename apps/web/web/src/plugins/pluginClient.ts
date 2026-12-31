@@ -16,6 +16,7 @@ import {
 } from '@cindy/device-link';
 import { api } from '../api';
 import { parseComposerPlugins, type ComposerPlugin } from '../pluginCommands';
+import { parsePluginSource, type PluginUpdate } from './pluginConsent';
 import { base64ToUint8Array, uint8ArrayToBase64 } from '../net/browserCrypto';
 
 export type NaraPluginPageSurface = PluginPageSurface | 'taskView';
@@ -47,6 +48,8 @@ export interface NaraInstalledPlugin {
   surfaces: NaraPluginPageSurface[];
   canToggle: boolean;
   builtin: boolean;
+  /** The newer release its market offers. */
+  update: PluginUpdate | null;
   revision: string;
   sourceConflict: boolean;
   /** Set when the plugin is enabled and has a `$` command. */
@@ -57,6 +60,8 @@ export interface RunnerPluginCatalogState {
   status: 'supported' | 'unsupported' | 'error';
   supportsSettingsWebview: boolean;
   supportsPages: boolean;
+  /** The computer can ask about the pages of a plugin when it updates it. */
+  pageConsent?: boolean;
   partial: boolean;
   listAvailable: boolean;
   snapshotAvailable: boolean;
@@ -189,12 +194,35 @@ interface ParsedSnapshotGhost {
   iconDataUrl: string | null;
   hasSettingsHtml: boolean;
   builtin: boolean;
+  update: PluginUpdate | null;
   composer: ComposerPlugin | null;
 }
 
 interface ParsedManagementSnapshot {
   settingsPage: boolean;
+  pageConsent: boolean;
   ghosts: ParsedSnapshotGhost[];
+}
+
+const SOURCE_TYPES = ['server', 'git-market', 'local-market'] as const;
+
+function findUpdate(items: unknown, ghost: Record<string, unknown>, id: string, manifestId: string): PluginUpdate | null {
+  if (!Array.isArray(items)) return null;
+  for (const raw of items) {
+    const item = asRecord(raw);
+    if (item?.installState !== 'update-available' || item.ghostId !== manifestId) continue;
+    // A plugin of the same name can come from another organization.
+    const isSamePlace =
+      item.namespace !== undefined && ghost.namespace !== undefined
+        ? item.namespace === ghost.namespace
+        : !item.namespace && id === manifestId;
+    const sourceType = SOURCE_TYPES.find((type) => type === item.sourceType);
+    const { pluginId, releaseId, version } = item;
+    if (!isSamePlace || !sourceType) continue;
+    if (typeof pluginId !== 'string' || typeof releaseId !== 'string' || typeof version !== 'string') continue;
+    return { pluginId, releaseId, version, manifestId, sourceType, source: parsePluginSource(item.sourceIdentity) };
+  }
+  return null;
 }
 
 function parseManagementSnapshot(raw: unknown): ParsedManagementSnapshot | null {
@@ -232,11 +260,13 @@ function parseManagementSnapshot(raw: unknown): ParsedManagementSnapshot | null 
       iconDataUrl,
       hasSettingsHtml,
       builtin: rec.builtin === true,
+      update: findUpdate(asRecord(root.market)?.items, rec, id, manifestId),
       composer: parseComposerPlugins([rec])[0] ?? null,
     });
   }
   return {
     settingsPage: root.settingsPage === true,
+    pageConsent: root.uiCapabilityApproval === true,
     ghosts,
   };
 }
@@ -414,6 +444,7 @@ export async function listRunnerPlugins(
       surfaces,
       canToggle,
       builtin: ghost?.builtin ?? false,
+      update: ghost?.update ?? null,
       revision: item?.revision ?? '',
       sourceConflict,
       composer: ghost?.composer ?? null,
@@ -427,6 +458,7 @@ export async function listRunnerPlugins(
     status: 'supported',
     supportsSettingsWebview,
     supportsPages,
+    pageConsent: snapshot?.pageConsent === true,
     partial: !listItems || !snapshot,
     listAvailable: listItems !== null,
     snapshotAvailable: snapshot !== null,

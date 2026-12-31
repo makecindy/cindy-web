@@ -1,45 +1,71 @@
+import { randomUuid } from '../net/browserCrypto';
 import type { RemoteActionInvokeRequest, RemoteActionInvokeResponse } from '@cindy/device-link';
 
 const RUNNING_MS = 2_500;
 
+export interface DemoPluginUpdate {
+  pluginId: string;
+  releaseId: string;
+  version: string;
+  /** What the computer asks before it goes on, without the ids. */
+  consent?: Record<string, unknown>;
+}
+
 interface DemoOperation {
   deviceId: string;
-  receipt: { operationId: string; phase: 'running' | 'succeeded' | 'cancelled'; errorCode?: string };
-  timer: ReturnType<typeof setTimeout>;
+  receipt: {
+    operationId: string;
+    phase: 'running' | 'confirmation' | 'succeeded' | 'cancelled';
+    errorCode?: string;
+    consent?: Record<string, unknown>;
+  };
+  timer?: ReturnType<typeof setTimeout>;
+  carryOut(): void;
 }
 
 const refuse = (code: string, message: string): never => {
   throw Object.assign(new Error(`[IPC_ERROR] [${code}] ${message}`), { code: 'IPC_ERROR', deviceAnswered: true });
 };
+const gone = () => refuse('NOT_FOUND', 'Plugin management request is no longer available');
 
 /** Carries out changes of installed plugins the way a computer does: they go on without the page. */
 export function createDemoPluginOperations(host: {
-  /** Null when the plugin cannot be uninstalled. */
-  approvalOf(deviceId: string, pluginId: string): string | null;
+  find(
+    deviceId: string,
+    pluginId: string,
+  ): { approval: string; builtin?: boolean; update?: DemoPluginUpdate } | undefined;
   uninstall(deviceId: string, pluginId: string): void;
+  update(deviceId: string, pluginId: string): void;
 }) {
   const operations = new Map<string, DemoOperation>();
 
+  const run = (operation: DemoOperation) => {
+    operation.receipt = { operationId: operation.receipt.operationId, phase: 'running' };
+    operation.timer = setTimeout(() => {
+      operation.carryOut();
+      operation.receipt = { operationId: operation.receipt.operationId, phase: 'succeeded' };
+    }, RUNNING_MS);
+  };
+
   const begin = (deviceId: string, request: RemoteActionInvokeRequest): DemoOperation => {
-    const { operationId, kind, expectedInstalledApproval } = request.input ?? {};
+    const { operationId, kind, expectedInstalledApproval, expectedReleaseId } = request.input ?? {};
     const id = String(operationId);
     const known = operations.get(id);
     if (known) return known;
-    if (kind !== 'uninstall') return refuse('INVALID_PARAMS', 'Invalid plugin management request');
+    if (kind !== 'uninstall' && kind !== 'install') return refuse('INVALID_PARAMS', 'Invalid plugin management request');
     const pluginId = request.resourceRef?.id ?? '';
-    const approval = host.approvalOf(deviceId, pluginId);
-    if (!approval || approval !== expectedInstalledApproval) {
-      return refuse('NOT_FOUND', 'Plugin management request is no longer available');
-    }
+    const plugin = host.find(deviceId, pluginId);
+    if (!plugin || plugin.approval !== expectedInstalledApproval) return gone();
+    if (kind === 'uninstall' ? plugin.builtin : plugin.update?.releaseId !== expectedReleaseId) return gone();
     const operation: DemoOperation = {
       deviceId,
       receipt: { operationId: id, phase: 'running' },
-      timer: setTimeout(() => {
-        host.uninstall(deviceId, pluginId);
-        operation.receipt = { operationId: id, phase: 'succeeded' };
-      }, RUNNING_MS),
+      carryOut: () => (kind === 'uninstall' ? host.uninstall : host.update)(deviceId, pluginId),
     };
     operations.set(id, operation);
+    const consent = kind === 'install' ? plugin.update?.consent : undefined;
+    if (consent) operation.receipt = { operationId: id, phase: 'confirmation', consent: { ...consent, requestId: randomUuid() } };
+    else run(operation);
     return operation;
   };
 
@@ -48,13 +74,17 @@ export function createDemoPluginOperations(host: {
       if (request.actionId === 'management:begin') {
         return { effects: [], result: { ...begin(deviceId, request).receipt } };
       }
-      if (request.actionId !== 'management:operation' && request.actionId !== 'management:cancel') return null;
+      if (!['management:operation', 'management:answer', 'management:cancel'].includes(request.actionId)) return null;
+      const { requestId, confirmed } = request.input ?? {};
       const id = String(request.input?.operationId);
       const operation = operations.get(id);
-      if (operation?.deviceId !== deviceId) {
-        return refuse('NOT_FOUND', 'Plugin management request is no longer available');
-      }
-      if (request.actionId === 'management:cancel' && operation.receipt.phase === 'running') {
+      if (operation?.deviceId !== deviceId) return gone();
+      const { phase, consent } = operation.receipt;
+      const isAnswer = request.actionId === 'management:answer';
+      if (isAnswer && (!consent || consent.requestId !== requestId)) return gone();
+      if (isAnswer && confirmed === true) {
+        run(operation);
+      } else if (request.actionId !== 'management:operation' && (phase === 'running' || phase === 'confirmation')) {
         clearTimeout(operation.timer);
         operation.receipt = { operationId: id, phase: 'cancelled', errorCode: 'MUTATION_CANCELLED' };
       }

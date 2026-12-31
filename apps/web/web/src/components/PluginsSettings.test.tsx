@@ -472,6 +472,110 @@ describe('PluginsSettings', () => {
       expect(button('Uninstall')).toBeUndefined();
     });
 
+    describe('updating', () => {
+      const question = () => container.querySelector('[data-testid="nara-plugin-question"]');
+
+      it('shows what is newly allowed, and goes on only after a yes', async () => {
+        renderDetail('cindy-github');
+        await settle();
+        await click(button('Update to v2.5.0'));
+        await pass(10_000);
+        expect(question()?.textContent).toContain('v2.4.0 → v2.5.0');
+        expect(question()?.textContent).toContain('Accesses the network target uploads.github.com');
+        expect(question()?.textContent).toContain('repo, workflow');
+        expect(question()?.querySelector('li')?.textContent).toContain('Can run a bundled Node program');
+        expect(onToast).not.toHaveBeenCalled();
+
+        await click(button('Interrupt and update'));
+        expect(question()).toBeNull();
+        expect(container.textContent).toContain('Updating…');
+        await pass(6_000);
+        expect(onToast).toHaveBeenCalledWith('GitHub was updated to v2.5.0', 'info');
+        expect(onClearSelection).not.toHaveBeenCalled();
+        expect(container.textContent).toContain('v2.5.0');
+        expect(button('Update to v2.5.0')).toBeUndefined();
+      });
+
+      it('does not offer the update again when the list cannot be read afterwards', async () => {
+        renderDetail('cindy-github');
+        await settle();
+        await click(button('Update to v2.5.0'));
+        invokeOverrideRef.current = (_deviceId, req) =>
+          req.actionId === 'management:snapshot' ? Promise.reject(new Error('RPC timed out')) : undefined;
+        await click(button('Interrupt and update'));
+        await pass(6_000);
+        expect(onToast).toHaveBeenCalledWith('GitHub was updated to v2.5.0', 'info');
+        expect(container.textContent).toContain('v2.5.0');
+        expect(button('Update to v2.5.0')).toBeUndefined();
+      });
+
+      it('leaves the plugin as it is after a no', async () => {
+        renderDetail('cindy-github');
+        await settle();
+        await click(button('Update to v2.5.0'));
+        await click(button('Cancel'));
+        await pass(6_000);
+        expect(question()).toBeNull();
+        expect(container.querySelector('[role="alert"]')).toBeNull();
+        expect(button('Update to v2.5.0')).toBeDefined();
+        expect(onToast).not.toHaveBeenCalled();
+      });
+
+      it('asks again on a page that comes back', async () => {
+        renderDetail('cindy-github');
+        await settle();
+        await click(button('Update to v2.5.0'));
+        act(() => root.unmount());
+        root = createRoot(container);
+        renderDetail('cindy-linear');
+        await pass(6_000);
+        expect(question()).toBeNull();
+        renderDetail('cindy-github');
+        await settle();
+        expect(question()).not.toBeNull();
+        expect(begun).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not offer to allow it for another installation of the plugin', async () => {
+        const host = demoHostRef.current!;
+        renderDetail('cindy-github');
+        await settle();
+        await click(button('Update to v2.5.0'));
+        expect(button('Interrupt and update')).toBeDefined();
+        invokeOverrideRef.current = (deviceId, req) => {
+          if (req.actionId !== 'management:snapshot') return undefined;
+          const answer = structuredClone(host.handleInvoke(deviceId, req as never)) as {
+            result: { ghosts: { instanceKey: string; approval: unknown }[] };
+          };
+          answer.result.ghosts.find((ghost) => ghost.instanceKey === 'cindy-github')!.approval = { state: 'approved', revision: 'again' };
+          return Promise.resolve(answer);
+        };
+        act(() => void window.dispatchEvent(new Event('focus')));
+        await settle();
+        expect(button('Interrupt and update')).toBeUndefined();
+        expect(button('Cancel')).toBeDefined();
+      });
+
+      it('does not offer to allow what it cannot explain', async () => {
+        const host = demoHostRef.current!;
+        invokeOverrideRef.current = (deviceId, req) => {
+          if (req.actionId !== 'management:begin' && req.actionId !== 'management:operation') return undefined;
+          const answer = structuredClone(host.handleInvoke(deviceId, req as never)) as {
+            result: { consent: { facts: { added: { labelKey: string }[] } } };
+          };
+          answer.result.consent.facts.added[0]!.labelKey = 'brandNew';
+          return Promise.resolve(answer);
+        };
+        renderDetail('cindy-github');
+        await settle();
+        await click(button('Update to v2.5.0'));
+        expect(question()?.textContent).toContain('brandNew');
+        expect(question()?.textContent).toContain('can’t be fully reviewed here');
+        expect(button('Interrupt and update')).toBeUndefined();
+        expect(button('Cancel')).toBeDefined();
+      });
+    });
+
     it('says why the computer did not do it, and offers it again', async () => {
       invokeOverrideRef.current = (_deviceId, req) => {
         const { actionId, input } = req as { actionId?: string; input?: { operationId?: string } };

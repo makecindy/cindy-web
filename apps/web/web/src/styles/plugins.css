@@ -117,6 +117,12 @@
   color: var(--nara-fg);
 }
 
+.nara-plugin-row-update {
+  flex-shrink: 0;
+  display: inline-flex;
+  color: var(--nara-fg-muted);
+}
+
 .nara-plugin-row-desc {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -348,6 +354,85 @@
 @media (prefers-reduced-motion: reduce) {
   .nara-plugin-fold-head svg {
     transition: none;
+  }
+}
+
+.nara-plugin-question {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  font-size: 0.78125rem;
+  line-height: 1.45;
+  color: var(--nara-fg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.nara-plugin-question :is(h3, h4, p) {
+  margin: 0;
+}
+
+.nara-plugin-question h3 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--nara-fg);
+}
+
+.nara-plugin-question h4 {
+  font-size: 0.78125rem;
+  font-weight: 500;
+  color: var(--nara-fg);
+}
+
+.nara-plugin-question-note,
+.nara-plugin-permissions li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.nara-plugin-question svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.nara-plugin-question-note,
+.nara-plugin-permissions .is-risky svg {
+  color: var(--nara-amber);
+}
+
+.nara-plugin-permissions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nara-plugin-permissions div {
+  min-width: 0;
+}
+
+.nara-plugin-permissions span {
+  color: var(--nara-fg);
+}
+
+.nara-plugin-permissions p {
+  margin-top: 2px;
+  white-space: pre-line;
+  color: var(--nara-fg-muted);
+}
+
+.nara-plugin-question-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+@media (pointer: coarse) {
+  .nara-plugin-question-actions button {
+    min-height: 40px;
   }
 }
 
