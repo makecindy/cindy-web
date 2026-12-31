@@ -14,6 +14,7 @@ import {
   type PrDetails,
   type PrStatusKind,
   type PrStatusResult,
+  type SessionPrRef,
 } from '@cindy/maker-shared';
 import { AsyncScope, SingleFlight } from './asyncPrimitives';
 import type { NaraRuntimeEvent } from './net/runtimeContract';
@@ -23,15 +24,20 @@ import {
   isPrReadUnsupportedError,
   isStalePrStatusByObservedAt,
   samePrStatus,
+  selectSessionPrRefs,
+  sortPrEntries,
   type PrReadChannel,
   type PrReadKind,
   type ThreadPrEntry,
 } from './prStatus';
+import type { MessageKey } from './i18n';
 import { makeThreadKey, parseThreadKey } from './threadKey';
+import type { PrLinkEdit } from './threadPrLinks';
 
 const MAX_TRACKED_PEERS = 256;
 const MAX_PUSH_SEQ_ENTRIES = 1_000;
 const MAX_CARD_SYNC_ENTRIES = 300;
+const MAX_CACHED_THREADS = 256;
 export const MAX_UNSUPPORTED_THREADS_PER_PEER = 64;
 const VALID_CARD_PR_STATES: ReadonlySet<string> = new Set(['open', 'draft', 'merged', 'closed']);
 const CHANNEL_BY_KIND: Record<PrReadKind, PrReadChannel> = {
@@ -40,6 +46,7 @@ const CHANNEL_BY_KIND: Record<PrReadKind, PrReadChannel> = {
   'pr-status': 'git-context:pr-status',
   'mr-status': 'git-context:mr-status',
   'list-all': 'git-context:pr-refs:list-all',
+  manage: 'git-context:pr-refs:manage',
 };
 
 interface PeerMeta {
@@ -75,6 +82,8 @@ export interface CachedThreadPrs {
   entries: ThreadPrEntry[];
   fetchedAt: number;
   expired?: boolean;
+  /** The turn of the status read these came from. */
+  turn?: number;
 }
 
 export interface CachedPrDetails {
@@ -88,6 +97,13 @@ export interface CachedPrDetails {
   failed: boolean;
 }
 
+export interface ThreadPrLinkEditState {
+  pending: PrLinkEdit | null;
+  error: MessageKey | null;
+  /** The edit the error is about, until a read shows it was applied after all. */
+  failed?: PrLinkEdit;
+}
+
 /**
  * Last answer per task, kept so reopening a task shows its requests at once, and the details last
  * read for a request, kept so pointing at its card again shows them at once. What is held belongs
@@ -97,9 +113,15 @@ export interface CachedPrDetails {
 export const threadPrCache = {
   entries: new Map<string, CachedThreadPrs>(),
   inflight: new SingleFlight<string, boolean>(),
+  /** How many mounted, enabled views show each task. */
+  watchers: new Map<string, number>(),
   details: new Map<string, CachedPrDetails>(),
   detailsInflight: new SingleFlight<string, void>(),
   unsupportedReads: new Map<string, Set<PrReadKind>>(),
+  /** Every link of a task, removed ones included, from a computer that lets them be managed. */
+  links: new Map<string, SessionPrRef[]>(),
+  /** The edit under way for a task and the last refusal, kept here so a closed panel loses neither. */
+  linkEdits: new Map<string, ThreadPrLinkEditState>(),
   scope: new AsyncScope(),
 };
 
@@ -120,12 +142,14 @@ const lastPushObservedAt = new Map<string, PushObservedAtEntry>();
 const latestDeviceStatuses = new Map<string, LatestDeviceStatusEntry>();
 const lastCardSyncTrigger = new Map<string, CardSyncTriggerEntry>();
 const threadRefsInvalidationGen = new Map<string, number>();
+const linkTurns = new Map<string, number>();
 const threadPrewarmBypassGen = new Map<string, number>();
 const pendingReconnectThreads = new Map<string, number>();
 const disconnectedPeers = new Set<string>();
 const linkedPeers = new Set<string>();
 let pushSeq = 0;
 let refsInvalidationSeq = 0;
+let readTurn = 0;
 let currentDataOwnerId: string | null = null;
 let currentAuthScope: string | null = null;
 let nextEpochSeq = 0;
@@ -480,6 +504,117 @@ export function notifyPrRefsChanged(deviceId: string, sessionId: string): void {
   const listeners = refsInvalidationListeners.get(threadId);
   if (!listeners) return;
   for (const listener of [...listeners]) listener();
+}
+
+/** Numbers reads in the order they begin: an answer can only be as new as the start of its read. */
+export function nextPrReadTurn(): number {
+  readTurn += 1;
+  return readTurn;
+}
+
+export function threadPrLinksTurn(threadId: string): number {
+  return linkTurns.get(threadId) ?? 0;
+}
+
+export function setThreadPrLinkEdit(threadId: string, state: ThreadPrLinkEditState): void {
+  if (state.pending || state.error) threadPrCache.linkEdits.set(threadId, state);
+  else threadPrCache.linkEdits.delete(threadId);
+  notifyThreadPrEntries(threadId);
+}
+
+export function cacheThreadPrs(threadId: string, value: CachedThreadPrs): void {
+  const { entries, watchers } = threadPrCache;
+  entries.delete(threadId);
+  entries.set(threadId, value);
+  if (entries.size <= MAX_CACHED_THREADS) return;
+  const oldest = entries.keys().next().value;
+  if (oldest === undefined) return;
+  entries.delete(oldest);
+  const deviceId = parseThreadKey(oldest)?.executorId;
+  if (deviceId !== undefined && !watchers.has(oldest)) {
+    setDevicePrStatusUnsupportedObservation(deviceId, oldest, false, devicePrReadLinkEpoch(deviceId));
+  }
+}
+
+/**
+ * Takes the links a computer listed. The cards follow it even if their statuses cannot be read;
+ * while the first statuses are on their way, the cards wait for them.
+ */
+export function storeThreadPrLinks(
+  threadId: string,
+  links: SessionPrRef[] | null,
+  turn = nextPrReadTurn(),
+): void {
+  if (!links) {
+    threadPrCache.links.delete(threadId);
+  } else {
+    setBoundedMap(threadPrCache.links, threadId, links, MAX_CACHED_THREADS);
+    setBoundedMap(linkTurns, threadId, turn, MAX_PUSH_SEQ_ENTRIES);
+    if (threadPrCache.entries.has(threadId) || !threadPrCache.inflight.has(threadId)) {
+      setLinkedEntries(threadId, links);
+    }
+  }
+  notifyThreadPrEntries(threadId);
+}
+
+/** Which cards there are, after caching the statuses of a read: links from a later read decide. */
+export function followNewerThreadPrLinks(threadId: string): void {
+  const links = threadPrCache.links.get(threadId);
+  const statusesTurn = threadPrCache.entries.get(threadId)?.turn ?? 0;
+  if (links && threadPrLinksTurn(threadId) > statusesTurn) setLinkedEntries(threadId, links);
+}
+
+/** Shows the links alone when the first read of their statuses failed. */
+export function showLinksWithoutStatuses(threadId: string): void {
+  const links = threadPrCache.links.get(threadId);
+  if (!links || threadPrCache.entries.has(threadId)) return;
+  setLinkedEntries(threadId, links);
+  notifyThreadPrEntries(threadId);
+}
+
+const activeLinks = (links: readonly SessionPrRef[]): SessionPrRef[] =>
+  selectSessionPrRefs(links.filter((link) => link.associationSource !== 'legacy'));
+
+/** Whether the cards the last status read found are other than the ones the links say. */
+export function threadPrLinksDrift(
+  threadId: string,
+  links = threadPrCache.links.get(threadId),
+): boolean {
+  const cached = threadPrCache.entries.get(threadId);
+  if (!links || !cached) return false;
+  const name = (refs: readonly SessionPrRef[]) =>
+    refs
+      .map((ref) => `${prStatusKey(ref)}${ref.pinned ? '*' : ''}`)
+      .sort()
+      .join(' ');
+  return name(cached.entries.map((entry) => entry.ref)) !== name(activeLinks(links));
+}
+
+function setLinkedEntries(threadId: string, links: readonly SessionPrRef[]): void {
+  const deviceId = parseThreadKey(threadId)?.executorId ?? '';
+  const cached = threadPrCache.entries.get(threadId);
+  const known = new Map(cached?.entries.map((entry) => [prStatusKey(entry.ref), entry] as const));
+  const active = activeLinks(links);
+  cacheThreadPrs(threadId, {
+    ...cached,
+    entries: sortPrEntries(
+      active.map((ref) => {
+        const key = prStatusKey(ref);
+        const status = readLatestDevicePrStatus(deviceId, key) ?? null;
+        return { status, ...known.get(key), ref };
+      }),
+    ),
+    fetchedAt: cached?.fetchedAt ?? 0,
+  });
+}
+
+/** Takes the links a computer answered an edit with, and has everything about them read again. */
+export function commitThreadPrLinks(threadId: string, links: SessionPrRef[]): void {
+  const parsed = parseThreadKey(threadId);
+  if (!parsed) return;
+  setLinkedEntries(threadId, links);
+  storeThreadPrLinks(threadId, links);
+  notifyPrRefsChanged(parsed.executorId, parsed.sessionId);
 }
 
 function recordLatestDeviceStatus(
@@ -1154,7 +1289,9 @@ export function prReadRefusalError(channel: PrReadChannel): Error & { code: 'CHA
 }
 
 export function clearThreadPrStatusCache(): void {
-  const removedThreadIds = [...threadPrCache.entries.keys()];
+  const removedThreadIds = new Set([...threadPrCache.entries.keys(), ...threadPrCache.links.keys()]);
+  threadPrCache.links.clear();
+  threadPrCache.linkEdits.clear();
   threadPrCache.entries.clear();
   threadPrCache.inflight.clear();
   threadPrCache.details.clear();

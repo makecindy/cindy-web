@@ -71,6 +71,7 @@ import {
   SETTINGS_NAVIGATE_CHANNEL,
   type SettingsNavigationTarget,
 } from '@cindy/maker-shared/settings-navigation';
+import type { SessionPrRef, SessionPrRefAction } from '@cindy/maker-shared';
 import type { RemoteScheduleTemplate, RemoteScheduleWriteInput } from '@cindy/maker-shared/schedule-types';
 import {
   parseImportApproval,
@@ -92,6 +93,7 @@ import {
   parseOrcaWorkerProjectContext,
   parseOrcaWorkerProjectInfo,
 } from '../orcaWorkerProject';
+import { isSessionPrRef } from '../prStatus';
 import type { SchedulePatch, ScheduleRecord, ScheduleWriteSupport } from '../scheduleEditing';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
 import type {
@@ -158,6 +160,7 @@ import {
   type ThreadGoalResult,
 } from '../sessionControl';
 import {
+  PR_LINK_EDIT_TIMEOUT_MS,
   REVIEW_START_TIMEOUT_MS,
   TURN_CHANGE_APPLY_TIMEOUT_MS,
   WORKTREE_RESTORE_TIMEOUT_MS,
@@ -861,6 +864,20 @@ export const HOST_ENDPOINTS = {
     invalidKey: () => 'unknown',
     parse: (raw) => parseWorktreeRemovalPreview(raw ?? null),
     onError: () => 'unknown',
+  }),
+  manageThreadPrLinks: threadEndpoint<
+    [threadId: string, action: SessionPrRefAction | { action: 'list' }],
+    SessionPrRef[],
+    unknown
+  >({
+    channel: 'git-context:pr-refs:manage',
+    timeout: 'runnerInvoke',
+    payload: (sessionId, action) => [{ sessionId, ...action }],
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: PR_LINK_EDIT_TIMEOUT_MS }),
+    parse: (raw) => {
+      if (!Array.isArray(raw)) throw new Error('Unexpected pull request links response');
+      return raw.filter(isSessionPrRef).filter((ref) => typeof ref.id === 'string' && ref.id !== '');
+    },
   }),
   getWorktreeRestoreState: threadEndpoint<[threadId: string], WorktreeRestoreState, unknown>({
     channel: 'worktree:restore-status',

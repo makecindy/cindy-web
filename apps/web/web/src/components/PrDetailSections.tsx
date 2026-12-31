@@ -27,7 +27,7 @@ import { formatActivityDuration } from '../transcriptModel';
 import { useVisibleClock } from '../useDocumentVisible';
 import { usePrDetails } from '../usePrDetails';
 import { formatRelativeMessageTime } from './MessageActionBar';
-import { prChecksLabel, prSignalHint } from './PrStatusParts';
+import { prChecksLabel, prRepoName, prSignalHint } from './PrStatusParts';
 import { Reveal } from './Reveal';
 
 const MAX_SKELETON_ROWS = 6;
@@ -374,7 +374,7 @@ export function PrDetailSections({
   return (
     <div className="nara-pr-detail" data-state={status?.status ?? 'unknown'}>
       <div className="nara-pr-detail-sub">
-        <span className="nara-pr-detail-repo">{`${ref.owner}/${ref.repo}`}</span>
+        <span className="nara-pr-detail-repo">{prRepoName(ref)}</span>
         {branch && <BranchLine branch={branch} baseBranch={baseBranch} />}
       </div>
       {hint && <p className="nara-pr-detail-hint">{hint}</p>}

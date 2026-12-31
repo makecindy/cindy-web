@@ -30,12 +30,15 @@ export function keepPrCardLayout(
 ): PrCardLayout {
   const present = new Set(entries.map((entry) => prStatusKey(entry.ref)));
   const known = new Set(held.order);
+  const pinned = new Set(
+    entries.filter((entry) => entry.ref.pinned).map((entry) => prStatusKey(entry.ref)),
+  );
   return {
     order: [
       ...held.order.filter((key) => present.has(key)),
       ...[...present].filter((key) => !known.has(key)),
     ],
-    folded: new Set([...held.folded].filter((key) => present.has(key))),
+    folded: new Set([...held.folded].filter((key) => present.has(key) && !pinned.has(key))),
     showsLead: held.showsLead && entries.length > 1,
   };
 }

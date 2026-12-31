@@ -9,7 +9,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { isSharedTaskPeer } from '@cindy/device-link';
+import { isScopedPeer, isSharedTaskPeer } from '@cindy/device-link';
 import { deriveThreadPlan } from '../agentPlan';
 import { isTurnPermissionPolicyUnsupportedReason, localizeCodedError } from '../codedError';
 import { isConfirmedStreamingState, resolveComposerActionButton } from '../composerState';
@@ -1183,6 +1183,13 @@ export function ThreadView({
       !loadingMessages,
     signal: `${prSignal}|${turnsEnded}`,
   });
+  const canManagePrs =
+    activeThread.executorOnline &&
+    Boolean(activeThread.sessionId) &&
+    !creationPending &&
+    !taskMoveFence &&
+    activeThread.source !== 'review' &&
+    !isScopedPeer(activeThread.executorId);
   const prAttentionTone = useMemo(() => resolvePrAttentionTone(prEntries), [prEntries]);
   useEffect(() => {
     if (!rightSidebarOpen || isPluginPage || covered || !activeThread.executorOnline) return;
@@ -2518,6 +2525,7 @@ export function ThreadView({
             modelLabel={resolvedSidebarModel}
             permissionLabel={sidebarPermissionLabel}
             prEntries={prEntries}
+            canManagePrs={canManagePrs}
             usage={sidebarUsage}
             files={sidebarFilesResult.files}
             omittedFileCount={sidebarFilesResult.omittedCount}
@@ -2545,6 +2553,7 @@ export function ThreadView({
           modelLabel={resolvedSidebarModel}
           permissionLabel={sidebarPermissionLabel}
           prEntries={prEntries}
+          canManagePrs={canManagePrs}
           usage={sidebarUsage}
           files={sidebarFilesResult.files}
           omittedFileCount={sidebarFilesResult.omittedCount}
