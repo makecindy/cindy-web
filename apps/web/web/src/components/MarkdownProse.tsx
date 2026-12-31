@@ -618,6 +618,14 @@ function MarkdownMathNode({ tex, display }: { tex: string; display: boolean }) {
   return <MarkdownMath tex={tex} display={display} writing={writing} onResized={resized} />;
 }
 
+const ImageNameChip = ({ label }: { label: string }) =>
+  label ? (
+    <span className="nara-msg-attach-chip is-fallback">
+      <ImageIcon size={13} aria-hidden="true" />
+      <span className="nara-msg-attach-chip-name">{label}</span>
+    </span>
+  ) : null;
+
 const BASE_MARKDOWN_COMPONENTS: Components = {
   pre({ children }) {
     return <>{children}</>;
@@ -662,12 +670,7 @@ const BASE_MARKDOWN_COMPONENTS: Components = {
     const localFile = (rest as Record<string, unknown>)[NARA_LOCAL_FILE_PROP];
     if (!src || typeof localFile === 'string') {
       const label = alt?.trim() || (typeof localFile === 'string' ? localDestinationLabel(localFile) : '');
-      return label ? (
-        <span className="nara-msg-attach-chip is-fallback">
-          <ImageIcon size={13} aria-hidden="true" />
-          <span className="nara-msg-attach-chip-name">{label}</span>
-        </span>
-      ) : null;
+      return <ImageNameChip label={label} />;
     }
     return <img src={src} alt={alt ?? ''} loading="lazy" referrerPolicy="no-referrer" />;
   },
@@ -1192,14 +1195,30 @@ export function MarkdownProse({
   mediaContext,
   svgPreview = true,
   allowPrivilegedLinks = true,
+  findImage,
 }: {
   text: string;
   streaming?: boolean;
   mediaContext?: MarkdownMediaContext;
   svgPreview?: boolean;
   allowPrivilegedLinks?: boolean;
+  /** Where to get an image instead of its own address, which is then never loaded. Null shows its name. */
+  findImage?: (src: string) => string | null;
 }) {
-  const components = useMarkdownComponents(mediaContext, allowPrivilegedLinks);
+  const baseComponents = useMarkdownComponents(mediaContext, allowPrivilegedLinks);
+  const components = useMemo<Components>(
+    () =>
+      findImage
+        ? {
+            ...baseComponents,
+            img: ({ src, alt }) => {
+              const found = typeof src === 'string' ? findImage(src) : null;
+              return found ? <img src={found} alt={alt ?? ''} /> : <ImageNameChip label={alt?.trim() || localDestinationLabel(src)} />;
+            },
+          }
+        : baseComponents,
+    [baseComponents, findImage],
+  );
 
   const splitRef = useRef<MarkdownStreamSplit | null>(null);
   splitRef.current = streaming

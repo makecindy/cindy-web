@@ -57,6 +57,35 @@ const DEPLOY_ICON_URL =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0f766e"/><path fill="#ffffff" d="M32 15l15 26H17l15-26zm0 9l-7 12h14l-7-12z"/></svg>',
   );
 
+// The badge is not part of the package, so the page shows its name only.
+const GITHUB_README = {
+  path: 'docs/README.md',
+  markdown: `# GitHub for Cindy
+
+[![Build status](https://img.example.com/build.svg)](https://example.com/build)
+
+Follow pull requests and their checks without leaving the session.
+
+![Pull requests next to a session](../assets/overview.png)
+
+## Getting started
+
+1. Connect your account in the settings above.
+2. Type \`$github\` in a session, then say what you need.
+
+| Question | Tool |
+| --- | --- |
+| What is waiting for me? | \`github_list_pulls\` |
+| Why is it red? | \`github_get_checks\` |
+
+See the [guide](https://example.com/guide) and the [change log](CHANGELOG.md).
+`,
+  images: {
+    'assets/overview.png':
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAAUCAMAAAAKqMsNAAAACVBMVEUfIyhbY26Cqv+DyHe3AAAALElEQVR42mNgpBAwUMEABgrAIDKAiQRAGwNGRCDS2oARlhKRw2SQeGGASyQAVJMC3Z0Jq54AAAAASUVORK5CYII=',
+  },
+};
+
 interface DemoPluginRecord {
   id: string;
   manifestId: string;
@@ -78,6 +107,9 @@ interface DemoPluginRecord {
   oauthConnected: boolean;
   oauthAccount?: string;
   directoryPath?: string;
+  readme?: { path: string; markdown: string; images: Record<string, string> };
+  tools?: { name: string; description: string }[];
+  permissions?: { title: string; description: string }[];
 }
 
 interface DemoOpenPage {
@@ -568,6 +600,20 @@ export function createDemoPluginsHost(opts?: {
           oauthConnected: true,
           oauthAccount: '@alexchen',
           directoryPath: '/workspace/cindy',
+          readme: GITHUB_README,
+          tools: [
+            { name: 'github_list_pulls', description: 'List pull requests of a repository, newest first.' },
+            { name: 'github_get_checks', description: 'Read the checks of a commit, with the end of the log of each one that failed.' },
+            { name: 'github_comment', description: 'Comment on an issue or a pull request.' },
+          ],
+          permissions: [
+            { title: 'Accesses the network target api.github.com', description: '' },
+            {
+              title: 'Authorize GitHub or use a connected account at github.com',
+              description: 'Cindy manages sign-in and tokens. Reused accounts retain their existing permissions.\n\nrepo, read:org',
+            },
+            { title: 'Can show system tips (light banner at the top of the screen)', description: '' },
+          ],
         },
         {
           id: 'cindy-feishu',
@@ -728,7 +774,19 @@ export function createDemoPluginsHost(opts?: {
     };
     return {
       ...toCollectionItem(deviceId, plugin),
-      blocks: [{ id: 'capabilities', primitive: 'plugin-capabilities', fallbackMarkdown: '', data: { usage } }],
+      blocks: [
+        {
+          id: 'capabilities',
+          primitive: 'plugin-capabilities',
+          fallbackMarkdown: '',
+          data: {
+            usage,
+            tools: plugin.tools ?? [],
+            permissions: plugin.permissions ?? [],
+            ...(plugin.readme ? { readme: true } : {}),
+          },
+        },
+      ],
     };
   };
 
@@ -1120,6 +1178,8 @@ export function createDemoPluginsHost(opts?: {
         effects: [{ kind: 'refresh-collection', collectionId: PLUGIN_COLLECTION }],
       };
     }
+
+    if (request.actionId === 'readme:get') return { effects: [], result: plugin.readme ?? null };
 
     if (request.actionId === 'settings:open') {
       if (isHeadlessDevice(deviceId) || !plugin.enabled || !plugin.hasSettingsHtml) {

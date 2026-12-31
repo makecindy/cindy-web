@@ -21,6 +21,9 @@ const oauthOverrideRef = vi.hoisted(() => ({
 const listOverrideRef = vi.hoisted(() => ({
   current: null as null | ((deviceId: string) => unknown),
 }));
+const getOverrideRef = vi.hoisted(() => ({
+  current: null as null | ((pluginId: string) => Promise<unknown> | undefined),
+}));
 const invokeOverrideRef = vi.hoisted(() => ({
   current: null as null | ((deviceId: string, req: { actionId?: string }) => Promise<unknown> | undefined),
 }));
@@ -31,9 +34,10 @@ vi.mock('../api', () => ({
       if (listOverrideRef.current) return listOverrideRef.current(deviceId);
       return demoHostRef.current!.handleList(deviceId);
     }),
-    remoteResourceGet: vi.fn(async (deviceId: string, req: never) =>
-      demoHostRef.current!.handleGet(deviceId, req),
-    ),
+    remoteResourceGet: vi.fn(async (deviceId: string, req: never) => {
+      const override = getOverrideRef.current?.((req as { ref: { id: string } }).ref.id);
+      return override !== undefined ? override : demoHostRef.current!.handleGet(deviceId, req);
+    }),
     remoteResourceInvoke: vi.fn(async (deviceId: string, req: never) => {
       const override = invokeOverrideRef.current?.(deviceId, req);
       if (override !== undefined) return override;
@@ -120,6 +124,7 @@ describe('PluginsSettings', () => {
     oauthSpy.mockClear();
     oauthOverrideRef.current = null;
     listOverrideRef.current = null;
+    getOverrideRef.current = null;
     invokeOverrideRef.current = null;
     demoHostRef.current = createDemoPluginsHost();
     (globalThis as { __NARA_SANDBOX_ORIGIN__?: string }).__NARA_SANDBOX_ORIGIN__ =
@@ -481,6 +486,96 @@ describe('PluginsSettings', () => {
       expect(container.querySelector('[role="alert"]')?.textContent).toBe('Couldn’t uninstall (PRECONDITION_FAILED)');
       expect(button('Uninstall')).toBeDefined();
       expect(onToast).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('about a plugin', () => {
+    const render = (pluginId: string) =>
+      act(() =>
+        root.render(
+          <I18nProvider>
+            <PluginsSettings
+              runners={RUNNERS}
+              auth={AUTH}
+              selectedRunnerId="runner-studio"
+              selectedPluginId={pluginId}
+              onSelectPlugin={vi.fn()}
+              onClearSelection={vi.fn()}
+              onOpenPluginSurface={vi.fn()}
+              onNewTask={vi.fn()}
+              onUseInTask={vi.fn()}
+            />
+          </I18nProvider>,
+        ),
+      );
+    const about = () => container.querySelector('[data-testid="nara-plugin-about"]');
+    const press = async (label: string) => {
+      const button = [...container.querySelectorAll('button')].find((item) => item.textContent?.startsWith(label));
+      act(() => button!.click());
+      await settle();
+    };
+
+    it('shows the introduction without loading anything from elsewhere', async () => {
+      const markdown =
+        '![inside](a.png) ![outside](https://example.com/b.png) ![](https://example.com/badge.svg) [guide](https://example.com/guide) [away](/settings) <img src="https://example.com/c.png">';
+      invokeOverrideRef.current = (_deviceId, req) =>
+        req.actionId === 'readme:get'
+          ? Promise.resolve({ result: { path: 'README.md', markdown, images: { 'a.png': 'data:image/png;base64,AAAA' } } })
+          : undefined;
+      render('cindy-github');
+      await settle();
+      await press('About');
+      expect([...about()!.querySelectorAll('img')].map((img) => img.getAttribute('src'))).toEqual(['data:image/png;base64,AAAA']);
+      expect(about()!.textContent).toContain('outside');
+      expect(about()!.textContent).toContain('badge.svg');
+      expect([...about()!.querySelectorAll('a')].map((link) => [link.getAttribute('href'), link.rel])).toEqual([
+        ['https://example.com/guide', 'noreferrer noopener'],
+      ]);
+    });
+
+    it('offers to load the introduction again when that failed', async () => {
+      invokeOverrideRef.current = (_deviceId, req) =>
+        req.actionId === 'readme:get' ? Promise.reject(new Error('RPC timed out')) : undefined;
+      render('cindy-github');
+      await settle();
+      await press('About');
+      expect(about()!.querySelector('[role="alert"]')).not.toBeNull();
+      invokeOverrideRef.current = null;
+      await press('Retry');
+      expect(about()!.querySelector('h1')?.textContent).toBe('GitHub for Cindy');
+    });
+
+    it('lists tools and permissions', async () => {
+      render('cindy-github');
+      await settle();
+      await press('Tools');
+      await press('Permissions');
+      expect(about()!.textContent).toContain('github_get_checks');
+      expect(about()!.textContent).toContain('api.github.com');
+    });
+
+    it('never shows what another plugin said', async () => {
+      let answer = (_value: unknown) => {};
+      getOverrideRef.current = (pluginId) =>
+        pluginId === 'cindy-github' ? new Promise((resolve) => (answer = resolve)) : undefined;
+      render('cindy-github');
+      await settle();
+      render('cindy-linear');
+      await settle();
+      answer({ blocks: [{ id: 'capabilities', data: { tools: [{ name: 'late' }] } }] });
+      await settle();
+      expect(about()).toBeNull();
+    });
+
+    it('says when a computer did not answer, and nothing when it is too old to', async () => {
+      getOverrideRef.current = () => Promise.reject(new Error('RPC timed out'));
+      render('cindy-github');
+      await settle();
+      expect(container.textContent).toContain('Plugin details could not be loaded');
+      getOverrideRef.current = () => Promise.reject(new Error('[UNSUPPORTED_CAPABILITY] no'));
+      await press('Retry');
+      expect(container.textContent).not.toContain('Plugin details could not be loaded');
+      expect(about()).toBeNull();
     });
   });
 
