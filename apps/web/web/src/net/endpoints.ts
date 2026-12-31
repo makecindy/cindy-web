@@ -26,6 +26,7 @@ import {
   type CompanionCloudRemoteTarget,
   parseWolPowerReply,
   parseWolProbeReply,
+  parseWolWakeReply,
   type DesktopVideoIceConfig,
   type MachineStatus,
   type PeerAppUpdateInstallAccepted,
@@ -44,6 +45,7 @@ import {
   type WolPowerAction,
   type WolPowerReply,
   type WolProbeReply,
+  type WolWakeReply,
 } from '@cindy/device-link';
 import { BOT_GROUP_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/botGroupChat';
 import {
@@ -966,6 +968,17 @@ export const HOST_ENDPOINTS = {
     retryOnFailover: true,
     payload: () => [{ op: 'probe' }],
     parse: (raw) => parseWolProbeReply(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** Asks `deviceId`, a computer that is online, to wake another one in its local network. */
+  wakeDevice: deviceEndpoint<[deviceId: string, targetDeviceId: string], WolWakeReply, unknown>({
+    channel: WOL_WAKE_CHANNEL,
+    payload: (targetDeviceId) => [{ op: 'wake', targetDeviceId }],
+    parse: (raw, { args: [, targetDeviceId] }) => {
+      const reply = parseWolWakeReply(raw);
+      if (reply?.targetDeviceId !== targetDeviceId) throw new Error('[WOL_UNAVAILABLE]');
+      return reply;
+    },
     invokeOptions: () => ({ noResultCache: true }),
   }),
   requestDevicePower: deviceEndpoint<

@@ -43,6 +43,7 @@ import {
   UsageSettings,
 } from './lazyViews';
 import { ToastNotice } from '../components/ToastNotice';
+import { useSettledDeviceWakes } from '../deviceWake';
 import { TaskOpsModals } from '../components/taskOps/TaskOpsModals';
 import { taskSelection } from '../taskOps/taskSelection';
 import { formatTaskTitle } from '../taskOps/taskTitle';
@@ -147,6 +148,7 @@ export function AppModals(props: AppModalsProps) {
       controllerOnline ? runners : runners.map((runner) => ({ ...runner, online: false })),
     [controllerOnline, runners],
   );
+  useSettledDeviceWakes(runners);
   const { authScopeKeyRef, authSessionGenRef, setSyncDiag } = shared;
   syncPluginCleanupContext(formatPluginAuthScopeKey(auth), runners);
   const { route, navigate, closeOverlayPanel } = routing;

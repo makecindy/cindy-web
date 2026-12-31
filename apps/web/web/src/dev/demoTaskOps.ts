@@ -97,6 +97,7 @@ const slugOf = (text: string) =>
     .slice(0, 24) || 'task';
 
 export function createDemoTaskOps(host: DemoTaskOpsHost) {
+  const wokenAt = new Map<string, number>();
   const installs = new Map<string, { startedAt: number; targetVersion: string }>();
   const missingWorktrees = new Map([
     ['sess-archived-1', '/workspace/cindy/.worktrees/relay-handshake'],
@@ -228,17 +229,26 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
           };
         }
         case WOL_WAKE_CHANNEL: {
-          const request = args[0] as { op: string; action?: string };
+          const request = args[0] as { op: string; action?: string; targetDeviceId?: string };
           await new Promise((resolve) => setTimeout(resolve, 500));
           if (request.op === 'power') {
             // Restarting works; the other two show what a refusal looks like.
             if (request.action !== 'restart') throw new Error('[WOL_POWER_UNSUPPORTED] demo');
             return { version: 1, action: request.action, accepted: true, scheduledAt: Date.now() };
           }
+          if (request.op === 'wake') {
+            const targetDeviceId = String(request.targetDeviceId);
+            if (Date.now() - (wokenAt.get(targetDeviceId) ?? 0) < 10_000) throw new Error('[WOL_RATE_LIMITED] demo');
+            wokenAt.set(targetDeviceId, Date.now());
+            return { version: 1, targetDeviceId, proxyDeviceId: deviceId, alreadyOnline: false, packetsSent: 3 };
+          }
           return {
             version: 1,
-            selfSubnets: [],
-            wakeableTargets: [],
+            selfSubnets: ['192.168.1.0/24'],
+            wakeableTargets:
+              deviceId === 'runner-studio'
+                ? [{ deviceId: 'runner-mini', subnetCidrs: ['192.168.1.0/24'], updatedAt: Date.now() }]
+                : [],
             remotePowerEnabled: deviceId !== 'runner-office',
             supportedPowerActions: ['sleep', 'restart', 'shutdown'],
           };
