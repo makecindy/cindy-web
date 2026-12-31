@@ -1333,3 +1333,47 @@ a.nara-internal-link.is-custom-label,
   color: rgba(255, 255, 255, 0.8);
   font-size: 0.84375rem;
 }
+
+.nara-lightbox-note {
+  align-self: center;
+  max-width: min(560px, calc(100% - 32px));
+  margin: 0 0 24px;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 0.84375rem;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: pretty;
+}
+
+/* The annotation canvas on the viewer's dark backdrop, in the colors the picture is sent with. */
+.rich-answer-body.nara-lightbox-annotate {
+  --nara-fg: #ffffff;
+  --nara-border: rgba(255, 255, 255, 0.24);
+  --nara-hover: rgba(255, 255, 255, 0.14);
+  --nara-selected: rgba(255, 255, 255, 0.24);
+  --text-primary: #ff3b30;
+  --text-secondary: rgba(255, 255, 255, 0.8);
+  --border-default: transparent;
+  --surface: rgba(255, 255, 255, 0.9);
+  flex: 1;
+  min-height: 0;
+  padding: 0 18px 18px;
+}
+
+.nara-lightbox-annotate .rich-annotate-toolbar {
+  justify-content: center;
+  gap: 8px clamp(8px, 2vw, 20px);
+}
+
+.nara-lightbox-annotate .rich-annotate-tools [aria-pressed='true'] {
+  border-color: #ffffff;
+}
+
+.nara-lightbox-annotate .rich-annotate-stage {
+  background: transparent;
+}
+
+/* Mark names are for answers that send marks as data; here the picture itself is sent. */
+.nara-lightbox-annotate .rich-annotate-label {
+  display: none;
+}

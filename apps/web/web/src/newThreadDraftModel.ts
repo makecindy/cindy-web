@@ -1,4 +1,9 @@
-import type { NaraAttachmentCategory, NaraSerializedAttachment } from './attachments';
+import {
+  annotationFields,
+  type AnnotationFields,
+  type NaraAttachmentCategory,
+  type NaraSerializedAttachment,
+} from './attachments';
 import {
   matchesAccountScopePrefix,
   sanitizeAttachmentCategory,
@@ -15,7 +20,7 @@ export const NEW_THREAD_DRAFT_CLOUD_MAX_TOTAL_BYTES = 50 * 1024 * 1024;
 export const NEW_THREAD_DRAFT_LOCAL_MAX_TOTAL_BYTES = 100 * 1024 * 1024;
 export const AGENT_NET_UPLOAD_REUSE_TTL_MS = 20 * 60 * 60 * 1000;
 
-export interface NewThreadDraftAttachment {
+export interface NewThreadDraftAttachment extends AnnotationFields {
   blobId: string;
   name: string;
   size: number;
@@ -256,6 +261,7 @@ function sanitizeDraftAttachment(raw: unknown): NewThreadDraftAttachment | null 
     category: sanitizeAttachmentCategory(obj.category),
     ...(typeof obj.sha256 === 'string' && obj.sha256 ? { sha256: obj.sha256 } : {}),
     cloudStored: obj.cloudStored === true,
+    ...annotationFields(obj),
     ...(uploaded ? { uploaded } : {}),
     ...(uploaded && typeof obj.uploadedTargetDeviceId === 'string' && obj.uploadedTargetDeviceId
       ? { uploadedTargetDeviceId: obj.uploadedTargetDeviceId }

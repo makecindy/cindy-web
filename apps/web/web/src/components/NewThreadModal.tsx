@@ -792,7 +792,22 @@ export function NewThreadModal({
       />
     </div>
   );
-  const lightbox = <ImageLightbox target={lightboxImage} onClose={() => setLightboxImage(null)} />;
+  const lightbox = (
+    <ImageLightbox
+      target={lightboxImage}
+      onClose={() => setLightboxImage(null)}
+      onAnnotated={
+        executorId && !submitting
+          ? (file) => {
+              if (!attachments.hasRoomFor(1)) return false;
+              invalidatePendingSend();
+              attachments.addFiles([file]);
+              return true;
+            }
+          : undefined
+      }
+    />
+  );
   const goalDialog = goalDraft && (
     <GoalDialog
       goal={null}

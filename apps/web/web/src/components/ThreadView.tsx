@@ -541,6 +541,16 @@ export function ThreadView({
     focusComposerEnd();
   };
 
+  const addAnnotatedImage = (file: File) => {
+    if (!attachments.hasRoomFor(1)) return false;
+    pendingSend.invalidate();
+    attachments.addFiles([file]);
+    setInteractionsCollapsed(true);
+    onSelectTab(THREAD_CHAT_TAB_ID);
+    focusComposerEnd();
+    return true;
+  };
+
   const draftBridge = useThreadDraftBridge({
     accountScope,
     accountScopeRef,
@@ -2923,7 +2933,11 @@ export function ThreadView({
           onCopied={helpers.handleSelectionCopied}
         />
       )}
-      <ImageLightbox target={lightboxImage} onClose={() => setLightboxImage(null)} />
+      <ImageLightbox
+        target={lightboxImage}
+        onClose={() => setLightboxImage(null)}
+        onAnnotated={canCompose && !creationPending ? addAnnotatedImage : undefined}
+      />
       {filePreview && (() => {
         const modal = (
           <FilePreviewModal

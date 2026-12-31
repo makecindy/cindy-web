@@ -1167,14 +1167,14 @@ export function BotGroupChatView({
         : true,
     [group, selfMember],
   );
-  const canExecute = Boolean(
+  const canWrite = Boolean(
     group &&
-      hostOnline &&
       !group.archived &&
       !group.dissolvedAt &&
       group.supportsGroupExecution !== false &&
       canPostTopic,
   );
+  const canExecute = canWrite && hostOnline;
 
   const mentionLabels = useMemo(() => {
     if (!group) return [];
@@ -1698,7 +1698,19 @@ export function BotGroupChatView({
         onCopied={handleSelectionCopied}
       />
 
-      <ImageLightbox target={lightboxTarget} onClose={() => setLightboxTarget(null)} />
+      <ImageLightbox
+        target={lightboxTarget}
+        onClose={() => setLightboxTarget(null)}
+        onAnnotated={
+          canWrite && group?.supportsAttachments === true
+            ? (file) => {
+                if (!composerRef.current?.hasRoomFor(1)) return false;
+                composerRef.current.addFiles(groupId, [file]);
+                return true;
+              }
+            : undefined
+        }
+      />
       {filePreviewTarget && activeDeviceId && (
         <FilePreviewModal
           target={filePreviewTarget}

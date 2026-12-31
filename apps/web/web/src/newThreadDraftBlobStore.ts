@@ -1,3 +1,9 @@
+import {
+  annotationFields,
+  annotationOfFile,
+  markFileAnnotated,
+  type AnnotationFields,
+} from './attachments';
 import { makeCompositeKey, matchesAccountScopePrefix, splitCompositeKey } from './draftStorage';
 import { randomUuid } from './net/browserCrypto';
 
@@ -18,6 +24,8 @@ interface StoredBlobEntry {
   mimeType: string;
   size: number;
   savedAt: number;
+  /** Marks drawn on the picture, which the bytes alone do not name. */
+  annotation?: AnnotationFields;
 }
 
 export function makeDraftBlobId(): string {
@@ -127,6 +135,7 @@ export class LocalDraftBlobStore {
         mimeType: file.type || 'application/octet-stream',
         size: file.size,
         savedAt: Date.now(),
+        annotation: annotationOfFile(file),
       };
       store.put(entry);
     });
@@ -159,6 +168,8 @@ export class LocalDraftBlobStore {
       fallback?.name || entry.name || 'attachment',
       fallback?.mimeType || entry.mimeType || 'application/octet-stream',
     );
+    const annotation = annotationFields(entry.annotation ?? {});
+    if (annotation.annotated) markFileAnnotated(file, annotation.annotationRegions);
     this.mem.set(key, file);
     return file;
   }

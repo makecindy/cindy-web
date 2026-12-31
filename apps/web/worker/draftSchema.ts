@@ -7,7 +7,11 @@ export interface DraftSyncModelSelection {
   speed: boolean | 'ultrafast';
 }
 
+type DraftSyncAnnotationRegion = Record<'x0' | 'y0' | 'x1' | 'y1', number>;
+
 export interface DraftSyncUploadedAttachment {
+  annotated?: boolean;
+  annotationRegions?: DraftSyncAnnotationRegion[];
   id: string;
   name: string;
   path: string;
@@ -30,6 +34,8 @@ export interface DraftSyncNewThreadAttachment {
   sha256?: string;
   cloudStored: boolean;
   uploaded?: DraftSyncUploadedAttachment | null;
+  annotated?: boolean;
+  annotationRegions?: DraftSyncAnnotationRegion[];
   uploadedTargetDeviceId?: string;
   uploadedAt?: number;
 }
@@ -178,6 +184,22 @@ function sanitizeModelSelection(raw: unknown): DraftSyncModelSelection | null {
   };
 }
 
+const REGION_EDGES = ['x0', 'y0', 'x1', 'y1'] as const;
+
+function sanitizeAnnotation(
+  obj: Record<string, unknown>,
+): Pick<DraftSyncUploadedAttachment, 'annotated' | 'annotationRegions'> {
+  if (obj.annotated !== true) return {};
+  const regions = Array.isArray(obj.annotationRegions) ? obj.annotationRegions : [];
+  const annotationRegions = regions.slice(0, 6).flatMap((raw) => {
+    if (!raw || typeof raw !== 'object') return [];
+    const [x0, y0, x1, y1] = REGION_EDGES.map((edge) => (raw as Record<string, unknown>)[edge]);
+    const valid = [x0, y0, x1, y1].every((v) => typeof v === 'number' && v >= 0 && v <= 1);
+    return valid ? [{ x0, y0, x1, y1 } as DraftSyncAnnotationRegion] : [];
+  });
+  return { annotated: true, ...(annotationRegions.length > 0 ? { annotationRegions } : {}) };
+}
+
 function sanitizeUploadedAttachment(raw: unknown): DraftSyncUploadedAttachment | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -214,6 +236,7 @@ function sanitizeUploadedAttachment(raw: unknown): DraftSyncUploadedAttachment |
     originalName,
     ...(typeof obj.url === 'string' && obj.url.trim() && obj.url.length <= 2048 ? { url: obj.url } : {}),
     ...(obj.pathOrigin === 'desktop-host' ? { pathOrigin: 'desktop-host' as const } : {}),
+    ...sanitizeAnnotation(obj),
   };
 }
 
@@ -278,6 +301,7 @@ function sanitizeNewThreadAttachments(raw: unknown): DraftSyncNewThreadAttachmen
       category,
       ...(sha256 ? { sha256 } : {}),
       cloudStored,
+      ...sanitizeAnnotation(obj),
       ...(uploaded ? { uploaded } : {}),
       ...(uploaded && uploadedTargetDeviceId ? { uploadedTargetDeviceId } : {}),
       ...(uploaded && uploadedAt ? { uploadedAt } : {}),
