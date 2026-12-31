@@ -148,6 +148,17 @@ describe('demoRuntime', () => {
     expect(archived.threads.some((thread) => thread.id === 'runner-studio::sess-orca-w-unity')).toBe(true);
   });
 
+  it('stops a Worker set to idle and refuses to do it again', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const leadId = 'runner-studio::sess-orca-lead';
+    await rt.idleOrcaWorker(leadId, 'w-design');
+    const roster = await rt.listOrcaWorkers(leadId);
+    expect(roster.find((worker) => worker.workerId === 'w-design')?.status).toBe('idle');
+    expect((await rt.getThreadMessages('runner-studio::sess-orca-w-design')).inTurn).toBe(false);
+    await expect(rt.idleOrcaWorker(leadId, 'w-design')).rejects.toThrow('[IPC_ERROR] [ALREADY_IDLE]');
+  });
+
   it('serves a linked follow-up whose first page still carries the parent history', async () => {
     const rt = createDemoRuntime('default');
     await rt.bootstrap();

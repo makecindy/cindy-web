@@ -2122,6 +2122,14 @@ const ptBR: MessageCatalog = {
   'orca.action.archiveWorker': "Arquivar Worker",
   'orca.action.archiveConfirmTitle': "Arquivar {name}?",
   'orca.action.archiveConfirmDesc': "Este Worker sairá da equipe de colaboração ativa.",
+  'orca.action.idleWorker': 'Colocar em espera',
+  'orca.action.idleConfirmTitle': 'Colocar {name} em espera?',
+  'orca.workerIdle.gone': 'Este Worker não existe mais. A lista foi atualizada.',
+  'orca.workerIdle.unsupported': 'A versão do computador é antiga demais para colaboração',
+  'orca.action.idleConfirmDesc': 'Interrompe a execução em andamento, se houver, e o Lead não recebe nenhum relatório sobre ela. A conversa é mantida e você pode atribuir novas tarefas a ele.',
+  'orca.action.idleQueuedDesc': 'As mensagens na fila são mantidas e podem colocá-lo para trabalhar de novo.',
+  'orca.workerIdle.unconfirmed': 'Não foi possível confirmar se {name} ficou em espera. Verifique o estado antes de tentar de novo.',
+  'orca.workerIdle.failed': 'Não foi possível colocar {name} em espera. {reason}',
   'orca.workerArchiveRefused.busy': "Worker mantido: ainda está em execução ou o status acabou de mudar. Tente novamente em instantes.",
   'orca.workerArchiveRefused.unsupported': "Worker mantido: atualize o Cindy nos dispositivos envolvidos e tente novamente.",
   'orca.workerArchiveRefused.unconfirmed': "Worker mantido: não foi possível confirmar que ele parou. Verifique se os dispositivos que ele usa estão online e atualizados, ou reinicie o Cindy neles.",
@@ -3047,6 +3055,7 @@ const ptBR: MessageCatalog = {
   'queueEdit.taken': 'Esta mensagem está sendo editada em outro lugar.',
   'queueEdit.failed': 'Não foi possível editar a mensagem. Tente de novo.',
   'threadBar.prompts': 'Perguntas',
+  'threadBar.idle': 'Ocioso',
 };
 
 export default ptBR;

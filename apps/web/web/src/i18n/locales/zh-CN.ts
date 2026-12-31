@@ -2121,6 +2121,14 @@ const zhCN: MessageCatalog = {
   'orca.action.archiveWorker': "归档 Worker",
   'orca.action.archiveConfirmTitle': "归档「{name}」？",
   'orca.action.archiveConfirmDesc': "该 Worker 将退出当前协同团队。",
+  'orca.action.idleWorker': '置为空闲',
+  'orca.action.idleConfirmTitle': '将 {name} 置为空闲？',
+  'orca.workerIdle.gone': '这个 Worker 已不存在，列表已刷新。',
+  'orca.workerIdle.unsupported': '电脑端版本过旧，暂不支持协同',
+  'orca.action.idleConfirmDesc': '如果它正在工作，这一轮会停止，Lead 不会收到这一轮的回报。对话记录保留，之后可继续派发任务。',
+  'orca.action.idleQueuedDesc': '排队中的消息会保留，并可能让它再次开始工作。',
+  'orca.workerIdle.unconfirmed': '无法确认 {name} 是否已置为空闲。请先查看它的状态，再决定是否重试。',
+  'orca.workerIdle.failed': '未能将 {name} 置为空闲。{reason}',
   'orca.workerArchiveRefused.busy': "Worker 已保留：它仍在运行或状态刚刚变化，请稍后重试。",
   'orca.workerArchiveRefused.unsupported': "Worker 已保留：请更新相关设备上的 Cindy 后重试。",
   'orca.workerArchiveRefused.unconfirmed': "Worker 已保留：无法确认它已停止。请确认它使用的设备在线且已更新，或在这些设备上重启 Cindy。",
@@ -3046,6 +3054,7 @@ const zhCN: MessageCatalog = {
   'queueEdit.taken': '这条消息正在别处编辑。',
   'queueEdit.failed': '暂时无法编辑这条消息，请重试。',
   'threadBar.prompts': '提问',
+  'threadBar.idle': '空闲',
 };
 
 export default zhCN;

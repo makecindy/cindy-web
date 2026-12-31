@@ -500,6 +500,12 @@ describe('declarative host endpoints', () => {
     );
     expect(leader.emit).toHaveBeenCalledTimes(2);
 
+    const idle = createEndpointInvoker('idleOrcaWorker', HOST_ENDPOINTS.idleOrcaWorker as never, timeouts);
+    await expect(idle(leader.host, 'dev-1::lead', 'w1')).rejects.toThrow('boom');
+    expect(leader.invoke.mock.calls.slice(1)).toEqual([
+      ['dev-1', 'maker:worker:idle', [{ leadSessionId: 'lead', workerId: 'w1' }], { timeoutMs: 65_000 }],
+    ]);
+
     const ping = createEndpointInvoker(
       'ping',
       proxyEndpoint<[value: string], string>({

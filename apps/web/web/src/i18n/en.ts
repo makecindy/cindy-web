@@ -2122,6 +2122,14 @@ export const en = {
   'orca.action.archiveWorker': "Archive Worker",
   'orca.action.archiveConfirmTitle': "Archive {name}?",
   'orca.action.archiveConfirmDesc': "This Worker will leave the active collaboration team.",
+  'orca.action.idleWorker': 'Set to idle',
+  'orca.action.idleConfirmTitle': 'Set {name} to idle?',
+  'orca.workerIdle.gone': 'This Worker no longer exists. The list was refreshed.',
+  'orca.workerIdle.unsupported': 'The computer\'s version is too old for collaboration',
+  'orca.action.idleConfirmDesc': 'This stops any turn in progress, and the Lead gets no report on it. The conversation is kept, and you can give it work again.',
+  'orca.action.idleQueuedDesc': 'Messages waiting in its queue stay there and can start it again.',
+  'orca.workerIdle.unconfirmed': 'Couldn\'t confirm that {name} was set to idle. Check its state before trying again.',
+  'orca.workerIdle.failed': 'Couldn\'t set {name} to idle. {reason}',
   'orca.workerArchiveRefused.busy': "Worker kept: it's still running or its state just changed. Try again shortly.",
   'orca.workerArchiveRefused.unsupported': "Worker kept: update Cindy on its devices, then try again.",
   'orca.workerArchiveRefused.unconfirmed': "Worker kept: couldn't confirm it stopped. Make sure the devices it uses are online and up to date, or restart Cindy on them.",
@@ -3047,6 +3055,7 @@ export const en = {
   'queueEdit.taken': 'This message is being edited elsewhere.',
   'queueEdit.failed': 'Couldn’t edit this message. Try again.',
   'threadBar.prompts': 'Prompts',
+  'threadBar.idle': 'Idle',
 } as const;
 
 export type MessageKey = keyof typeof en;

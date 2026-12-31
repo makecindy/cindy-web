@@ -3317,6 +3317,22 @@ function createDemoController(
           return { ...w, role: nextRole, label: nextLabel, title: orcaWorkerSessionTitle(nextRole, nextLabel ?? nextRole) };
         });
       }
+      case 'maker:worker:idle': {
+        const { leadSessionId, workerId } = args[0] as { leadSessionId: string; workerId: string };
+        const worker = orcaWorkersByLead
+          .get(makeThreadKey(deviceId, leadSessionId))
+          ?.find((w) => w.workerId === workerId);
+        const refuse = (code: string, message: string) =>
+          demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true });
+        if (!worker) throw refuse('WORKER_NOT_FOUND', `worker ${workerId} not found`);
+        if (worker.status === 'idle') throw refuse('ALREADY_IDLE', `worker ${workerId} is already idle`);
+        await dispatch(worker.executionDevice?.deviceId ?? deviceId, 'maker:input:stop', [
+          worker.executionDevice?.remoteSessionId ?? worker.sessionId,
+        ]);
+        return updateOrcaWorkers(deviceId, leadSessionId, (w) =>
+          w === worker ? { ...w, status: 'idle' } : w,
+        );
+      }
       case 'maker:worker:archive': {
         const { leadSessionId, workerId } = args[0] as { leadSessionId: string; workerId: string };
         const leadId = makeThreadKey(deviceId, leadSessionId);

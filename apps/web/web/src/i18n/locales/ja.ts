@@ -2122,6 +2122,14 @@ const ja: MessageCatalog = {
   'orca.action.archiveWorker': "Worker をアーカイブ",
   'orca.action.archiveConfirmTitle': "「{name}」をアーカイブしますか？",
   'orca.action.archiveConfirmDesc': "この Worker は協調チームから外れます。",
+  'orca.action.idleWorker': '待機状態にする',
+  'orca.action.idleConfirmTitle': '{name} を待機状態にしますか？',
+  'orca.workerIdle.gone': 'この Worker はもう存在しません。一覧を更新しました。',
+  'orca.workerIdle.unsupported': 'コンピューターのバージョンが古いため、協同に対応していません',
+  'orca.action.idleConfirmDesc': '実行中のターンがあれば停止し、その結果は Lead に報告されません。会話は残り、後から再度タスクを割り当てられます。',
+  'orca.action.idleQueuedDesc': 'キューで待機中のメッセージは残り、Worker が再び動き出すことがあります。',
+  'orca.workerIdle.unconfirmed': '{name} が待機状態になったか確認できませんでした。状態を確かめてから再試行してください。',
+  'orca.workerIdle.failed': '{name} を待機状態にできませんでした。{reason}',
   'orca.workerArchiveRefused.busy': "Worker は保持されました：まだ実行中か、状態が変わったところです。しばらくしてから再試行してください。",
   'orca.workerArchiveRefused.unsupported': "Worker は保持されました：関連するデバイスの Cindy を更新してから再試行してください。",
   'orca.workerArchiveRefused.unconfirmed': "Worker は保持されました：停止を確認できませんでした。使用中のデバイスがオンラインで最新か確認するか、それらのデバイスで Cindy を再起動してください。",
@@ -3047,6 +3055,7 @@ const ja: MessageCatalog = {
   'queueEdit.taken': 'このメッセージは別の場所で編集中です。',
   'queueEdit.failed': '編集できませんでした。もう一度お試しください。',
   'threadBar.prompts': '質問',
+  'threadBar.idle': '待機中',
 };
 
 export default ja;
