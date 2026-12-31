@@ -1313,6 +1313,8 @@ const es: MessageCatalog = {
   'modelPicker.permission.default': 'Permisos predeterminados',
   'modelPicker.permission.fullAccess': 'Acceso total',
   'modelPicker.quotaLeft': 'Queda {percent}',
+  'modelPicker.price': 'Entrada {input} · Salida {output} / millón de tokens',
+  'modelPicker.priceDiscount': '{price} · precio estándar, se aplica un {percent} de descuento',
   'modelPicker.unavailableOn': '{provider} en “{device}” no está disponible ahora.',
   'modelPicker.windowUnverified': 'Ventana de contexto sin verificar',
 

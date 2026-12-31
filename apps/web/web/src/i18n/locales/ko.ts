@@ -1313,6 +1313,8 @@ const ko: MessageCatalog = {
   'modelPicker.permission.default': '기본 권한',
   'modelPicker.permission.fullAccess': '전체 접근',
   'modelPicker.quotaLeft': '{percent} 남음',
+  'modelPicker.price': '입력 {input} · 출력 {output} / 100만 토큰',
+  'modelPicker.priceDiscount': '{price} · 표준 가격, {percent} 할인 적용',
   'modelPicker.unavailableOn': '“{device}”의 {provider}을(를) 지금 사용할 수 없습니다.',
   'modelPicker.windowUnverified': '컨텍스트 창 미확인',
 

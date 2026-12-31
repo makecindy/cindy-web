@@ -1313,6 +1313,8 @@ const ja: MessageCatalog = {
   'modelPicker.permission.default': '標準権限',
   'modelPicker.permission.fullAccess': 'フルアクセス',
   'modelPicker.quotaLeft': '残り {percent}',
+  'modelPicker.price': '入力 {input} · 出力 {output} / 100万トークン',
+  'modelPicker.priceDiscount': '{price} · 標準価格、{percent} 割引を適用',
   'modelPicker.unavailableOn': '「{device}」の {provider} は現在使えません。',
   'modelPicker.windowUnverified': 'コンテキストウィンドウ未確認',
 

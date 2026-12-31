@@ -114,6 +114,7 @@ import { translateRuntime } from '../i18n/runtimeBridge';
 import { normalizeInputProjection } from '../inputProjection';
 import { unwrapMessages } from '../messageOrder';
 import { normalizeAgentKindToHarness, normalizeModelSpeed } from '../modelPickerPure';
+import { parseModelPrices, type ModelPrice } from '../modelPrices';
 import {
   ORCA_WORKER_PROJECT_CONTEXT_CHANNEL,
   parseOrcaWorkerProjectContext,
@@ -1444,6 +1445,11 @@ export const HOST_ENDPOINTS = {
     payload: (sessionId, request) => [{ sessionId, ...request }],
     timeout: 'runnerInvoke',
     parse: (raw) => Number((raw as { controlled?: unknown } | null)?.controlled) > 0,
+  }),
+  readModelPrices: deviceEndpoint<[deviceId: string], Record<string, ModelPrice>, unknown>({
+    channel: 'maker:usage:model-pricing',
+    payload: () => [],
+    parse: parseModelPrices,
   }),
   readCodexResets: deviceEndpoint<[deviceId: string, providerId: string], CodexResets | null, unknown>({
     channel: 'maker:usage:codex-rate-limits',

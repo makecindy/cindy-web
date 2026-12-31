@@ -346,6 +346,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   controlSubagent: 1,
   compactThread: 1,
   getSessionEstimatedValue: 1,
+  readModelPrices: 1,
   readCodexResets: 1,
   useCodexReset: 1,
   setCodexResetRules: 1,

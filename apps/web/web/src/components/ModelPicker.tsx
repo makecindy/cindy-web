@@ -36,6 +36,7 @@ import type { ModelSpeed } from '../types';
 import { usePopoverViewportLayout } from './ComposerPickers';
 import { isImeComposing } from '../ime';
 import { useModelFavorites, type FavoriteStar } from '../useModelFavorites';
+import { ModelPriceLine, useModelPrices } from './ModelPriceLine';
 import { ModelQuotaDetail, ModelQuotaMeter, useModelQuotas } from './ModelQuota';
 import { Spinner } from './Spinner';
 import { useDismissableLayer } from './useDismissableLayer';
@@ -410,6 +411,7 @@ export function ModelPicker({
 
   const hasModels = catalog.allItems.length > 0;
   const { quotas, nowMs: quotaNowMs } = useModelQuotas(open && hasModels, listed.allItems, homeDeviceId);
+  const priceOf = useModelPrices(open && hasModels, listed.allItems, homeDeviceId);
   const layoutDepsKey = `${showOtherModels ? 'other' : 'main'}:${resolved?.item.id ?? ''}:${String(resolved?.speed ?? false)}`;
   const { openUpward, compact, style: popoverStyle } = usePopoverViewportLayout(
     open && hasModels,
@@ -670,6 +672,7 @@ export function ModelPicker({
   };
 
   const resolvedQuota = resolved ? (quotas.get(resolved.item.id) ?? null) : null;
+  const resolvedPrice = resolved ? priceOf(resolved.item) : null;
   const resolvedWindowUnverifiedLabel = resolved?.harness.contextWindowUnverified
     ? t('modelPicker.windowUnverified')
     : null;
@@ -778,6 +781,7 @@ export function ModelPicker({
         })
       : t('newThread.modelServedBy', { provider: previewItem.providerName });
     const previewQuota = quotas.get(previewItem.id) ?? null;
+    const previewPrice = priceOf(previewItem);
 
     return (
       <div className="nara-model-detail-card">
@@ -792,6 +796,7 @@ export function ModelPicker({
         )}
         <div className="nara-model-detail-meta">
           <span>{servedText}</span>
+          {previewPrice && <ModelPriceLine price={previewPrice} />}
         </div>
         <div className="nara-model-detail-chips">
           {activeHarness && <span className="nara-model-detail-chip">{activeHarness.label}</span>}
@@ -1148,9 +1153,15 @@ export function ModelPicker({
                     )}
                   </div>
 
-                  {!trimmedQuery && resolvedQuota && (
+                  {!trimmedQuery && (resolvedQuota || resolvedPrice) && (
                     <div className="nara-model-quota-inline">
-                      <ModelQuotaDetail quota={resolvedQuota} nowMs={quotaNowMs} />
+                      {resolvedPrice && (
+                        // The row above it may be another model's.
+                        <ModelPriceLine price={resolvedPrice} name={resolved?.item.displayName} />
+                      )}
+                      {resolvedQuota && (
+                        <ModelQuotaDetail quota={resolvedQuota} nowMs={quotaNowMs} />
+                      )}
                     </div>
                   )}
 

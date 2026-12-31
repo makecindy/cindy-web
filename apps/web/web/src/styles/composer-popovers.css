@@ -659,6 +659,12 @@
   padding: 2px 10px 0;
 }
 
+.nara-model-price {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--nara-fg-muted);
+}
+
 .nara-model-popover.is-compact .nara-model-quota-inline {
   display: block;
 }

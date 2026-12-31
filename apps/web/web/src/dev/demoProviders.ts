@@ -1,3 +1,36 @@
+const cindyModel = (id: string, name: string, description: string) => ({
+  id,
+  name,
+  description,
+  group: 'deepseek',
+  efforts: ['low', 'medium', 'high'],
+  defaultEffort: 'medium',
+  contextWindow: 200_000,
+});
+
+const CINDY_PROVIDER = {
+  id: 'xd',
+  name: 'Cindy',
+  connected: true,
+  access: { kind: 'managed' },
+  remoteInvocationEnabled: true,
+  agents: ['claude-code'],
+  routing: { 'claude-code': { wireProtocol: 'anthropic-messages' } },
+  models: {
+    'claude-code': [
+      cindyModel('deepseek/deepseek-v4', 'DeepSeek V4', 'Everyday coding at a low price'),
+      cindyModel('deepseek/deepseek-v4-lite', 'DeepSeek V4 Lite', 'Quick edits and questions'),
+      cindyModel('deepseek/deepseek-v5-preview', 'DeepSeek V5 Preview', 'A model without a price yet'),
+    ],
+  },
+};
+
+/** Answers `maker:usage:model-pricing`, which knows only the models of Cindy itself. */
+export const DEMO_MODEL_PRICES = {
+  'deepseek/deepseek-v4': { inputUsdPerMtok: 0.56, outputUsdPerMtok: 1.68, costDiscount: 0.2 },
+  'deepseek/deepseek-v4-lite': { inputUsdPerMtok: 0.0075, outputUsdPerMtok: 0.3 },
+};
+
 export function buildDemoProviders(deviceId: string): unknown[] {
   const providers: unknown[] = [
     {
@@ -115,5 +148,9 @@ export function buildDemoProviders(deviceId: string): unknown[] {
   ];
   if (deviceId !== 'runner-studio') return providers;
   const claude = providers[0] as Record<string, unknown>;
-  return [...providers, { ...claude, id: 'anthropic-work', name: 'Claude (work login)' }];
+  return [
+    ...providers,
+    { ...claude, id: 'anthropic-work', name: 'Claude (work login)' },
+    CINDY_PROVIDER,
+  ];
 }

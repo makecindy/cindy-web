@@ -1187,6 +1187,8 @@ const zhCN: MessageCatalog = {
   'modelPicker.permission.default': '默认权限',
   'modelPicker.permission.fullAccess': '完全访问',
   'modelPicker.quotaLeft': '剩余 {percent}',
+  'modelPicker.price': '输入 {input} · 输出 {output} / 百万 token',
+  'modelPicker.priceDiscount': '{price} · 标准价，可省 {percent}',
   'modelPicker.unavailableOn': '「{device}」上的 {provider} 现在用不了。',
   'modelPicker.windowUnverified': '上下文窗口未核实',
 
