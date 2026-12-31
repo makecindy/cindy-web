@@ -3167,6 +3167,8 @@ const ja: MessageCatalog = {
   'botGroup.thread.unavailable': '元の返信は表示できません',
   'botGroup.thread.loading': '読み込み中',
   'buddyTopic.start': 'スレッドを作成',
+  'buddyTopic.list': 'スレッド',
+  'buddyTopic.title': 'スレッド',
   'buddyTopic.open': 'スレッドを表示',
   'buddyTopic.openFailed': 'スレッドを開けませんでした。もう一度お試しください。',
   'buddyTopic.rootUnavailable': '元のメッセージが削除されたか、閲覧できません。返信はできません。',

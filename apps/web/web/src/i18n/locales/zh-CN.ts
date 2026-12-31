@@ -3166,6 +3166,8 @@ const zhCN: MessageCatalog = {
   'botGroup.thread.unavailable': '原回复不可用',
   'botGroup.thread.loading': '加载中',
   'buddyTopic.start': '创建话题',
+  'buddyTopic.list': '话题',
+  'buddyTopic.title': '话题',
   'buddyTopic.open': '查看话题',
   'buddyTopic.openFailed': '无法打开话题，请重试。',
   'buddyTopic.rootUnavailable': '原消息已删除或不可见，暂时不能回复。',

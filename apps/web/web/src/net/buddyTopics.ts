@@ -6,17 +6,21 @@ export type BuddyTopicSummary = Pick<
   'sessionId' | 'rootClientId' | 'replyCount' | 'lastReplyAt'
 >;
 
-export interface BuddyTopicRootRef {
+/** A topic and the message it is about. */
+export interface BuddyTopic {
+  sessionId: string;
   rootSessionId: string;
   rootClientId: string;
+  active: boolean;
   unreadCount: number;
+  preview: string;
   lastMessageAt: number | null;
 }
 
-/** The chat topics branch off from, and the message each one is about. */
+/** The chat topics branch off from, and all of its buddy's topics. */
 export interface BuddyTopicHome {
   canonicalSessionId: string;
-  roots: ReadonlyMap<string, BuddyTopicRootRef>;
+  topics: readonly BuddyTopic[];
 }
 
 const positive = (value: unknown): number =>
@@ -31,21 +35,24 @@ export function parseBuddyTopicHome(raw: unknown, botId: string): BuddyTopicHome
   const canonicalSessionId = text(profile.canonicalSessionId);
   // Only the profile that computers send to other devices has this field.
   if (profile.dmThreadsSupported !== true || !canonicalSessionId) return null;
-  const roots = new Map<string, BuddyTopicRootRef>();
+  const topics: BuddyTopic[] = [];
   for (const row of Array.isArray(profile.sessions) ? profile.sessions : []) {
     if (!isRecord(row) || row.role !== 'thread' || !text(row.id)) continue;
     const root = asRecord(row.threadRoot);
     const rootSessionId = text(root?.rootSessionId);
     const rootClientId = text(root?.rootClientId);
     if (!rootSessionId || !rootClientId) continue;
-    roots.set(text(row.id), {
+    topics.push({
+      sessionId: text(row.id),
       rootSessionId,
       rootClientId,
+      active: row.status === 'active',
       unreadCount: positive(row.unreadCount),
+      preview: text(row.lastMessagePreview),
       lastMessageAt: positive(row.lastMessageAt) || null,
     });
   }
-  return { canonicalSessionId, roots };
+  return { canonicalSessionId, topics };
 }
 
 export function parseBuddyTopics(raw: unknown, rootSessionId: string): BuddyTopicSummary[] {

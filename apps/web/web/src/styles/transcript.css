@@ -647,3 +647,60 @@ a.nara-buddy-topic-line:hover,
     padding-block: 12px;
   }
 }
+
+.nara-buddy-topics-btn {
+  position: relative;
+}
+
+.nara-buddy-topics-btn > .nara-bg-unread-pill {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+}
+
+.nara-buddy-topics-menu {
+  width: min(320px, calc(100vw - 16px));
+  max-width: none;
+  max-height: min(420px, calc(100dvh - 16px));
+}
+
+.nara-buddy-topics-row {
+  flex-shrink: 0;
+  align-items: flex-start;
+  padding-block: 7px;
+  text-decoration: none;
+}
+
+.nara-buddy-topics-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nara-buddy-topics-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-buddy-topics-text > strong {
+  font-weight: 500;
+}
+
+.nara-buddy-topics-text > span {
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+}
+
+.nara-buddy-topics-side {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}

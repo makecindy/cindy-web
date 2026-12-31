@@ -40,6 +40,8 @@ import { Spinner } from '../Spinner';
 import { ThreadCrystal } from '../ThreadCrystal';
 import { ThreadSchedulePopover } from '../ThreadSchedulePopover';
 import type { WorkspaceTools } from '../workspace/WorkspacePanels';
+import { BuddyTopicMenu } from './BuddyTopicMenu';
+import type { BuddyTopics } from './useBuddyTopics';
 import { HeaderMoreMenu, type HeaderMenuItem } from './HeaderMoreMenu';
 import { useCompactHeader } from './useCompactHeader';
 import { FeatureTabIcon } from './FeatureTabIcon';
@@ -83,6 +85,7 @@ export interface ThreadHeaderProps {
   headerTitle?: string;
   leadingControl?: ReactNode;
   headerExtraAction?: ReactNode;
+  topics?: BuddyTopics;
   taskActions?: readonly ThreadHeaderTaskAction[];
   rightSidebarButton?: {
     open: boolean;
@@ -143,6 +146,7 @@ export const ThreadHeader = memo(function ThreadHeader({
   headerTitle,
   leadingControl,
   headerExtraAction,
+  topics,
   taskActions = [],
   rightSidebarButton,
   prEntries,
@@ -452,6 +456,7 @@ export const ThreadHeader = memo(function ThreadHeader({
             </div>
 
             <div className="nara-mobile-topbar-right">
+              {topics && <BuddyTopicMenu key={activeThread.id} topics={topics} executorId={activeThread.executorId} compact />}
               <SubagentsIndicator
                 threadId={activeThread.id}
                 online={activeThread.executorOnline}
@@ -731,6 +736,7 @@ export const ThreadHeader = memo(function ThreadHeader({
         />
         {!compactHeader && renderWorkspaceAction('changes', false)}
         {!compactHeader && !projectBadgeLabel && renderWorkspaceAction('files', false)}
+        {topics && <BuddyTopicMenu key={activeThread.id} topics={topics} executorId={activeThread.executorId} />}
         {headerExtraAction}
         <HeaderMoreMenu items={menuItems} />
         {renderRightSidebarToggle(false)}

@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis } from 'lucide-react';
 import { useI18n } from '../../i18n';
@@ -13,6 +13,24 @@ export interface HeaderMenuItem {
   disabled?: boolean;
   separated?: boolean;
   onSelect: () => void;
+}
+
+export function handleMenuKeys(event: KeyboardEvent<HTMLElement>, close: () => void): void {
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    close();
+    return;
+  }
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  const edge = { Home: 0, End: -1 }[event.key];
+  if (step === undefined && edge === undefined) return;
+  event.preventDefault();
+  const rows = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+  );
+  const at = rows.indexOf(document.activeElement as HTMLElement);
+  const next = edge !== undefined ? rows.at(edge) : rows[(at + step! + rows.length) % rows.length];
+  next?.focus();
 }
 
 export function HeaderMoreMenu({
@@ -54,27 +72,12 @@ export function HeaderMoreMenu({
             aria-label={label}
             className="nara-ctx-menu"
             style={menuStyle}
-            onKeyDown={(event) => {
-              if (event.key === 'Tab') {
-                event.preventDefault();
+            onKeyDown={(event) =>
+              handleMenuKeys(event, () => {
                 setMenuOpen(false);
                 triggerRef.current?.focus();
-                return;
-              }
-              const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-              const edge = { Home: 0, End: -1 }[event.key];
-              if (step === undefined && edge === undefined) return;
-              event.preventDefault();
-              const rows = Array.from(
-                event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                  '[role="menuitem"]:not(:disabled)',
-                ),
-              );
-              const at = rows.indexOf(document.activeElement as HTMLButtonElement);
-              const next =
-                edge !== undefined ? rows.at(edge) : rows[(at + step! + rows.length) % rows.length];
-              next?.focus();
-            }}
+              })
+            }
           >
             {items.map((item) => (
               <Fragment key={item.id}>

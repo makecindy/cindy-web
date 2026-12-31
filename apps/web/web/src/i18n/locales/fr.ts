@@ -3167,6 +3167,8 @@ const fr: MessageCatalog = {
   'botGroup.thread.unavailable': 'Réponse d’origine indisponible',
   'botGroup.thread.loading': 'Chargement',
   'buddyTopic.start': 'Démarrer un fil',
+  'buddyTopic.list': 'Fils',
+  'buddyTopic.title': 'Fil',
   'buddyTopic.open': 'Voir le fil',
   'buddyTopic.openFailed': 'Impossible d\'ouvrir ce fil. Réessayez.',
   'buddyTopic.rootUnavailable': 'Le message d\'origine a été supprimé ou est indisponible. Les réponses sont désactivées.',

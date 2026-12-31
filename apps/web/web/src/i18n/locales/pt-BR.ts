@@ -3167,6 +3167,8 @@ const ptBR: MessageCatalog = {
   'botGroup.thread.unavailable': 'Resposta original indisponível',
   'botGroup.thread.loading': 'Carregando',
   'buddyTopic.start': 'Iniciar tópico',
+  'buddyTopic.list': 'Tópicos',
+  'buddyTopic.title': 'Tópico',
   'buddyTopic.open': 'Ver tópico',
   'buddyTopic.openFailed': 'Não foi possível abrir este tópico. Tente novamente.',
   'buddyTopic.rootUnavailable': 'A mensagem original foi excluída ou está indisponível. As respostas estão desativadas.',

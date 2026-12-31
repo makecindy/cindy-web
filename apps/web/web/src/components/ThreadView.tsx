@@ -2445,6 +2445,7 @@ export function ThreadView({
         headerTitle={headerTitle}
         leadingControl={leadingControl}
         headerExtraAction={headerExtraAction}
+        topics={topics}
         taskActions={taskActions}
         rightSidebarButton={rightSidebarButton}
         prEntries={prEntries}
