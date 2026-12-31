@@ -342,7 +342,8 @@ export function BuddySettingsModal({
     !(move.alreadyOnTarget && stillHome)
       ? move.target.deviceId
       : null;
-  const movedBack = move?.phase === 'late' && !arrivedOn && stillHome;
+  // An unreachable computer leaves its last known list behind, which proves nothing.
+  const movedBack = move?.phase === 'late' && !arrivedOn && stillHome && targetOnline;
   useEffect(() => {
     if (!move) return;
     if (arrivedOn && buddy) {
@@ -2155,6 +2156,7 @@ export function BuddySettingsModal({
                       // Some computers do not report a status for a healthy buddy.
                       (snapshot.profile.status ?? 'active') !== 'active' ||
                       unsavedChanges ||
+                      uploadingAvatar ||
                       savingSection !== null
                     }
                     deviceName={(id, reported) =>

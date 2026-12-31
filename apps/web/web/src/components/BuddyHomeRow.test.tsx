@@ -37,7 +37,12 @@ vi.mock('../api', async () => {
 
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
-import { BUDDY_ARRIVAL_POLL_MS, findBuddyMove, settleBuddyMove } from '../net/buddyHome';
+import {
+  BUDDY_ARRIVAL_POLL_MS,
+  BUDDY_ARRIVAL_TIMEOUT_MS,
+  findBuddyMove,
+  settleBuddyMove,
+} from '../net/buddyHome';
 import {
   loadBuddySettings,
   runBuddyLifecycle,
@@ -293,6 +298,23 @@ describe('moving a buddy to another computer', () => {
     await render({ section: 'profile' });
     expect(container.querySelector('input[type="text"]')).toBeNull();
     expect(container.textContent).toContain('Getting ready on “Laptop”');
+  });
+
+  it('does not take an old list from an unreachable computer for a move back', async () => {
+    await render();
+    await chooseLaptop();
+    vi.useFakeTimers();
+    await click('Move to “Laptop”');
+    const offline = {
+      buddy: buddyOn('home', { executorOnline: false }),
+      runners: [{ ...runner('home', 'Studio'), online: false }, runner('next', 'Laptop')],
+    };
+    await render(offline);
+    await act(async () => vi.advanceTimersByTime(BUDDY_ARRIVAL_TIMEOUT_MS));
+    expect(container.textContent).toContain('still getting ready there');
+
+    await render();
+    expect(button('Change')?.disabled).toBe(false);
   });
 
   it('withdraws the confirmation when a different Cindy turns up there', async () => {
