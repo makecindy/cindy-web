@@ -406,6 +406,7 @@ const ja: MessageCatalog = {
   'thread.taskMoveDivider': '{from} から {to} に移動しました',
   'thread.taskMoveModelChanged': 'ここでは {from} を使えないため、{to} で続けます',
   'thread.taskMoveAnotherComputer': '別のコンピューター',
+  'thread.forkOrigin': '元のタスクから作成',
   'thread.agentSwitch.label': '{from} から {to} に切り替えました',
   'thread.agentSwitch.toggleHint': '引き継ぎ内容を表示',
   'thread.agentSwitch.handoffTitle': '引き継ぎ内容——切り替え時に新しいエンジンへ送信されたコンテキスト要約(チャット履歴には含まれず、ここでのみ表示)',

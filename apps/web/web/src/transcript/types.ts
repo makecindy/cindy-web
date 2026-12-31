@@ -10,7 +10,7 @@ import type { PluginNames } from '../pluginCalls';
 import type { FallbackDispatchRoute, RouteDivider } from '../routeDivider';
 import type { SharedAuthor } from '../sharedAuthor';
 import type { TaskMoveDivider } from '../taskMove';
-import type { MessageAutomationOriginInfo } from '../types';
+import type { MessageAutomationOriginInfo, ThreadForkOrigin } from '../types';
 import type { TranscriptSystemCard } from './systemCards';
 import type { TranscriptGhostDirective, TranscriptHookSource } from './userOrigins';
 
@@ -99,6 +99,7 @@ export type TranscriptItem =
     }
   | { kind: 'error'; key: string; text: string; reason?: string }
   | { kind: 'task_move'; key: string; divider: TaskMoveDivider }
+  | { kind: 'fork_origin'; key: string; origin: ThreadForkOrigin }
   | {
       kind: 'route_divider';
       key: string;

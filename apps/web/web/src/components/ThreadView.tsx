@@ -33,6 +33,7 @@ import { requestPrFocus } from '../prFocus';
 import { derivePrSignal } from '../prStatus';
 import { useQueueMove } from '../queueMove';
 import { resolveQueuePauseState, withoutHiddenQueueItems } from '../queuePauseState';
+import { splitAtFork } from '../forkOrigin';
 import { foldRelayRounds, isRelayFoldOpen, type RelayFoldRow } from '../relayFold';
 import {
   RIGHT_SIDEBAR_DEFAULT_WIDTH,
@@ -1043,14 +1044,27 @@ export function ThreadView({
   }, [pendingInteractionsProp, pendingInteractionsKnown]);
 
   const autoResumePending = inputProjection?.autoResumePending ?? null;
+  const { forkOrigin } = activeThread;
+  const forkSplit = useMemo(
+    () => (forkOrigin ? splitAtFork(visibleMessages, forkOrigin.createdAt) : null),
+    [visibleMessages, forkOrigin?.createdAt],
+  );
   const transcriptItems = useMemo(
-    () =>
-      buildTranscriptItems(visibleMessages, hasStreaming ? streaming : null, inTurn, {
-        pendingInteractionIds,
-        autoResumePending,
-        sessionId: activeThread.sessionId,
-      }),
+    () => {
+      const sessionId = activeThread.sessionId;
+      const own = buildTranscriptItems(
+        forkSplit?.own ?? visibleMessages,
+        hasStreaming ? streaming : null,
+        inTurn,
+        { pendingInteractionIds, autoResumePending, sessionId },
+      );
+      if (!forkSplit || !forkOrigin) return own;
+      const copied = buildTranscriptItems(forkSplit.copied, null, false, { pendingInteractionIds, sessionId });
+      return [...copied, { kind: 'fork_origin' as const, key: 'fork-origin', origin: forkOrigin }, ...own];
+    },
     [
+      forkSplit,
+      forkOrigin,
       visibleMessages,
       hasStreaming,
       streaming,
@@ -1100,8 +1114,15 @@ export function ThreadView({
     [transcriptRows, activeThread.executorId],
   );
   const generatedFilesByKey = useMemo(
-    () => collectGeneratedFilesByTurn(visibleMessages, transcriptRows),
-    [visibleMessages, transcriptRows],
+    () => {
+      if (!forkSplit) return collectGeneratedFilesByTurn(visibleMessages, transcriptRows);
+      const at = transcriptRows.findIndex((row) => row.kind === 'item' && row.item.kind === 'fork_origin');
+      return new Map([
+        ...collectGeneratedFilesByTurn(forkSplit.copied, transcriptRows.slice(0, at)),
+        ...collectGeneratedFilesByTurn(forkSplit.own, transcriptRows.slice(at + 1)),
+      ]);
+    },
+    [visibleMessages, forkSplit, transcriptRows],
   );
   const turnChanges = useTurnChangeSets({
     deviceId: activeThread.executorId,

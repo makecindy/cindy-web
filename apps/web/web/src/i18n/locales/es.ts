@@ -406,6 +406,7 @@ const es: MessageCatalog = {
   'thread.taskMoveDivider': 'Movida de {from} a {to}',
   'thread.taskMoveModelChanged': '{from} no está disponible aquí, así que continúa con {to}',
   'thread.taskMoveAnotherComputer': 'otra computadora',
+  'thread.forkOrigin': 'Creada a partir de otra tarea',
   'thread.agentSwitch.label': 'Cambiado de {from} a {to}',
   'thread.agentSwitch.toggleHint': 'Ver contexto de transferencia',
   'thread.agentSwitch.handoffTitle': 'Transferencia: el resumen del contexto enviado al nuevo motor al cambiar (no forma parte de la transcripción del chat; solo se muestra aquí)',

@@ -76,6 +76,7 @@ import {
 } from '../attachments';
 import { HISTORY_VIEW_VERSION, type HistoryWorkReference } from '../historyView';
 import { deviceManageErrorCode, type DeviceManageCommand } from '../mcpSettings';
+import { parseMessageTimestamp } from '../messageOrder';
 import { normalizeAgentKindToHarness } from '../modelPickerPure';
 import { attachDeviceListSnapshotMeta } from '../net/browserController';
 import { sentMediaPreviewCache, sha256BlobHex } from '../net/browserMedia';
@@ -299,6 +300,12 @@ function serializeSessionRow(rec: DemoThreadRecord): Record<string, unknown> {
         }
       : {}),
     _count: { messages: rec.messages.length },
+    ...(thread.forkOrigin
+      ? {
+          parentSessionId: thread.forkOrigin.sessionId,
+          forkedAtMessageId: thread.forkOrigin.messageClientId,
+        }
+      : {}),
     ...(thread.sideChatCreatedAt !== undefined
       ? { sideChatCreatedAt: new Date(thread.sideChatCreatedAt).toISOString() }
       : {}),
@@ -2415,9 +2422,10 @@ function createDemoController(
             sliceEnd = nextUser >= 0 ? nextUser : rec.messages.length;
           }
         }
-        const now = Date.now();
+        const now = Math.max(Date.now(), (parseMessageTimestamp(rec.messages[sliceEnd - 1]?.createdAt) ?? 0) + 1);
         const newSessionId = `demo-fork-${now}-${nextSeq++}`;
         const newThreadId = makeThreadKey(deviceId, newSessionId);
+        const forkedAt = messageClientId ?? rec.messages[sliceEnd - 1]?.clientId ?? rec.messages[sliceEnd - 1]?.id;
         const title = rec.thread.title.startsWith('[Fork') ? rec.thread.title : `[Fork] ${rec.thread.title}`;
         records.set(newThreadId, {
           thread: {
@@ -2432,6 +2440,9 @@ function createDemoController(
             needsYou: false,
             waitingOn: 'none',
             pendingInteractionCount: 0,
+            forkOrigin: forkedAt
+              ? { sessionId, messageClientId: forkedAt, createdAt: now }
+              : undefined,
             createdAt: now,
             updatedAt: now,
           },

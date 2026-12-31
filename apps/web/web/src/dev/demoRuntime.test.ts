@@ -354,6 +354,10 @@ describe('demoRuntime', () => {
       });
       const forked = await rt.forkThread(created.threadId);
       expect(forked.threadId).toContain('runner-studio::demo-fork-');
+      expect((await rt.getThreadSession(forked.threadId)).session).toMatchObject({
+        parentSessionId: created.sessionId,
+        forkedAtMessageId: expect.any(String),
+      });
 
       const queueThreadId = 'runner-studio::sess-queue';
       const beforeQueue = await rt.getThreadMessages(queueThreadId);

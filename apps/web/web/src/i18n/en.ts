@@ -404,6 +404,7 @@ export const en = {
   'thread.taskMoveDivider': 'Moved from {from} to {to}',
   'thread.taskMoveModelChanged': '{from} isn’t available here, so it continues on {to}',
   'thread.taskMoveAnotherComputer': 'another computer',
+  'thread.forkOrigin': 'Created from another session',
   'thread.agentSwitch.label': 'Switched from {from} to {to}',
   'thread.agentSwitch.toggleHint': 'View handoff context',
   'thread.agentSwitch.handoffTitle': 'Handoff — the context summary sent to the new engine at switch time (not part of the chat transcript; shown only here)',

@@ -406,6 +406,7 @@ const zhTW: MessageCatalog = {
   'thread.taskMoveDivider': '已從 {from} 移到 {to}',
   'thread.taskMoveModelChanged': '這裡沒有 {from}，改用 {to} 繼續',
   'thread.taskMoveAnotherComputer': '另一台電腦',
+  'thread.forkOrigin': '基於原任務建立',
   'thread.agentSwitch.label': '已從 {from} 切換到 {to}',
   'thread.agentSwitch.toggleHint': '檢視交接內容',
   'thread.agentSwitch.handoffTitle': '交接內容——切換時傳送給新引擎的上下文摘要（不計入對話記錄，僅在此展示）',

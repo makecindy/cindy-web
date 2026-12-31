@@ -406,6 +406,7 @@ const ko: MessageCatalog = {
   'thread.taskMoveDivider': '{from}에서 {to}(으)로 옮김',
   'thread.taskMoveModelChanged': '여기서는 {from}을(를) 사용할 수 없어 {to}(으)로 계속합니다',
   'thread.taskMoveAnotherComputer': '다른 컴퓨터',
+  'thread.forkOrigin': '원래 작업에서 생성됨',
   'thread.agentSwitch.label': '{from}에서 {to}(으)로 전환됨',
   'thread.agentSwitch.toggleHint': '인계 내용 보기',
   'thread.agentSwitch.handoffTitle': '인계 내용——전환 시 새 엔진에 전송된 컨텍스트 요약(대화 기록에 포함되지 않으며 여기에서만 표시)',

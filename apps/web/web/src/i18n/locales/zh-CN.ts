@@ -406,6 +406,7 @@ const zhCN: MessageCatalog = {
   'thread.taskMoveDivider': '已从 {from} 移到 {to}',
   'thread.taskMoveModelChanged': '这里没有 {from}，改用 {to} 继续',
   'thread.taskMoveAnotherComputer': '另一台电脑',
+  'thread.forkOrigin': '基于原任务创建',
   'thread.agentSwitch.label': '已从 {from} 切换到 {to}',
   'thread.agentSwitch.toggleHint': '查看交接内容',
   'thread.agentSwitch.handoffTitle': '交接内容——切换时发送给新引擎的上下文摘要（不计入对话记录，仅在此展示）',

@@ -28,6 +28,7 @@ import {
 } from '../net/threadAggregator/normalize';
 import { parseOrcaRemoteLead } from '../orca';
 import { parsePluginSessionSource } from '@cindy/maker-shared/mcp-apps';
+import { forkOriginOf } from '../forkOrigin';
 import { sideChatCreatedAtOf } from '../sideChatHistory';
 import { parseThreadTaskMove } from '../taskMoveRecord';
 import { parseThreadKey } from '../threadKey';
@@ -301,6 +302,7 @@ export function synthesizeDeepLinkThread(
       ? { pluginSession: parsePluginSessionSource(session?.pluginSession) }
       : {}),
     taskMove: parseThreadTaskMove(session?.taskMove),
+    forkOrigin: forkOriginOf(session),
     sideChatCreatedAt: sideChatCreatedAtOf(session),
     status,
     ...(archivedAt ? { archivedAt } : {}),

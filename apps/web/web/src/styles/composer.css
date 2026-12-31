@@ -340,13 +340,25 @@
   cursor: default;
 }
 
-.nara-route-divider-label.is-toggle {
+.nara-route-divider-label:is(.is-toggle, .is-link) {
   cursor: pointer;
 }
 
-.nara-route-divider-label.is-toggle:hover,
-.nara-route-divider-label.is-toggle:focus-visible {
+.nara-route-divider-label:is(.is-toggle, .is-link):is(:hover, :focus-visible) {
   color: var(--nara-fg);
+}
+
+.nara-route-divider-label.is-link {
+  position: relative;
+  text-decoration: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .nara-route-divider-label.is-link::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
 }
 
 .nara-route-divider-sep {
