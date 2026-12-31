@@ -20,6 +20,15 @@
   height: 72px;
   padding: 0 6px;
   overscroll-behavior-x: contain;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nara-buddy-strip:is(.dragging, .free-scroll) {
+  scroll-snap-type: none;
+}
+.nara-buddy-strip.dragging,
+.nara-buddy-strip.dragging * {
+  cursor: grabbing;
 }
 .nara-buddy-strip::-webkit-scrollbar {
   display: none;
