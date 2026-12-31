@@ -31,6 +31,7 @@ import { parsePluginSessionSource } from '@cindy/maker-shared/mcp-apps';
 import { forkOriginOf } from '../forkOrigin';
 import { sideChatCreatedAtOf } from '../sideChatHistory';
 import { parseThreadTaskMove } from '../taskMoveRecord';
+import { readExtraDirs } from '../threadExtraDirs';
 import { parseThreadKey } from '../threadKey';
 import type { BuddyProfile, RunnerDevice, UnifiedThread } from '../types';
 
@@ -282,7 +283,10 @@ export function synthesizeDeepLinkThread(
     ...(createdBySession ? { createdBySession } : {}),
     isBuddyThread,
     remoteHostId,
+    workspaceKind: asTrimmedStringOrNull(session.workspaceKind),
+    extraDirs: readExtraDirs(session.extraDirs),
     agentKind: typeof session?.agentKind === 'string' ? session.agentKind : null,
+    agentDeviceId: asTrimmedStringOrNull(session.agentDeviceId),
     model: typeof session?.model === 'string' ? session.model : null,
     providerId:
       typeof session?.providerId === 'string' && session.providerId.trim()

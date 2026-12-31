@@ -1155,6 +1155,23 @@
   color: var(--nara-fg);
 }
 
+.nara-rside-copy-btn[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (pointer: coarse) {
+  .nara-rside-folders .nara-icon-btn {
+    width: 40px;
+    height: 40px;
+    margin-inline-end: -8px;
+  }
+
+  .nara-rside-folders > .nara-rside-meta-value-wrap {
+    align-items: center;
+  }
+}
+
 .nara-rside-tags {
   margin: 0;
   display: flex;

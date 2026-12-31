@@ -1583,6 +1583,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       pinnedAt: null,
       snoozedUntil: null,
       tags: [],
+      extraDirs: ['/Users/dev/docs', 'cindy-library:/Users/dev/library'],
       createdAt: 1000,
       updatedAt: 2000,
     };
@@ -1605,6 +1606,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
 
     const agg = new BrowserThreadAggregator(controller);
     await agg.syncAll('active');
+    expect(agg.getCachedThread('dev-1::s1')?.extraDirs).toEqual(['/Users/dev/docs']);
 
     // Start a second syncAll that pauses before returning the stale pre-edit row.
     const inFlightSync = agg.syncAll('active');
@@ -1622,6 +1624,9 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       projectDir: null,
     });
     agg.applySessionTags('dev-1::s1', [newTag]);
+    const extraDirsPush = { sessionId: 's1', patch: { extraDirs: ['/Users/dev/design'] } };
+    expect(agg.applyRemotePush('dev-1', 'local-db:sessions:patched', extraDirsPush)).toBe(true);
+    expect(agg.applyRemotePush('dev-1', 'local-db:sessions:patched', extraDirsPush)).toBe(false);
 
     // Now the earlier syncAll completes with the stale row.
     resolveList([staleRow]);
@@ -1636,6 +1641,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
     expect(after?.workspaceKind).toBe('dialogue');
     expect(after?.projectDir).toBeNull();
     expect(after?.tags).toEqual([newTag]);
+    expect(after?.extraDirs).toEqual(['/Users/dev/design']);
   });
 
   // Basis: Desktop marks automation-generated sessions with `source: 'scheduler'` or a legacy

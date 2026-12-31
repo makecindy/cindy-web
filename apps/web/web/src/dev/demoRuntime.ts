@@ -291,6 +291,7 @@ function serializeSessionRow(rec: DemoThreadRecord): Record<string, unknown> {
     agentDeviceId: thread.agentDeviceId ?? null,
     effort: thread.effort ?? null,
     fastMode: thread.fastMode ?? false,
+    extraDirs: thread.extraDirs ?? [],
     ...(thread.companionId
       ? {
           companion: {
@@ -2611,6 +2612,15 @@ function createDemoController(
         rec.thread = { ...rec.thread, permissionMode };
         pushRemote(deviceId, 'local-db:sessions:patched', { sessionId: rec.thread.sessionId, patch: { permissionMode } });
         return undefined;
+      }
+      case 'maker:set-extra-dirs': {
+        const rec = recOf(args[0]);
+        if (!rec) throw demoError('[IPC_ERROR] [NOT_FOUND] Session does not exist', { code: 'IPC_ERROR' });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const extraDirs = args[1] as string[];
+        rec.thread = { ...rec.thread, extraDirs };
+        pushRemote(deviceId, 'local-db:sessions:patched', { sessionId: rec.thread.sessionId, patch: { extraDirs } });
+        return extraDirs;
       }
       case 'maker:set-effort': {
         const rec = recOf(args[0]);
