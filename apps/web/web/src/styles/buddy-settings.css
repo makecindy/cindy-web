@@ -521,6 +521,105 @@
   gap: 10px 16px;
 }
 
+.nara-buddy-home-panel {
+  flex-basis: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  outline: none;
+  font-size: 0.8125rem;
+  color: var(--nara-fg);
+}
+
+.nara-buddy-home-panel strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.nara-buddy-home-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78125rem;
+  color: var(--nara-fg-secondary);
+}
+
+.nara-buddy-home-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--nara-fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.nara-buddy-home-note.is-error {
+  color: var(--nara-red);
+}
+
+.nara-buddy-home-targets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--nara-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.nara-buddy-home-targets li + li {
+  border-top: 1px solid var(--nara-border);
+}
+
+.nara-buddy-home-target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--nara-fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nara-buddy-home-target:hover:not(:disabled),
+.nara-buddy-home-target:focus-visible {
+  background: var(--nara-subtle);
+}
+
+.nara-buddy-home-target:focus-visible {
+  outline: 2px solid var(--nara-ring);
+  outline-offset: -2px;
+}
+
+.nara-buddy-home-target:disabled {
+  color: var(--nara-fg-muted);
+  cursor: not-allowed;
+}
+
+.nara-buddy-home-target-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-buddy-home-target-meta {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  color: var(--nara-fg-muted);
+}
+
+.nara-buddy-home-target svg {
+  flex-shrink: 0;
+  color: var(--nara-fg-muted);
+}
+
 .nara-buddy-danger-card {
   border-color: color-mix(in srgb, var(--nara-red) 35%, var(--nara-border));
 }

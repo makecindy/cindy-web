@@ -1,0 +1,272 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../net/buddySettings', async () => ({
+  ...(await vi.importActual<typeof import('../net/buddySettings')>('../net/buddySettings')),
+  loadBuddySettings: vi.fn(),
+}));
+
+vi.mock('../useRunnerModelCatalog', () => ({
+  useRunnerModelCatalog: () => ({
+    catalog: {
+      primaryItems: [],
+      otherItems: [],
+      allItems: [],
+      hasPrimarySplit: false,
+      availableAgents: [],
+    },
+    runnerMeta: null,
+    loading: false,
+  }),
+}));
+
+vi.mock('../api', async () => {
+  const actual = await vi.importActual<typeof import('../api')>('../api');
+  return {
+    ...actual,
+    api: {
+      readBuddyHomeVersion: vi.fn(),
+      listBuddyHomeTargets: vi.fn(),
+      handOverBuddy: vi.fn(),
+    },
+  };
+});
+
+import { api } from '../api';
+import { I18nProvider } from '../i18n';
+import { BUDDY_ARRIVAL_POLL_MS, buddyMoveKey, clearBuddyMove } from '../net/buddyHome';
+import { loadBuddySettings, type BuddySettingsSnapshot } from '../net/buddySettings';
+import type { BuddyProfile, RunnerDevice } from '../types';
+import { BuddySettingsModal, type BuddySettingsModalProps } from './BuddySettingsModal';
+
+const runner = (deviceId: string, name: string): RunnerDevice => ({
+  deviceId,
+  name,
+  online: true,
+  remoteControlEnabled: true,
+  busy: false,
+  platform: 'darwin',
+  appVersion: '0.19.4',
+  lastSeenAt: 1000,
+  transport: 'agent-net',
+  path: 'p2p-direct',
+  rttMs: 12,
+  linked: true,
+  isSelf: false,
+});
+
+const buddyOn = (executorId: string, overrides: Partial<BuddyProfile> = {}): BuddyProfile => ({
+  id: `${executorId}::bot-clara`,
+  botId: 'bot-clara',
+  executorId,
+  executorName: executorId,
+  executorOnline: true,
+  name: 'Clara',
+  description: '',
+  avatar: null,
+  avatarColor: null,
+  status: 'active',
+  canonicalSessionId: 'sess-clara',
+  canonicalThreadId: `${executorId}::sess-clara`,
+  sessionIds: ['sess-clara'],
+  lastActivityAt: 1000,
+  running: false,
+  needsYou: false,
+  ...overrides,
+});
+
+const snapshot = (status: 'active' | 'paused' = 'active'): BuddySettingsSnapshot => ({
+  profile: {
+    id: 'bot-clara',
+    name: 'Clara',
+    description: '',
+    identitySource: '',
+    userContextSource: '',
+    avatar: '',
+    avatarColor: '',
+    status,
+    currentVersion: 1,
+    followsDefaultModel: true,
+    modelRoute: null,
+    memoryEnabled: true,
+    permissions: 'ask',
+  },
+  defaultModelRoute: null,
+  capabilities: {
+    mode: 'structured',
+    canEditProfile: true,
+    canChooseAvatar: true,
+    canEditAvatarPreset: true,
+    canEditModel: true,
+    canEditMemory: true,
+    canManageMemories: true,
+    canEditPermissions: true,
+    canRestart: true,
+    canResume: false,
+    canDelete: true,
+    canKeepLocalProjectOnDelete: true,
+    ops: new Set(),
+  },
+});
+
+const HOME = 'home::bot-clara';
+
+describe('moving a buddy to another computer', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const onBuddyMoved = vi.fn();
+  const onBuddyUpdated = vi.fn();
+  const onToast = vi.fn();
+
+  const render = async (props: Partial<BuddySettingsModalProps> = {}) => {
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <BuddySettingsModal
+            buddy={buddyOn('home')}
+            buddyId={HOME}
+            section="lifecycle"
+            runners={[runner('home', 'Studio'), runner('next', 'Laptop')]}
+            onSectionChange={vi.fn()}
+            onDeviceChange={vi.fn()}
+            onBuddyUpdated={onBuddyUpdated}
+            onBuddyMoved={onBuddyMoved}
+            onBuddyDeleted={vi.fn()}
+            onToast={onToast}
+            onClose={vi.fn()}
+            {...props}
+          />
+        </I18nProvider>,
+      );
+    });
+  };
+
+  const button = (label: string) =>
+    [...container.querySelectorAll('button')].find((el) => el.textContent?.trim().startsWith(label));
+  const click = async (label: string) => {
+    const el = button(label);
+    if (!el) throw new Error(`No button “${label}” in: ${container.textContent}`);
+    await act(async () => el.click());
+  };
+  const chooseLaptop = async () => {
+    await click('Change');
+    await click('Laptop');
+  };
+
+  beforeEach(() => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    localStorage.setItem('nara_locale', 'en');
+    HTMLElement.prototype.scrollTo = vi.fn();
+    vi.clearAllMocks();
+    vi.mocked(loadBuddySettings).mockResolvedValue(snapshot());
+    vi.mocked(api.readBuddyHomeVersion).mockResolvedValue(5);
+    vi.mocked(api.listBuddyHomeTargets).mockResolvedValue([
+      { deviceId: 'next', name: 'reported', online: true },
+    ]);
+    vi.mocked(api.handOverBuddy).mockResolvedValue({ ok: true });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    for (const id of [HOME, 'buddy:cindy']) clearBuddyMove(buddyMoveKey('home', id));
+    vi.useRealTimers();
+  });
+
+  it('asks before moving, then follows the buddy to its new computer', async () => {
+    await render();
+    await chooseLaptop();
+    expect(container.textContent).toContain('Run Clara on “Laptop”?');
+    expect(api.handOverBuddy).not.toHaveBeenCalled();
+
+    vi.useFakeTimers();
+    await click('Move to “Laptop”');
+    expect(api.handOverBuddy).toHaveBeenCalledWith('home', 'bot-clara', 'next', undefined);
+    expect(onToast).toHaveBeenCalledWith('Clara now runs on “Laptop”');
+    expect(container.textContent).toContain('Getting ready on “Laptop”');
+    expect(button('Delete buddy')?.disabled ?? button('Delete')?.disabled).toBe(true);
+
+    onBuddyUpdated.mockClear();
+    await act(async () => vi.advanceTimersByTime(BUDDY_ARRIVAL_POLL_MS));
+    expect(onBuddyUpdated).toHaveBeenCalledTimes(1);
+
+    // In between, neither computer lists it.
+    await render({ buddy: null });
+    expect(container.textContent).toContain('Getting ready on “Laptop”');
+    expect(onBuddyMoved).not.toHaveBeenCalled();
+
+    const arrived = buddyOn('next');
+    await render({ buddy: arrived });
+    expect(onBuddyMoved).toHaveBeenCalledTimes(1);
+    expect(onBuddyMoved).toHaveBeenCalledWith(arrived, 'next');
+  });
+
+  it('keeps showing progress for Cindy while no computer lists it', async () => {
+    const cindy = buddyOn('home', { id: 'buddy:cindy', name: 'Cindy' });
+    const route = { buddyId: 'buddy:cindy', deviceId: 'home' };
+    await render({ buddy: cindy, ...route });
+    await chooseLaptop();
+    await click('Move to “Laptop”');
+    await render({ buddy: null, ...route });
+    expect(container.textContent).toContain('Getting ready on “Laptop”');
+
+    await render({ buddy: buddyOn('next', { id: 'buddy:cindy', name: 'Cindy' }), ...route });
+    expect(onBuddyMoved).toHaveBeenCalledWith(expect.objectContaining({ id: 'buddy:cindy' }), 'next');
+  });
+
+  it('does not offer Cindy a computer that already has a different one', async () => {
+    await render({
+      buddy: buddyOn('home', {
+        id: 'buddy:cindy',
+        memberKeys: [
+          { executorId: 'home', botId: 'bot-clara' },
+          { executorId: 'next', botId: 'other-cindy' },
+        ],
+      }),
+      buddyId: 'buddy:cindy',
+      deviceId: 'home',
+    });
+    await click('Change');
+    expect(button('Laptop')?.disabled).toBe(true);
+    expect(container.textContent).toContain('Already has its own Cindy');
+  });
+
+  it('lets a busy buddy finish first', async () => {
+    vi.mocked(api.handOverBuddy).mockResolvedValueOnce({ ok: false, code: 'BUSY' });
+    await render();
+    await chooseLaptop();
+    await click('Move to “Laptop”');
+    expect(container.textContent).toContain('Clara is still replying');
+    await click('Move when done');
+    expect(api.handOverBuddy).toHaveBeenLastCalledWith('home', 'bot-clara', 'next', 'wait');
+  });
+
+  it('says why a move failed and leaves the buddy where it is', async () => {
+    vi.mocked(api.handOverBuddy).mockResolvedValue({ ok: false, code: 'TARGET_OUTDATED' });
+    await render();
+    await chooseLaptop();
+    await click('Move to “Laptop”');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Update Cindy');
+    expect(onBuddyMoved).not.toHaveBeenCalled();
+    expect(button('Change')?.disabled).toBe(false);
+  });
+
+  it('explains when the main computer is too old, and needs a paused buddy resumed first', async () => {
+    vi.mocked(api.readBuddyHomeVersion).mockResolvedValue(1);
+    await render();
+    await click('Change');
+    expect(container.textContent).toContain('“Studio” runs an older Cindy');
+
+    vi.mocked(loadBuddySettings).mockResolvedValue(snapshot('paused'));
+    act(() => root.unmount());
+    root = createRoot(container);
+    await render();
+    expect(container.textContent).toContain('Resume Clara before moving it');
+    expect(button('Change')?.disabled).toBe(true);
+  });
+});

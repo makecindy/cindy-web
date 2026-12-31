@@ -323,6 +323,12 @@ export function AppModals(props: AppModalsProps) {
             )
           }
           onBuddyUpdated={() => sync.scheduleThreadsSync('buddy-settings', true)}
+          onBuddyMoved={(moved, deviceId) =>
+            navigate(
+              { kind: 'buddy-settings', buddyId: moved.id, section: route.section, deviceId },
+              true,
+            )
+          }
           onBuddyDeleted={props.onBuddyDeleted}
           onToast={showToast}
           onClose={closeOverlayPanel}

@@ -711,6 +711,29 @@ describe('demoRuntime', () => {
     }
   });
 
+  it('moves a buddy and its chat to another computer', async () => {
+    const rt = createDemoRuntime('default');
+    vi.useFakeTimers();
+    try {
+      await rt.bootstrap();
+      expect(await rt.handOverBuddy('runner-studio', 'bot-clara', 'runner-linux')).toEqual({
+        ok: false,
+        code: 'BUSY',
+      });
+      const moved = rt.handOverBuddy('runner-studio', 'bot-clara', 'runner-linux', 'stop');
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await moved).toEqual({ ok: true });
+      await vi.advanceTimersByTimeAsync(3000);
+      const { threads, buddies } = await rt.listThreads('active');
+      expect(buddies.find((buddy) => buddy.botId === 'bot-clara')?.executorId).toBe('runner-linux');
+      expect(threads.some((thread) => thread.id === 'runner-linux::sess-buddy-clara-main')).toBe(true);
+      expect(threads.some((thread) => thread.id === 'runner-studio::sess-buddy-clara-main')).toBe(false);
+    } finally {
+      rt.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it('allocates a non-colliding retained project path and rewrites archived buddy threads on keepLocalProject delete', async () => {
     const rt = createDemoRuntime('default');
     try {
