@@ -26,7 +26,8 @@ import { isImeComposing } from '../ime';
 import { ActionModal } from './ActionModal';
 import { ProjectDirectories } from './ProjectDirectories';
 import { ProjectError } from './ProjectError';
-import { ProjectIcon } from './ProjectIcon';
+import { ProjectSummaryIcon } from './ProjectIcon';
+import { ProjectIconModal } from './ProjectIconModal';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -135,6 +136,7 @@ function ProjectDetail({
   const [saving, setSaving] = useState<'name' | 'mute' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [changingIcon, setChangingIcon] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -302,13 +304,20 @@ function ProjectDetail({
     <>
       {renderHeader(
         <>
-          <ProjectIcon
-            icon={project.icon}
-            name={project.name}
-            deviceId={project.deviceId}
-            dir={project.dir}
-            size={22}
-          />
+          {project.canChangeIcon ? (
+            <button
+              type="button"
+              className="nara-project-icon-btn"
+              disabled={!online}
+              onClick={() => setChangingIcon(true)}
+              title={whenOffline(t('projects.icon.change'))}
+              aria-label={t('projects.icon.change')}
+            >
+              <ProjectSummaryIcon project={project} size={22} />
+            </button>
+          ) : (
+            <ProjectSummaryIcon project={project} size={22} />
+          )}
           {title}
           <ProjectStatus project={project} />
         </>,
@@ -416,6 +425,16 @@ function ProjectDetail({
         </div>
       </div>
 
+      {changingIcon && (
+        <ProjectIconModal
+          project={project}
+          onClose={() => setChangingIcon(false)}
+          onSaved={() => {
+            setChangingIcon(false);
+            onChanged(project.deviceId);
+          }}
+        />
+      )}
       {removing && (
         <RemoveProjectModal
           project={project}
@@ -598,13 +617,7 @@ export function ProjectsView({
                         className="nara-projects-table-row"
                         onClick={() => onSelectProject(project)}
                       >
-                        <ProjectIcon
-                          icon={project.icon}
-                          name={project.name}
-                          deviceId={project.deviceId}
-                          dir={project.dir}
-                          size={36}
-                        />
+                        <ProjectSummaryIcon project={project} size={36} />
                         <span className="nara-projects-table-main">
                           <span className="nara-projects-table-name">
                             <span className="nara-projects-table-title">{project.name}</span>

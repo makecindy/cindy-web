@@ -106,6 +106,31 @@ describe('project directories', () => {
     expect(directoriesOf(5, { 'local:/work/app': [docs] })).toBeNull();
   });
 
+  it('tells an icon it cannot read from none', () => {
+    const iconOf = (raw: string | undefined, settingsVersion = 13) => {
+      const settings = { platform: 'win32', aliases: [], settingsSupported: true as const, settingsVersion, icons: {} };
+      return buildProjects({
+        now: NOW,
+        runners: [runner('dev-mac')],
+        threads: [thread('t1', { projectDir: 'C:/work/app' }), thread('t2', { projectDir: 'C:/work/other' })],
+        catalogs: new Map([
+          [
+            'dev-mac',
+            catalog('dev-mac', {
+              directories: [],
+              settings,
+              rawSettings: { icons: raw ? { 'local:C:\\Work\\App': raw } : {} },
+            }),
+          ],
+        ]),
+      }).map(({ icon, iconUnreadable, findsIcon }) => ({ icon, iconUnreadable, findsIcon }));
+    };
+    const automatic = { icon: null, iconUnreadable: false, findsIcon: true };
+    expect(iconOf('sticker:cat')).toEqual([{ ...automatic, iconUnreadable: true }, automatic]);
+    expect(iconOf(undefined)).toEqual([automatic, automatic]);
+    expect(iconOf(undefined, 3)[0]!.findsIcon).toBe(false);
+  });
+
   it('finds overlapping directories the way their device spells them', () => {
     expect(overlapsDirectory('/work', '/work/app', 'darwin')).toBe(true);
     expect(overlapsDirectory('/', '/work/app', 'linux')).toBe(true);

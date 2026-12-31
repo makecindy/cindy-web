@@ -16,7 +16,7 @@ import {
   MobileDrawerHeader,
   type MobileDrawerChromeProps,
 } from './MobileDrawerChrome';
-import { ProjectIcon } from './ProjectIcon';
+import { ProjectSummaryIcon } from './ProjectIcon';
 
 export function ProjectsSidebar({
   projects,
@@ -182,13 +182,7 @@ export function ProjectsSidebar({
                   onClick={() => onSelectProject(project)}
                   title={project.dir}
                 >
-                  <ProjectIcon
-                    icon={project.icon}
-                    name={project.name}
-                    deviceId={project.deviceId}
-                    dir={project.dir}
-                    size={22}
-                  />
+                  <ProjectSummaryIcon project={project} size={22} />
                   <div className="nara-thread-body">
                     <div className="nara-thread-title">{project.name}</div>
                     <div className="nara-auto-row-sub">

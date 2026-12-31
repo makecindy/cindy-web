@@ -62,7 +62,11 @@ import {
 } from '@cindy/maker-shared/orca-team';
 import {
   PROJECT_ALIASES_GET_CHANNEL,
+  PROJECT_AUTO_ICON_CHANNEL,
+  PROJECT_ICON_IMAGE_CHANNEL,
   PROJECT_SETTINGS_SET_CHANNEL,
+  isProjectImageDraft,
+  validProjectIcon,
   type ProjectDirectory,
 } from '@cindy/maker-shared/project-alias-sync';
 import { SIDEBAR_GET_PROJECT_ORDER_CHANNEL } from '@cindy/maker-shared/project-order-sync';
@@ -161,6 +165,7 @@ import { createDemoPluginsHost } from './demoPlugins';
 import { createDemoPluginOauthHost } from './demoPluginOauth';
 import { DEMO_USAGE_PROVIDERS, createDemoUsageInvoke } from './demoProviderUsage';
 import { buildDemoProviders } from './demoProviders';
+import { demoAutomaticProjectIcon } from './demoProjectIcons';
 import { overlapsDirectory } from '../projects';
 import { applyDemoQueueMove, applyDemoTailRecovery, applyDemoUnsentMutation } from './demoQueue';
 import { removeDemoQueuedInput, setDemoQueueEditLock } from './demoQueueEdit';
@@ -922,12 +927,13 @@ function createDemoController(
     return state;
   };
 
+  const demoProjectImages = new Map<string, string>();
   const aliasesPayload = (deviceId: string, createdProjectKey?: string) => {
     const state = projectsOf(deviceId);
     return {
       platform: deviceId === 'runner-linux' ? 'linux' : 'darwin',
       settingsSupported: true,
-      settingsVersion: 10,
+      settingsVersion: 11,
       creationRoot: '/workspace',
       ownerStamp: { dataOwnerId: DEMO_USER_ID, ownerGeneration: 1 },
       aliases: [...state.aliases].map(([dir, alias]) => ({ projectKey: `local:${dir}`, alias })),
@@ -2450,7 +2456,6 @@ function createDemoController(
       }
       case 'maker:input:resume':
       case 'maker:input:cancel-usage-limit-wait':
-      case 'sidebar-settings:get-project-icon-image':
       case 'maker:refresh-plugin-engines':
         return null;
       case 'maker:fork': {
@@ -2741,10 +2746,22 @@ function createDemoController(
       }
       case PROJECT_ALIASES_GET_CHANNEL:
         return aliasesPayload(deviceId);
+      case PROJECT_AUTO_ICON_CHANNEL:
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return demoAutomaticProjectIcon(String((args[0] as { projectKey?: string }).projectKey));
+      case PROJECT_ICON_IMAGE_CHANNEL: {
+        const dir = String((args[0] as { projectKey?: string }).projectKey).replace(/^local:/, '');
+        return demoProjectImages.get(projectsOf(deviceId).icons.get(dir) ?? '') ?? null;
+      }
       case PROJECT_SETTINGS_SET_CHANNEL: {
         const req = (args[0] ?? {}) as {
           projectKey?: string;
-          value?: { name?: string; notificationsMuted?: boolean; directories?: ProjectDirectory[] };
+          value?: {
+            name?: string;
+            notificationsMuted?: boolean;
+            directories?: ProjectDirectory[];
+            icon?: string | null;
+          };
           create?: boolean;
         };
         const projectKey = String(req.projectKey ?? '');
@@ -2770,6 +2787,20 @@ function createDemoController(
           }
           state.access.set(dir, list);
           pushRemote(deviceId, 'local-db:project-aliases:changed', {});
+        }
+        if (req.value?.icon !== undefined) {
+          let { icon } = req.value;
+          if (icon !== null && !validProjectIcon(icon) && !isProjectImageDraft(icon)) {
+            throw demoError('[IPC_ERROR] [INVALID_PARAMS] Invalid project icon', { code: 'IPC_ERROR' });
+          }
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          if (isProjectImageDraft(icon)) {
+            const image = icon;
+            icon = `cindy-media://blobs/${String(demoProjectImages.size).padStart(64, '0')}.png`;
+            demoProjectImages.set(icon, image);
+          }
+          if (icon) state.icons.set(dir, icon);
+          else state.icons.delete(dir);
         }
         if (req.value?.notificationsMuted !== undefined) {
           if (req.value.notificationsMuted) state.muted.add(dir);

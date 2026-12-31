@@ -1,4 +1,9 @@
-import type { ProjectDirectory } from '@cindy/maker-shared/project-alias-sync';
+import {
+  PROJECT_AUTO_ICON_CHANNEL,
+  parseAutomaticProjectIcon,
+  type AutomaticProjectIcon,
+  type ProjectDirectory,
+} from '@cindy/maker-shared/project-alias-sync';
 import type { ProviderConfig, SocialProvider } from '@cindy/auth-client';
 import {
   BOT_GROUP_SEND_TIMEOUT_MS,
@@ -1524,6 +1529,16 @@ export const HOST_ENDPOINTS = {
     payload: (dir) => [{ projectKey: `local:${dir}` }],
     retryOnFailover: true,
     parse: (image) => (typeof image === 'string' && image.startsWith('data:image/') ? image : null),
+  }),
+  getRunnerProjectAutoIcon: deviceEndpoint<
+    [deviceId: string, dir: string],
+    AutomaticProjectIcon | null,
+    unknown
+  >({
+    channel: PROJECT_AUTO_ICON_CHANNEL,
+    payload: (dir) => [{ projectKey: `local:${dir}`, format: 'webp', maxSize: 96 }],
+    retryOnFailover: true,
+    parse: parseAutomaticProjectIcon,
   }),
   remoteDesktopRequest: deviceEndpoint<[deviceId: string, request: RemoteDesktopRequest], unknown>({
     channel: REMOTE_DESKTOP_CHANNEL,
