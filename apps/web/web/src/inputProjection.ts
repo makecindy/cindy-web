@@ -297,6 +297,12 @@ export function normalizeInputProjection(raw: unknown): ThreadInputProjection | 
             : {}),
         }
       : null;
+  const deliveringClientIds = normalizeTrimmedIdList([
+    ...normalizeTrimmedIdList(rawSnapshot?.pendingSteerClientIds),
+    asRecord(rec.dispatchedInput)?.clientId,
+    rec.continuationTurnClientId,
+    rec.continuationInFlightClientId,
+  ]);
   const autoResumeRecovery = readAutoResumeRecovery(rec.autoResumePending);
   const autoResumePending = readPendingAutoResume(rec.autoResumePending);
   const usageLimitWait = readUsageLimitWait(rec.usageLimitWait);
@@ -307,6 +313,7 @@ export function normalizeInputProjection(raw: unknown): ThreadInputProjection | 
     pendingQueue,
     ...(unsentInputs.length > 0 ? { unsentInputs } : {}),
     ...(hasHiddenQueuedInput ? { hasHiddenQueuedInput: true } : {}),
+    ...(deliveringClientIds.length > 0 ? { deliveringClientIds } : {}),
     queuePaused,
     ...(hasTurnInProgress ? { turnInProgress } : {}),
     ...(steerUnsupported ? { steerUnsupported: true } : {}),

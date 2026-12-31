@@ -1422,6 +1422,25 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
         createdAt: now - 20 * 60 * 1000,
       },
       {
+        id: 'm-q-ask-partial',
+        clientId: 'm-q-ask-partial',
+        role: 'ask_user',
+        content: JSON.stringify({
+          requestId: 'req-ask-partial',
+          status: 'answered',
+          questions: [
+            {
+              id: 'help_overlay',
+              question: '按 `?` 时要不要弹出快捷键列表？',
+              options: [{ label: '要' }, { label: '不要' }],
+            },
+            { id: 'custom_keys', question: '哪些快捷键要允许自定义？' },
+          ],
+          answers: { help_overlay: '要' },
+        }),
+        createdAt: now - 18 * 60 * 1000,
+      },
+      {
         id: 'm-q-2',
         role: 'assistant',
         content:
@@ -1573,6 +1592,24 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
         role: 'user',
         content: '笔记本合盖休眠再唤醒之后，偶尔会出现 WebSocket 一直 4001 重连失败，帮忙排查一下原因。',
         createdAt: now - 2 * HOUR,
+      },
+      {
+        id: 'm-long-ask',
+        clientId: 'm-long-ask',
+        role: 'ask_user',
+        content: JSON.stringify({
+          requestId: 'req-long-ask',
+          status: 'expired',
+          questions: [
+            {
+              id: 'reconnect_limit',
+              question: '唤醒后重连失败时，最多重试几次再提示用户？',
+              options: [{ label: '3 次' }, { label: '5 次（推荐）' }, { label: '一直重试' }],
+            },
+            { id: 'verify_device', question: '还需要在哪台设备上复测？' },
+          ],
+        }),
+        createdAt: now - 100 * 60 * 1000,
       },
       {
         id: 'm-long-2',

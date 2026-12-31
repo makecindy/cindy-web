@@ -51,6 +51,10 @@ function isCardElementVisible(el: HTMLElement): boolean {
   return true;
 }
 
+function isPastQuestionCard(el: HTMLElement): boolean {
+  return el.closest('.nara-tcard-anchor') !== null;
+}
+
 export function handleAskUserKeyDown(e: KeyboardEvent, ctx: AskUserKeyDownContext): void {
   if (e.defaultPrevented || e.altKey || isImeComposing(e)) return;
   if (
@@ -97,6 +101,8 @@ export function handleAskUserKeyDown(e: KeyboardEvent, ctx: AskUserKeyDownContex
   }
 
   if (!activeCard) {
+    // A card in the history may be scrolled away, so its keys work only with the focus in it.
+    if (isPastQuestionCard(cardEl)) return;
     const isUnfocusedBody =
       active === null || active === document.body || active === document.documentElement;
     if (!isUnfocusedBody && active.closest(INTERACTIVE_CONTROL_SELECTOR)) {
@@ -104,7 +110,7 @@ export function handleAskUserKeyDown(e: KeyboardEvent, ctx: AskUserKeyDownContex
     }
     const visibleWizards = [
       ...document.querySelectorAll<HTMLElement>('.nara-icard[data-ask-wizard="true"]'),
-    ].filter(isCardElementVisible);
+    ].filter((el) => isCardElementVisible(el) && !isPastQuestionCard(el));
     const activePane = !isUnfocusedBody ? active?.closest(PANE_SELECTOR) ?? null : null;
     const cardPane = cardEl.closest(PANE_SELECTOR);
     if (activePane && cardPane && activePane !== cardPane) return;

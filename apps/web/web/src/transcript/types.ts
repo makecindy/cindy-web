@@ -1,4 +1,4 @@
-import type { AskUserCardClassification } from '@cindy/maker-shared/interaction';
+import type { AskQuestion, AskUserCardClassification } from '@cindy/maker-shared/interaction';
 import type { McpAppHistory } from '@cindy/maker-shared/mcp-apps';
 import type { MessageSender } from '@cindy/maker-shared/message-sender';
 import type { InputHandoffEndRecord } from '@cindy/maker-shared/synthetic-trigger';
@@ -134,6 +134,8 @@ export type TranscriptItem =
       kind: 'ask_user';
       key: string;
       requestId?: string;
+      persistId?: string;
+      openQuestions?: AskQuestion[];
       answerClientId?: string;
       answerText?: string;
       images?: TranscriptUserImage[];
@@ -322,6 +324,8 @@ export type FlatEvent =
       kind: 'ask_user';
       key: string;
       requestId?: string;
+      persistId?: string;
+      openQuestions?: AskQuestion[];
       answerClientId?: string;
       answerText?: string;
       images?: TranscriptUserImage[];

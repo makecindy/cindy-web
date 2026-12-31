@@ -16,6 +16,7 @@ import { readRuntimeLocale, translateRuntime } from '../../i18n/runtimeBridge';
 import { projectionContainsInput, type UnsentInputMutation } from '@cindy/device-link';
 import { pendingGhostCardFormDelivery } from '@cindy/maker-shared/ghost-card-form';
 import {
+  ASYNC_QUESTION_FOLLOWUP_CLIENT_ID_PREFIX,
   ASYNC_QUESTION_REPLY_CLIENT_ID_PREFIX,
   asyncQuestionNeedsSupplement,
   buildAskUserQuestionDecision,
@@ -37,7 +38,9 @@ import {
 import { isMaintenanceRetryError, toMaintenanceRetryWireMessage } from '../../codedError';
 import {
   INPUT_RETAINED_UNSENT_ERROR_CODE,
+  INTERACTION_NOT_ACCEPTED_ERROR_CODE,
   MAINTENANCE_RETRY_ERROR_CODE,
+  QUESTION_ALREADY_ANSWERED_ERROR_CODE,
   UNSENT_INPUT_GONE_ERROR_CODE,
 } from '../../runtimeErrorCodes';
 import { randomUuid } from '../browserCrypto';
@@ -50,9 +53,15 @@ import type {
   QueuedInputReceiptResult,
 } from '../runtimeContract';
 import { makeThreadKey, parseThreadKey } from '../../threadKey';
+import { HISTORY_VIEW_CHANGED_CHANNEL } from '../../historyView';
 import { unwrapMessages } from '../../messageOrder';
+import { normalizeQuestionKey } from '../../interactionQuestionModel';
+import { collectQuestionReplies } from '../../questionReplies';
+import { parseContent } from '../../transcript/contentParsing';
+import { flattenAskUserMessage } from '../../transcript/flatten';
 import type { SlashCommandRange } from '../../slashCommands';
-import type { ThreadInputProjection } from '../../types';
+import type { PendingInteractionEntry, ThreadInputProjection } from '../../types';
+import { fetchLatestUserMessages, fetchRemoteRowAndRepliesAfter } from './threadHistory';
 
 function mapMaintenanceRetryError(err: unknown): unknown {
   if (!isMaintenanceRetryError(err)) return err;
@@ -533,6 +542,132 @@ async function sendMessageLocal(
   }
 }
 
+const NO_PENDING_QUESTIONS: ReadonlySet<string> = new Set();
+const pastAnswersInFlight = new Map<string, Promise<void>>();
+
+function questionAlreadyAnswered(): Error {
+  return createRuntimeError('Question already answered', { code: QUESTION_ALREADY_ANSWERED_ERROR_CODE });
+}
+
+/** A second answer to a past question waits for the first, so it finds that one on the computer. */
+function answerInTurn(
+  threadId: string,
+  { requestId, followUp }: QuestionSupplement,
+  send: () => Promise<void>,
+): () => Promise<void> {
+  if (!followUp) return send;
+  return async () => {
+    const key = JSON.stringify([threadId, requestId]);
+    const current = (pastAnswersInFlight.get(key) ?? Promise.resolve()).catch(() => undefined).then(send);
+    pastAnswersInFlight.set(key, current);
+    try {
+      await current;
+    } finally {
+      if (pastAnswersInFlight.get(key) === current) pastAnswersInFlight.delete(key);
+    }
+  };
+}
+
+/** This page's copy of the history is behind, so have it read again. */
+function requestHistoryReload(runtime: BrowserRuntimeContext, executorId: string, sessionId: string): void {
+  runtime.emit({
+    type: 'remote-push',
+    data: {
+      deviceId: executorId,
+      channel: HISTORY_VIEW_CHANGED_CHANNEL,
+      payload: { sessionId },
+    },
+  });
+}
+
+function publishProjection(
+  runtime: BrowserRuntimeContext,
+  threadId: string,
+  projection: ThreadInputProjection,
+  opts?: { preserveTurnState?: boolean },
+): void {
+  const snap = runtime.liveThreads.applyInputProjection(threadId, projection, opts);
+  if (snap) runtime.emit({ type: 'thread-live-state', data: snap });
+}
+
+/** Asks the computer, not this browser's copy, whether the question still has no answer. */
+async function pastQuestionNeedsReply(
+  runtime: BrowserRuntimeContext,
+  executorId: string,
+  sessionId: string,
+  { requestId, persistId, answers, skippedKeys }: QuestionSupplement,
+  clientId: string,
+  assertCurrent: () => void,
+): Promise<boolean> {
+  const read = async (channel: string, args: unknown[]) => {
+    const value = await runtime.controller.invoke<unknown>(executorId, channel, args, {
+      beforeDispatch: assertCurrent,
+    });
+    assertCurrent();
+    return value;
+  };
+  const pending = (await read('maker:get-pending-interactions', [sessionId])) as PendingInteractionEntry[];
+  const waiting = pending.some((entry) => (entry.request?.requestId ?? entry.requestId) === requestId);
+  if (waiting) {
+    const receipt = (await read('maker:resolve-interaction', [
+      requestId,
+      buildAskUserQuestionDecision(answers, skippedKeys?.length ? { skippedKeys } : undefined),
+    ])) as { accepted?: boolean } | null | undefined;
+    if (receipt?.accepted === false) {
+      throw createRuntimeError('Interaction was not accepted', { code: INTERACTION_NOT_ACCEPTED_ERROR_CODE });
+    }
+    if (receipt?.accepted) {
+      requestHistoryReload(runtime, executorId, sessionId);
+      return false;
+    }
+    // An older computer sends no receipt; the recorded question tells what became of the answer.
+  }
+  const history = persistId
+    ? await fetchRemoteRowAndRepliesAfter(runtime, executorId, sessionId, persistId, assertCurrent)
+    : null;
+  const [question] = history
+    ? flattenAskUserMessage('', parseContent(history.row.content), NO_PENDING_QUESTIONS)
+    : [];
+  if (!history || question?.kind !== 'ask_user' || question.requestId !== requestId) {
+    throw new Error('Question not found in the history');
+  }
+  const recorded = parseContent(history.row.content) as {
+    status?: unknown;
+    answers?: Record<string, unknown>;
+  };
+  if (waiting && recorded.status === 'pending') {
+    throw new Error('Answer not recorded yet');
+  }
+  // The scan above may take a while. Reading the queue and then the newest messages finds a reply
+  // that came in meanwhile, also one that moves from the queue to the history between the two.
+  const threadId = makeThreadKey(executorId, sessionId);
+  const turnVersion = runtime.liveThreads.getTurnVersion(threadId);
+  const queue = (await read('maker:input:get-projection', [sessionId])) as { pendingQueue?: unknown } | null;
+  const projection = Array.isArray(queue?.pendingQueue) ? normalizeInputProjection(queue) : null;
+  if (!projection) throw new Error('Input queue not available');
+  publishProjection(runtime, threadId, projection, {
+    preserveTurnState: runtime.liveThreads.getTurnVersion(threadId) !== turnVersion,
+  });
+  const newest = await fetchLatestUserMessages(runtime, executorId, sessionId);
+  assertCurrent();
+  const live = runtime.liveThreads.getSnapshot(threadId)?.inputProjection;
+  const reply =
+    collectQuestionReplies([...history.userMessages, ...newest], projection).get(requestId) ??
+    collectQuestionReplies([], live).get(requestId);
+  if (reply?.status === 'sent') requestHistoryReload(runtime, executorId, sessionId);
+  if (reply && reply.clientId !== clientId) throw questionAlreadyAnswered();
+  // Only the history proves delivery. The same answer still queued or steered is sent again under
+  // its own id, which the computer accepts once.
+  if (reply?.status === 'sent') return false;
+  const open = new Set((question.openQuestions ?? []).map(normalizeQuestionKey));
+  if (Object.keys(answers).every((key) => open.has(key))) return true;
+  requestHistoryReload(runtime, executorId, sessionId);
+  if (waiting && Object.entries(answers).every(([key, text]) => recorded.answers?.[key] === text)) {
+    return false;
+  }
+  throw questionAlreadyAnswered();
+}
+
 export async function sendQuestionSupplement(
   runtime: BrowserRuntimeContext,
   threadId: string,
@@ -553,29 +688,42 @@ export async function sendQuestionSupplement(
   return runtime.runOrProxy(
     'sendQuestionSupplement',
     [threadId, supplement],
-    async () => {
+    answerInTurn(threadId, supplement, async () => {
+      assertSameAccount();
       const { executorId, sessionId } = runtime.requireThreadKey(threadId);
-      const { requestId, persistId, questions, answers } = supplement;
-      const needsSupplement = await asyncQuestionNeedsSupplement(
-        () =>
-          runtime.controller.invoke<{ accepted: boolean } | void>(
-            executorId,
-            'maker:resolve-interaction',
-            [requestId, buildAskUserQuestionDecision(answers)],
-          ),
-        async () => {
-          assertSameAccount();
-          if (!persistId) return undefined;
-          const rows = await runtime.controller.invoke(
-            executorId,
-            'local-db:messages:around-client-id',
-            [sessionId, persistId, { radius: 0 }],
-          );
-          return unwrapMessages(rows).find(
-            (row) => row.clientId === persistId && row.role === 'ask_user',
-          )?.content;
-        },
-        requestId,
+      const { requestId, persistId, questions, answers, followUp } = supplement;
+      const answerId = bytesToHex(sha256(formatAsyncQuestionSupplement(questions, answers)));
+      const clientId = `${
+        followUp ? ASYNC_QUESTION_FOLLOWUP_CLIENT_ID_PREFIX : ASYNC_QUESTION_REPLY_CLIENT_ID_PREFIX
+      }${requestId}:${answerId}`;
+      const needsSupplement = await (followUp
+        ? pastQuestionNeedsReply(runtime, executorId, sessionId, supplement, clientId, () => {
+            assertSameAccount();
+            if ((runtime.threadStopGeneration.get(threadId) ?? 0) !== stopGenBeforeSend) {
+              throw createRuntimeError('Message cancelled by Stop', { code: 'CANCELLED_BY_STOP' });
+            }
+          })
+        : asyncQuestionNeedsSupplement(
+            () =>
+              runtime.controller.invoke<{ accepted: boolean } | void>(
+                executorId,
+                'maker:resolve-interaction',
+                [requestId, buildAskUserQuestionDecision(answers)],
+              ),
+            async () => {
+              assertSameAccount();
+              if (!persistId) return undefined;
+              const rows = await runtime.controller.invoke(
+                executorId,
+                'local-db:messages:around-client-id',
+                [sessionId, persistId, { radius: 0 }],
+              );
+              return unwrapMessages(rows).find(
+                (row) => row.clientId === persistId && row.role === 'ask_user',
+              )?.content;
+            },
+            requestId,
+          )
       ).catch((err: unknown) => {
         warnQuestionFailure('question_supplement', 'history', err);
         throw err;
@@ -585,9 +733,8 @@ export async function sendQuestionSupplement(
       const live = runtime.liveThreads.getSnapshot(threadId);
       const wasPaused = live?.inputProjection?.queuePaused === true;
       const running = live?.inTurn === true;
-      const text = formatAsyncQuestionSupplement(questions, answers, { late: !running });
+      const text = formatAsyncQuestionSupplement(questions, answers, { late: followUp || !running });
       if (!text) throw new Error(translateRuntime('runtime.errEmptyMessage'));
-      const answerId = bytesToHex(sha256(formatAsyncQuestionSupplement(questions, answers)));
       let projection: ThreadInputProjection | null;
       try {
         projection = await sendMessageLocal(
@@ -597,7 +744,7 @@ export async function sendQuestionSupplement(
           running && !wasPaused ? 'steer' : 'enqueue',
           [],
           {
-            clientId: `${ASYNC_QUESTION_REPLY_CLIENT_ID_PREFIX}${requestId}:${answerId}`,
+            clientId,
             planMode: false,
             displayText: formatAsyncQuestionReplyDisplay(questions, answers),
             assertCurrent: assertSameAccount,
@@ -607,6 +754,10 @@ export async function sendQuestionSupplement(
       } catch (err) {
         if ((err as { code?: unknown } | null)?.code === INPUT_RETAINED_UNSENT_ERROR_CODE) return;
         warnQuestionFailure('question_supplement', 'send', err);
+        if (followUp && String((err as Error | null)?.message).includes('RESTORED_QUESTION_ALREADY_ANSWERED')) {
+          requestHistoryReload(runtime, executorId, sessionId);
+          throw questionAlreadyAnswered();
+        }
         throw err;
       }
       if (runtime.scopeGeneration !== scopeGeneration) return;
@@ -634,12 +785,9 @@ export async function sendQuestionSupplement(
         if (runtime.scopeGeneration !== scopeGeneration) return;
         projection = normalizeInputProjection(resumed) ?? projection;
       }
-      if (projection) {
-        const snap = runtime.liveThreads.applyInputProjection(threadId, projection);
-        if (snap) runtime.emit({ type: 'thread-live-state', data: snap });
-      }
+      if (projection) publishProjection(runtime, threadId, projection);
       runtime.emit({ type: 'threads-changed', data: { reason: 'send-message', threadId } });
-    },
+    }),
     { timeoutMs: QUESTION_SUPPLEMENT_RPC_TIMEOUT_MS },
   );
 }

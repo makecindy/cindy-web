@@ -1191,6 +1191,8 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
         kind: 'ask_user',
         key: ev.key,
         ...(ev.requestId ? { requestId: ev.requestId } : {}),
+        ...(ev.persistId ? { persistId: ev.persistId } : {}),
+        ...(ev.openQuestions ? { openQuestions: ev.openQuestions } : {}),
         ...(ev.answerClientId ? { answerClientId: ev.answerClientId } : {}),
         ...(ev.answerText ? { answerText: ev.answerText } : {}),
         ...(ev.images ? { images: ev.images } : {}),

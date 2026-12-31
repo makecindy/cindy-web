@@ -308,6 +308,8 @@ function areTranscriptItemRowPropsEqual(
   if (a.kind === 'ask_user' && b.kind === 'ask_user') {
     if (
       a.requestId !== b.requestId ||
+      a.persistId !== b.persistId ||
+      JSON.stringify(a.openQuestions) !== JSON.stringify(b.openQuestions) ||
       a.answerClientId !== b.answerClientId ||
       !sameTranscriptImages(a.images, b.images) ||
       a.classification.kind !== b.classification.kind ||
@@ -1093,6 +1095,9 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
       >
         <TranscriptAskUserCard
           classification={item.classification}
+          requestId={item.requestId}
+          persistId={item.persistId}
+          openQuestions={item.openQuestions}
           mediaContext={{
             executorId,
             executorOnline,

@@ -58,6 +58,22 @@ describe('demoRuntime', () => {
     rt.dispose();
   });
 
+  it('takes one answer to an expired question', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const answer = (text: string) =>
+      rt.sendQuestionSupplement('runner-studio::sess-long', {
+        requestId: 'req-long-ask',
+        persistId: 'm-long-ask',
+        questions: [{ id: 'verify_device', question: 'Device?' }],
+        answers: { verify_device: text },
+        followUp: true,
+      });
+    await answer('MacBook');
+    await expect(answer('iPad')).rejects.toMatchObject({ code: 'QUESTION_ALREADY_ANSWERED' });
+    rt.dispose();
+  });
+
   it('provides rich active/archived threads, resolves interactions, and creates threads', async () => {
     const rt = createDemoRuntime('default');
     const state = await rt.bootstrap();

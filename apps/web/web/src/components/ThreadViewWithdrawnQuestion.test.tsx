@@ -10,6 +10,7 @@ import { askUserDraftStore, interactionSubmissionStore } from '../interactionQue
 import { EMPTY_STREAMING } from '../streamingReconcile';
 import type {
   PendingInteractionEntry,
+  RawMessage,
   ThreadInputProjection,
   UnifiedThread,
 } from '../types';
@@ -141,6 +142,7 @@ describe('ThreadView withdrawn questions', () => {
     inputProjection?: ThreadInputProjection,
     onResolveInteraction: () => Promise<void> = async () => undefined,
     threadId = 'dev-1::s-withdrawn',
+    { messages = [], online = true }: { messages?: RawMessage[]; online?: boolean } = {},
   ) {
     await act(async () => {
       root.render(
@@ -149,8 +151,12 @@ describe('ThreadView withdrawn questions', () => {
             accountScope="user-1"
             featureTabs={[]}
             activeTabId="chat"
-            activeThread={makeThread({ id: threadId, pendingInteractionCount: pendingInteractions.length })}
-            messages={[]}
+            activeThread={makeThread({
+              id: threadId,
+              executorOnline: online,
+              pendingInteractionCount: pendingInteractions.length,
+            })}
+            messages={messages}
             streaming={EMPTY_STREAMING}
             pendingInteractions={pendingInteractions}
             inputProjection={
@@ -447,5 +453,47 @@ describe('ThreadView withdrawn questions', () => {
         interactionSubmissionStore.makeKey(THREAD, 'q-1', 'interaction'),
       ),
     ).toEqual({ submitting: false, error: null });
+  });
+
+  it('offers to answer an expired question until a reply to it exists', async () => {
+    const row = (status: string): RawMessage => ({
+      id: 'row-q-9',
+      clientId: 'row-q-9',
+      role: 'ask_user',
+      content: JSON.stringify({
+        requestId: 'q-9',
+        status,
+        questions: [{ id: 'q-9', question: 'Which region?' }],
+      }),
+      createdAt: 1_000,
+    });
+    const show = (messages: RawMessage[], online = true, queue: { clientId: string }[] = []) =>
+      renderView(
+        [],
+        {
+          pendingQueue: queue as ThreadInputProjection['pendingQueue'],
+          queuePaused: false,
+          error: null,
+          errorRetryText: null,
+        },
+        undefined,
+        undefined,
+        { messages, online },
+      );
+    const replyId = `question-reply:followup:q-9:${'a'.repeat(64)}`;
+
+    await show([row('expired')]);
+    expect(button('Answer as follow-up')).toBeDefined();
+    await show([row('expired')], false);
+    expect(button('Answer as follow-up')).toBeUndefined();
+    await show([row('expired')], true, [{ clientId: replyId }]);
+    expect(button('Answer as follow-up')).toBeUndefined();
+    expect(container.textContent).toContain('Sending follow-up');
+    await show([
+      row('expired'),
+      { id: 'm-2', clientId: replyId, role: 'user', content: 'EU', createdAt: 2_000 },
+    ]);
+    expect(button('Answer as follow-up')).toBeUndefined();
+    expect(button('Followed up below')).toBeDefined();
   });
 });

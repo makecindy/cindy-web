@@ -23,6 +23,7 @@ import {
   cloneAutoResumeInfo,
   readAutoResumeFromAgentMeta,
 } from '../autoResume';
+import { findOpenQuestions } from '../questionReplies';
 import { parseHistoryWorkMessage } from '../historyView';
 import { parseMessageTimestamp } from '../messageOrder';
 import {
@@ -460,10 +461,11 @@ function stripEmptyAttachmentAnswerKeys(
   return stripped ?? answers;
 }
 
-function flattenAskUserMessage(
+export function flattenAskUserMessage(
   key: string,
   parsed: unknown,
   pendingInteractionIds?: ReadonlySet<string>,
+  persistId?: string | null,
 ): FlatEvent[] {
   const obj = asRecord(parsed);
   if (!obj) return [];
@@ -504,12 +506,18 @@ function flattenAskUserMessage(
   });
   if (classification.items.length === 0) return [];
   const retainedImages = effectiveStatus === 'answered' ? images : [];
+  // A bare reply next to several questions does not say which of them it answers.
+  const openQuestions = hasLegacyReply
+    ? []
+    : findOpenQuestions(classification, answers, images.length > 0);
   return [
     {
       kind: 'ask_user',
       key,
       ...(requestId ? { requestId } : {}),
+      ...(persistId ? { persistId } : {}),
       ...(retainedImages.length > 0 ? { images: retainedImages } : {}),
+      ...(openQuestions.length > 0 ? { openQuestions } : {}),
       classification,
     },
   ];
@@ -746,7 +754,7 @@ function flattenMessageUncached(
     case 'tool_result':
       return flattenToolResultMessage(key, parsed, msgToolUseId, msg.content, msg.agentMeta);
     case 'ask_user':
-      return flattenAskUserMessage(key, parsed, pendingInteractionIds);
+      return flattenAskUserMessage(key, parsed, pendingInteractionIds, msg.clientId);
     case 'plan_review':
       return flattenPlanReviewMessage(key, parsed, pendingInteractionIds);
     case 'error':

@@ -658,6 +658,8 @@ export interface ThreadInputProjection {
   turnInProgress?: boolean;
   steerUnsupported?: boolean;
   steeringQueueClientIds?: string[];
+  /** Inputs on their way from the queue to the task, listed neither there nor in the history yet. */
+  deliveringClientIds?: string[];
   queueEditLocks?: string[];
   queueInteractionLocks?: string[];
   queueHoldPerMessage?: boolean;
