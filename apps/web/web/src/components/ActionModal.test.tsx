@@ -2,6 +2,7 @@
 import { act, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { isInsideHorizontalScroller } from '../responsive';
 import { ActionModal } from './ActionModal';
 import { useModalFocusScope } from './useModalFocusScope';
 
@@ -212,5 +213,17 @@ describe('ActionModal', () => {
       style.remove();
       fallback.remove();
     }
+  });
+
+  it('keeps swipes from the drawer behind it', () => {
+    act(() =>
+      root.render(
+        <ActionModal title="Memory" onClose={() => {}}>
+          <p>Body text</p>
+        </ActionModal>,
+      ),
+    );
+    expect(isInsideHorizontalScroller(host.querySelector('p'), host)).toBe(true);
+    expect(isInsideHorizontalScroller(host.querySelector('.nara-modal-backdrop'), host)).toBe(true);
   });
 });
