@@ -84,6 +84,7 @@ import {
   shouldReconcileClampedAnchor,
   type TranscriptScrollSnapshot,
 } from '../../transcriptScrollAnchor';
+import type { BotGroupSettingsSection } from '../../router';
 import type { BuddyProfile, RunnerDevice } from '../../types';
 import { useBotGroupChat } from '../../useBotGroupChat';
 import { useDocumentVisible } from '../../useDocumentVisible';
@@ -203,9 +204,10 @@ export function BotGroupChatView({
   runners,
   sendMode,
   allowMarkRead = true,
-  settingsOpen = false,
+  settingsSection = null,
   onOpenSettings,
   onCloseSettings,
+  onEnded,
   isMobile,
   leadingControl,
   onDetailLoaded,
@@ -223,9 +225,11 @@ export function BotGroupChatView({
   runners: readonly RunnerDevice[];
   sendMode: ComposerSendMode;
   allowMarkRead?: boolean;
-  settingsOpen?: boolean;
-  onOpenSettings?: () => void;
+  settingsSection?: BotGroupSettingsSection | null;
+  onOpenSettings?: (section: BotGroupSettingsSection) => void;
   onCloseSettings?: () => void;
+  /** The user has left, ended or hidden the group. */
+  onEnded?: (groupId: string) => void;
   isMobile: boolean;
   leadingControl?: ReactNode;
   onDetailLoaded?: (
@@ -273,6 +277,11 @@ export function BotGroupChatView({
     renameTopic,
     updateSettings,
     setNotificationMode,
+    addMember,
+    removeMember,
+    endGroup,
+    listJoinRequests,
+    decideJoinRequest,
   } = useBotGroupChat({
     authenticated,
     accountScope,
@@ -1501,7 +1510,7 @@ export function BotGroupChatView({
         isMobile={isMobile}
         leadingControl={leadingControl}
         onMentionMember={handleMentionMember}
-        onOpenSettings={onOpenSettings}
+        onOpenSettings={onOpenSettings && (() => onOpenSettings('general'))}
       />
 
       <div className="nara-thread-body-wrap">
@@ -1747,10 +1756,13 @@ export function BotGroupChatView({
         />
       )}
 
-      {settingsOpen && onCloseSettings && (
+      {settingsSection && onCloseSettings && (
         <BotGroupSettings
           key={`${accountScope ?? ''}:${groupId}`}
           group={group}
+          section={settingsSection}
+          buddies={buddies}
+          executorId={activeDeviceId}
           fallbackName={fallbackTitle}
           writable={writable}
           hostOnline={hostOnline}
@@ -1760,6 +1772,16 @@ export function BotGroupChatView({
           actionErrorKey={actionErrorKey}
           onUpdate={updateSettings}
           onNotificationMode={setNotificationMode}
+          onAddMember={addMember}
+          onRemoveMember={removeMember}
+          onEnd={async (ending, input) => {
+            const ended = await endGroup(ending, input);
+            if (ended) onEnded?.(groupId);
+            return ended;
+          }}
+          listJoinRequests={listJoinRequests}
+          onDecideJoinRequest={decideJoinRequest}
+          onSection={(section) => onOpenSettings?.(section)}
           onClose={onCloseSettings}
         />
       )}

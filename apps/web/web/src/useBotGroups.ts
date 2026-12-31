@@ -12,6 +12,7 @@ import {
   botGroupsListStore,
   buildUnifiedBotGroups,
   clearArchivedFlagInCachedBotGroupDetails,
+  forgetCachedBotGroupDetail,
   isBotGroupUnsupportedError,
   listRemoteBotGroupsOnDevice,
   peekCachedBotGroupDetail,
@@ -45,6 +46,8 @@ export interface UseBotGroupsResult {
     executionTier?: BotGroupExecutionTier,
   ) => void;
   recordGroupRead: (groupId: string, patch: BotGroupLocalReadState) => void;
+  /** Drops a group the user no longer has, here and in the lists of all computers. */
+  forgetGroup: (groupId: string) => void;
 }
 
 function canReadGroups(runners: readonly RunnerDevice[], deviceId: string): boolean {
@@ -462,6 +465,22 @@ export function useBotGroups({
     setReadStateByGroupId(next);
   }, []);
 
+  const forgetGroup = useCallback(
+    (groupId: string) => {
+      if (scopeRef.current) forgetCachedBotGroupDetail(scopeRef.current, groupId);
+      setDetailByGroupId(({ [groupId]: _, ...rest }) => rest);
+      for (const [deviceId, entries] of entriesByDeviceRef.current) {
+        entriesByDeviceRef.current.set(
+          deviceId,
+          entries.filter((entry) => entry.item.ref.id !== groupId),
+        );
+      }
+      recomputeUnified();
+      void refreshGroups();
+    },
+    [recomputeUnified, refreshGroups],
+  );
+
   return {
     groups,
     loading,
@@ -470,5 +489,6 @@ export function useBotGroups({
     refreshGroups,
     recordGroupDetail,
     recordGroupRead,
+    forgetGroup,
   };
 }

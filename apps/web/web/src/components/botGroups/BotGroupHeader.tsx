@@ -12,7 +12,7 @@ import {
 import { useI18n } from '../../i18n';
 import { useDismissableLayer } from '../useDismissableLayer';
 import { BotGroupAvatar } from './BotGroupAvatar';
-import { BotGroupListAvatar, BotGroupListName } from './BotGroupListMember';
+import { BotGroupListAvatar, BotGroupListName, BotGroupMemberBadges } from './BotGroupListMember';
 
 export function BotGroupHeader({
   group,
@@ -102,29 +102,6 @@ export function BotGroupHeader({
                   direct: group.conversationKind === 'direct',
                 })
               : member.status === 'active');
-          const badges: Array<{ label: string; tone?: 'accent' | 'muted' | 'external' }> = [];
-          if (member.assistant) {
-            badges.push({ label: t('botGroup.role.assistant'), tone: 'accent' });
-          } else if (member.actorKind === 'bot') {
-            badges.push({
-              label:
-                group?.organizerBotId === member.botId
-                  ? t('botGroup.role.organizer')
-                  : t('botGroup.role.buddy'),
-            });
-          } else if (member.role === 'owner') {
-            badges.push({ label: t('botGroup.role.creator') });
-          } else if (member.role === 'admin') {
-            badges.push({ label: t('botGroup.role.admin') });
-          }
-          if (member.external) {
-            badges.push({ label: t('botGroup.external'), tone: 'external' });
-          }
-          if (member.status === 'paused') {
-            badges.push({ label: t('botGroup.memberStatus.paused'), tone: 'muted' });
-          } else if (member.status !== 'active') {
-            badges.push({ label: t('botGroup.memberStatus.unavailable'), tone: 'muted' });
-          }
           return (
             <button
               key={member.actorId || member.botId}
@@ -148,18 +125,7 @@ export function BotGroupHeader({
               <span className="nara-bg-member-name">
                 <BotGroupListName member={member} />
               </span>
-              {badges.length > 0 && (
-                <span className="nara-bg-member-badges">
-                  {badges.map((badge, idx) => (
-                    <span
-                      key={idx}
-                      className={`nara-bg-member-badge ${badge.tone ? `is-${badge.tone}` : ''}`}
-                    >
-                      {badge.label}
-                    </span>
-                  ))}
-                </span>
-              )}
+              <BotGroupMemberBadges member={member} organizerBotId={group?.organizerBotId} />
             </button>
           );
         })}

@@ -1,8 +1,11 @@
 import {
   normalizeBotGroupTopicTitle,
   type BotGroupDetail,
+  type BotGroupMemberView,
   type BotGroupMessageView,
+  type ChatJoinRequestItem,
 } from '@cindy/maker-shared/botGroupChat';
+import { chatGroupMembership } from '@cindy/maker-shared/botGroupPresentation';
 
 export function refuseDemoGroupAction(code: string, message: string): never {
   throw Object.assign(new Error(`[IPC_ERROR] [${code}] ${message}`), {
@@ -16,6 +19,7 @@ export function runDemoGroupAction(
   detail: BotGroupDetail,
   actionId: string,
   input: Record<string, unknown>,
+  roster: readonly Record<string, unknown>[] = [],
 ): boolean {
   if (input.expectedRevision !== undefined && input.expectedRevision !== detail.revision) {
     return refuseDemoGroupAction('INVALID_PARAMS', 'PRECONDITION_FAILED');
@@ -31,6 +35,43 @@ export function runDemoGroupAction(
     case 'notifications':
       detail.notificationMode = input.mode as BotGroupDetail['notificationMode'];
       return true;
+    case 'add-member': {
+      const bot = roster.find((item) => item.id === input.botId);
+      if (!bot || detail.members.some((member) => member.botId === bot.id)) {
+        return refuseDemoGroupAction('INVALID_PARAMS', 'MEMBER_UNAVAILABLE');
+      }
+      const own = detail.members.find((member) => member.isSelf)!;
+      detail.members = [
+        ...detail.members,
+        {
+          botId: String(bot.id),
+          actorId: String(bot.id),
+          actorKind: 'bot',
+          name: String(bot.name),
+          displayName: String(bot.name),
+          avatar: String(bot.avatar ?? ''),
+          avatarColor: String(bot.avatarColor ?? 'violet'),
+          status: 'active',
+          isOwned: true,
+          ownerActorId: own.actorId,
+          ownerName: own.name,
+        },
+      ];
+      if (detail.revision !== undefined) detail.revision += 1;
+      return true;
+    }
+    case 'remove-member': {
+      const member = detail.members.find((item) => item.actorId === input.actorId);
+      if (!member) return refuseDemoGroupAction('INVALID_PARAMS', 'NOT_FOUND');
+      if (!member.isOwned && !chatGroupMembership(detail).manager) {
+        return refuseDemoGroupAction('INVALID_PARAMS', 'PERMISSION_DENIED');
+      }
+      detail.members = detail.members.filter(
+        (item) => item !== member && item.ownerActorId !== member.actorId,
+      );
+      if (detail.revision !== undefined) detail.revision += 1;
+      return true;
+    }
     case 'plan-edit': {
       const plan = detail.plans.find((item) => item.id === input.planId);
       const step = plan?.steps.find((item) => item.position === input.position);
@@ -79,4 +120,81 @@ export function runDemoGroupAction(
     default:
       return false;
   }
+}
+
+/** Runs an action after which the user has no use for the group, and returns whether it was one. */
+export function endDemoGroup(
+  detail: BotGroupDetail,
+  actionId: string,
+  input: Record<string, unknown>,
+): boolean {
+  if (!['leave', 'dissolve', 'delete', 'hide'].includes(actionId)) return false;
+  if (input.expectedRevision !== undefined && input.expectedRevision !== detail.revision) {
+    return refuseDemoGroupAction('INVALID_PARAMS', 'PRECONDITION_FAILED');
+  }
+  const { owner, canLeave, transferCandidates } = chatGroupMembership(detail);
+  if (actionId === 'leave') {
+    const heir = transferCandidates.some((member) => member.actorId === input.transferToActorId);
+    if (!canLeave && !heir) return refuseDemoGroupAction('INVALID_PARAMS', 'LAST_OWNER');
+  } else if (actionId !== 'hide' && detail.serverBacked && !owner) {
+    return refuseDemoGroupAction('INVALID_PARAMS', 'PERMISSION_DENIED');
+  }
+  return true;
+}
+
+export function buildDemoJoinRequests(groupId: string, now: number): ChatJoinRequestItem[] {
+  const request = (
+    id: string,
+    displayName: string,
+    more: Partial<ChatJoinRequestItem>,
+  ): ChatJoinRequestItem => ({
+    id,
+    groupId,
+    status: 'pending',
+    actorId: `human-${id}`,
+    displayName,
+    sourceKind: 'invite_link',
+    createdAt: new Date(now - 3_600_000).toISOString(),
+    ...more,
+  });
+  return [
+    request('request-ines', 'Ines Moreau', {
+      orgName: 'Riverside Library',
+      department: 'Reading Room',
+      inviterName: 'Maya Lin',
+      note: 'I run the Thursday poetry evening and would love to read along.',
+    }),
+    request('request-tom', 'Tom Whitfield', { external: true, sourceKind: 'public_address' }),
+    request('request-spam', 'Win A Free Tablet', { external: true, sourceKind: 'public_address' }),
+  ];
+}
+
+/** Answers one request. An approved person becomes a member. */
+export function decideDemoJoinRequest(
+  detail: BotGroupDetail,
+  requests: ChatJoinRequestItem[],
+  input: Record<string, unknown>,
+): ChatJoinRequestItem[] {
+  const request = requests.find((item) => item.id === input.requestId);
+  if (!request) return refuseDemoGroupAction('INVALID_PARAMS', 'SERVICE_ERROR');
+  if (input.decision === 'approve') {
+    const member: BotGroupMemberView = {
+      botId: request.actorId,
+      actorId: request.actorId,
+      actorKind: 'human',
+      name: request.displayName,
+      displayName: request.displayName,
+      role: 'member',
+      isSelf: false,
+      avatar: '',
+      avatarColor: 'violet',
+      status: 'active',
+      ...(request.external ? { external: true } : {}),
+    };
+    detail.members = [...detail.members, member];
+    if (detail.revision !== undefined) detail.revision += 1;
+  }
+  const left = requests.filter((item) => item !== request);
+  detail.pendingJoinRequestCount = left.length;
+  return left;
 }

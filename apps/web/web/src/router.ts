@@ -383,6 +383,9 @@ export function resolveInternalNaraLink(
   };
 }
 
+export const BOT_GROUP_SETTINGS_SECTIONS = ['general', 'members', 'requests'] as const;
+export type BotGroupSettingsSection = (typeof BOT_GROUP_SETTINGS_SECTIONS)[number];
+
 export type NaraRoute =
   | { kind: 'root' }
   | {
@@ -412,7 +415,7 @@ export type NaraRoute =
       groupId: string;
       deviceId?: string;
     }
-  | { kind: 'bot-group-settings'; groupId: string }
+  | { kind: 'bot-group-settings'; groupId: string; section: BotGroupSettingsSection }
   | {
       kind: 'threads';
       statusMode: 'active' | 'archived';
@@ -639,7 +642,8 @@ export function parseNaraUrl(pathname: string, search = ''): NaraRoute {
     }
     if (rest[0] === 'groups' && rest[1]) {
       if (rest[2]?.toLowerCase() === 'settings') {
-        return { kind: 'bot-group-settings', groupId: rest[1] };
+        const section = BOT_GROUP_SETTINGS_SECTIONS.find((id) => id === rest[3]?.toLowerCase());
+        return { kind: 'bot-group-settings', groupId: rest[1], section: section ?? 'general' };
       }
       return {
         kind: 'bot-group',
@@ -858,6 +862,7 @@ export function formatNaraUrl(route: NaraRoute, currentSearch = ''): string {
     }
     case 'bot-group-settings': {
       pathname = `/buddies/groups/${encodeSeg(route.groupId)}/settings`;
+      if (route.section !== 'general') pathname += `/${route.section}`;
       break;
     }
     case 'threads': {
@@ -967,7 +972,9 @@ export function routesEqual(a: NaraRoute, b: NaraRoute): boolean {
         a.directId === b.directId
       );
     case 'bot-group-settings':
-      return b.kind === 'bot-group-settings' && a.groupId === b.groupId;
+      return (
+        b.kind === 'bot-group-settings' && a.groupId === b.groupId && a.section === b.section
+      );
     case 'bot-group':
       return (
         b.kind === 'bot-group' &&

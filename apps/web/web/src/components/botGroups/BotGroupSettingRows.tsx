@@ -1,4 +1,20 @@
 import type { ReactNode } from 'react';
+import type { BotGroupEnding, BotGroupJoinDecision } from '../../net/botGroups';
+import type { PluginConfirmPrompt } from '../PluginDialogs';
+import type { BotGroupSettingsPatch } from '../../useBotGroupChat';
+
+export type BotGroupSettingsAction =
+  | { kind: 'update'; patch: BotGroupSettingsPatch; revision: number | undefined }
+  | { kind: 'add'; botId: string }
+  | { kind: 'remove'; actorId: string; revision: number | undefined }
+  | { kind: 'decide'; requestId: string; decision: BotGroupJoinDecision }
+  | { kind: 'end'; ending: BotGroupEnding; input?: Record<string, unknown> };
+
+/** Runs an action, after the user agreed to `ask` when it is given. */
+export type BotGroupSettingsStep = (
+  action: BotGroupSettingsAction,
+  ask?: Omit<PluginConfirmPrompt, 'id'>,
+) => void;
 
 export function SettingRow({
   label,

@@ -26,10 +26,16 @@ import {
   type BotGroupMessageView,
   type BotGroupPlanView,
   type BotGroupRemoteChatData,
+  type ChatJoinRequestItem,
 } from '@cindy/maker-shared/botGroupChat';
 import { DEMO_CLARA_AVATAR_URL } from './demoBuddySettings';
 import { DEMO_MAIL_BANNER_URL } from './demoFiles';
-import { runDemoGroupAction } from './demoBotGroupActions';
+import {
+  buildDemoJoinRequests,
+  decideDemoJoinRequest,
+  endDemoGroup,
+  runDemoGroupAction,
+} from './demoBotGroupActions';
 import { failDemoSendOnce } from './demoSendFailure';
 import { DEMO_WORK_FOLD_SESSION_ID } from './demoWorkFold';
 
@@ -48,6 +54,8 @@ interface DemoGroupState {
   devices: readonly string[];
   localReadAt: number;
   revision: number;
+  joinRequests?: ChatJoinRequestItem[];
+  hidden?: boolean;
 }
 
 function groupRef(groupId: string): RemoteResourceRef {
@@ -239,6 +247,7 @@ function buildClubGroup(now: number, base: BotGroupDetail): BotGroupDetail {
     memberInvitePermission: 'org_members',
     botInvitePermission: 'managers_only',
     publicAddress: 'reading-club',
+    pendingJoinRequestCount: 3,
     members: [
       ...base.members,
       {
@@ -249,6 +258,19 @@ function buildClubGroup(now: number, base: BotGroupDetail): BotGroupDetail {
         displayName: 'Sam Reyes',
         avatarColor: 'violet',
         external: true,
+      },
+      {
+        ...base.members.find((member) => member.botId === 'bot-clara')!,
+        botId: 'bot-atlas',
+        actorId: 'bot-atlas',
+        name: 'Atlas',
+        displayName: 'Atlas',
+        avatar: '',
+        avatarColor: 'teal',
+        isOwned: false,
+        ownerActorId: 'human-lin',
+        ownerName: 'Maya Lin',
+        homeDeviceId: undefined,
       },
     ],
     lastMessage: { authorKind: 'user', isSelf: false, authorName: last.authorName, preview: last.content, createdAt: last.createdAt },
@@ -887,7 +909,7 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
     [hikers.id, { detail: hikers, devices: ['runner-studio'], localReadAt: 0, revision: 1 }],
     [squad.id, { detail: squad, devices: ['runner-studio'], localReadAt: now - 40 * 60_000, revision: 1 }],
     [trip.id, { detail: trip, devices: ['runner-studio'], localReadAt: 0, revision: 1 }],
-    [club.id, { detail: club, devices: ['runner-studio'], localReadAt: 0, revision: 1 }],
+    [club.id, { detail: club, devices: ['runner-studio'], localReadAt: 0, revision: 1, joinRequests: buildDemoJoinRequests(club.id, now) }],
   ]);
 }
 
@@ -944,6 +966,10 @@ function toRemoteChatData(detail: BotGroupDetail, deviceId: string): BotGroupRem
     ...(detail.serverBacked ? {} : { supportsLocalReadSync: true }),
     supportsPersonalMask: isDesktop && detail.serverBacked === true,
     supportsMemberRemoval: detail.serverBacked === true,
+    supportsOwnBotRemoval: detail.serverBacked === true,
+    supportsGroupLeave: detail.serverBacked === true,
+    supportsDissolve: detail.serverBacked === true,
+    supportsListRemoval: detail.serverBacked === true,
     supportsSettingsManagement: detail.serverBacked === true,
     supportsTopicLockManagement: detail.supportsTopicLock === true,
     supportsTopicRenameManagement: detail.supportsTopicRename === true,
@@ -992,7 +1018,7 @@ export function createDemoBotGroups(
       }
       const items: RemoteCollectionItem[] = [];
       for (const state of states.values()) {
-        if (!state.devices.includes(deviceId)) continue;
+        if (!state.devices.includes(deviceId) || state.detail.archived || state.hidden) continue;
         items.push(toCollectionItem(state));
       }
       return {
@@ -1346,7 +1372,29 @@ export function createDemoBotGroups(
         return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
       }
 
-      if (runDemoGroupAction(detail, request.actionId, input)) {
+      if (request.actionId === 'list-join-requests') {
+        const requests = state.joinRequests ?? [];
+        return { result: { requests, hasMore: false, nextBefore: null }, effects: [] };
+      }
+
+      if (request.actionId === 'decide-join-request') {
+        state.joinRequests = decideDemoJoinRequest(detail, state.joinRequests ?? [], input);
+        notify(state);
+        return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
+      }
+
+      if (endDemoGroup(detail, request.actionId, input)) {
+        if (request.actionId === 'hide') state.hidden = true;
+        else clearGroupTimer(groupId);
+        if (request.actionId === 'delete' && detail.serverBacked) detail.archived = true;
+        else if (request.actionId !== 'hide') states.delete(groupId);
+        notify(state);
+        return {
+          effects: [{ kind: 'refresh-collection', collectionId: BOT_GROUP_REMOTE_COLLECTION_ID }],
+        };
+      }
+
+      if (runDemoGroupAction(detail, request.actionId, input, roster?.(deviceId))) {
         notify(state);
         return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
       }

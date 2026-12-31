@@ -46,6 +46,7 @@ import {
   type BotGroupThreadPreviewReply,
   type BotGroupThreadShareView,
   type BotGroupThreadUnread,
+  type ChatJoinRequestItem,
 } from '@cindy/maker-shared/botGroupChat';
 import { isPayloadDesktopLocalMediaUrl } from '@cindy/maker-shared/payload-summary';
 import { api } from '../api';
@@ -160,7 +161,7 @@ const MAX_TEXT = 200_000;
 const MAX_PREVIEW_TEXT = 4_096;
 const MAX_TIMESTAMP = 8_640_000_000_000_000;
 const MAX_FILES = 64;
-const MAX_GROUP_MEMBERS = 1_000;
+export const MAX_GROUP_MEMBERS = 1_000;
 const MAX_PERSISTED_GROUPS = 200;
 const MAX_MEMORY_DETAIL_CACHE = 20;
 const MAX_PERSISTED_DETAILS = 5;
@@ -276,6 +277,7 @@ function parseMember(value: unknown, defaultActorKind?: 'bot'): BotGroupMemberVi
     ...(record.showOrgName === true ? { showOrgName: true } : {}),
     ...(text(record.ownerName, MAX_NAME) ? { ownerName: text(record.ownerName, MAX_NAME)! } : {}),
     ...(idOf(record.actorId) ? { actorId: idOf(record.actorId)! } : {}),
+    ...(idOf(record.ownerActorId) ? { ownerActorId: idOf(record.ownerActorId)! } : {}),
     ...(actorKind === 'human' || actorKind === 'bot' || actorKind === 'integration'
       ? { actorKind }
       : {}),
@@ -890,6 +892,7 @@ export function parseBotGroupChatData(value: unknown): BotGroupRemoteChatData | 
         }
       : {}),
     supportsOwnBotRemoval: record.supportsOwnBotRemoval === true,
+    ...(typeof record.canInviteBots === 'boolean' ? { canInviteBots: record.canInviteBots } : {}),
     supportsReadReceipts: record.supportsReadReceipts === true,
     ...(record.supportsLocalReadSync === true ? { supportsLocalReadSync: true } : {}),
     supportsPersonalMask: record.supportsPersonalMask === true,
@@ -929,6 +932,7 @@ function parseJoinControl(record: Record<string, unknown>): Partial<BotGroupRemo
     locks?.minExternalVerification,
   );
   const publicAddress = text(record.publicAddress, 256);
+  const requestCount = finite(record.pendingJoinRequestCount);
   return {
     supportsJoinControl: true,
     ...(joinScope ? { joinScope } : {}),
@@ -936,6 +940,9 @@ function parseJoinControl(record: Record<string, unknown>): Partial<BotGroupRemo
     ...(memberInvitePermission ? { memberInvitePermission } : {}),
     ...(botInvitePermission ? { botInvitePermission } : {}),
     ...(publicAddress ? { publicAddress } : {}),
+    ...(requestCount !== null && requestCount > 0
+      ? { pendingJoinRequestCount: Math.floor(requestCount) }
+      : {}),
     ...(locks
       ? {
           orgPolicyLocks: {
@@ -1015,6 +1022,9 @@ export type BotGroupUserErrorKey =
   | 'botGroup.error.conflict'
   | 'botGroup.error.planClosed'
   | 'botGroup.error.memberUnavailable'
+  | 'botGroup.error.memberLimit'
+  | 'botGroup.error.lastOwner'
+  | 'botGroup.requests.alreadyDecided'
   | 'botGroup.state.archived'
   | 'botGroup.state.dissolved'
   | 'botGroup.state.offline'
@@ -1055,6 +1065,8 @@ export function resolveBotGroupErrorKey(
       return 'botGroup.error.conflict';
     }
     if (haystack.includes('MEMBER_UNAVAILABLE')) return 'botGroup.error.memberUnavailable';
+    if (haystack.includes('MEMBER_LIMIT')) return 'botGroup.error.memberLimit';
+    if (haystack.includes('LAST_OWNER')) return 'botGroup.error.lastOwner';
     if (isAnswerLost(err)) return 'botGroup.error.unconfirmed';
   }
   if (fallback === 'load') return 'botGroup.error.loadFailed';
@@ -1305,6 +1317,8 @@ export function resolveBotGroupRunningState(
   };
 }
 
+const LIST_LIMIT = 200;
+
 export async function listRemoteBotGroupsOnDevice(
   deviceId: string,
   locale: string,
@@ -1312,7 +1326,7 @@ export async function listRemoteBotGroupsOnDevice(
   const req: RemoteCollectionListRequest = {
     client: buildBotGroupClientDescriptor(locale),
     collectionId: BOT_GROUP_REMOTE_COLLECTION_ID,
-    limit: 200,
+    limit: LIST_LIMIT,
   };
   const res = await api.remoteResourceList(deviceId, req);
   if (!res || !Array.isArray(res.items)) return [];
@@ -1362,6 +1376,104 @@ export async function invokeRemoteBotGroupAction(
     ...(input ? { input } : {}),
   };
   return api.remoteResourceInvoke(deviceId, req);
+}
+
+export type BotGroupEnding = 'leave' | 'dissolve' | 'delete' | 'hide';
+
+/** Whether a computer whose answer was lost clearly did end the group for this user. */
+export async function isBotGroupEnded(
+  deviceId: string,
+  groupId: string,
+  ending: BotGroupEnding,
+  locale: string,
+): Promise<boolean> {
+  const client = buildBotGroupClientDescriptor(locale);
+  try {
+    if (ending === 'hide') {
+      const list = await api.remoteResourceList(deviceId, {
+        client,
+        collectionId: BOT_GROUP_REMOTE_COLLECTION_ID,
+        limit: LIST_LIMIT,
+      });
+      return (
+        Array.isArray(list?.items) &&
+        !list.nextCursor &&
+        list.items.length < LIST_LIMIT &&
+        !list.items.some((item) => item.ref.id === groupId)
+      );
+    }
+    const resource = await api.remoteResourceGet(deviceId, {
+      client,
+      ref: botGroupResourceRef(groupId),
+    });
+    if (resource === null) return true;
+    const group = botGroupChatDataFromResource(resource);
+    if (!group) return false;
+    if (ending === 'leave') {
+      return (
+        group.members.length < MAX_GROUP_MEMBERS && !group.members.some((member) => member.isSelf)
+      );
+    }
+    return Boolean(ending === 'dissolve' ? group.dissolvedAt : group.archived);
+  } catch (error) {
+    return (
+      ending !== 'hide' &&
+      error instanceof Error &&
+      /^(?:\[IPC_ERROR\] )?(?:\[NOT_FOUND\] )?NOT_FOUND$/.test(error.message.trim())
+    );
+  }
+}
+
+export type BotGroupJoinDecision = 'approve' | 'reject' | 'reject_and_ban';
+export type BotGroupJoinRequest = Pick<
+  ChatJoinRequestItem,
+  'id' | 'displayName' | 'avatarUrl' | 'orgName' | 'department' | 'sourceKind' | 'inviterName' | 'note'
+>;
+
+const JOIN_REQUEST_PAGE = 100;
+const MAX_JOIN_REQUEST_PAGES = 20;
+
+function parseJoinRequest(value: unknown): BotGroupJoinRequest[] {
+  const record = recordOf(value);
+  const id = idOf(record?.id);
+  if (!record || !id) return [];
+  return [
+    {
+      id,
+      displayName: text(record.displayName, MAX_NAME)?.trim() || id,
+      avatarUrl: parseAvatarUrl(record.avatarUrl),
+      orgName: text(record.orgName, MAX_NAME),
+      department: text(record.department, MAX_NAME),
+      sourceKind: record.sourceKind === 'public_address' ? 'public_address' : 'invite_link',
+      inviterName: text(record.inviterName, MAX_NAME),
+      note: text(record.note, 1_000),
+    },
+  ];
+}
+
+export async function listBotGroupJoinRequests(
+  deviceId: string,
+  groupId: string,
+  locale: string,
+): Promise<{ requests: BotGroupJoinRequest[]; complete: boolean }> {
+  const requests: BotGroupJoinRequest[] = [];
+  let before: string | null = null;
+  for (let page = 0; page < MAX_JOIN_REQUEST_PAGES; page += 1) {
+    const response = await invokeRemoteBotGroupAction(
+      deviceId,
+      groupId,
+      'list-join-requests',
+      locale,
+      { limit: JOIN_REQUEST_PAGE, ...(before ? { before } : {}) },
+    );
+    const result = recordOf(response?.result);
+    if (!Array.isArray(result?.requests)) throw new Error('INVALID_RESPONSE');
+    requests.push(...result.requests.flatMap(parseJoinRequest));
+    if (result.hasMore !== true) return { requests, complete: true };
+    before = idOf(result.nextBefore);
+    if (!before) break;
+  }
+  return { requests, complete: false };
 }
 
 const LIST_STORAGE_PREFIX = 'nara_bot_groups_list_v1:';
@@ -1499,6 +1611,12 @@ export function writeCachedBotGroupDetail(
   delete next[detail.id];
   next[detail.id] = detail;
   botGroupDetailStore.set(scope, next);
+}
+
+export function forgetCachedBotGroupDetail(scope: string, groupId: string): void {
+  detailMemoryCache.delete(`${scope}::${groupId}`);
+  const { [groupId]: _, ...rest } = botGroupDetailStore.get(scope);
+  botGroupDetailStore.set(scope, rest);
 }
 
 export function clearArchivedFlagInCachedBotGroupDetails(
