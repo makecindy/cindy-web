@@ -350,6 +350,8 @@ export function ImageLightbox({
       if (!canAnnotateImage(target.name, mimeType) || (await isAnimatedImage(source))) {
         throw new Error('Unsupported picture');
       }
+      // The picture and its buttons stay until there is something to take their place.
+      await ImageAnnotator.preload();
       if (signal.aborted) return;
       setAnnotation({ status: 'open', source });
     } catch (err) {
