@@ -1,3 +1,4 @@
+import { PROVIDER_SHARE_LINK_TTL_MS, parseProviderShareLink } from '@cindy/device-link';
 import { isDeviceMissingChannelError, readHostErrorCode } from './net/channelErrors';
 import { asRecord } from './record';
 
@@ -67,6 +68,103 @@ export function parseShareReceiveReply(raw: unknown): ShareReceiveReply {
     default:
       return { status: 'unknown' };
   }
+}
+
+export interface UnusedShareLink {
+  linkId: string;
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
+/** What a computer shares of one provider. A link nobody opened yet still gives access to the first who does. */
+export interface OwnedShare {
+  shareId: string;
+  provider: string;
+  people: number;
+  /** Null where an older computer does not list them. */
+  links: UnusedShareLink[] | null;
+}
+
+export interface CreatedShareLink {
+  linkId: string;
+  link: string;
+  expiresAtMs: number;
+}
+
+export type ShareChange = { action: 'revoke-link'; linkId: string };
+
+const LINK_ID_RE = /^[a-f0-9]{64}$/;
+
+function readId(value: unknown, maxLength = 128): string | null {
+  return typeof value === 'string' && value.length > 0 && value.length <= maxLength ? value : null;
+}
+
+/** The clocks of the two computers may differ, so times count from when the computer answered. */
+function readTime(value: unknown, respondedAt: unknown): number | null {
+  if (typeof value !== 'string' || typeof respondedAt !== 'number') return null;
+  const awayMs = Date.parse(value) - respondedAt;
+  return Number.isFinite(awayMs) ? Date.now() + Math.min(awayMs, PROVIDER_SHARE_LINK_TTL_MS) : null;
+}
+
+function readUnusedLinks(raw: readonly unknown[], respondedAt: unknown): UnusedShareLink[] | null {
+  const links: UnusedShareLink[] = [];
+  for (const item of raw) {
+    const link = asRecord(item);
+    const createdAtMs = readTime(link?.createdAt, respondedAt);
+    const expiresAtMs = readTime(link?.expiresAt, respondedAt);
+    if (typeof link?.linkId !== 'string' || !LINK_ID_RE.test(link.linkId)) return null;
+    if (createdAtMs === null || expiresAtMs === null) return null;
+    links.push({ linkId: link.linkId, createdAtMs, expiresAtMs });
+  }
+  return links.sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+/** Null when the computer is not ready, and also when any of it is unreadable: no access may go unseen. */
+export function parseOwnedShares(raw: unknown): OwnedShare[] | null {
+  const reply = asRecord(raw);
+  const result = asRecord(reply?.result);
+  if (result?.ready !== true || !Array.isArray(result.shares)) return null;
+  const shares: OwnedShare[] = [];
+  for (const item of result.shares) {
+    const share = asRecord(item);
+    const shareId = readId(share?.shareId);
+    const provider = shareName(share?.providerLabel);
+    if (!share || !shareId || !provider || !Array.isArray(share.members)) return null;
+    const links = Array.isArray(share.links) ? readUnusedLinks(share.links, reply?.respondedAt) : null;
+    if (!links && share.links !== undefined) return null;
+    shares.push({ shareId, provider, people: share.members.length, links });
+  }
+  return shares.sort((a, b) => a.provider.localeCompare(b.provider));
+}
+
+/** `update` when the link cannot be taken back later, null when the answer does not tell what was made. */
+export function parseCreatedShareLink(raw: unknown): CreatedShareLink | 'update' | null {
+  const reply = asRecord(raw);
+  const result = asRecord(reply?.result);
+  if (!result) return null;
+  const { link, linkId } = result;
+  if (typeof link === 'string' && linkId === undefined) return 'update';
+  const expiresAtMs = readTime(result.expiresAt, reply?.respondedAt);
+  return typeof link === 'string' &&
+    parseProviderShareLink(link) !== null &&
+    typeof linkId === 'string' &&
+    LINK_ID_RE.test(linkId) &&
+    expiresAtMs !== null
+    ? { link, linkId, expiresAtMs }
+    : null;
+}
+
+/** False when the answer does not say that it was done. */
+export function parseShareChangeReply(raw: unknown): boolean {
+  return asRecord(asRecord(raw)?.result)?.ok === true;
+}
+
+/** What is left after a change the computer confirmed, should reading the list again fail. */
+export function applyShareChange(shares: readonly OwnedShare[], change: ShareChange): OwnedShare[] {
+  return shares.map((share) => ({
+    ...share,
+    links: share.links && share.links.filter((link) => link.linkId !== change.linkId),
+  }));
 }
 
 const NO_SHARING_CODES = new Set(['UNSUPPORTED_CAPABILITY', 'PERMISSION_DENIED']);

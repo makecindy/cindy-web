@@ -131,7 +131,13 @@ import {
   type CodexResets,
 } from '../codexReset';
 import {
+  parseCreatedShareLink,
+  parseOwnedShares,
+  parseShareChangeReply,
   parseShareReceiveReply,
+  type CreatedShareLink,
+  type OwnedShare,
+  type ShareChange,
   type ShareReceiveReply,
   type ShareReceiveRequest,
 } from '../providerShare';
@@ -1497,6 +1503,31 @@ export const HOST_ENDPOINTS = {
     payload: (request) => [{ action: 'receive-share', ...request }],
     parse: (raw) => parseShareReceiveReply(raw),
     // The computer asks the share service, sometimes one in another region.
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
+  }),
+  getOwnedProviderShares: deviceEndpoint<[deviceId: string], OwnedShare[] | null, unknown>({
+    channel: PROVIDER_GROUP_REMOTE_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: () => [{ action: 'manage-share', command: { action: 'owned', range: '7d', includeUsage: false } }],
+    parse: (raw) => parseOwnedShares(raw),
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
+  }),
+  createProviderShareLink: deviceEndpoint<
+    [deviceId: string, providerId: string],
+    CreatedShareLink | 'update' | null,
+    unknown
+  >({
+    channel: PROVIDER_GROUP_REMOTE_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: (providerId) => [{ action: 'manage-share', command: { action: 'create-link', providerId } }],
+    parse: (raw) => parseCreatedShareLink(raw),
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
+  }),
+  changeProviderShare: deviceEndpoint<[deviceId: string, change: ShareChange], boolean, unknown>({
+    channel: PROVIDER_GROUP_REMOTE_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: (change) => [{ action: 'manage-share', command: change }],
+    parse: (raw) => parseShareChangeReply(raw),
     invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
   }),
   getSessionEstimatedValue: threadEndpoint<
