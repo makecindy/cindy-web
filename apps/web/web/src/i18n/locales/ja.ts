@@ -64,6 +64,8 @@ const ja: MessageCatalog = {
   'buddy.mainChat': '{name} · メインチャット',
   'buddy.empty': '{name} との会話はまだありません',
   'buddy.pinned': 'ピン留め済み',
+  'buddy.pinFailed': '仲間の固定を変更できませんでした。',
+  'buddy.unpinned': 'ピン留めを解除しました',
   'buddy.offlineLabel': '{name}（オフライン）',
   'buddy.searchPlaceholder': '仲間を検索…',
   'buddy.listEmpty': '仲間はまだいません',

@@ -1768,6 +1768,33 @@ describe('BrowserNaraRuntime & review regressions', () => {
       rt2.dispose();
     });
 
+    it('reads the list anew after a pin instead of joining what another tab began before it', async () => {
+      const rt = stubAuthedRuntime(createSharedInMemoryIdb(), { userId: 'user-a', region: 'cn' });
+      vi.spyOn(rt.controller, 'listDevices').mockResolvedValue([runner]);
+      vi.spyOn(rt.controller, 'ensureLink').mockResolvedValue({} as never);
+      vi.spyOn(rt.controller, 'subscribe').mockResolvedValue(undefined);
+      const held: Array<(value: unknown[]) => void> = [];
+      let isHeld = false;
+      vi.spyOn(rt.controller, 'invoke').mockImplementation(async (_deviceId, channel) => {
+        if (channel === 'local-db:sessions:list' && isHeld) return new Promise((resolve) => held.push(resolve));
+        return channel === 'maker:remote-resources:invoke' ? { effects: [] } : [];
+      });
+      await rt.bootstrap();
+      isHeld = true;
+      const ctx = rt.state as unknown as {
+        listThreadsForCaller: (...args: unknown[]) => Promise<unknown>;
+      };
+      const only = ['dev-1'];
+      const other = ctx.listThreadsForCaller('active', 80, null, true, 'other-tab', only);
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      await rt.remoteResourceInvoke('dev-1', { collectionId: 'teammates', actionId: 'pin' } as never);
+      const own = rt.listThreads('active', 80, null, true, only);
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      held.forEach((resolve) => resolve([]));
+      await Promise.all([other, own]);
+      rt.dispose();
+    });
+
     it('deleteRunner is bound to the confirming account, fences in-flight syncs, and leaves nothing to rehydrate', async () => {
       const sharedIdb = createSharedInMemoryIdb();
       const rt1 = stubAuthedRuntime(sharedIdb, { userId: 'user-a', region: 'cn' });

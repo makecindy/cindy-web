@@ -223,6 +223,47 @@ describe('BuddyStrip', () => {
     expect(container.querySelector('[data-owns-horizontal-swipe]')).not.toBeNull();
     expect(container.querySelectorAll('button')).toHaveLength(0);
   });
+  it('offers to pin or unpin a buddy only when its computer can', () => {
+    const togglePin = vi.fn();
+    const pinItem = (buddy: BuddyProfile, pinningId: string | null = null) => {
+      act(() =>
+        root.render(
+          <I18nProvider>
+            <BuddyStrip
+              buddies={[buddy]}
+              tasks={new Map()}
+              threads={[]}
+              activeBuddyId={null}
+              isMobile={false}
+              query=""
+              onSelectBuddy={vi.fn()}
+              onTogglePin={togglePin}
+              pinningId={pinningId}
+            />
+          </I18nProvider>,
+        ),
+      );
+      act(() => {
+        container.querySelector('button')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+      });
+      return [...document.querySelectorAll<HTMLButtonElement>('[role=menuitem]')].find((item) =>
+        /^(Pin|Unpin)$/.test(item.textContent ?? ''),
+      );
+    };
+    const host = { executorId: 'exec-1', botId: 'bot-1' };
+    expect(pinItem(makeBuddy())).toBeUndefined();
+    expect(pinItem(makeBuddy({ pinHosts: [{ ...host, pinned: false }], executorOnline: false }))?.disabled).toBe(true);
+    const pinned = makeBuddy({ pinnedAt: 5, pinHosts: [{ ...host, pinned: true }] });
+    expect(pinItem(pinned)?.textContent).toBe('Unpin');
+    const plain = makeBuddy({ pinHosts: [{ ...host, pinned: false }] });
+    expect(pinItem(plain, plain.id)?.disabled).toBe(true);
+    expect(container.querySelector('button')!.getAttribute('aria-busy')).toBe('true');
+    const item = pinItem(plain);
+    expect(item?.textContent).toBe('Pin');
+    act(() => item!.click());
+    expect(togglePin).toHaveBeenCalledExactlyOnceWith(plain);
+    expect(document.querySelector('[role=menu]')).toBeNull();
+  });
   it('keeps focus on the keyboard target and separates showing tasks from opening chat', () => {
     const first = makeBuddy({ pinnedAt: 1 });
     const second = makeBuddy({ id: 'dev::clara', name: 'Clara' });

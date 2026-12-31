@@ -397,6 +397,9 @@ export function createDemoBuddySettings(
             sessionIds: bot.sessions.map((s) => s.id),
             lastReplyAt: bot.lastReplyAt,
             pinnedAt: bot.pinnedAt ?? null,
+            ...(scenario === 'legacy'
+              ? {}
+              : { pinHosts: [{ executorId: runner.deviceId, botId: bot.id, pinned: Boolean(bot.pinnedAt) }] }),
             lastActivityAt: records.get(canonicalThreadId)?.thread.updatedAt ?? at - 9 * HOUR,
             running: !!count && bot.id === 'bot-dash',
             needsYou: !!count && (bot.id === 'bot-cindy'||bot.name==='Sage'),
@@ -793,6 +796,16 @@ export function createDemoBuddySettings(
         onChanged(deviceId);
       }
       const response = { effects: [], lastReadAt: bot.lastReadAt ?? 0 };
+      return response;
+    }
+
+    if (request.actionId === 'pin') {
+      const bot = findBot(request.resourceRef?.id ?? '');
+      if (!bot) throw Object.assign(new Error('[IPC_ERROR] [NOT_FOUND] Buddy unavailable'), { code: 'IPC_ERROR' });
+      const pinned = request.input?.pinned === true;
+      bot.pinnedAt = pinned ? Date.now() : undefined;
+      onChanged(deviceId);
+      const response = { effects: [], pinned, pinnedAt: bot.pinnedAt ?? null };
       return response;
     }
 
@@ -1212,6 +1225,7 @@ export function createDemoBuddySettings(
           title: bot.name,
           subtitle: bot.description,
           lastReplyAt: bot.lastReplyAt,
+          ...(scenario === 'legacy' ? {} : { pinned: Boolean(bot.pinnedAt) }),
           ...(bot.pinnedAt ? { pinnedAt: bot.pinnedAt } : {}),
           ...(scenario === 'legacy' ? {} : { lastReadAt: bot.lastReadAt ?? 0 }),
           timestamp: bot.createdAt ?? now - (index + 1) * HOUR,

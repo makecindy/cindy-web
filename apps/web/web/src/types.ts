@@ -137,6 +137,13 @@ export interface BuddyReadMark {
   lastReadAt: number;
 }
 
+/** A computer that can pin this buddy, and whether it does. */
+export interface BuddyPinHost {
+  executorId: string;
+  botId: string;
+  pinned: boolean;
+}
+
 export interface BuddyProfile {
   /** Stable key: `'buddy:cindy'` for the built-in cross-device Cindy, or `${executorId}::${botId}` */
   id: string;
@@ -162,6 +169,7 @@ export interface BuddyProfile {
   /** Composite thread IDs (`${executorId}::${sessionId}`) belonging to this Buddy across runners */
   memberThreadIds?: string[];
   pinnedAt?: number | null;
+  pinHosts?: BuddyPinHost[];
   lastReplyAt?: number;
   readMarks?: BuddyReadMark[];
   lastActivityAt: number;

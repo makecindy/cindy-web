@@ -62,6 +62,8 @@ export const en = {
   'buddy.mainChat': '{name} · Main chat',
   'buddy.empty': 'No conversations with {name} yet',
   'buddy.pinned': 'Pinned',
+  'buddy.pinFailed': 'Couldn’t change the buddy’s pin.',
+  'buddy.unpinned': 'Unpinned',
   'buddy.offlineLabel': '{name} (offline)',
   'buddy.searchPlaceholder': 'Search buddies…',
   'buddy.listEmpty': 'No buddies yet',

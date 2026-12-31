@@ -64,6 +64,8 @@ const zhTW: MessageCatalog = {
   'buddy.mainChat': '{name} · 主對話',
   'buddy.empty': '尚無與 {name} 的對話紀錄',
   'buddy.pinned': '已置頂',
+  'buddy.pinFailed': '未能變更夥伴的置頂狀態',
+  'buddy.unpinned': '已取消置頂',
   'buddy.offlineLabel': '{name}（離線）',
   'buddy.searchPlaceholder': '搜尋夥伴…',
   'buddy.listEmpty': '尚無夥伴',

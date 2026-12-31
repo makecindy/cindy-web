@@ -64,6 +64,8 @@ const ptPT: MessageCatalog = {
   'buddy.mainChat': '{name} · Conversa principal',
   'buddy.empty': 'Ainda sem conversas com {name}',
   'buddy.pinned': 'Afixado',
+  'buddy.pinFailed': 'Não foi possível alterar a fixação do amigo.',
+  'buddy.unpinned': 'Desafixado',
   'buddy.offlineLabel': '{name} (offline)',
   'buddy.searchPlaceholder': 'Pesquisar amigos…',
   'buddy.listEmpty': 'Ainda sem amigos',

@@ -64,6 +64,8 @@ const fr: MessageCatalog = {
   'buddy.mainChat': '{name} · Conversation principale',
   'buddy.empty': 'Aucune conversation avec {name} pour le moment',
   'buddy.pinned': 'Épinglé',
+  'buddy.pinFailed': 'Impossible de modifier l’épinglage de l’ami.',
+  'buddy.unpinned': 'Désépinglé',
   'buddy.offlineLabel': '{name} (hors ligne)',
   'buddy.searchPlaceholder': 'Rechercher des amis…',
   'buddy.listEmpty': 'Aucun ami pour le moment',
