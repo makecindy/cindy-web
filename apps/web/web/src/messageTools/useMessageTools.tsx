@@ -42,6 +42,7 @@ export interface UseMessageToolsParams {
     | undefined;
   applyDraft: (args: ApplyWithdrawnPromptArgs) => void;
   insertQuote: (markdown: string) => boolean;
+  onSelect?: (rowKey: string) => void;
   onStop: () => Promise<void>;
   onOpenTab?: (tab: ThreadFeatureTab) => void;
   onToast?: (message: string, kind?: 'info' | 'error') => void;
@@ -164,6 +165,8 @@ export function useMessageTools(params: UseMessageToolsParams): {
       onQuote,
       onRewind,
       onEdit,
+      // The row of the message being edited holds the editor.
+      onSelect: editingClientId ? undefined : params.onSelect,
     }),
     [
       threadId,
@@ -177,6 +180,7 @@ export function useMessageTools(params: UseMessageToolsParams): {
       onQuote,
       onRewind,
       onEdit,
+      params.onSelect,
     ],
   );
 

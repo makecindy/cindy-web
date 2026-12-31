@@ -19,7 +19,7 @@ import { threadDraftSync } from '../draftSync';
 import { useExecutorPresence } from '../executorPresence';
 import type { ErrorDiagnosisSource } from '../errorDiagnosisPrompt';
 import type { FilePreviewTarget } from '../filePreview';
-import { useI18n } from '../i18n';
+import { formatThreadDisplayTitle, useI18n } from '../i18n';
 import { isWebActionableInteraction } from '../interactionQuestionModel';
 import { withdrawnQuestionStore } from '../withdrawnQuestionStore';
 import { lazyView } from '../lazyView';
@@ -143,6 +143,7 @@ import { AgentNetUpgradeBanner, ThreadHeader } from './thread/ThreadHeader';
 import { FailedScheduleNotice } from './thread/FailedScheduleNotice';
 import { WorktreeRestoreNotice } from './thread/WorktreeRestoreNotice';
 import { ThreadQueueItemMenu } from './thread/ThreadQueueStrip';
+import { useMessageSelection, useMessageShare } from '../messageTools/useMessageShare';
 import { useMessageTools } from '../messageTools/useMessageTools';
 import { SubagentPane } from '../subagents/SubagentPane';
 import { ThreadNavLayer } from '../threadNav/ThreadNavLayer';
@@ -360,6 +361,7 @@ export function ThreadView({
   resolveMessageSenderHome,
   onScheduleHydrated,
   buddyId = null,
+  buddyName,
   forkingMessageClientId = null,
   onForkMessage,
   onContinueInNewTask,
@@ -574,6 +576,7 @@ export function ThreadView({
   ].join('\u0001');
 
   const hasTailPendingSendsRef = useRef(false);
+  const messageSelection = useMessageSelection(`${accountScope}\u0000${activeThread.id}`);
   const scroll = useThreadScrollPagination({
     mountedRef,
     activeThreadIdRef,
@@ -595,7 +598,8 @@ export function ThreadView({
     loadingMessages,
     canLoadOlderRemote,
     onLoadOlder,
-    onTrimToRecentWindow,
+    // The messages selected for sharing stay loaded.
+    onTrimToRecentWindow: messageSelection.selection ? undefined : onTrimToRecentWindow,
     onRegisterScrollAnchorCapture,
   });
 
@@ -1721,6 +1725,7 @@ export function ThreadView({
     capabilities: modelQueue.agentCapabilities,
     applyDraft: draftBridge.applyWithdrawnPromptToDraft,
     insertQuote: helpers.handleReplyToSelection,
+    onSelect: messageSelection.start,
     onStop: handleAbort,
     onOpenTab: onOpenFeatureTab,
     onToast,
@@ -2272,6 +2277,20 @@ export function ThreadView({
       beforeApply: () => scroll.captureScrollAnchor(activeThread.id, 'prepend'),
     });
   }, [activeThread.id, onLoadOlder, scroll.captureScrollAnchor]);
+  const messageShare = useMessageShare({
+    selection: messageSelection,
+    shown: chatSurfaceVisible,
+    rows: displayRows,
+    openKeys: expandedWorkKeys,
+    growingIndex: helpers.transcriptActionMeta.growingAssistantIndex,
+    title: headerTitle ?? formatThreadDisplayTitle(activeThread.title, t),
+    assistantName: buddyName ?? t('app.title'),
+    scrollRef: scroll.scrollRef,
+    hasMoreOlder,
+    loadingOlder,
+    onLoadOlder: handleNavLoadOlder,
+    onToast,
+  });
   const transcriptOverlay = useMemo(
     () => (
       <ThreadNavLayer
@@ -2612,7 +2631,9 @@ export function ThreadView({
           helpers={transcriptHelpers}
           scroll={scroll}
           overlay={transcriptOverlay}
+          picks={messageShare.picks}
         />)}
+            {messageShare.bar}
             </PastQuestionContext.Provider>
             </AuthorizationCardHostContext.Provider>
 

@@ -16,6 +16,7 @@ import { useI18n } from '../../i18n';
 import type { TurnChangeSetSummary } from '../../net/gitReview';
 import type { MessageSenderHome } from '../../orca';
 import { ATTACHMENT_LOST } from '../../outbox';
+import type { MessagePicks } from '../../messageTools/useMessageShare';
 import type { PendingSend } from '../../pendingSends';
 import { isRelayFoldOpen, relayElementKey, type RelayFoldRow } from '../../relayFold';
 import { RichAnswerHostProvider } from '../../richAnswerHost';
@@ -134,6 +135,7 @@ export interface ThreadTranscriptPaneProps {
   >;
   scroll: ReturnType<typeof useThreadScrollPagination>;
   overlay?: ReactNode;
+  picks?: MessagePicks | null;
 }
 
 function FilteredWorkMediaStrip({
@@ -285,6 +287,7 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
   helpers,
   scroll,
   overlay,
+  picks = null,
 }: ThreadTranscriptPaneProps) {
   const { switchingModel, switchingPermission, threadRunnerMeta } = modelQueue;
   const { executorId } = activeThread;
@@ -457,6 +460,7 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
         }
         retryingError={retryingIgnoredError}
         switchingModel={item.kind === 'error' ? switchingModel : undefined}
+        picked={Number.isNaN(idx) ? undefined : picks?.picked(item.key)}
       />
     );
   };
@@ -640,7 +644,11 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
             <MarkdownResizedContext.Provider value={onReplyResized}>
               <RouteDeviceNameContext.Provider value={routeDeviceName}>
               <RouteProviderNameContext.Provider value={routeProviderName}>
-              <div ref={contentRef} className="nara-thread-column">
+              <div
+                ref={contentRef}
+                className={`nara-thread-column${picks ? ' is-picking' : ''}`}
+                onClickCapture={picks?.onClickCapture}
+              >
                 <TranscriptScrollAnchor
                   onBeforeUpdate={handleBeforeTranscriptCommit}
                   onAfterUpdate={handleAfterTranscriptCommit}

@@ -49,7 +49,7 @@ function platformIcon(im: string): ReactNode {
   }
 }
 
-function platformDisplayName(source: TranscriptHookSource): string {
+export function platformDisplayName(source: TranscriptHookSource): string {
   const key = source.im.toLowerCase();
   if (source.channelName) return source.channelName;
   return PLATFORM_LABELS[key] ?? source.im.toUpperCase();

@@ -15,6 +15,28 @@ interface RowLinkHandlers {
   onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }
 
+/** Escape leaves a selection, unless it belongs to a dialog, a menu or a text field. */
+export function useEscapeToStop(active: boolean, stop: () => void): void {
+  useEffect(() => {
+    if (!active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (document.querySelector('[aria-modal="true"], .nara-ctx-menu')) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.isContentEditable || target.matches('input, textarea, select'))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      stop();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [active, stop]);
+}
+
 export function useSidebarTaskSelection({
   listed,
   isSelectable,
@@ -38,24 +60,7 @@ export function useSidebarTaskSelection({
 
   useEffect(() => () => taskSelection.stop(), [resetKey]);
 
-  useEffect(() => {
-    if (!active) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
-      if (document.querySelector('[aria-modal="true"], .nara-ctx-menu')) return;
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        (target.isContentEditable || target.matches('input, textarea, select'))
-      ) {
-        return;
-      }
-      event.preventDefault();
-      taskSelection.stop();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [active]);
+  useEscapeToStop(active, taskSelection.stop);
 
   const wrapRow = useCallback(
     <T extends RowLinkHandlers>(thread: UnifiedThread, link: T): T => {

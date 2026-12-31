@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Copy, Ellipsis, Link2, PencilLine, Split, TextQuote, Trash2, Undo2 } from 'lucide-react';
+import { Check, CircleCheck, Copy, Ellipsis, Link2, PencilLine, Split, TextQuote, Trash2, Undo2 } from 'lucide-react';
 import {
   messageCostParts,
   type UsageCostMoney,
@@ -278,7 +278,7 @@ export function MessageActionBar({
     [align, usage, t],
   );
 
-  const hasMoreItems = Boolean(copyLinkText || onDelete || extra.quote || extra.rewind);
+  const hasMoreItems = Boolean(copyLinkText || onDelete || extra.quote || extra.select || extra.rewind);
 
   const copyBtn = (
     <button
@@ -446,7 +446,23 @@ export function MessageActionBar({
                 <span className="nara-ctx-label">{t('messageTools.quote')}</span>
               </button>
             )}
-            {(copyLinkText || extra.quote) && (onDelete || extra.rewind) && (
+            {extra.select && (
+              <button
+                type="button"
+                role="menuitem"
+                className="nara-ctx-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  extra.select?.();
+                }}
+              >
+                <span className="nara-ctx-icon">
+                  <CircleCheck size={14} />
+                </span>
+                <span className="nara-ctx-label">{t('messageShare.select')}</span>
+              </button>
+            )}
+            {(copyLinkText || extra.quote || extra.select) && (onDelete || extra.rewind) && (
               <div className="nara-ctx-divider" />
             )}
             {extra.rewind && (
