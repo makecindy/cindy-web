@@ -8,6 +8,7 @@ import { isTransientAgentNetMediaError } from './net/browserMedia';
 import { isUncertainDeliveryError } from './net/tabSyncHub';
 import {
   ATTACHMENT_LOST,
+  backUpWithdrawal,
   dropLocalAttachment,
   holdOutboxAfter,
   isOutboxEntrySaved,
@@ -523,11 +524,11 @@ const conversationLock = (scope: string, id: string): string =>
 const lockManager = (): LockManager | undefined =>
   typeof navigator === 'undefined' ? undefined : navigator.locks;
 
-export function withConversationLock(
+export function withConversationLock<T>(
   scope: string,
   id: string,
-  run: () => Promise<void>,
-): Promise<void> {
+  run: () => Promise<T>,
+): Promise<T> {
   const locks = lockManager();
   return locks ? locks.request(conversationLock(scope, id), run) : run();
 }
@@ -573,6 +574,54 @@ export function kickOutbox(scope: string, id: string): void {
       draining.delete(key);
       if (state.again) kickOutbox(scope, id);
     });
+}
+
+export interface HeldMessage {
+  send: () => boolean;
+  drop: () => void;
+  /** Leaves it unsent for the user to decide. */
+  keep: (reason: string) => void;
+}
+
+export function holdMessage(
+  scope: string,
+  id: string,
+  message: Pick<OutboxEntry, 'clientId' | 'text' | 'deviceId'>,
+  files: readonly StashedDraftAttachment[],
+): HeldMessage | null {
+  const { clientId } = message;
+  const attachments = files.map(({ uploaded }) => uploaded);
+  const release = backUpWithdrawal(
+    scope,
+    id,
+    { ...message, attachments, state: 'failed', createdAt: Date.now(), reason: '', rewinding: true },
+    { files },
+  );
+  const forget = () => {
+    drop(scope, id, clientId);
+    release();
+  };
+  if (!isOutboxEntrySaved(scope, id, clientId)) {
+    forget();
+    return null;
+  }
+  return {
+    send: () => {
+      const waiting = updateOutboxEntry(scope, id, clientId, {
+        state: 'waiting',
+        createdAt: Date.now(),
+        rewinding: undefined,
+      });
+      release();
+      kickOutbox(scope, id);
+      return waiting !== null;
+    },
+    keep: (reason) => {
+      updateOutboxEntry(scope, id, clientId, { reason, rewinding: undefined });
+      release();
+    },
+    drop: forget,
+  };
 }
 
 export function kickAllOutboxes(scope: string): void {

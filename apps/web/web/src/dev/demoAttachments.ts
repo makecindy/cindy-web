@@ -52,6 +52,7 @@ const user = (
   files: unknown[] = [],
 ): RawMessage => ({
   id,
+  clientId: id,
   role: 'user',
   content: JSON.stringify({ text, images, files }),
   createdAt,
@@ -119,10 +120,9 @@ export function buildDemoAttachmentMessages(now: number): RawMessage[] {
     ),
     reply('m-att-14', at(4), '第 4 步之后的弹窗没有出现在截图里。'),
     user('m-att-11', at(3), '还有两张图，一张在项目外，一张这台电脑上已经找不到了。', [
-      image('flow.png', 1200, 760, false, '#ef4444'),
       { url: '/Users/demo/Desktop/outside-project.png', originalName: 'outside-project.png' },
       { url: '/workspace/cindy/screenshots/removed-long-file-name-final-v2.png', originalName: 'removed-long-file-name-final-v2.png' },
-    ]),
-    reply('m-att-12', at(2), '第一张已读到，另外两张需要你确认。'),
+    ], [file('relay.log', 2_611_200)]),
+    reply('m-att-12', at(2), '日志已读到，两张图需要你确认。'),
   ];
 }

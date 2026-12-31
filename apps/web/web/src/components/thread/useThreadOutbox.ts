@@ -7,6 +7,7 @@ import {
   failedTimelineRow,
   isLocalAttachment,
   isWithdrawing,
+  listOutbox,
   outboxFiles,
   removeOutboxEntries,
   requeueOutboxEntry,
@@ -14,6 +15,7 @@ import {
   type OutboxEntry,
 } from '../../outbox';
 import {
+  ifConversationIdle,
   kickOutbox,
   readFilesToRestore,
   useOutboxSending,
@@ -134,8 +136,8 @@ export function useThreadOutboxActions(params: {
   const paramsRef = useRef(params);
   paramsRef.current = params;
 
-  return useMemo<OutboxActions>(
-    () => ({
+  return useMemo<OutboxActions>(() => {
+    const actions: OutboxActions = {
       resend: (entry) => {
         const { outboxScope, activeThread } = paramsRef.current;
         requeueOutboxEntry(
@@ -203,7 +205,22 @@ export function useThreadOutboxActions(params: {
           discard: !inFlightElsewhere,
         });
       },
-    }),
-    [],
-  );
+    };
+    const unlessRewinding = (run: (entry: OutboxEntry) => void) => (entry: OutboxEntry) => {
+      const { outboxScope, activeThread } = paramsRef.current;
+      if (!entry.rewinding) return run(entry);
+      ifConversationIdle(outboxScope, activeThread.id, () => {
+        // The other tab may have sent it since this row was drawn.
+        const latest = listOutbox(outboxScope, activeThread.id).find(
+          ({ clientId }) => clientId === entry.clientId,
+        );
+        if (latest?.rewinding) run(latest);
+      });
+    };
+    return {
+      resend: unlessRewinding(actions.resend),
+      edit: unlessRewinding(actions.edit),
+      discard: unlessRewinding(actions.discard),
+    };
+  }, []);
 }

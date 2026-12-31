@@ -2875,8 +2875,10 @@ function createDemoController(
         projectsOf(deviceId).folders.add(resolved);
         return { ok: true };
       }
-      case 'fs:stat-path':
-        return { resolvedPath: demoAbsolutePath(String((args[0] as { path?: string } | undefined)?.path ?? '')) };
+      case 'fs:stat-path': {
+        const resolvedPath = demoAbsolutePath(String((args[0] as { path?: string } | undefined)?.path ?? ''));
+        return { kind: /\/removed-/.test(resolvedPath) ? 'missing' : 'file', resolvedPath };
+      }
       case 'maker:list-available-agents':
         return DEMO_AGENTS;
       case 'maker:get-capabilities': {

@@ -2233,7 +2233,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       executorName: 'MacBook Pro · Studio',
       executorOnline: !allOffline,
       title: 'Screenshots and files in a message',
-      preview: '第一张已读到，另外两张需要你确认。',
+      preview: '日志已读到，两张图需要你确认。',
       workingDir: '/workspace/cindy',
       projectDir: '/workspace/cindy',
       projectName: 'cindy',

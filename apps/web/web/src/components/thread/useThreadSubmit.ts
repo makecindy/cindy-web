@@ -263,20 +263,6 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     scroll.scrollToBottom('auto');
   };
 
-  const queueText = async ({ clientId, text }: { clientId: string; text: string }) => {
-    const saved = putOutboxEntry(outboxScope, threadId, {
-      clientId,
-      state: 'waiting',
-      createdAt: Date.now(),
-      text,
-      attachments: [],
-      deviceId: activeThread.executorId,
-      reason: '',
-    });
-    if (saved) kickOutbox(outboxScope, threadId);
-    return saved ? ('accepted' as const) : ('cancelled' as const);
-  };
-
   const handleAbort = async () => {
     if (aborting || !activeThread.executorOnline) return;
     setAborting(true);
@@ -292,5 +278,5 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     }
   };
 
-  return { handleSubmit, handleAbort, queueText, canDeliverNow: () => canDeliverRef.current() };
+  return { handleSubmit, handleAbort, canDeliverNow: () => canDeliverRef.current() };
 }

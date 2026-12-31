@@ -62,6 +62,8 @@ export interface OutboxEntry {
   planKept?: boolean;
   taskReferences?: TaskReference[];
   approved?: boolean;
+  /** Stored for a rewind that may still be running, perhaps in another tab. */
+  rewinding?: boolean;
   group?: OutboxGroupSend;
 }
 
@@ -127,6 +129,7 @@ function readEntry(raw: unknown): OutboxEntry | null {
     ...(raw.held === true ? { held: true } : {}),
     ...(raw.hostKept === true ? { hostKept: true } : {}),
     ...(raw.approved === true ? { approved: true } : {}),
+    ...(raw.rewinding === true ? { rewinding: true } : {}),
     ...(typeof raw.planMode === 'boolean' ? { planMode: raw.planMode } : {}),
     ...(raw.planKept === true ? { planKept: true } : {}),
     ...(taskReferences.length > 0 ? { taskReferences } : {}),
@@ -396,7 +399,7 @@ export function requeueOutboxEntry(
   let end = from + 1;
   while (entries[end]?.state === 'failed' && entries[end]?.held) end += 1;
   entries.slice(from, end).forEach((entry, index) => {
-    const { held: _held, hostKept, uncertain, ...rest } = entry;
+    const { held: _held, rewinding: _rewinding, hostKept, uncertain, ...rest } = entry;
     const renamed = index === 0 && freshId;
     if (renamed) {
       const files = uploadedFiles.get(clientId);
@@ -607,9 +610,14 @@ export function useOutboxCounts(scope: string): ReadonlyMap<string, OutboxCount>
   return useMemo(() => outboxCounts(scope), [scope, current]);
 }
 
-export function backUpWithdrawal(scope: string, id: string, entry: OutboxEntry): () => void {
+export function backUpWithdrawal(
+  scope: string,
+  id: string,
+  entry: OutboxEntry,
+  options?: { files?: readonly StashedDraftAttachment[] },
+): () => void {
   withdrawing.add(entry.clientId);
-  putOutboxEntry(scope, id, entry);
+  putOutboxEntry(scope, id, entry, options);
   return () => void withdrawing.delete(entry.clientId);
 }
 

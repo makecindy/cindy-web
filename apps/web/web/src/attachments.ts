@@ -344,3 +344,7 @@ import type { SupportedLocale } from './i18n/locales';
 export function formatAttachmentBytes(bytes: number, locale: SupportedLocale = 'en'): string {
   return formatLocalizedBytes(bytes, locale);
 }
+
+export function isAbsoluteDevicePath(path: string): boolean {
+  return path.startsWith('/') || path.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(path);
+}
