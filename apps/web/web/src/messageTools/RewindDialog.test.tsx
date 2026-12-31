@@ -39,11 +39,11 @@ it('previews again after stopping a turn only the device knew about', async () =
   vi.useRealTimers();
 });
 
-it('asks for a fresh preview when a turn starts while the dialog is open', async () => {
+it('asks for a fresh preview when a turn starts or the conversation moves on', async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.body.appendChild(document.createElement('div'));
   const root = createRoot(host);
-  const onCommit = vi.fn(async () => undefined);
+  const onCommit = vi.fn(async () => undefined).mockRejectedValueOnce(new Error('REWIND_TARGET_NOT_LATEST'));
   const render = (running: boolean) =>
     act(async () =>
       root.render(
@@ -73,11 +73,13 @@ it('asks for a fresh preview when a turn starts while the dialog is open', async
   previewRewind.mockResolvedValueOnce(preview(['/repo/b.ts']));
   await render(false);
   expect(document.body.textContent).toContain('b.ts');
+  previewRewind.mockResolvedValueOnce(preview(['/repo/c.ts']));
   await act(async () => confirm()!.click());
   expect(onCommit).toHaveBeenCalledWith(
     expect.objectContaining({ filesChanged: ['/repo/b.ts'] }),
     expect.anything(),
   );
+  expect(document.body.textContent).toContain('c.ts');
 
   await act(async () => root.unmount());
   host.remove();

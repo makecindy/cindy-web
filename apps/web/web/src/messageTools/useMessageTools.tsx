@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
+import { MAX_ATTACHMENTS, isAbsoluteDevicePath } from '../attachments';
 import { useI18n } from '../i18n';
 import { randomUuid } from '../net/browserCrypto';
+import { putOutboxEntry, stageLocalAttachment } from '../outbox';
+import { holdMessage, withConversationLock } from '../outboxRunner';
 import type { ThreadFeatureTab } from '../threadTabs';
 import type { NaraAgentCapabilitySnapshot, RawMessage, UnifiedThread } from '../types';
 import type { ApplyWithdrawnPromptArgs } from '../components/thread/types';
-import type { RewindCommitOptions, RewindPreview } from '../rewind/rewindModel';
+import { rewindErrorKey, type RewindCommitOptions, type RewindPreview } from '../rewind/rewindModel';
 import { RewindDialog } from './RewindDialog';
-import { editAndResend, type ResendOutcome } from './editAndResend';
+import { editAndResend } from './editAndResend';
+import { readMessageAttachments } from './messageAttachments';
 import {
   MessageEditContext,
   type MessageEditSubmission,
   type MessageEditValue,
+  type UnsentEdit,
 } from './messageEditContext';
 import {
   MessageToolsContext,
@@ -26,6 +31,7 @@ import {
 export interface UseMessageToolsParams {
   activeThread: UnifiedThread;
   accountScope: string | undefined;
+  outboxScope: string;
   messages: readonly RawMessage[];
   busy: boolean;
   acceptsInput: boolean;
@@ -34,7 +40,6 @@ export interface UseMessageToolsParams {
   capabilities:
     | Partial<Record<'claude-code' | 'codex' | 'pi', NaraAgentCapabilitySnapshot>>
     | undefined;
-  deliver: (send: { clientId: string; text: string; files: [] }) => Promise<ResendOutcome>;
   applyDraft: (args: ApplyWithdrawnPromptArgs) => void;
   insertQuote: (markdown: string) => boolean;
   onStop: () => Promise<void>;
@@ -57,7 +62,7 @@ export function useMessageTools(params: UseMessageToolsParams): {
   const threadId = activeThread.id;
   const online = activeThread.executorOnline;
 
-  const unsentEditRef = useRef<string | null>(null);
+  const unsentEditRef = useRef<UnsentEdit | null>(null);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -66,26 +71,48 @@ export function useMessageTools(params: UseMessageToolsParams): {
     };
   }, []);
   const keepEditAsDraft = useCallback(
-    (thread: UnifiedThread, scope: string | undefined, text: string) => {
-      paramsRef.current.applyDraft({
-        threadId: thread.id,
-        executorId: thread.executorId,
-        scope,
-        text,
-        attachments: [],
-      });
+    (from: Pick<UseMessageToolsParams, 'activeThread' | 'accountScope' | 'outboxScope'>, edit: UnsentEdit): boolean => {
+      const { id: draftThreadId, executorId } = from.activeThread;
+      const attachments = edit.files.flatMap(({ file, uploaded }) => (uploaded ? [{ file, uploaded }] : []));
+      if (attachments.length === edit.files.length) {
+        paramsRef.current.applyDraft({
+          threadId: draftThreadId,
+          executorId,
+          scope: from.accountScope,
+          text: edit.text,
+          attachments,
+        });
+        return true;
+      }
+      putOutboxEntry(
+        from.outboxScope,
+        draftThreadId,
+        {
+          clientId: randomUuid(),
+          state: 'failed',
+          createdAt: Date.now(),
+          text: edit.text,
+          attachments: edit.files.flatMap(
+            ({ file, uploaded }) => uploaded ?? (file ? stageLocalAttachment(from.outboxScope, file) : []),
+          ),
+          deviceId: executorId,
+          reason: '',
+        },
+        { files: attachments },
+      );
+      return false;
     },
     [],
   );
 
   useEffect(() => {
-    const { activeThread: thread, accountScope: scope } = paramsRef.current;
+    const from = paramsRef.current;
     setRewinding(null);
     setEditingClientId(null);
     return () => {
-      const text = unsentEditRef.current;
+      const edit = unsentEditRef.current;
       unsentEditRef.current = null;
-      if (text) keepEditAsDraft(thread, scope, text);
+      if (edit) keepEditAsDraft(from, edit);
     };
   }, [threadId, keepEditAsDraft]);
 
@@ -93,17 +120,18 @@ export function useMessageTools(params: UseMessageToolsParams): {
     acceptsInput && online && threadSupportsRewind(activeThread, params.capabilities);
   const lastUserClientId = useMemo(() => lastUserMessageClientId(messages), [messages]);
   const editable = canRewind && !busy && queuedCount === 0 && !composerLocked;
+  const editableRef = useRef(editable);
+  editableRef.current = editable;
   const canQuote = acceptsInput && !composerLocked;
 
   useEffect(() => {
     if (!editingClientId || lastUserClientId === editingClientId) return;
     setEditingClientId(null);
-    const text = unsentEditRef.current;
+    const edit = unsentEditRef.current;
     unsentEditRef.current = null;
-    if (!text) return;
+    if (!edit) return;
     const at = paramsRef.current;
-    keepEditAsDraft(at.activeThread, at.accountScope, text);
-    at.onToast?.(t('messageTools.keptAsDraft'));
+    if (keepEditAsDraft(at, edit)) at.onToast?.(t('messageTools.keptAsDraft'));
   }, [editingClientId, lastUserClientId, keepEditAsDraft, t]);
 
   const onQuote = useCallback((text: string) => {
@@ -113,6 +141,16 @@ export function useMessageTools(params: UseMessageToolsParams): {
     setEditingClientId(null);
     setRewinding(subject);
   }, []);
+
+  const onEdit = useCallback(
+    (clientId: string) => {
+      const at = paramsRef.current;
+      const { problem } = readMessageAttachments(at.messages, [clientId]);
+      if (problem) at.onToast?.(t(problem, { max: MAX_ATTACHMENTS }));
+      else setEditingClientId(clientId);
+    },
+    [t],
+  );
 
   const value = useMemo<MessageToolsValue>(
     () => ({
@@ -125,7 +163,7 @@ export function useMessageTools(params: UseMessageToolsParams): {
       editingClientId,
       onQuote,
       onRewind,
-      onEdit: setEditingClientId,
+      onEdit,
     }),
     [
       threadId,
@@ -138,38 +176,72 @@ export function useMessageTools(params: UseMessageToolsParams): {
       editingClientId,
       onQuote,
       onRewind,
+      onEdit,
     ],
   );
 
   const submitEdit = useCallback(
-    async ({ clientId, text, restoreFiles, batchClientIds }: MessageEditSubmission) => {
+    async ({ clientId, text, files, restoreFiles, batchClientIds }: MessageEditSubmission) => {
       const at = paramsRef.current;
       const thread = at.activeThread;
-      unsentEditRef.current = null;
-      const result = await editAndResend(
-        {
-          commit: (opts) =>
-            api.commitRewind(thread.id, clientId, opts, [
-              ...batchClientIds,
-              ...clientIdsFrom(at.messages, clientId),
-            ]),
-          onCommitted: () => setEditingClientId(null),
-          resend: () => at.deliver({ clientId: randomUuid(), text, files: [] }),
-          keepAsDraft: () => keepEditAsDraft(thread, at.accountScope, text),
-        },
-        restoreFiles,
-        batchClientIds,
-      );
-      if (result.error) {
-        const stillEditing =
-          mountedRef.current &&
-          paramsRef.current.activeThread.id === thread.id &&
-          editingRef.current === clientId;
-        if (stillEditing) unsentEditRef.current = text;
-        else keepEditAsDraft(thread, at.accountScope, text);
+      const isEditing = () =>
+        mountedRef.current &&
+        paramsRef.current.activeThread.id === thread.id &&
+        editingRef.current === clientId;
+      try {
+        const missing = await Promise.all(
+          files.map(
+            async ({ uploaded: { path } }) =>
+              isAbsoluteDevicePath(path) && (await api.runnerPathMissing(thread.executorId, path)),
+          ),
+        );
+        const gone = files[missing.indexOf(true)];
+        if (gone) return t('messageTools.fileMissing', { name: gone.uploaded.name });
+      } catch (error) {
+        return t(rewindErrorKey(error));
       }
-      if (result.keptAsDraft) at.onToast?.(t('messageTools.keptAsDraft'), 'error');
-      return result.error;
+      // The lock keeps other tabs from sending the stored message before the rewind is done.
+      return withConversationLock(at.outboxScope, thread.id, async () => {
+        if (!isEditing()) return null;
+        if (!editableRef.current) {
+          return t(paramsRef.current.busy ? 'rewind.error.running' : 'rewind.error.failed');
+        }
+        const held = holdMessage(
+          at.outboxScope,
+          thread.id,
+          { clientId: randomUuid(), text, deviceId: thread.executorId },
+          files,
+        );
+        if (!held) return t('messageTools.notSaved');
+        unsentEditRef.current = null;
+        const result = await editAndResend(
+          {
+            commit: (opts) =>
+              api.commitRewind(thread.id, clientId, opts, [
+                ...batchClientIds,
+                ...clientIdsFrom(at.messages, clientId),
+              ]),
+            onCommitted: () => setEditingClientId(null),
+            resend: held.send,
+            keepAsDraft: () => keepEditAsDraft(at, { text, files }),
+          },
+          restoreFiles,
+          batchClientIds,
+        );
+        if (result.error === 'rewind.error.uncertain') {
+          // The old message may be gone already, so the stored one must outlive this page.
+          held.keep(t(result.error));
+          if (isEditing()) setEditingClientId(null);
+          return null;
+        }
+        if (result.error) {
+          held.drop();
+          if (isEditing()) unsentEditRef.current = { text, files };
+          else keepEditAsDraft(at, { text, files });
+        }
+        if (result.keptAsDraft) at.onToast?.(t('messageTools.keptAsDraft'), 'error');
+        return result.error && t(result.error);
+      });
     },
     [keepEditAsDraft, t],
   );
@@ -177,16 +249,18 @@ export function useMessageTools(params: UseMessageToolsParams): {
   const editValue = useMemo<MessageEditValue>(
     () => ({
       blocked: !editable,
+      executorId: activeThread.executorId,
+      attachmentsOf: (clientIds) => readMessageAttachments(paramsRef.current.messages, clientIds),
       submit: submitEdit,
       cancel: () => {
         unsentEditRef.current = null;
         setEditingClientId(null);
       },
-      noteText: (text) => {
-        unsentEditRef.current = text;
+      note: (edit) => {
+        unsentEditRef.current = edit;
       },
     }),
-    [editable, submitEdit],
+    [editable, activeThread.executorId, submitEdit],
   );
 
   const commitRewind = async (
@@ -196,19 +270,61 @@ export function useMessageTools(params: UseMessageToolsParams): {
   ) => {
     const at = paramsRef.current;
     const thread = at.activeThread;
-    await api.commitRewind(thread.id, subject.clientId!, opts);
+    const clientIds = [subject.clientId!, ...preview.batch.map((entry) => entry.clientId)];
+    const attachments = readMessageAttachments(at.messages, clientIds);
+    const uploads = await Promise.allSettled(
+      attachments.inline.map((file) => api.uploadAttachment(thread.executorId, file)),
+    );
+    const uploaded = uploads.flatMap((upload) => (upload.status === 'fulfilled' ? upload.value : []));
+    const returned = [...attachments.onDevice, ...uploaded];
+    const kept = returned.slice(0, MAX_ATTACHMENTS);
     const text = rewoundDraftText(subject.text, preview.batch);
-    if (text.trim()) {
+    const returnDraft = () => {
+      if (!text.trim() && kept.length === 0) return;
       paramsRef.current.applyDraft({
         threadId: thread.id,
         executorId: thread.executorId,
         scope: at.accountScope,
         text,
-        attachments: [],
+        attachments: kept.map((attachment) => ({ file: null, uploaded: attachment })),
         focusAfter: true,
       });
+      // Messages sent together can have more files than one message may take.
+      for (let from = MAX_ATTACHMENTS; from < returned.length; from += MAX_ATTACHMENTS) {
+        putOutboxEntry(at.outboxScope, thread.id, {
+          clientId: randomUuid(),
+          state: 'failed',
+          createdAt: Date.now(),
+          text: '',
+          attachments: returned.slice(from, from + MAX_ATTACHMENTS),
+          deviceId: thread.executorId,
+          reason: '',
+        });
+      }
+    };
+    let requested = false;
+    try {
+      const failed = uploads.find((upload) => upload.status === 'rejected');
+      if (failed) throw failed.reason;
+      const now = paramsRef.current;
+      if (uploads.length > 0) {
+        if (now.busy) throw new Error('SESSION_RUNNING');
+        if (lastUserMessageClientId(now.messages) !== lastUserMessageClientId(at.messages)) {
+          throw new Error('REWIND_TARGET_NOT_LATEST');
+        }
+      }
+      requested = true;
+      await api.commitRewind(thread.id, subject.clientId!, opts);
+    } catch (error) {
+      // Without an answer the message may be gone already.
+      if (requested && rewindErrorKey(error) === 'rewind.error.uncertain') returnDraft();
+      else for (const upload of uploaded) void api.discardUploadedAttachment(upload);
+      throw error;
     }
-    if (subject.hasAttachments) at.onToast?.(t('rewind.attachmentsDropped'));
+    returnDraft();
+    if (attachments.problem === 'messageTools.attachmentsUnsupported') {
+      at.onToast?.(t('rewind.attachmentsDropped'));
+    }
   };
 
   return {

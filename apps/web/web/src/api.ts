@@ -290,6 +290,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   editProjectDirectory: 1,
   removeRunnerProject: 1,
   listRunnerDirectory: 1,
+  runnerPathMissing: 1,
   createRunnerDirectory: 1,
   getRunnerProjectAutoIcon: 1,
   getRunnerProjectIconImage: 1,

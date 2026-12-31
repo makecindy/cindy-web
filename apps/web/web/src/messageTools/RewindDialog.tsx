@@ -140,8 +140,9 @@ export function RewindDialog({
       onClose();
     } catch (err) {
       setCommitting(false);
-      setError(rewindErrorKey(err));
-      if (isUncertainDeliveryError(err)) void loadPreview();
+      const problem = rewindErrorKey(err);
+      setError(problem);
+      if (isUncertainDeliveryError(err) || problem === 'rewind.error.moved') void loadPreview();
     }
   };
 

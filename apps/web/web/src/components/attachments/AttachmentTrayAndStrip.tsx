@@ -62,7 +62,9 @@ export function ComposerAttachmentTray({
         const itemTitle =
           isError && item.error
             ? `${item.name} — ${item.error}`
-            : `${item.name} · ${formatAttachmentBytes(item.size, locale)}`;
+            : item.size > 0
+              ? `${item.name} · ${formatAttachmentBytes(item.size, locale)}`
+              : item.name;
 
         if (item.category === 'image' && item.previewUrl) {
           return (
@@ -146,13 +148,15 @@ export function ComposerAttachmentTray({
             </span>
             <span className="nara-attach-chip-meta">
               <span className="nara-attach-chip-name">{item.name}</span>
-              <span className="nara-attach-chip-sub">
-                {isError
-                  ? t('composer.attachErrFailed')
-                  : isUploading
-                    ? t('composer.attachUploading')
-                    : formatAttachmentBytes(item.size, locale)}
-              </span>
+              {(isError || isUploading || item.size > 0) && (
+                <span className="nara-attach-chip-sub">
+                  {isError
+                    ? t('composer.attachErrFailed')
+                    : isUploading
+                      ? t('composer.attachUploading')
+                      : formatAttachmentBytes(item.size, locale)}
+                </span>
+              )}
             </span>
             {isError && (
               <button

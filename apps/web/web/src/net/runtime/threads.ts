@@ -3,13 +3,13 @@ import { prewarmPrRefsForDevice } from './projects';
 import { RUNNER_INVOKE_BUDGET_MS, LIST_THREADS_RPC_TIMEOUT_MS } from './constants';
 import {
   createRuntimeError,
-  isAbsoluteDevicePath,
   localizeWorkingDirError,
   attachmentInvokeTimeoutMs,
   isTimeoutInvokeError,
   buildQueuedMessagePayload,
   computeThreadsSnapshotFingerprint,
 } from './helpers';
+import { isAbsoluteDevicePath } from '../../attachments';
 import { readRuntimeLocale, translateRuntime } from '../../i18n/runtimeBridge';
 import {
   confirmRemoteSessionDeletion,

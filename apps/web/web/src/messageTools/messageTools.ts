@@ -61,9 +61,8 @@ export function resolveMessageToolActions(
     Boolean(subject.queuedBatchHeadClientId) && subject.queuedBatchHeadClientId !== clientId;
   return {
     ...(own &&
-    !subject.hasAttachments &&
     !followsBatch &&
-    subject.text.trim() &&
+    (subject.text.trim() || subject.hasAttachments) &&
     tools.editableClientId === clientId
       ? { edit: () => tools.onEdit(clientId!) }
       : {}),

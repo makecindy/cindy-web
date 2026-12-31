@@ -1553,6 +1553,16 @@ export const HOST_ENDPOINTS = {
     retryOnFailover: true,
     parse: (raw) => parseRunnerDirectoryListing(raw),
   }),
+  runnerPathMissing: deviceEndpoint<[deviceId: string, path: string], boolean, { kind?: unknown } | null>({
+    channel: 'fs:stat-path',
+    payload: (path) => [{ path }],
+    retryOnFailover: true,
+    parse: (raw) => raw?.kind === 'missing',
+    onError: (err) => {
+      if (isDeviceMissingChannelError(err)) return false;
+      throw err;
+    },
+  }),
   getRunnerProjectIconImage: deviceEndpoint<[deviceId: string, dir: string], string | null, unknown>({
     channel: 'sidebar-settings:get-project-icon-image',
     payload: (dir) => [{ projectKey: `local:${dir}` }],

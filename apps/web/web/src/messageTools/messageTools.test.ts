@@ -16,7 +16,7 @@ function ports(overrides: Partial<EditAndResendPorts> = {}) {
   return {
     commit: vi.fn(async () => undefined),
     onCommitted: vi.fn(),
-    resend: vi.fn(async () => 'accepted' as const),
+    resend: vi.fn(() => true),
     keepAsDraft: vi.fn(),
     ...overrides,
   };
@@ -30,19 +30,10 @@ describe('edit and resend', () => {
     expect(p.onCommitted).not.toHaveBeenCalled();
   });
 
-  it('keeps the text when sending fails after the rewind', async () => {
-    const cancelled = ports({ resend: vi.fn(async () => 'cancelled' as const) });
-    expect((await editAndResend(cancelled, false)).keptAsDraft).toBe(true);
-    expect(cancelled.keepAsDraft).toHaveBeenCalledOnce();
-    const thrown = ports({ resend: vi.fn(async () => Promise.reject(new Error('x'))) });
-    expect((await editAndResend(thrown, false)).keptAsDraft).toBe(true);
-    expect(thrown.keepAsDraft).toHaveBeenCalledOnce();
-  });
-
-  it('leaves a retryable failed message to the transcript', async () => {
-    const p = ports({ resend: vi.fn(async () => 'failed' as const) });
-    expect((await editAndResend(p, false)).keptAsDraft).toBe(false);
-    expect(p.keepAsDraft).not.toHaveBeenCalled();
+  it('keeps the message when it cannot be queued after the rewind', async () => {
+    const p = ports({ resend: vi.fn(() => false) });
+    expect((await editAndResend(p, false)).keptAsDraft).toBe(true);
+    expect(p.keepAsDraft).toHaveBeenCalledOnce();
   });
 
   it('touches files only on request and always targets the latest message', async () => {
@@ -63,7 +54,8 @@ describe('message actions', () => {
   it('offers edit for the last own message only', () => {
     expect(Object.keys(resolveMessageToolActions(tools, subject))).toEqual(['edit', 'quote', 'rewind']);
     expect(resolveMessageToolActions(tools, { ...subject, clientId: 'u1' }).edit).toBeUndefined();
-    expect(resolveMessageToolActions(tools, { ...subject, hasAttachments: true }).edit).toBeUndefined();
+    expect(resolveMessageToolActions(tools, { ...subject, text: '' }).edit).toBeUndefined();
+    expect(resolveMessageToolActions(tools, { ...subject, text: '', hasAttachments: true }).edit).toBeDefined();
     expect(
       resolveMessageToolActions(tools, { ...subject, queuedBatchHeadClientId: 'u1' }).edit,
     ).toBeUndefined();

@@ -141,6 +141,10 @@
   transform-origin: 100% 100%;
 }
 
+.nara-msg-editor .nara-attach-tray {
+  margin-bottom: 8px;
+}
+
 .nara-msg-editor-input {
   display: block;
   width: 100%;
