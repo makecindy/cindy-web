@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Archive,
+  ArchiveRestore,
   Bell,
   BellOff,
   Check,
@@ -111,6 +112,7 @@ function ProjectDetail({
   onOpenThread,
   onNewThread,
   onArchiveFinished,
+  onRestoreArchived,
   onChanged,
   onRemoved,
   renderHeader,
@@ -120,6 +122,7 @@ function ProjectDetail({
   onOpenThread: (threadId: string) => void;
   onNewThread: (project: ProjectSummary) => void;
   onArchiveFinished?: (project: ProjectSummary) => void;
+  onRestoreArchived?: (project: ProjectSummary) => void;
   onChanged: (deviceId: string) => void;
   onRemoved: () => void;
   renderHeader: (title: ReactNode, controls: ReactNode) => ReactNode;
@@ -255,6 +258,18 @@ function ProjectDetail({
           aria-label={t('taskBulk.project')}
         >
           <Archive size={14} />
+        </button>
+      )}
+      {onRestoreArchived && (
+        <button
+          type="button"
+          className="nara-icon-btn"
+          disabled={!online}
+          onClick={() => onRestoreArchived(project)}
+          title={whenOffline(t('taskBulk.projectRestore'))}
+          aria-label={t('taskBulk.projectRestore')}
+        >
+          <ArchiveRestore size={14} />
         </button>
       )}
       {project.listed && (
@@ -420,6 +435,7 @@ export function ProjectsView({
   onOpenThread,
   onNewThread,
   onArchiveFinished,
+  onRestoreArchived,
   onChanged,
 }: {
   projects: readonly ProjectSummary[];
@@ -439,6 +455,7 @@ export function ProjectsView({
   onOpenThread: (threadId: string) => void;
   onNewThread: (project: ProjectSummary) => void;
   onArchiveFinished?: (project: ProjectSummary) => void;
+  onRestoreArchived?: (project: ProjectSummary) => void;
   /** A device's projects changed here; its list should be read again. */
   onChanged: (deviceId: string) => void;
 }) {
@@ -487,6 +504,7 @@ export function ProjectsView({
           onOpenThread={onOpenThread}
           onNewThread={onNewThread}
           onArchiveFinished={onArchiveFinished}
+          onRestoreArchived={onRestoreArchived}
           onChanged={onChanged}
           onRemoved={onShowOverview}
           renderHeader={renderHeader}

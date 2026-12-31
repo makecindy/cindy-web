@@ -1208,6 +1208,7 @@ export function App() {
     actions,
     isPendingCreation: (threadId) => Boolean(pendingState.pendingCreationsRef.current[threadId]),
     sidebarThreads: orca.sidebarThreads,
+    syncThreads: (deviceId) => sync.scheduleThreadsSync('project-unarchive', true, [deviceId]),
     t,
     tp,
   });
@@ -2368,6 +2369,15 @@ export function App() {
                         }}
                         onArchiveFinished={(project) =>
                           void bulk.openProjectArchive({
+                            action: 'archive',
+                            deviceId: project.deviceId,
+                            directory: project.dir,
+                            name: project.name,
+                          })
+                        }
+                        onRestoreArchived={(project) =>
+                          void bulk.openProjectArchive({
+                            action: 'unarchive',
                             deviceId: project.deviceId,
                             directory: project.dir,
                             name: project.name,
