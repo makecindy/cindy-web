@@ -224,6 +224,8 @@ const CONTROLLER_EVENT_TYPES: ReadonlySet<NaraRuntimeEvent['type']> = new Set([
 const USAGE_CHANNELS: ReadonlySet<string> = new Set([
   'maker:subscription-accounts',
   'maker:usage:xai-subscription',
+  'maker:usage:codex-rate-limits',
+  'maker:usage:codex-rate-limit-reset',
   'maker:usage:kimi-coding',
   'maker:usage:zhipu-coding-plan',
   USAGE_OVERVIEW_CHANNEL,
@@ -984,6 +986,7 @@ function createDemoController(
     pushRemote('runner-studio', PR_STATUS_CHANGED_CHANNEL, status),
   );
 
+  const codexResets = { left: 2 };
   const prLinks = createDemoPrLinks((code, message) =>
     demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR' }),
   );
@@ -1836,7 +1839,7 @@ function createDemoController(
         if (channel === USAGE_OVERVIEW_CHANNEL) return null;
         throw demoError(`[CHANNEL_NOT_ALLOWED] ${channel}`, { code: 'CHANNEL_NOT_ALLOWED' });
       }
-      return createDemoUsageInvoke(Date.now())(deviceId, channel, args);
+      return createDemoUsageInvoke(Date.now(), codexResets)(deviceId, channel, args);
     }
 
     switch (channel) {

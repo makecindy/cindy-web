@@ -182,7 +182,7 @@ function codexMember(
   };
 }
 
-function demoInvoke(now: number): UsageInvoke {
+function demoInvoke(now: number, resets: { left: number }): UsageInvoke {
   return async (deviceId, channel, args) => {
     const request = (args[0] ?? {}) as { providerId?: string };
     if (channel === 'maker:list-plugin-engines' && deviceId === 'runner-studio') {
@@ -318,6 +318,28 @@ function demoInvoke(now: number): UsageInvoke {
       }
       throw Object.assign(new Error('[NOT_FOUND] no pool'), { code: 'NOT_FOUND' });
     }
+    if (channel === 'maker:usage:codex-rate-limits' || channel === 'maker:usage:codex-rate-limit-reset') {
+      if (deviceId !== 'runner-studio') throw new Error('[NOT_FOUND] no Codex account');
+      const using = channel.endsWith('-reset');
+      if (using) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        resets.left = Math.max(0, resets.left - 1);
+      }
+      const rateLimits = {
+        providerId: 'openai',
+        account: { email: 'de***@acme.dev', accountId: '…4f21c8', planType: 'pro' },
+        rateLimitResetCredits: { availableCount: resets.left, credits: null },
+        resetOffer:
+          resets.left > 0
+            ? {
+                idempotencyKey: `demo-reset-${resets.left}`,
+                expiresAt: (now + 6 * DAY) / 1000,
+                validUntil: now + 10 * MIN,
+              }
+            : null,
+      };
+      return using ? { providerId: 'openai', outcome: 'reset', rateLimits } : rateLimits;
+    }
     if (channel === 'maker:usage:xai-subscription') {
       return {
         planLabel: 'SuperGrok',
@@ -420,6 +442,6 @@ function demoInvoke(now: number): UsageInvoke {
   };
 }
 
-export function createDemoUsageInvoke(now: number): UsageInvoke {
-  return demoInvoke(now);
+export function createDemoUsageInvoke(now: number, resets: { left: number }): UsageInvoke {
+  return demoInvoke(now, resets);
 }

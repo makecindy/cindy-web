@@ -8,6 +8,7 @@ const apiMocks = vi.hoisted(() => ({
   getClaudeSessionRoute: vi.fn(),
   getThreadContextUsage: vi.fn(),
   getSessionEstimatedValue: vi.fn(),
+  readCodexResets: vi.fn(),
 }));
 
 vi.mock('../api', () => ({
@@ -122,6 +123,7 @@ describe('ThreadUsageSection', () => {
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
     localStorage.setItem('nara_locale', 'en');
     resetThreadUsageCache();
+    apiMocks.readCodexResets.mockReset().mockResolvedValue(null);
     apiMocks.getModelContextLimit.mockReset();
     apiMocks.getClaudeSessionRoute.mockReset();
     apiMocks.getThreadContextUsage.mockReset();
@@ -384,6 +386,76 @@ describe('ThreadUsageSection', () => {
 
     expect(container.querySelectorAll('.nara-rside-quota-row')).toHaveLength(3);
     expect(container.textContent).toContain('+1 more');
+  });
+
+  it('keeps the reset dialog, and tells the panel around it, while the connection is lost', async () => {
+    const nowMs = Date.now();
+    const account = {
+      id: 'dev-1:openai',
+      family: 'codex',
+      providerId: 'openai',
+      brand: 'Codex',
+      label: 'OpenAI',
+      identity: null,
+      plan: 'Pro',
+      status: 'ready',
+      pooled: false,
+      windows: [
+        { id: 'week', kind: 'week', label: null, group: null, usedPercent: 100, resetsAtMs: nowMs + 9e7, windowMinutes: 10_080 },
+      ],
+      credits: null,
+      creditsUnlimited: false,
+      prepaidUsd: null,
+      updatedAtMs: nowMs,
+      devices: [{ id: 'dev-1', name: 'Studio' }],
+      accountKeys: [],
+    } as UsageAccount;
+    apiMocks.readCodexResets.mockResolvedValue({ account: 'me', available: 1, offer: { key: 'k', expiresAtMs: null } });
+    const onModalOpenChange = vi.fn();
+    const scope = makeQuotaScope([account]);
+    const show = async (executorOnline: boolean) => {
+      const usage = makeBaseUsage({
+        executorOnline,
+        // Only the quota keeps the section there, and it goes away with the connection.
+        sessionUsage: null,
+        visibleTokenStats: {
+          ...makeBaseUsage().visibleTokenStats,
+          inputTokens: 0,
+          outputTokens: 0,
+          cacheReadTokens: 0,
+          cacheCreateTokens: 0,
+          totalTokens: 0,
+        },
+        modelTarget: {
+          harness: 'codex',
+          providerId: 'openai',
+          modelId: 'gpt-6.2-astra',
+          displayName: 'GPT-6.2 Astra',
+          quotaDeviceId: executorOnline ? 'dev-1' : null,
+        },
+      });
+      act(() => {
+        root.render(
+          <I18nProvider>
+            <ProviderUsageScopeContext.Provider value={scope}>
+              <ThreadUsageSection usage={usage} collapsed={false} onToggle={vi.fn()} isMobile onClose={vi.fn()} onModalOpenChange={onModalOpenChange} />
+            </ProviderUsageScopeContext.Provider>
+          </I18nProvider>,
+        );
+      });
+      await flushAsync();
+    };
+    const button = () => container.querySelector<HTMLButtonElement>('button[aria-label="Reset Codex usage"]');
+    await show(true);
+    act(() => button()!.click());
+    await flushAsync();
+    expect(onModalOpenChange).toHaveBeenLastCalledWith(true);
+    await show(false);
+    expect(document.querySelector('.nara-action-modal')).not.toBeNull();
+    act(() => document.querySelector<HTMLButtonElement>('.nara-action-modal .nara-btn-secondary')!.click());
+    await flushAsync();
+    expect(onModalOpenChange).toHaveBeenLastCalledWith(false);
+    expect(button()).toBeNull();
   });
 
   it('shows a spent window that credits or a prepaid balance still cover as working, and says what pays', async () => {
