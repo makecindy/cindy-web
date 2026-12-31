@@ -22,6 +22,7 @@ import {
   type RemoteResourceGetRequest,
 } from '@cindy/device-link';
 import { uint8ArrayToBase64 } from '../net/browserCrypto';
+import { createDemoPluginOperations } from './demoPluginOperations';
 import {
   NaraOauthBox,
   encodeOauthBytes,
@@ -65,6 +66,7 @@ interface DemoPluginRecord {
   description: string;
   author: string;
   enabled: boolean;
+  builtin?: boolean;
   approvalRevision: string;
   iconDataUrl: string;
   statusLabel?: string;
@@ -576,6 +578,7 @@ export function createDemoPluginsHost(opts?: {
           description: 'Bridge group chats, docs, and bot commands.',
           author: 'Cindy',
           enabled: true,
+          builtin: true,
           approvalRevision: 'rev-fs-182',
           iconDataUrl: FEISHU_ICON_URL,
           statusLabel: 'Online',
@@ -646,6 +649,17 @@ export function createDemoPluginsHost(opts?: {
   const authTxs = new Map<string, DemoAuthTx>();
   let seq = 1;
 
+  const operations = createDemoPluginOperations({
+    approvalOf: (deviceId, pluginId) => {
+      const plugin = listFor(deviceId).find((p) => p.id === pluginId);
+      return plugin && !plugin.builtin ? `approved:${plugin.approvalRevision}` : null;
+    },
+    uninstall: (deviceId, pluginId) => {
+      pluginsByDevice.set(deviceId, listFor(deviceId).filter((p) => p.id !== pluginId));
+      opts?.onCollectionChanged?.(deviceId);
+    },
+  });
+
   const isHeadlessDevice = (deviceId: string) => deviceId === 'runner-linux';
 
   const listFor = (deviceId: string): DemoPluginRecord[] => pluginsByDevice.get(deviceId) ?? [];
@@ -708,7 +722,7 @@ export function createDemoPluginsHost(opts?: {
       taskUsable: true,
       hasSettings: plugin.hasSettingsHtml,
       approvalRequired: false,
-      builtin: false,
+      builtin: plugin.builtin === true,
       retired: false,
       setup: { state: 'ready', missing: [], expired: [] },
     };
@@ -1077,6 +1091,7 @@ export function createDemoPluginsHost(opts?: {
             },
             namespace: null,
             enabled: p.enabled,
+            ...(p.builtin ? { builtin: true } : {}),
             approval: { state: 'approved', revision: p.approvalRevision },
             iconDataUrl: p.iconDataUrl,
           })),
@@ -1090,6 +1105,9 @@ export function createDemoPluginsHost(opts?: {
         },
       };
     }
+
+    const operation = operations.invoke(deviceId, request);
+    if (operation) return operation;
 
     const pluginId = request.resourceRef?.id ?? '';
     const plugin = plugins.find((p) => p.id === pluginId);

@@ -10,6 +10,7 @@ import {
   Puzzle,
   RotateCcw,
   Settings2,
+  Trash2,
 } from 'lucide-react';
 import { REMOTE_RESOURCE_CHANGED_CHANNEL, PLUGIN_COLLECTION } from '@cindy/device-link';
 import { api } from '../api';
@@ -25,9 +26,16 @@ import {
   type NaraPluginPageSurface,
   type RunnerPluginCatalogState,
 } from '../plugins/pluginClient';
+import {
+  forgetPluginOperation,
+  uninstallPlugin,
+  usePluginOperations,
+  type PluginOperation,
+} from '../plugins/pluginOperations';
 import type { PluginPageRouteSurface } from '../router';
 import type { DraftChange } from '../pluginCommands';
 import type { AuthState, RunnerDevice, UnifiedThread } from '../types';
+import { PluginConfirmDialog } from './PluginDialogs';
 import { PluginSettingsPane } from './PluginSettingsPane';
 import { PluginTaskActions } from './PluginTaskActions';
 
@@ -113,6 +121,7 @@ function mergeSilentCatalogRefresh(
       iconDataUrl: plugin.iconDataUrl ?? (preserveSnapshot ? prev.iconDataUrl : null),
       approval: preserveSnapshot ? prev.approval : plugin.approval,
       approvalToken: preserveSnapshot ? prev.approvalToken : plugin.approvalToken,
+      builtin: preserveSnapshot ? prev.builtin : plugin.builtin,
       composer: preserveSnapshot && plugin.enabled ? prev.composer : plugin.composer,
       hasSettingsHtml,
       hasSettingsPage: supportsSettingsWebview && hasSettingsHtml && plugin.enabled,
@@ -449,6 +458,53 @@ export function PluginsSettings({
     [loadRunner, locale, onToast, t],
   );
 
+  const [uninstalling, setUninstalling] = useState<{ runnerId: string; plugin: NaraInstalledPlugin } | null>(null);
+  useEffect(() => setUninstalling(null), [selectedRunnerId, selectedPluginId]);
+  const selectionRef = useRef({ runner: selectedRunnerId, plugin: selectedPluginId });
+  selectionRef.current = { runner: selectedRunnerId, plugin: selectedPluginId };
+  const operationOf = usePluginOperations({
+    scope: authScopeKey,
+    runnerIds: onlineRunners.map((runner) => runner.deviceId),
+    readPluginIds: async (runnerId) => {
+      const state = await loadRunner(runnerId, true);
+      if (!state?.snapshotAvailable) return null;
+      // The list next to it can still have a plugin that is gone, whose approval nobody knows then.
+      return state.plugins.filter((plugin) => plugin.approval.state !== 'unknown').map((plugin) => plugin.id);
+    },
+    onEnded: (runnerId, operation) => {
+      const refreshed = loadRunner(runnerId, true);
+      if (operation.phase !== 'succeeded') return;
+      onToast?.(t('plugins.uninstall.done', { name: operation.name }), 'info');
+      // It can have been installed again since.
+      const isRemoved = (plugin: NaraInstalledPlugin) =>
+        plugin.id === operation.pluginId &&
+        (plugin.approval.state === 'unknown' || plugin.approvalToken === operation.approval);
+      setCatalogByRunner((prev) => {
+        const state = prev[runnerId]?.state;
+        if (!state) return prev;
+        const plugins = state.plugins.filter((plugin) => !isRemoved(plugin));
+        return { ...prev, [runnerId]: { ...prev[runnerId]!, state: { ...state, plugins } } };
+      });
+      const leave = (plugins: readonly NaraInstalledPlugin[]) => {
+        if (plugins.some((plugin) => plugin.id === operation.pluginId && !isRemoved(plugin))) return;
+        const { runner, plugin } = selectionRef.current;
+        if (runner === runnerId && plugin === operation.pluginId) onClearSelection();
+      };
+      const shown = catalogByRunner[runnerId]?.state?.plugins;
+      if (shown) return leave(shown);
+      void refreshed.then((state) => {
+        if (state?.snapshotAvailable && !unmountedRef.current) leave(state.plugins);
+      });
+    },
+  });
+  const uninstallProblem = (operation: PluginOperation | undefined): string | null => {
+    if (operation?.phase === 'unconfirmed') return t('plugins.uninstall.unconfirmed');
+    if (operation?.phase !== 'failed') return null;
+    return operation.code
+      ? t('plugins.uninstall.failedCode', { code: operation.code })
+      : t('plugins.uninstall.failed');
+  };
+
   const surfaceLabel = (surface: NaraPluginPageSurface): string => {
     if (surface === 'panel') return t('plugins.surface.panel');
     if (surface === 'taskView') return t('plugins.surface.taskView');
@@ -462,6 +518,20 @@ export function PluginsSettings({
     const catalog = entry?.state ?? null;
     const plugin = catalog?.plugins.find((p) => p.id === selectedPluginId) ?? null;
     const toggleKey = `${selectedRunnerId}::${selectedPluginId}`;
+    const operation = operationOf(selectedRunnerId, selectedPluginId);
+    const removing = operation?.phase === 'running';
+    const problem = uninstallProblem(operation);
+    const canUninstall =
+      runnerOnline && !removing && plugin?.builtin === false && plugin.approval.state !== 'unknown';
+    // Another installation can take its place while the question is open.
+    const asking =
+      canUninstall &&
+      uninstalling?.runnerId === selectedRunnerId &&
+      uninstalling.plugin.id === plugin.id &&
+      uninstalling.plugin.approvalToken === plugin.approvalToken &&
+      uninstalling.plugin.version === plugin.version
+        ? uninstalling.plugin
+        : null;
 
     return (
       <div className="nara-settings-stack nara-plugin-detail" data-testid="nara-plugin-detail">
@@ -471,7 +541,12 @@ export function PluginsSettings({
             className="nara-icon-btn"
             aria-label={t('plugins.backToList')}
             title={t('plugins.backToList')}
-            onClick={onClearSelection}
+            onClick={() => {
+              if (operation && !removing) {
+                forgetPluginOperation({ scope: authScopeKey, runnerId: selectedRunnerId }, operation.operationId);
+              }
+              onClearSelection();
+            }}
           >
             <ChevronLeft size={16} aria-hidden="true" />
           </button>
@@ -498,8 +573,19 @@ export function PluginsSettings({
             </div>
           )}
 
-          {plugin && (
+          {plugin && !removing && (
             <div className="nara-plugin-detail-actions">
+              {canUninstall && (
+                <button
+                  type="button"
+                  className="nara-icon-btn"
+                  title={t('plugins.uninstall')}
+                  aria-label={t('plugins.uninstall')}
+                  onClick={() => setUninstalling({ runnerId: selectedRunnerId, plugin })}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              )}
               {plugin.enabled &&
                 plugin.surfaces.map((surface) => (
                   <button
@@ -537,9 +623,38 @@ export function PluginsSettings({
           )}
         </div>
 
+        {asking && (
+          <PluginConfirmDialog
+            confirm={{
+              id: asking.id,
+              title: t('plugins.uninstall.title', { name: asking.name }),
+              body: t('plugins.uninstall.body', { device: runner!.name }),
+              confirmText: t('plugins.uninstall'),
+              danger: true,
+            }}
+            onDecision={(accepted) => {
+              setUninstalling(null);
+              if (accepted) void uninstallPlugin({ scope: authScopeKey, runnerId: selectedRunnerId }, asking);
+            }}
+          />
+        )}
+
         <section className="nara-settings-card nara-plugin-detail-card">
+          {problem && runnerOnline && (
+            <div className="nara-plugin-error-card" role="alert">
+              <div className="nara-plugin-error-row">
+                <AlertCircle size={15} aria-hidden="true" />
+                <span>{problem}</span>
+              </div>
+            </div>
+          )}
           {!runner || !runnerOnline ? (
             <div className="nara-plugin-state-note">{t('plugins.runnerOffline')}</div>
+          ) : removing ? (
+            <div className="nara-plugin-loading-row" role="status">
+              <span className="nara-working-light" aria-hidden="true" />
+              <span>{t('plugins.uninstall.running')}</span>
+            </div>
           ) : entry?.loading && !plugin ? (
             <div className="nara-plugin-loading-row">
               <span className="nara-working-light" aria-hidden="true" />
@@ -709,6 +824,8 @@ export function PluginsSettings({
               <div className="nara-plugin-list">
                 {catalog.plugins.map((plugin) => {
                   const toggleKey = `${runner.deviceId}::${plugin.id}`;
+                  const operation = operationOf(runner.deviceId, plugin.id);
+                  const removing = operation?.phase === 'running';
                   return (
                     <div
                       key={plugin.id}
@@ -724,6 +841,11 @@ export function PluginsSettings({
                         <span className="nara-plugin-row-copy">
                           <span className="nara-plugin-row-title-line">
                             <span className="nara-plugin-row-name">{plugin.name}</span>
+                            {operation && (
+                              <span className={`nara-settings-pill${removing ? '' : ' nara-plugin-pill-warn'}`}>
+                                {t(removing ? 'plugins.uninstall.running' : 'plugins.uninstall.failed')}
+                              </span>
+                            )}
                             {!plugin.enabled && (
                               <span className="nara-settings-pill">{t('plugins.disabled')}</span>
                             )}
@@ -751,7 +873,9 @@ export function PluginsSettings({
                       </button>
 
                       <div className="nara-plugin-row-actions">
+                        {removing && <span className="nara-working-light" aria-hidden="true" />}
                         {plugin.enabled &&
+                          !removing &&
                           plugin.surfaces.map((surface) => (
                             <button
                               key={surface}
@@ -764,7 +888,7 @@ export function PluginsSettings({
                               <SurfaceIcon surface={surface} />
                             </button>
                           ))}
-                        {plugin.canToggle && (
+                        {plugin.canToggle && !removing && (
                           <>
                             {togglingKeys.has(toggleKey) && (
                               <span className="nara-working-light" aria-hidden="true" />

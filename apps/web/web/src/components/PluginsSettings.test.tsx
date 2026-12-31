@@ -223,6 +223,267 @@ describe('PluginsSettings', () => {
     expect(container.textContent).toContain('Settings UI isn’t supported on headless devices');
   });
 
+  describe('uninstalling', () => {
+    const onToast = vi.fn();
+    const onClearSelection = vi.fn();
+    const renderDetail = (pluginId = 'cindy-linear', runners = RUNNERS) =>
+      act(() => {
+        root.render(
+          <I18nProvider>
+            <PluginsSettings
+              runners={runners}
+              auth={AUTH}
+              selectedRunnerId="runner-studio"
+              selectedPluginId={pluginId}
+              onSelectPlugin={vi.fn()}
+              onClearSelection={onClearSelection}
+              onOpenPluginSurface={vi.fn()}
+              onNewTask={vi.fn()}
+              onUseInTask={vi.fn()}
+              onToast={onToast}
+            />
+          </I18nProvider>,
+        );
+      });
+    const button = (label: string) =>
+      [...container.querySelectorAll('button')].find(
+        (item) => item.getAttribute('aria-label') === label || item.textContent === label,
+      );
+    const click = async (item: HTMLButtonElement | undefined) => {
+      act(() => item!.click());
+      await settle();
+    };
+    const confirmUninstall = async () => {
+      await click(button('Uninstall'));
+      await click(container.querySelector<HTMLButtonElement>('.nara-btn-danger') ?? undefined);
+    };
+    const pass = async (ms: number) => {
+      await act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+      await settle();
+    };
+    const begun = vi.fn();
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      invalidateAllAccountStores();
+      onToast.mockClear();
+      onClearSelection.mockClear();
+      begun.mockClear();
+      invokeOverrideRef.current = (_deviceId, req) => {
+        if (req.actionId === 'management:begin') begun(req);
+        return undefined;
+      };
+    });
+    afterEach(() => {
+      invalidateAllAccountStores();
+      vi.useRealTimers();
+    });
+
+    it('asks first, shows that it is under way, and leaves the entry once the plugin is gone', async () => {
+      renderDetail();
+      await settle();
+      await click(button('Uninstall'));
+      expect(container.textContent).toContain('Uninstall Linear?');
+      await click(button('Cancel'));
+      expect(begun).not.toHaveBeenCalled();
+
+      await confirmUninstall();
+      expect(container.textContent).toContain('Uninstalling…');
+      expect(button('Uninstall')).toBeUndefined();
+      expect(container.querySelector('[role="switch"]')).toBeNull();
+      await pass(6_000);
+      expect(begun).toHaveBeenCalledTimes(1);
+      expect(onToast).toHaveBeenCalledWith('Linear was uninstalled', 'info');
+      expect(onClearSelection).toHaveBeenCalledTimes(1);
+      expect(demoHostRef.current!.handleList('runner-studio').items.map((item) => item.ref.id)).not.toContain('cindy-linear');
+    });
+
+    it('goes on following it after the page was closed', async () => {
+      renderDetail();
+      await settle();
+      await confirmUninstall();
+      act(() => root.unmount());
+      root = createRoot(container);
+      renderDetail('cindy-github');
+      await settle();
+      expect(container.textContent).not.toContain('Uninstalling…');
+      expect(onToast).not.toHaveBeenCalled();
+      await pass(6_000);
+      expect(onToast).toHaveBeenCalledWith('Linear was uninstalled', 'info');
+      expect(onClearSelection).not.toHaveBeenCalled();
+      expect(begun).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the entry when the list has lost the plugin before the outcome is known', async () => {
+      renderDetail();
+      await settle();
+      const host = demoHostRef.current!;
+      invokeOverrideRef.current = (deviceId, req) =>
+        req.actionId === 'management:operation' && host.handleList('runner-studio').items.some((item) => item.ref.id === 'cindy-linear')
+          ? Promise.reject(new Error('RPC timed out'))
+          : Promise.resolve(host.handleInvoke(deviceId, req as never));
+      await confirmUninstall();
+      await pass(2_600);
+      act(() => void window.dispatchEvent(new Event('focus')));
+      await settle();
+      expect(container.textContent).toContain('Plugin not found');
+      await pass(6_000);
+      expect(onClearSelection).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the entry of a page that learns the outcome before it has the list', async () => {
+      renderDetail();
+      await settle();
+      await confirmUninstall();
+      act(() => root.unmount());
+      root = createRoot(container);
+      await pass(3_000);
+      const host = demoHostRef.current!;
+      let answer = () => {};
+      invokeOverrideRef.current = (deviceId, req) => {
+        const reply = () => host.handleInvoke(deviceId, req as never);
+        if (req.actionId !== 'management:snapshot') return Promise.resolve(reply());
+        return new Promise((resolve) => {
+          const previous = answer;
+          answer = () => {
+            previous();
+            resolve(reply());
+          };
+        });
+      };
+      renderDetail();
+      await pass(1_100);
+      expect(onToast).toHaveBeenCalledWith('Linear was uninstalled', 'info');
+      expect(onClearSelection).not.toHaveBeenCalled();
+      answer();
+      await settle();
+      await pass(100);
+      answer();
+      await settle();
+      expect(onClearSelection).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps a plugin that was installed again before the outcome was seen', async () => {
+      renderDetail();
+      await settle();
+      await confirmUninstall();
+      const host = demoHostRef.current!;
+      invokeOverrideRef.current = (deviceId, req) => {
+        if (req.actionId === 'management:operation') {
+          return Promise.resolve({ result: { operationId: (req as { input: { operationId: string } }).input.operationId, phase: 'succeeded' } });
+        }
+        if (req.actionId !== 'management:snapshot') return undefined;
+        const answer = structuredClone(host.handleInvoke(deviceId, req as never)) as {
+          result: { ghosts: { manifest: { id: string }; approval: unknown }[] };
+        };
+        answer.result.ghosts.find((ghost) => ghost.manifest.id === 'cindy-linear')!.approval = { state: 'approved', revision: 'again' };
+        return Promise.resolve(answer);
+      };
+      act(() => void window.dispatchEvent(new Event('focus')));
+      await settle();
+      await pass(1_100);
+      expect(onToast).toHaveBeenCalledWith('Linear was uninstalled', 'info');
+      expect(onClearSelection).not.toHaveBeenCalled();
+      expect(button('Uninstall')).toBeDefined();
+    });
+
+    it('does not wait for a request that another tab saw refused', async () => {
+      invokeOverrideRef.current = (_deviceId, req) => {
+        if (req.actionId === 'management:begin') return Promise.reject(Object.assign(new Error('lost'), { code: 'RPC_TIMEOUT' }));
+        if (req.actionId !== 'management:operation') return undefined;
+        return Promise.reject(
+          Object.assign(new Error('[IPC_ERROR] [NOT_FOUND] gone'), { code: 'IPC_ERROR', deviceAnswered: true }),
+        );
+      };
+      renderDetail();
+      await settle();
+      await confirmUninstall();
+      await pass(1_100);
+      expect(container.textContent).toContain('Uninstalling…');
+      const key = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index)!).find((item) =>
+        item.startsWith('nara_plugin_operations_v1:'),
+      )!;
+      const oldValue = localStorage.getItem(key);
+      localStorage.removeItem(key);
+      act(() => void window.dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue: null })));
+      await pass(3_000);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain('didn’t confirm the uninstall');
+    });
+
+    it('takes the question back when another installation took the place of the plugin', async () => {
+      renderDetail();
+      await settle();
+      await click(button('Uninstall'));
+      expect(container.textContent).toContain('Uninstall Linear?');
+      const host = demoHostRef.current!;
+      invokeOverrideRef.current = (deviceId, req) => {
+        if (req.actionId !== 'management:snapshot') return undefined;
+        const answer = structuredClone(host.handleInvoke(deviceId, req as never)) as {
+          result: { ghosts: { manifest: { id: string; version: string } }[] };
+        };
+        answer.result.ghosts.find((ghost) => ghost.manifest.id === 'cindy-linear')!.manifest.version = '9.0.0';
+        return Promise.resolve(answer);
+      };
+      act(() => void window.dispatchEvent(new Event('focus')));
+      await settle();
+      expect(container.textContent).toContain('v9.0.0');
+      expect(container.textContent).not.toContain('Uninstall Linear?');
+    });
+
+    it('drops the plugin even when the list cannot be read afterwards', async () => {
+      renderDetail();
+      await settle();
+      await confirmUninstall();
+      const host = demoHostRef.current!;
+      invokeOverrideRef.current = (deviceId, req) =>
+        req.actionId === 'management:operation'
+          ? Promise.resolve(host.handleInvoke(deviceId, req as never))
+          : Promise.reject(new Error('RPC timed out'));
+      listOverrideRef.current = () => {
+        throw new Error('RPC timed out');
+      };
+      await pass(6_000);
+      expect(onToast).toHaveBeenCalledWith('Linear was uninstalled', 'info');
+      expect(container.textContent).toContain('Plugin not found');
+    });
+
+    it('does not offer it for a built-in plugin or while the computer is away', async () => {
+      renderDetail('cindy-feishu');
+      await settle();
+      expect(container.textContent).toContain('Feishu');
+      expect(button('Uninstall')).toBeUndefined();
+      renderDetail('cindy-linear', RUNNERS.map((runner) => ({ ...runner, online: false })));
+      await settle();
+      expect(button('Uninstall')).toBeUndefined();
+    });
+
+    it('does not take a built-in plugin for another one when the computer stops telling', async () => {
+      renderDetail('cindy-feishu');
+      await settle();
+      invokeOverrideRef.current = () => Promise.reject(new Error('RPC timed out'));
+      act(() => void window.dispatchEvent(new Event('focus')));
+      await settle();
+      expect(container.textContent).toContain('Feishu');
+      expect(button('Uninstall')).toBeUndefined();
+    });
+
+    it('says why the computer did not do it, and offers it again', async () => {
+      invokeOverrideRef.current = (_deviceId, req) => {
+        const { actionId, input } = req as { actionId?: string; input?: { operationId?: string } };
+        if (actionId === 'management:begin') {
+          return Promise.resolve({ result: { operationId: input!.operationId, phase: 'failed', errorCode: 'PRECONDITION_FAILED' } });
+        }
+        return undefined;
+      };
+      renderDetail();
+      await settle();
+      await confirmUninstall();
+      expect(container.querySelector('[role="alert"]')?.textContent).toBe('Couldn’t uninstall (PRECONDITION_FAILED)');
+      expect(button('Uninstall')).toBeDefined();
+      expect(onToast).not.toHaveBeenCalled();
+    });
+  });
+
   it('closes settings sessions on unmount, falls back to advertised mobile settings page, and omits literal enabled badges', async () => {
     const onOpenSurface = vi.fn();
 
