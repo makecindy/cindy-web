@@ -58,6 +58,7 @@ describe('typing a plugin command', () => {
     expect(place('$mail a cat $dr').text.trimEnd()).toBe('$draw a cat');
     expect(place('$HOME is set $dr').text.trimEnd()).toBe('$draw $HOME is set');
     expect(place('`$mail` is a variable $dr').text.trimEnd()).toBe('$draw `$mail` is a variable');
+    expect(place('` foo` $dr').text.trimEnd()).toBe('$draw ` foo`');
     expect(place('$mail/archive is a path $dr').text.trimEnd()).toBe('$draw $mail/archive is a path');
     expect(place('> quoted\n\nlike this $dr').text.trimEnd()).toBe('$draw\n> quoted\n\nlike this');
   });

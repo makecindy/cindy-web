@@ -64,7 +64,10 @@ export function placePluginCommand(
     lead.nodeSize > ghostCommandTokenLength(previous) &&
     expandGhostCommand(text, roster) !== text;
   const end = known ? 2 + ghostCommandTokenLength(previous) : 1;
-  tr.replaceWith(1, end, schema.text(/^\s/.test(text.slice(end - 1)) ? command : `${command} `));
+  // A space inside formatting does not count: its opening mark comes first in the sent text.
+  const after = tr.doc.resolve(end).nodeAfter;
+  const spaced = after?.marks.length === 0 && /^\s/.test(after.text ?? '\n');
+  tr.replaceWith(1, end, schema.text(spaced ? command : `${command} `));
   if (run.from === 1) tr.setSelection(TextSelection.create(tr.doc, 2 + command.length));
   return tr;
 }
