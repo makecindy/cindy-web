@@ -42,6 +42,7 @@ import {
 import { useBotGroups } from './useBotGroups';
 import type { ThreadViewProps } from './components/thread/types';
 import type { WebPluginAuthIdentity } from './net/pluginOauthClient';
+import { resetBuddyMoves } from './net/buddyHome';
 import { useDismissableLayer } from './components/useDismissableLayer';
 import { deviceRemovedNoticeKey, isAgentNetDegradedIssue } from './controllerIssueDiagnostic';
 import { diagnosticsReporter, type DiagnosticsReporterStatus } from './diagnosticsReporter';
@@ -605,6 +606,7 @@ export function App() {
     notifications.notificationTrackerRef.current.clear();
     notifications.clearActiveAttention();
     if (prevScope !== authScopeKey) {
+      resetBuddyMoves();
       deepLinkThreadRef.current = null;
       setDeepLinkThread(null);
       setDeepLinkUnavailableId(null);

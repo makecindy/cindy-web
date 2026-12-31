@@ -185,11 +185,11 @@ function readMemoryType(value: unknown): BuddyMemoryType {
     : 'user';
 }
 
-function botRef(id: string): RemoteResourceRef {
+export function botRef(id: string): RemoteResourceRef {
   return { collectionId: TEAMMATES_COLLECTION_ID, kind: 'bot', id };
 }
 
-function minimalClient(locale?: string) {
+export function minimalClient(locale?: string) {
   return {
     protocolVersion: REMOTE_RESOURCE_PROTOCOL_VERSION,
     primitives: [] as string[],

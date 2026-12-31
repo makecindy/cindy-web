@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ChangeEvent,
 } from 'react';
 import {
@@ -57,6 +58,13 @@ import {
   type BuddySettingsSnapshot,
 } from '../net/buddySettings';
 import { BUILTIN_CINDY_BUDDY_ID } from '../net/buddies';
+import {
+  BUDDY_ARRIVAL_POLL_MS,
+  confirmBuddyOn,
+  findBuddyMove,
+  settleBuddyMove,
+  subscribeBuddyMoves,
+} from '../net/buddyHome';
 import type { BuddySettingsSection } from '../router';
 import { parseThreadKey } from '../threadKey';
 import type { BuddyProfile, RunnerDevice } from '../types';
@@ -68,6 +76,7 @@ import {
   resolveBuddyInitial,
   type BotAvatarHue,
 } from './BuddyAvatar';
+import { BuddyHomeRow, BuddyMoveProgress } from './BuddyHomeRow';
 import { ModelPicker } from './ModelPicker';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 
@@ -79,7 +88,10 @@ export interface BuddySettingsModalProps {
   runners: readonly RunnerDevice[];
   onSectionChange: (section: BuddySettingsSection) => void;
   onDeviceChange: (deviceId: string, replaceHistory?: boolean) => void;
-  onBuddyUpdated: () => void;
+  /** Refresh the buddy list, from these computers only when given. */
+  onBuddyUpdated: (deviceIds?: readonly string[]) => void;
+  /** The buddy now runs on `deviceId`; show it there. */
+  onBuddyMoved: (buddy: BuddyProfile, deviceId: string) => void;
   onBuddyDeleted: (buddyId: string, deviceId: string, botId: string) => void;
   onToast: (message: string, kind?: 'info' | 'error') => void;
   onClose: () => void;
@@ -267,6 +279,7 @@ export function BuddySettingsModal({
   onSectionChange,
   onDeviceChange,
   onBuddyUpdated,
+  onBuddyMoved,
   onBuddyDeleted,
   onToast,
   onClose,
@@ -307,6 +320,64 @@ export function BuddySettingsModal({
           : Boolean(buddy?.executorOnline),
       ) === 'online'
     : false;
+
+  // Once the buddy leaves, the target no longer resolves: go by what the route says instead.
+  const routeMember = parseThreadKey(buddyId);
+  const moveHomeId = targetExecutorId || deviceId || routeMember?.executorId || '';
+  const moveBotId =
+    targetBotId || (routeMember?.executorId === moveHomeId ? routeMember.sessionId : null);
+  const move = useSyncExternalStore(subscribeBuddyMoves, () =>
+    findBuddyMove(moveHomeId, moveBotId),
+  );
+  const moveTargetId = move?.target.deviceId;
+  const awaitingArrival = move?.phase === 'arriving' || move?.phase === 'unconfirmed';
+  const buddyRunsOn = (executorId: string) =>
+    Boolean(buddy) &&
+    targetMembers.some((entry) => entry.executorId === executorId && entry.botId === move?.botId);
+  const settling = awaitingArrival || move?.phase === 'late';
+  const stillHome = Boolean(move && buddyRunsOn(move.homeDeviceId));
+  const arrivedOn =
+    move &&
+    settling &&
+    buddyRunsOn(move.target.deviceId) &&
+    !(move.alreadyOnTarget && stillHome)
+      ? move.target.deviceId
+      : null;
+  const maybeMovedBack = move?.phase === 'late' && !arrivedOn && stillHome && targetOnline;
+  useEffect(() => {
+    if (!move) return;
+    if (arrivedOn && buddy) {
+      settleBuddyMove(move, true);
+      onBuddyMoved(buddy, arrivedOn);
+    }
+  }, [arrivedOn, buddy, move, onBuddyMoved]);
+  // The list can be left over from before the move, so only the computer's own word ends it.
+  useEffect(() => {
+    if (!move || !maybeMovedBack) return;
+    let active = true;
+    let timer: number | undefined;
+    const ask = async () => {
+      const back = await confirmBuddyOn(move.homeDeviceId, move.botId);
+      if (!active) return;
+      if (back) settleBuddyMove(move, false);
+      else timer = window.setTimeout(() => void ask(), BUDDY_ARRIVAL_POLL_MS);
+    };
+    void ask();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [move, maybeMovedBack]);
+  const onBuddyUpdatedRef = useRef(onBuddyUpdated);
+  onBuddyUpdatedRef.current = onBuddyUpdated;
+  useEffect(() => {
+    if (!awaitingArrival || !moveTargetId) return;
+    const timer = window.setInterval(
+      () => onBuddyUpdatedRef.current([moveHomeId, moveTargetId]),
+      BUDDY_ARRIVAL_POLL_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [awaitingArrival, moveHomeId, moveTargetId]);
 
   const [snapshot, setSnapshot] = useState<BuddySettingsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1264,6 +1335,16 @@ export function BuddySettingsModal({
     [t, memoriesLoaded, memories.length],
   );
 
+  const unsavedChanges =
+    profileDirty ||
+    modelDirty ||
+    memoryDirty ||
+    permissionsDirty ||
+    Boolean(
+      activeMemory &&
+        (trimmedMemoryTitle !== activeMemory.title || draftMemoryBody !== activeMemory.body),
+    );
+  const lifecycleLocked = !targetOnline || Boolean(move);
   const activeNavItem = navItems.find((item) => item.id === section) ?? navItems[0]!;
   const modalTitle = previewBuddy?.name || t('buddy.settings.title');
 
@@ -1337,6 +1418,14 @@ export function BuddySettingsModal({
   ) : undefined;
 
   const renderUnavailableBody = () => {
+    // Following the buddy reloads the form, so nothing may be edited on the way.
+    if (move && (section !== 'lifecycle' || target.kind !== 'resolved' || !snapshot)) {
+      return (
+        <div className="nara-buddy-settings-state">
+          <BuddyMoveProgress move={move} />
+        </div>
+      );
+    }
     if (target.kind === 'device-unavailable') {
       return (
         <div className="nara-buddy-settings-state">
@@ -2043,7 +2132,6 @@ export function BuddySettingsModal({
                       <span className="nara-shortcut-label">
                         {t('buddy.settings.lifecycle.status')}
                       </span>
-                      <span className="nara-shortcut-desc">{targetDeviceName}</span>
                     </div>
                     <span
                       className={`nara-settings-pill ${
@@ -2064,6 +2152,49 @@ export function BuddySettingsModal({
                     </span>
                   </div>
 
+                  <BuddyHomeRow
+                    key={targetKey}
+                    move={move}
+                    homeDeviceId={targetExecutorId}
+                    homeName={targetDeviceName}
+                    botId={targetBotId}
+                    name={snapshot.profile.name}
+                    note={
+                      snapshot.profile.status === 'paused'
+                        ? t('buddy.home.resumeFirst', { name: snapshot.profile.name })
+                        : unsavedChanges
+                          ? t('buddy.home.saveFirst', { name: snapshot.profile.name })
+                          : null
+                    }
+                    disabled={
+                      !targetOnline ||
+                      // Some computers do not report a status for a healthy buddy.
+                      (snapshot.profile.status ?? 'active') !== 'active' ||
+                      unsavedChanges ||
+                      uploadingAvatar ||
+                      savingSection !== null
+                    }
+                    deviceName={(id, reported) =>
+                      runners.find((runner) => runner.deviceId === id)?.name ||
+                      reported ||
+                      t('buddy.settings.unknownDevice')
+                    }
+                    builtin={buddy?.id === BUILTIN_CINDY_BUDDY_ID}
+                    hasOtherCindy={(id) =>
+                      buddy?.id === BUILTIN_CINDY_BUDDY_ID &&
+                      targetMembers.some(
+                        (entry) => entry.executorId === id && entry.botId !== targetBotId,
+                      )
+                    }
+                    isListedOn={(id) =>
+                      targetMembers.some(
+                        (entry) => entry.executorId === id && entry.botId === targetBotId,
+                      )
+                    }
+                    onMoved={(id) => onBuddyUpdated([targetExecutorId, id])}
+                    onToast={onToast}
+                  />
+
                   {(snapshot.capabilities.canRestart || snapshot.capabilities.canResume) && (
                     <div className="nara-settings-row nara-buddy-lifecycle-row">
                       <div className="nara-shortcut-info">
@@ -2083,7 +2214,7 @@ export function BuddySettingsModal({
                           <button
                             type="button"
                             className="nara-btn-primary nara-buddy-settings-inline-btn"
-                            disabled={!targetOnline || savingSection === `lifecycle:${confirmLifecycle}`}
+                            disabled={lifecycleLocked || savingSection === `lifecycle:${confirmLifecycle}`}
                             onClick={() => void handleRunLifecycle(confirmLifecycle)}
                           >
                             {confirmLifecycle === 'resume'
@@ -2102,7 +2233,7 @@ export function BuddySettingsModal({
                         <button
                           type="button"
                           className="nara-btn-secondary nara-buddy-settings-btn"
-                          disabled={!targetOnline}
+                          disabled={lifecycleLocked}
                           onClick={() =>
                             setConfirmLifecycle(
                               snapshot.capabilities.canResume ? 'resume' : 'restart',
@@ -2148,7 +2279,7 @@ export function BuddySettingsModal({
                           <input
                             type="checkbox"
                             checked={deleteKeepLocalProject}
-                            disabled={!targetOnline || savingSection === 'lifecycle:delete'}
+                            disabled={lifecycleLocked || savingSection === 'lifecycle:delete'}
                             onChange={(e) => setDeleteKeepLocalProject(e.target.checked)}
                           />
                           <span
@@ -2171,7 +2302,7 @@ export function BuddySettingsModal({
                             <button
                               type="button"
                               className="nara-btn-danger nara-buddy-settings-inline-btn"
-                              disabled={!targetOnline || savingSection === 'lifecycle:delete'}
+                              disabled={lifecycleLocked || savingSection === 'lifecycle:delete'}
                               onClick={() => void handleRunLifecycle('delete')}
                             >
                               {savingSection === 'lifecycle:delete' ? (
@@ -2194,7 +2325,7 @@ export function BuddySettingsModal({
                           <button
                             type="button"
                             className="nara-btn-danger nara-buddy-settings-btn"
-                            disabled={!targetOnline || savingSection === 'lifecycle:delete'}
+                            disabled={lifecycleLocked || savingSection === 'lifecycle:delete'}
                             onClick={() => setConfirmLifecycle('delete')}
                           >
                             <Trash2 size={13} aria-hidden="true" />

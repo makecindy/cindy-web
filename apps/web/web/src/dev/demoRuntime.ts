@@ -1,5 +1,9 @@
 import type { AuthRegion, ProviderConfig } from '@cindy/auth-client';
 import {
+  COMPANION_CLOUD_CAPS_CHANNEL,
+  COMPANION_CLOUD_HAND_OVER_CHANNEL,
+  COMPANION_CLOUD_TARGETS_CHANNEL,
+  COMPANION_CLOUD_VERSION,
   DEVICE_LINK_CAPABILITY_HISTORY_VIEW_V1,
   DEVICE_REMOTE_SETTINGS_CHANNEL,
   MODEL_FAVORITES_GET,
@@ -1061,6 +1065,19 @@ function createDemoController(
         messages: ready ? [message] : [],
       });
     },
+    (fromDeviceId, toDeviceId, botId) => {
+      const executorName =
+        runners.find((runner) => runner.deviceId === toDeviceId)?.name ?? toDeviceId;
+      for (const [threadKey, rec] of [...records.entries()]) {
+        if (rec.thread.executorId !== fromDeviceId || rec.thread.companionId !== botId) continue;
+        const id = makeThreadKey(toDeviceId, rec.thread.sessionId);
+        records.delete(threadKey);
+        records.set(id, {
+          ...rec,
+          thread: { ...rec.thread, id, executorId: toDeviceId, executorName },
+        });
+      }
+    },
   );
   const demoSessionResources = createDemoSessionResources((deviceId, collectionId, ref) => {
     pushRemote(deviceId, REMOTE_RESOURCE_CHANGED_CHANNEL, {
@@ -1891,6 +1908,17 @@ function createDemoController(
         const rec = recOf(args[0]);
         return rec?.usage?.claudeRoute ?? null;
       }
+      case COMPANION_CLOUD_CAPS_CHANNEL:
+        return { companionCloud: scenario === 'legacy' ? 1 : COMPANION_CLOUD_VERSION };
+      case COMPANION_CLOUD_TARGETS_CHANNEL:
+        return buddySettings.listHomeTargets(deviceId, runners);
+      case COMPANION_CLOUD_HAND_OVER_CHANNEL:
+        return buddySettings.handOver(
+          deviceId,
+          String(args[0]),
+          String(args[1]),
+          (args[2] as { whenBusy?: unknown } | undefined)?.whenBusy,
+        );
       case 'local-db:bots:list':
         return buddySettings.listRawBots(deviceId);
       case REMOTE_RESOURCE_MANIFEST_CHANNEL: {
@@ -3275,6 +3303,7 @@ function createDemoController(
     dispose: () => {
       demoAgents.dispose();
       pluginOauthHost.dispose();
+      buddySettings.dispose();
       clearAllTimers();
     },
     start: async () => undefined,

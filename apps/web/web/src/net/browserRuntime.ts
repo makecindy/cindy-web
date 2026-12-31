@@ -52,6 +52,7 @@ import * as rewindOps from './runtime/rewind';
 import * as sessionReset from './runtime/sessionReset';
 import {
   BOT_GROUP_SEND_RPC_TIMEOUT_MS,
+  BUDDY_HAND_OVER_RPC_TIMEOUT_MS,
   DISCOVER_SSO_RPC_TIMEOUT_MS,
   LIST_SCHEDULES_RPC_TIMEOUT_MS,
   MCP_APPS_OPEN_RPC_TIMEOUT_MS,
@@ -161,6 +162,7 @@ const HOST_ENDPOINT_TIMEOUTS: EndpointTimeoutTable = {
   reviewStartRpc: REVIEW_START_RPC_TIMEOUT_MS,
   worktreeRestoreRpc: WORKTREE_RESTORE_RPC_TIMEOUT_MS,
   botGroupSendRpc: BOT_GROUP_SEND_RPC_TIMEOUT_MS,
+  buddyHandOverRpc: BUDDY_HAND_OVER_RPC_TIMEOUT_MS,
 };
 
 const PUBLIC_RUNTIME_METHODS = {

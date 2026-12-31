@@ -1,6 +1,9 @@
 import type { ProviderConfig, SocialProvider } from '@cindy/auth-client';
 import {
   BOT_GROUP_SEND_TIMEOUT_MS,
+  COMPANION_CLOUD_CAPS_CHANNEL,
+  COMPANION_CLOUD_HAND_OVER_CHANNEL,
+  COMPANION_CLOUD_TARGETS_CHANNEL,
   MACHINE_STATUS_CHANNEL,
   ORCA_EXECUTION_DEVICES_CHANNEL,
   PLUGIN_COLLECTION,
@@ -12,8 +15,13 @@ import {
   REMOTE_RESOURCE_INVOKE_CHANNEL,
   REMOTE_RESOURCE_LIST_CHANNEL,
   REMOTE_RESOURCE_MANIFEST_CHANNEL,
+  companionCloudCapsVersion,
+  parseCompanionCloudRemoteActionResult,
+  parseCompanionCloudRemoteTargets,
   parseMachineStatus,
   parsePeerAppUpdateStatus,
+  type CompanionCloudRemoteActionResult,
+  type CompanionCloudRemoteTarget,
   type DesktopVideoIceConfig,
   type MachineStatus,
   type PeerAppUpdateStatus,
@@ -162,7 +170,8 @@ export type EndpointTimeoutKey =
   | 'turnChangeApplyRpc'
   | 'reviewStartRpc'
   | 'worktreeRestoreRpc'
-  | 'botGroupSendRpc';
+  | 'botGroupSendRpc'
+  | 'buddyHandOverRpc';
 
 export type EndpointTimeoutTable = Readonly<Record<EndpointTimeoutKey, number>>;
 
@@ -1415,6 +1424,35 @@ export const HOST_ENDPOINTS = {
       }
       return undefined;
     },
+  }),
+  readBuddyHomeVersion: deviceEndpoint<[deviceId: string], number, unknown>({
+    channel: COMPANION_CLOUD_CAPS_CHANNEL,
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    parse: (raw) => companionCloudCapsVersion(raw),
+  }),
+  listBuddyHomeTargets: deviceEndpoint<
+    [deviceId: string, botId: string],
+    CompanionCloudRemoteTarget[],
+    unknown
+  >({
+    channel: COMPANION_CLOUD_TARGETS_CHANNEL,
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    parse: (raw) => parseCompanionCloudRemoteTargets(raw),
+  }),
+  handOverBuddy: deviceEndpoint<
+    [deviceId: string, botId: string, targetDeviceId: string, whenBusy?: 'wait' | 'stop'],
+    CompanionCloudRemoteActionResult,
+    unknown
+  >({
+    channel: COMPANION_CLOUD_HAND_OVER_CHANNEL,
+    timeout: 'buddyHandOverRpc',
+    payload: (botId, targetDeviceId, whenBusy) =>
+      whenBusy ? [botId, targetDeviceId, { whenBusy }] : [botId, targetDeviceId],
+    parse: (raw) => parseCompanionCloudRemoteActionResult(raw),
   }),
   pluginOauthRequest: deviceEndpoint<
     [deviceId: string, request: unknown, opts?: { timeoutMs?: number }],

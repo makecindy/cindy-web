@@ -43,6 +43,8 @@ interface DemoBotRecord {
   home?: string;
   createdAt?: number;
   stage?: 'preparing' | 'failed' | 'ready';
+  /** Left one computer and has not shown up on the next yet. */
+  inTransit?: boolean;
   name: string;
   description: string;
   identitySource: string;
@@ -262,6 +264,7 @@ export function createDemoBuddySettings(
     name: string,
     ready: boolean,
   ) => void,
+  onBotMoved?: (fromDeviceId: string, toDeviceId: string, botId: string) => void,
 ) {
   let bots = createSeedBots(scenario, now);
   const count = typeof window==='undefined'?null:new URLSearchParams(window.location.search).get('buddies');
@@ -280,7 +283,8 @@ export function createDemoBuddySettings(
   });
   const supports = (id: string) =>
     id === 'runner-studio' || (id === 'runner-linux' && scenario === 'default');
-  const onDevice = (id: string) => bots.filter((bot) => (bot.home ?? 'runner-studio') === id);
+  const onDevice = (id: string) =>
+    bots.filter((bot) => !bot.inTransit && (bot.home ?? 'runner-studio') === id);
   const createGrants = new Map<string, string>();
   const scheduleReady = (bot: DemoBotRecord, fail: boolean) => {
     const device = bot.home!;
@@ -372,32 +376,90 @@ export function createDemoBuddySettings(
     records: ReadonlyMap<string, DemoThreadRecord>,
     at: number,
   ): BuddyProfile[] => {
-    const studio = runners.find((r) => r.deviceId === 'runner-studio');
-    if (!studio) return [];
-    return onDevice(studio.deviceId).map((bot) => {
-      const canonicalThreadId = makeThreadKey(studio.deviceId, bot.canonicalSessionId);
-      return {
-        id: makeThreadKey(studio.deviceId, bot.id),
-        botId: bot.id,
-        executorId: studio.deviceId,
-        executorName: studio.name,
-        executorOnline: scenario !== 'offline',
-        name: bot.name,
-        description: bot.description,
-        avatar: bot.avatar,
-        avatarColor: bot.avatarColor,
-        status: bot.status,
-        canonicalSessionId: bot.canonicalSessionId,
-        canonicalThreadId,
-        sessionIds: bot.sessions.map((s) => s.id),
-        lastReplyAt: bot.lastReplyAt,
-        pinnedAt: bot.pinnedAt ?? null,
-        lastActivityAt: records.get(canonicalThreadId)?.thread.updatedAt ?? at - 9 * HOUR,
-        running: !!count && bot.id === 'bot-dash',
-        needsYou: !!count && (bot.id === 'bot-cindy'||bot.name==='Sage'),
-      };
-    });
+    return runners
+      .filter((runner) => supports(runner.deviceId))
+      .flatMap((runner) =>
+        onDevice(runner.deviceId).map((bot) => {
+          const canonicalThreadId = makeThreadKey(runner.deviceId, bot.canonicalSessionId);
+          return {
+            id: makeThreadKey(runner.deviceId, bot.id),
+            botId: bot.id,
+            executorId: runner.deviceId,
+            executorName: runner.name,
+            executorOnline: scenario !== 'offline',
+            name: bot.name,
+            description: bot.description,
+            avatar: bot.avatar,
+            avatarColor: bot.avatarColor,
+            status: bot.status,
+            canonicalSessionId: bot.canonicalSessionId,
+            canonicalThreadId,
+            sessionIds: bot.sessions.map((s) => s.id),
+            lastReplyAt: bot.lastReplyAt,
+            pinnedAt: bot.pinnedAt ?? null,
+            lastActivityAt: records.get(canonicalThreadId)?.thread.updatedAt ?? at - 9 * HOUR,
+            running: !!count && bot.id === 'bot-dash',
+            needsYou: !!count && (bot.id === 'bot-cindy'||bot.name==='Sage'),
+          };
+        }),
+      );
   };
+
+  const listHomeTargets = (deviceId: string, runners: readonly RunnerDevice[]) =>
+    runners
+      .filter((runner) => runner.online && runner.deviceId !== deviceId)
+      .map((runner) => ({
+        deviceId: runner.deviceId,
+        name: runner.name,
+        online: true,
+        ...(supports(runner.deviceId) ? {} : { outdated: true }),
+      }));
+
+  const moveTimers = new Map<ReturnType<typeof setTimeout>, () => void>();
+  /** Resolves to false when the demo stops first. */
+  const waitForMove = (ms: number) =>
+    new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        moveTimers.delete(timer);
+        resolve(true);
+      }, ms);
+      moveTimers.set(timer, () => resolve(false));
+    });
+  const dispose = () => {
+    for (const [timer, cancel] of moveTimers) {
+      clearTimeout(timer);
+      cancel();
+    }
+    moveTimers.clear();
+  };
+
+  /** Clara is always mid-reply, and computers without buddies refuse to take one over. */
+  const handOver = async (
+    deviceId: string,
+    botId: string,
+    targetDeviceId: string,
+    whenBusy: unknown,
+  ): Promise<{ ok: true } | { ok: false; code: string }> => {
+    const bot = onDevice(deviceId).find((entry) => entry.id === botId);
+    if (!bot) return { ok: false, code: 'FAILED' };
+    if (!supports(targetDeviceId)) return { ok: false, code: 'TARGET_OUTDATED' };
+    if (bot.id === 'bot-clara' && whenBusy !== 'wait' && whenBusy !== 'stop') {
+      return { ok: false, code: 'BUSY' };
+    }
+    if (!(await waitForMove(whenBusy === 'wait' ? 4000 : 1500))) return { ok: false, code: 'OFFLINE' };
+    bot.inTransit = true;
+    onChanged(deviceId);
+    void waitForMove(3000).then((arrived) => {
+      if (!arrived) return;
+      bot.inTransit = false;
+      bot.home = targetDeviceId;
+      onBotMoved?.(deviceId, targetDeviceId, bot.id);
+      onChanged(deviceId);
+      onChanged(targetDeviceId);
+    });
+    return { ok: true };
+  };
+
 
   const handleManifest = (deviceId: string): RemoteResourceManifestResponse => ({
     protocolVersion: REMOTE_RESOURCE_PROTOCOL_VERSION,
@@ -1204,6 +1266,9 @@ export function createDemoBuddySettings(
     },
     listRawBots,
     listBuddyProfiles,
+    listHomeTargets,
+    handOver,
+    dispose,
     handleManifest,
     handleList,
     handleGet,
