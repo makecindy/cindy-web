@@ -227,6 +227,7 @@ export interface OrcaEnableTeamOptions {
   delegateTask?: string;
   model?: string;
   modelGroup?: string;
+  routeTaskEffort?: string | null;
   effort?: string;
   fast?: boolean | 'ultrafast';
   providerId?: string;
@@ -245,6 +246,7 @@ export interface OrcaCreateWorkerOptions {
   initialTask?: string;
   model?: string;
   modelGroup?: string;
+  routeTaskEffort?: string | null;
   effort?: string;
   fast?: boolean | 'ultrafast';
   providerId?: string;

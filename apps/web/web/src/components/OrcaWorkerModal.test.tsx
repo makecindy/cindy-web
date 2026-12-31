@@ -13,6 +13,7 @@ vi.mock('../useRunnerModelCatalog', () => ({
   },
 }));
 
+import type { OrcaWorkerRoleEntry } from '@cindy/device-link';
 import { DEFAULT_ORCA_COLLABORATION_SETTINGS, type OrcaTeamWorker } from '@cindy/maker-shared/orca-team';
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
@@ -143,6 +144,8 @@ const sentOptions = (mock: ReturnType<typeof vi.fn>) => mock.mock.calls.at(-1)?.
 beforeEach(() => {
   vi.spyOn(api, 'getOrcaCollaborationSettings').mockResolvedValue(DEFAULT_ORCA_COLLABORATION_SETTINGS);
   vi.spyOn(api, 'getOrcaWorkerPermission').mockResolvedValue(null);
+  vi.spyOn(api, 'getOrcaWorkerRoles').mockRejectedValue(new Error('[CHANNEL_NOT_ALLOWED] maker:worker-roles:get'));
+  vi.spyOn(api, 'applyOrcaWorkerRoles').mockResolvedValue(undefined);
   catalogReads.length = 0;
   catalogState.catalog = { allItems: [] };
   container = document.createElement('div');
@@ -740,5 +743,285 @@ describe('OrcaWorkerModal permission', () => {
     await flush();
     await submit();
     expect(sentOptions(onCreateWorker)).not.toHaveProperty('workerPermissionMode');
+  });
+});
+
+describe('OrcaWorkerModal saved roles', () => {
+  const LIGHTING: OrcaWorkerRoleEntry = {
+    role: 'Lighting',
+    task: 'Find the dark spots',
+    permission: 'bypassPermissions',
+    model: { agent: 'codex', agentDeviceId: null, model: 'gpt-x', effort: 'high', fast: true, providerId: 'openai' },
+  };
+  const SAVED: OrcaWorkerRoleEntry[] = [LIGHTING, { role: 'tester', task: 'Run the suite' }, { role: 'reviewer' }];
+  const PREFERENCE = {
+    defaultMode: 'auto',
+    override: null,
+    canSkipFullAccessConfirmation: true,
+    followsLeadPermissionDefault: true,
+  } as const;
+  const chips = () => [...container.querySelectorAll<HTMLButtonElement>('.nara-orca-role-chip')];
+  const chip = (label: string) => chips().find((button) => button.textContent === label) ?? null;
+  const active = () => q('.nara-orca-role-chip.active')?.textContent;
+  const task = () => q<HTMLTextAreaElement>('.nara-orca-task-textarea')!;
+  const model = () => q<HTMLSelectElement>('.nara-orca-task-toolbar > .nara-orca-select')!;
+  const permission = () => q('.nara-orca-perm-btn > span')!.textContent;
+  const remove = async () => {
+    await click(q('.nara-orca-role-remove'));
+    await click([...document.querySelectorAll('.nara-confirm-dialog .nara-btn-danger')].at(-1)!);
+  };
+  const type = async (el: HTMLTextAreaElement | HTMLInputElement, value: string) => {
+    act(() => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await flush();
+  };
+  const open = async (
+    roles: readonly OrcaWorkerRoleEntry[] = SAVED,
+    preference: Awaited<ReturnType<typeof api.getOrcaWorkerPermission>> = PREFERENCE,
+  ) => {
+    vi.mocked(api.getOrcaWorkerRoles).mockResolvedValue(roles);
+    vi.mocked(api.getOrcaWorkerPermission).mockResolvedValue(preference);
+    const view = setup({ project: false, dialogue: false });
+    await flush();
+    return view;
+  };
+
+  it('opens with the last role, its task and its model, and creates the Worker with them', async () => {
+    const { onCreateWorker } = await open();
+    expect(active()).toBe('Lighting');
+    expect(task().value).toBe('Find the dark spots');
+    expect(model().selectedOptions[0]!.textContent).toBe('gpt-x · High · Fast');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({
+      role: 'Lighting',
+      agent: 'codex',
+      initialTask: 'Find the dark spots',
+      model: 'gpt-x',
+      providerId: 'openai',
+      effort: 'high',
+      fast: true,
+      agentDeviceId: null,
+    });
+  });
+
+  it('gives the permission of a role only when the role is picked, or when the default was changed', async () => {
+    await open();
+    expect(permission()).toBe('Default (Auto)');
+    await click(chip('Test'));
+    await click(chip('Lighting'));
+    expect(permission()).toBe('Full access');
+    act(() => root.unmount());
+    root = createRoot(container);
+    await open(SAVED, { ...PREFERENCE, override: 'auto' });
+    expect(permission()).toBe('Full access');
+  });
+
+  it('takes no permission from the role that follows a removed one', async () => {
+    const { onCreateWorker } = await open([{ role: 'tester' }, LIGHTING], { ...PREFERENCE, override: 'auto' });
+    await remove();
+    expect(active()).toBe('Lighting');
+    expect(task().value).toBe('Find the dark spots');
+    expect(permission()).toBe('Auto');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ workerPermissionMode: 'auto' });
+  });
+
+  it('changes nothing in the form when the computer comes back with other roles', async () => {
+    const { onCreateWorker, renderRunners } = await open();
+    vi.mocked(api.getOrcaWorkerRoles).mockResolvedValue([{ role: 'Lighting', task: 'Other', permission: 'bypassPermissions' }]);
+    renderRunners([{ ...RUNNERS[0]!, online: false }, ...RUNNERS.slice(1)]);
+    await flush();
+    renderRunners(RUNNERS);
+    await flush();
+    expect(chips()).toHaveLength(1);
+    expect(task().value).toBe('Find the dark spots');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ model: 'gpt-x', effort: 'high' });
+  });
+
+  it('sends the model group of a role with its effort', async () => {
+    const { onCreateWorker } = await open([{ role: 'Planner', modelGroup: 'daily', routeTaskEffort: 'high' }]);
+    expect(model().selectedOptions[0]!.textContent).toBe('Smart models · High');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ modelGroup: 'daily', routeTaskEffort: 'high' });
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('model');
+  });
+
+  it('changes the task with the role unless it was edited', async () => {
+    await open();
+    await click(chip('Test'));
+    expect(task().value).toBe('Run the suite');
+    await click(chip('Review'));
+    expect(task().value).toBe('');
+    await type(task(), 'My own words');
+    await click(chip('Test'));
+    expect(task().value).toBe('My own words');
+  });
+
+  it('keeps what was typed when the roles arrive late', async () => {
+    let answer!: (roles: readonly OrcaWorkerRoleEntry[]) => void;
+    vi.mocked(api.getOrcaWorkerRoles).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    setup({ project: false, dialogue: false });
+    await flush();
+    await type(task(), 'Already typing');
+    act(() => answer(SAVED));
+    await flush();
+    expect(task().value).toBe('Already typing');
+    expect(active()).toBe('Review');
+    expect(chip('Lighting')).not.toBeNull();
+  });
+
+  it('remembers a role that was used before the roles arrived, and leaves the form alone', async () => {
+    let answer!: (roles: readonly OrcaWorkerRoleEntry[]) => void;
+    vi.mocked(api.getOrcaWorkerRoles).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { onCreateWorker } = setup({ project: false, dialogue: false });
+    let created!: () => void;
+    onCreateWorker.mockReturnValue(new Promise((resolve) => (created = () => resolve(undefined))));
+    await flush();
+    await submit();
+    act(() => answer(SAVED));
+    await flush();
+    expect(active()).toBe('Review');
+    act(() => created());
+    await flush();
+    expect(api.applyOrcaWorkerRoles).toHaveBeenCalledExactlyOnceWith('dev-1', { kind: 'remember', role: 'reviewer' });
+  });
+
+  it.each(['before', 'after'])('keeps Auto that was picked %s a Lead with full access is known', async (when) => {
+    let answer!: (value: typeof PREFERENCE) => void;
+    vi.mocked(api.getOrcaWorkerRoles).mockResolvedValue([{ role: 'reviewer' }, { role: 'tester', permission: 'auto' }]);
+    vi.mocked(api.getOrcaWorkerPermission).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    setup({ project: false, dialogue: false }, undefined, RUNNERS, { ...LEAD, permissionMode: 'bypassPermissions' });
+    if (when === 'after') act(() => answer(PREFERENCE));
+    await flush();
+    act(() => {
+      const select = q<HTMLSelectElement>('.nara-orca-perm-btn select')!;
+      select.value = 'auto';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await click(chip('Test'));
+    act(() => answer(PREFERENCE));
+    await flush();
+    expect(permission()).toBe('Auto');
+  });
+
+  it('waits for the permission of the computer before it uses the one of a role', async () => {
+    let answer!: (value: typeof PREFERENCE) => void;
+    vi.mocked(api.getOrcaWorkerRoles).mockResolvedValue([{ role: 'reviewer' }, { role: 'tester', permission: 'auto' }]);
+    vi.mocked(api.getOrcaWorkerPermission).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { onCreateWorker } = setup({ project: false, dialogue: false }, undefined, RUNNERS, {
+      ...LEAD,
+      permissionMode: 'bypassPermissions',
+    });
+    await flush();
+    await click(chip('Test'));
+    await submit();
+    expect(onCreateWorker).not.toHaveBeenCalled();
+    act(() => answer(PREFERENCE));
+    await flush();
+    await submit();
+    expect(onCreateWorker).toHaveBeenCalled();
+  });
+
+  it.each([
+    ['', false, 'GPT X · OpenAI', 0],
+    ['high', 'ultrafast', 'GPT X · OpenAI · High · Ultrafast', 1],
+  ] as const)('still offers the plain model next to one saved with %s %s', async (effort, fast, label, plain) => {
+    catalogState.catalog = buildModelPickerCatalog({
+      deviceId: 'dev-1',
+      workdirs: [],
+      agents: [{ id: 'codex', name: 'Codex' }],
+      providers: [{
+        id: 'openai', name: 'OpenAI', connected: true, agents: ['codex'],
+        routing: { codex: { wireProtocol: 'openai-responses' } },
+        models: { codex: [{ id: 'gpt-x', name: 'GPT X', efforts: [] }] },
+      }],
+    });
+    await open([
+      { role: 'tester', model: { agent: 'codex', agentDeviceId: null, model: 'gpt-x', effort, fast, providerId: 'openai' } },
+    ]);
+    const options = [...q<HTMLSelectElement>('select[aria-label="Model"]')!.options];
+    expect(options.find((option) => option.value === 'role')?.textContent).toBe(label);
+    expect(options.filter((option) => option.value === 'codex|gpt-x|openai')).toHaveLength(plain);
+  });
+
+  it('keeps a role that was pressed while the roles were on their way', async () => {
+    let answer!: (value: OrcaWorkerRoleEntry[]) => void;
+    vi.mocked(api.getOrcaWorkerRoles).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    setup({ project: false, dialogue: false });
+    await flush();
+    const pressed = active()!;
+    await click(chip(pressed));
+    await act(async () => answer([{ role: 'tester', task: 'Run everything' }, { role: 'reviewer' }]));
+    await flush();
+    expect(active()).toBe(pressed);
+  });
+
+  it('gives a Worker of an SSH Lead no permission that nobody picked', async () => {
+    vi.mocked(api.getOrcaWorkerRoles).mockResolvedValue([{ role: 'tester', permission: 'bypassPermissions' }]);
+    const lead = { ...LEAD, remoteHostId: 'ssh-1' } as UnifiedThread;
+    const { onCreateWorker } = setup({ project: false, dialogue: false }, undefined, RUNNERS, lead);
+    await flush();
+    expect(active()).toBe('Test');
+    await submit();
+    expect(onCreateWorker).toHaveBeenCalled();
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('workerPermissionMode');
+  });
+
+  it('remembers the role after the Worker exists and does not mind a refusal', async () => {
+    vi.mocked(api.applyOrcaWorkerRoles).mockRejectedValue(new Error('[PRECONDITION_FAILED] worker-prefs-window-unavailable'));
+    const { onCreateWorker } = await open();
+    onCreateWorker.mockRejectedValueOnce(new Error('No'));
+    await submit();
+    expect(api.applyOrcaWorkerRoles).not.toHaveBeenCalled();
+    await click(chip('Test'));
+    await submit();
+    expect(api.applyOrcaWorkerRoles).toHaveBeenCalledExactlyOnceWith('dev-1', {
+      kind: 'remember',
+      role: 'tester',
+      task: 'Run the suite',
+    });
+    expect(q('.nara-orca-modal-error')).toBeNull();
+  });
+
+  it('removes a role after a confirmation', async () => {
+    await open();
+    await click(q('.nara-orca-role-remove'));
+    expect(api.applyOrcaWorkerRoles).not.toHaveBeenCalled();
+    await click([...document.querySelectorAll('.nara-confirm-dialog .nara-btn-secondary')].at(-1)!);
+    expect(chip('Lighting')).not.toBeNull();
+    await remove();
+    expect(api.applyOrcaWorkerRoles).toHaveBeenCalledExactlyOnceWith('dev-1', { kind: 'forget', role: 'Lighting' });
+    expect(chips().map((button) => button.textContent)).toEqual(['Test', 'Review']);
+    expect(active()).toBe('Test');
+    expect(task().value).toBe('Run the suite');
+  });
+
+  it('keeps the role and says why when the computer cannot forget it', async () => {
+    await open();
+    vi.mocked(api.applyOrcaWorkerRoles).mockRejectedValue(new Error('[PRECONDITION_FAILED] worker-prefs-window-unavailable'));
+    await remove();
+    expect(chip('Lighting')).not.toBeNull();
+    expect(container.textContent).toContain('Open the Cindy main window');
+    expect(api.getOrcaWorkerRoles).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers a new role when none is left', async () => {
+    await open([LIGHTING]);
+    await remove();
+    expect(chips()).toHaveLength(0);
+    expect(q('.nara-orca-role-custom-input')).not.toBeNull();
+  });
+
+  it('shows only the built-in roles of a computer that shares none, and asks it nothing', async () => {
+    const { onCreateWorker } = setup({ project: false, dialogue: false });
+    await flush();
+    expect(chips().map((button) => button.textContent)).toEqual(['Review', 'Develop', 'Test']);
+    expect(q('.nara-orca-role-remove')).toBeNull();
+    await submit();
+    expect(onCreateWorker).toHaveBeenCalled();
+    expect(api.applyOrcaWorkerRoles).not.toHaveBeenCalled();
   });
 });

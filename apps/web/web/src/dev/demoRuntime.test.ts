@@ -215,6 +215,23 @@ describe('demoRuntime', () => {
     expect((await rt.getOrcaWorkerPermission('runner-studio'))?.override).toBe('auto');
   });
 
+  it('keeps the roles of new Workers per computer', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const names = async (deviceId: string) => (await rt.getOrcaWorkerRoles(deviceId)).map((entry) => entry.role);
+    expect(await names('runner-studio')).toEqual(['Lighting artist', 'tester', 'reviewer', 'developer']);
+    await rt.applyOrcaWorkerRoles('runner-studio', { kind: 'forget', role: 'tester' });
+    await rt.applyOrcaWorkerRoles('runner-studio', { kind: 'remember', role: 'Lighting artist', modelGroup: 'daily' });
+    expect((await rt.getOrcaWorkerRoles('runner-studio'))[0]).toEqual({
+      role: 'Lighting artist',
+      permission: 'auto',
+      modelGroup: 'daily',
+    });
+    await rt.applyOrcaWorkerRoles('runner-studio', { kind: 'remember', role: 'reviewer', task: 'Read it twice' });
+    expect(await names('runner-studio')).toEqual(['reviewer', 'Lighting artist', 'developer']);
+    expect(await names('runner-linux')).toEqual(['reviewer', 'developer', 'tester']);
+  });
+
   it('gives a Worker one task per snapshot, and queues it behind a running turn', async () => {
     const rt = createDemoRuntime('default');
     await rt.bootstrap();
