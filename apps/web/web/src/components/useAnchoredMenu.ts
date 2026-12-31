@@ -71,7 +71,7 @@ export function useAnchoredMenu(align: 'left' | 'right') {
   useEffect(() => {
     if (!menuOpen || !placed) return;
     menuRef.current
-      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
+      ?.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)')
       ?.focus();
   }, [menuOpen, placed]);
 

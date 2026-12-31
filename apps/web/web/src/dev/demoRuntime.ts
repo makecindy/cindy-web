@@ -35,6 +35,7 @@ import {
   type SharedTaskHostCommand,
   type Topic,
   type UnsentInputMutation,
+  type DesktopInput,
 } from '@cindy/device-link';
 import {
   TASK_TAG_PRESETS,
@@ -151,6 +152,7 @@ import { seedDemoOutbox } from './demoOutbox';
 import { failDemoSendOnce } from './demoSendFailure';
 import { createDemoMcpManagement } from './demoMcpManagement';
 import { createDemoMcpAppsHost } from './demoMcpApps';
+import { createDemoDesktopVideo } from './demoDesktopVideo';
 import { createDemoPluginsHost } from './demoPlugins';
 import { createDemoPluginOauthHost } from './demoPluginOauth';
 import { DEMO_USAGE_PROVIDERS, createDemoUsageInvoke } from './demoProviderUsage';
@@ -1582,6 +1584,19 @@ function createDemoController(
   };
 
   let demoViewersStopped = false;
+  const desktopFrame = (): string | null => {
+    if (!desktop) return null;
+    const { display, inputs, activeWindowDisplayId } = desktop;
+    const windowOn = DEMO_DISPLAYS.find((d) => d.id === activeWindowDisplayId)?.name;
+    return renderDemoFrame(display, inputs, windowOn) ?? null;
+  };
+  const desktopInput = (events: readonly DesktopInput[]) => {
+    if (!desktop) return;
+    desktop.inputs += events.length;
+    if (events.some((event) => event.kind !== 'move' && event.kind !== 'release')) desktop.pendingWindowHint = null;
+  };
+  const desktopVideo = createDemoDesktopVideo(desktopFrame, desktopInput);
+
   const handleRemoteDesktop = async (deviceId: string, request: RemoteDesktopRequest): Promise<unknown> => {
     if (request.op === 'privacyScreen') await new Promise((resolve) => setTimeout(resolve, 1200));
     switch (request.op) {
@@ -1611,6 +1626,8 @@ function createDemoController(
           privacyScreen: true,
           handoffWindow: true,
           windowDisplay: true,
+          videoSettings: true,
+          systemAudio: true,
           platform: runners.find((runner) => runner.deviceId === deviceId)?.platform ?? 'darwin',
           displays: DEMO_DISPLAYS,
         };
@@ -1679,20 +1696,14 @@ function createDemoController(
       case 'control':
         return { controlling: true };
       case 'input':
-        if (desktop) {
-          desktop.inputs += request.events.length;
-          if (request.events.some((event) => event.kind !== 'move' && event.kind !== 'release')) {
-            desktop.pendingWindowHint = null;
-          }
-        }
+        desktopInput(request.events);
         return { ok: true };
-      case 'frame': {
-        const activeWindowDisplay = desktop
-          ? DEMO_DISPLAYS.find((d) => d.id === desktop!.activeWindowDisplayId)?.name
-          : undefined;
-        return { jpeg: desktop ? renderDemoFrame(desktop.display, desktop.inputs, activeWindowDisplay) : null };
-      }
+      case 'frame':
+        return { jpeg: desktopFrame() };
+      case 'offer':
+        return desktopVideo.answer(request.sdp, request.settings ?? { fps: 30, quality: 'auto', audio: false });
       case 'stop':
+        desktopVideo.stop();
         desktop = null;
         return { ok: true };
       case 'viewerHidden':
@@ -3381,6 +3392,7 @@ function createDemoController(
     projectsOf,
     buddiesForSnapshot: (at: number) => buddySettings.listBuddyProfiles(runners, records, at),
     dispose: () => {
+      desktopVideo.stop();
       demoAgents.dispose();
       pluginOauthHost.dispose();
       buddySettings.dispose();

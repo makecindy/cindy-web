@@ -2,7 +2,7 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 export const handleMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
   const items = [
-    ...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'),
+    ...e.currentTarget.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)'),
   ];
   if (items.length === 0) return;
   const idx = items.indexOf(document.activeElement as HTMLButtonElement);

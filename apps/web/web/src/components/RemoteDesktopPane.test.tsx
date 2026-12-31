@@ -10,6 +10,8 @@ const viewers = vi.hoisted(() => {
     swapCmdCtrl: boolean | undefined;
     inject: ReturnType<typeof vi.fn>;
     setSwapCmdCtrl: ReturnType<typeof vi.fn>;
+    video: unknown;
+    setVideo: ReturnType<typeof vi.fn>;
     followWindow: boolean | undefined;
     resume: { displayId: string; lease: string; followWindow?: boolean } | undefined;
     setHidden: ReturnType<typeof vi.fn>;
@@ -47,6 +49,7 @@ vi.mock('../remoteDesktop/viewerController', async (importOriginal) => {
         options: {
           privacyScreen?: boolean;
           swapCmdCtrl?: boolean;
+          video?: unknown;
           followWindow?: boolean;
           resume?: { displayId: string; lease: string; followWindow?: boolean };
         },
@@ -56,6 +59,8 @@ vi.mock('../remoteDesktop/viewerController', async (importOriginal) => {
           swapCmdCtrl: options.swapCmdCtrl,
           inject: vi.fn(() => true),
           setSwapCmdCtrl: vi.fn(),
+          video: options.video,
+          setVideo: vi.fn(),
           followWindow: options.followWindow,
           resume: options.resume,
           setHidden: vi.fn(),
@@ -172,6 +177,53 @@ describe('RemoteDesktopPane safety', () => {
     act(() => root.unmount());
     expect(viewers[1]!.dispose).toHaveBeenCalledWith(true);
     root = createRoot(container);
+  });
+
+  describe('picture and sound', () => {
+    const trigger = () => container.querySelector<HTMLButtonElement>('button[aria-label="Picture and sound"]');
+    const choose = (label: string) =>
+      act(() =>
+        [...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')]
+          .find((item) => item.textContent === label)!
+          .click(),
+      );
+    const live = (viewer: number, caps: object) =>
+      act(() => viewers[viewer]!.changed({ ...SNAPSHOT, caps: { ...SNAPSHOT.caps!, ...caps } }));
+
+    it('offers only what the computer can do', () => {
+      render();
+      live(0, {});
+      expect(trigger()).toBeNull();
+      live(0, { videoSettings: true });
+      act(() => trigger()!.click());
+      expect(document.querySelector('[role="menuitemcheckbox"]')).toBeNull();
+      expect(document.querySelectorAll('[role="menuitemradio"]')).toHaveLength(5);
+    });
+
+    it('keeps the picture for later visits, and the sound only for the same computer until the pane closes', () => {
+      render();
+      expect(viewers[0]!.video).toEqual({ fps: 30, quality: 'auto', audio: false });
+      live(0, { videoSettings: true, systemAudio: true });
+      act(() => trigger()!.click());
+      choose('HD');
+      choose('60 fps');
+      choose('Sound');
+      const chosen = { fps: 60, quality: 'hd', audio: true };
+      expect(viewers[0]!.setVideo).toHaveBeenLastCalledWith(chosen);
+      choose('HD');
+      expect(viewers[0]!.setVideo).toHaveBeenCalledTimes(3);
+      render({ online: false });
+      render({ online: true });
+      expect(viewers[1]!.video).toEqual(chosen);
+      render({ deviceId: 'mac-2' });
+      expect(viewers[2]!.video).toEqual({ ...chosen, audio: false });
+      render();
+      expect(viewers[3]!.video).toEqual({ ...chosen, audio: false });
+      act(() => root.unmount());
+      root = createRoot(container);
+      render();
+      expect(viewers[4]!.video).toEqual({ ...chosen, audio: false });
+    });
   });
 
   it('treats moving from one computer to another that is offline as leaving the first', () => {

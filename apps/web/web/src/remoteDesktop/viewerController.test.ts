@@ -252,6 +252,90 @@ describe('NaraDesktopViewer', () => {
     viewer.dispose();
   });
 
+  describe('picture and sound', () => {
+    async function mountVideo(caps: object, reply: (request: RemoteDesktopRequest) => unknown = () => ({ ok: true })) {
+      const mounted = mountViewer((request) =>
+        request.op === 'capabilities'
+          ? { ...CAPS, videoSettings: true, ...caps }
+          : request.op === 'start'
+            ? { lease: 'lease-1', display: CAPS.displays[0], controlling: true }
+            : request.op === 'offer'
+              ? { sdp: 'answer' }
+              : reply(request),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      const inner = mounted.viewer as unknown as {
+        message(message: Record<string, unknown>): void;
+        runtime: { receive(message: unknown): void };
+      };
+      const toRuntime = vi.spyOn(inner.runtime, 'receive');
+      const restarts = () =>
+        toRuntime.mock.calls.map(([message]) => message as { type: string }).filter((m) => m.type === 'videoSettings');
+      const offered = async (attemptId: string) => {
+        inner.message({ epoch: 'lease-1', type: 'iceConfig', attemptId });
+        await vi.advanceTimersByTimeAsync(0);
+        inner.message({ epoch: 'lease-1', type: 'offer', attemptId, sdp: 'offer' });
+        await vi.advanceTimersByTimeAsync(0);
+        const offers = mounted.sent.filter((request) => request.op === 'offer');
+        return (offers[offers.length - 1] as { settings?: object }).settings;
+      };
+      const stream = (attemptId: string) => inner.message({ epoch: 'lease-1', type: 'streaming', attemptId });
+      return { ...mounted, restarts, offered, stream };
+    }
+
+    it('starts silent and asks for a new stream with the chosen settings', async () => {
+      const { viewer, restarts, offered } = await mountVideo({ systemAudio: true });
+      expect(await offered('a1')).toMatchObject({ fps: 30, quality: 'auto', audio: false });
+      viewer.setVideo({ fps: 60, quality: 'hd', audio: true });
+      expect(restarts()).toEqual([{ type: 'videoSettings', audio: true }]);
+      expect(await offered('a2')).toMatchObject({ fps: 60, quality: 'hd', audio: true });
+      viewer.dispose();
+    });
+
+    it('shows screenshots until the new stream plays, so that input never meets a picture that has stopped', async () => {
+      const { viewer, sent, offered, stream } = await mountVideo({});
+      const frames = () => sent.filter((request) => request.op === 'frame').length;
+      await offered('a1');
+      stream('a1');
+      const before = frames();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(frames()).toBe(before);
+      viewer.setVideo({ fps: 60, quality: 'auto', audio: false });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(frames()).toBeGreaterThan(before);
+      viewer.dispose();
+    });
+
+    it('never asks for sound on a computer that cannot send it', async () => {
+      const { viewer, restarts, offered } = await mountVideo({});
+      viewer.setVideo({ fps: 30, quality: 'saver', audio: true });
+      expect(restarts()).toEqual([{ type: 'videoSettings', audio: false }]);
+      expect(await offered('a1')).toMatchObject({ quality: 'saver', audio: false });
+      viewer.dispose();
+    });
+
+    it('waits for a change of display before it asks for a new stream, but goes silent at once', async () => {
+      let switched!: (value: unknown) => void;
+      const displays = [CAPS.displays[0]!, { id: 'd2', name: 'Studio', width: 1920, height: 1080 }];
+      const caps = { liveDisplaySwitch: true, windowDisplay: true, systemAudio: true, displays };
+      const { viewer, restarts } = await mountVideo(caps, (request) =>
+        request.op === 'switchDisplay' ? new Promise((resolve) => (switched = resolve)) : { ok: true },
+      );
+      viewer.setVideo({ fps: 30, quality: 'auto', audio: true });
+      const playing = document.querySelector<HTMLVideoElement>('#video')!;
+      expect(playing.muted).toBe(false);
+      viewer.selectDisplay('d2');
+      await vi.advanceTimersByTimeAsync(0);
+      viewer.setVideo({ fps: 60, quality: 'auto', audio: false });
+      expect(playing.muted).toBe(true);
+      expect(restarts()).toHaveLength(1);
+      switched({ lease: 'lease-1', display: displays[1], controlling: true, videoKept: false });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(restarts()).toHaveLength(2);
+      viewer.dispose();
+    });
+  });
+
   describe('video route', () => {
     function mountDirect(offer: () => unknown = () => ({ sdp: 'answer' }), linkDirect = true) {
       const mounted = mountViewer(
