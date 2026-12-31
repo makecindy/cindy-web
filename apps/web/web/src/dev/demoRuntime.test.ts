@@ -159,6 +159,31 @@ describe('demoRuntime', () => {
     await expect(rt.idleOrcaWorker(leadId, 'w-design')).rejects.toThrow('[IPC_ERROR] [ALREADY_IDLE]');
   });
 
+  it('gives a Worker one task per snapshot, and queues it behind a running turn', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const leadId = 'runner-studio::sess-orca-lead';
+    const unityId = 'runner-studio::sess-orca-w-unity';
+    const assignments = async () =>
+      unwrapMessages((await rt.getThreadMessages(unityId)).messages).filter(
+        (m) => m.role === 'user' && String(m.content).includes('Check the lights'),
+      );
+    await rt.dispatchOrcaTask(leadId, 'sess-orca-w-unity', 'Check the lights', 1_000);
+    await rt.dispatchOrcaTask(leadId, 'sess-orca-w-unity', 'Check the lights', 1_000);
+    expect(await assignments()).toHaveLength(1);
+    expect((await rt.listOrcaWorkers(leadId)).find((w) => w.workerId === 'w-unity')?.status).toBe('running');
+
+    await rt.dispatchOrcaTask(leadId, 'sess-orca-w-unity', 'Check the lights again', 1_500);
+    expect(await assignments()).toHaveLength(1);
+    await vi.waitFor(async () => expect(await assignments()).toHaveLength(2), 3_000);
+    expect((await rt.getThreadInputProjection(unityId))?.pendingQueue).toEqual([]);
+
+    await rt.dispatchOrcaTask(leadId, 'sess-orca-w-design', 'Next one', 2_000);
+    const queue = await rt.getThreadInputProjection('runner-studio::sess-orca-w-design');
+    expect(queue?.pendingQueue.at(-1)?.text).toContain('Next one');
+    await expect(rt.dispatchOrcaTask(leadId, 'sess-gone', 'x', 3_000)).rejects.toThrow('[IPC_ERROR] [NOT_FOUND]');
+  });
+
   it('serves a linked follow-up whose first page still carries the parent history', async () => {
     const rt = createDemoRuntime('default');
     await rt.bootstrap();

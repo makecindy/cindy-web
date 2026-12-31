@@ -74,6 +74,7 @@ import {
 } from './net/buddies';
 import { isBuddyPersonalThread } from './net/buddyTasks';
 import { projectSidebarThreadsWithOrca, teamNeedsYou } from './orca';
+import { assignOrcaTask } from './orcaAssignment';
 import { idleOrcaWorker } from './orcaWorkerIdle';
 import { groupConversationId, useOutboxCounts } from './outbox';
 import { isCreationRunning, mergeThreadsWithPendingCreations } from './pendingThreadCreation';
@@ -2727,6 +2728,18 @@ export function App() {
                             onIdleWorker={async (targetLeadId, worker) => {
                               const failure = await idleOrcaWorker(targetLeadId, worker.workerId);
                               return authScopeKey === authScopeKeyRef.current ? failure : null;
+                            }}
+                            onAssignTask={async (target, task) => {
+                              const isCurrent = () => authScopeKey === authScopeKeyRef.current;
+                              const lead =
+                                snap.threadId === target.leadThread.id
+                                  ? snap
+                                  : { messages: [], hasMoreOlder: false };
+                              const failure = await assignOrcaTask(target, task, {
+                                lead,
+                                isCurrent,
+                              });
+                              return isCurrent() ? failure : null;
                             }}
                             onOpenDeviceStatus={(tab) => routing.navigate({ kind: 'status', tab })}
                             onToast={actions.showToast}
