@@ -9,13 +9,15 @@ import { BranchSyncRow } from './BranchSyncRow';
 import { useBranchSync } from './useBranchSync';
 import { useThreadLaunchOptions, type ThreadLaunchOptions } from './useThreadLaunchOptions';
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), pull: vi.fn(), detect: vi.fn(), list: vi.fn() }));
+const mocks = vi.hoisted(() => ({ read: vi.fn(), pull: vi.fn(), detect: vi.fn(), list: vi.fn(), folder: vi.fn(), change: vi.fn() }));
 vi.mock('../../api', () => ({
   api: {
     readBranchSync: mocks.read,
     pullBranch: mocks.pull,
     detectWorktreeRepo: mocks.detect,
     listWorktreeBranches: mocks.list,
+    readFolderCheckout: mocks.folder,
+    changeFolderCheckout: mocks.change,
   },
 }));
 
@@ -301,17 +303,121 @@ describe('useBranchSync', () => {
     expect(mocks.read).toHaveBeenLastCalledWith('mac', `/back-${repo}`, 'dev');
   });
 
+  it('trusts what the folder is on now over answers that were asked for earlier', async () => {
+    const found = { repoRoot: `/late-${repo}`, currentBranch: 'main', canSwitch: true };
+    mocks.detect.mockResolvedValue(found);
+    await act(async () => root.render(<LaunchProbe />));
+    await wait(200);
+    await act(async () => root.render(<LaunchProbe open={false} />));
+    let detected!: (value: unknown) => void;
+    let listed!: (value: unknown) => void;
+    mocks.detect.mockReturnValue(new Promise((resolve) => (detected = resolve)));
+    mocks.list.mockReturnValue(new Promise((resolve) => (listed = resolve)));
+    await act(async () => root.render(<LaunchProbe />));
+    await wait(200);
+    mocks.folder.mockResolvedValue({ current: 'dev', detached: false, files: [], stashes: [] });
+    await act(async () => {
+      launch.loadBranches();
+      launch.checkout!.refresh();
+    });
+    expect(launch.folderBranch).toBe('dev');
+    await act(async () => detected(found));
+    await act(async () => listed({ branches: ['main'], current: 'main', defaultBranch: 'main' }));
+    expect(launch.folderBranch).toBe('dev');
+  });
+
+  it('does not take a late answer about another folder for this one', async () => {
+    mocks.detect.mockResolvedValue({ repoRoot: `/first-${repo}`, currentBranch: 'main' });
+    let listed!: (value: unknown) => void;
+    mocks.list.mockReturnValue(new Promise((resolve) => (listed = resolve)));
+    await act(async () => root.render(<LaunchProbe />));
+    await wait(200);
+    await act(async () => launch.loadBranches());
+    let detected!: (value: unknown) => void;
+    mocks.detect.mockReturnValue(new Promise((resolve) => (detected = resolve)));
+    await act(async () => root.render(<LaunchProbe workingDir="/second" />));
+    await wait(200);
+    await act(async () => listed({ branches: ['main'], current: 'main', defaultBranch: 'main' }));
+    await act(async () => detected({ repoRoot: `/second-${repo}`, currentBranch: 'dev' }));
+    expect(launch.folderBranch).toBe('dev');
+    expect(launch.sync.canPull).toBe(false);
+  });
+
   it('holds the task back for a model without a choice of branch as well', async () => {
     mocks.detect.mockResolvedValue({ repoRoot: `/folder-${repo}`, currentBranch: 'main' });
     mocks.pull.mockReturnValueOnce(new Promise(() => undefined));
     await act(async () => root.render(<LaunchProbe />));
     await wait(200);
     await act(async () => launch.sync.pull());
-    expect(launch.busy).toBe(true);
+    expect(launch.busy).toBe('branchSync.fetching');
     const plugin = { item: { kind: 'plugin' }, harness: { id: 'cc', wireModelId: 'm' } } as never;
     await act(async () => root.render(<LaunchProbe resolvedModel={plugin} />));
     expect(launch.repo).toBeNull();
-    expect(launch.busy).toBe(true);
+    expect(launch.busy).toBe('branchSync.fetching');
+    await act(async () => root.render(<LaunchProbe workingDir="/elsewhere" />));
+    mocks.detect.mockResolvedValue({ repoRoot: '/elsewhere', currentBranch: 'main' });
+    await wait(200);
+    expect(launch.busy).toBeNull();
+    mocks.detect.mockReturnValue(new Promise(() => undefined));
+    await act(async () => root.render(<LaunchProbe />));
+    expect(launch.busy).toBe('branchSync.fetching');
+    mocks.detect.mockRejectedValue(lost());
+    await act(async () => root.render(<LaunchProbe workingDir="/elsewhere" />));
+    await act(async () => root.render(<LaunchProbe />));
+    await wait(200);
+    expect(launch.busy).toBe('branchSync.fetching');
+  });
+
+  it('lets a worktree be used when the answer to a switch stays away', async () => {
+    mocks.detect.mockResolvedValue({ repoRoot: `/silent-${repo}`, currentBranch: 'main', canSwitch: true });
+    mocks.folder.mockResolvedValue({ current: 'main', detached: false, files: [], stashes: [] });
+    mocks.change.mockRejectedValue(lost());
+    await act(async () => root.render(<LaunchProbe />));
+    await wait(200);
+    await act(async () => launch.checkout!.pick('dev'));
+    expect(launch.checkout!.holdsChoice).toBe(true);
+    await wait(20_000);
+    expect(launch.checkout!.holdsChoice).toBe(false);
+    expect(launch.checkout!.ready).toBe(false);
+    expect(launch.busy).toBe('checkout.working');
+    await act(async () => launch.selectBranch('main'));
+    expect(launch.busy).toBeNull();
+    const done = { current: 'dev', detached: false, files: [], stashes: [] };
+    mocks.change.mockResolvedValue({ pending: false, status: done, receipt: { id: 'r', to: 'dev' } });
+    await wait(3_000);
+    expect(launch.folderBranch).toBe('dev');
+    expect(launch.worktree?.sourceBranch).toBe('main');
+  });
+
+  it('keeps a worktree chosen while it was unknown how a switch went', async () => {
+    mocks.detect.mockResolvedValue({
+      repoRoot: `/kept-${repo}`,
+      currentBranch: 'main',
+      canSwitch: true,
+    });
+    mocks.folder.mockResolvedValue({ current: 'main', detached: false, files: [], stashes: [] });
+    mocks.change.mockRejectedValue(lost());
+    await act(async () => root.render(<LaunchProbe />));
+    await wait(200);
+    await act(async () => launch.checkout!.pick('dev'));
+    await act(async () => root.render(<LaunchProbe online={false} />));
+    await wait(5_000);
+    expect(launch.busy).toBe('checkout.unconfirmed');
+    await act(async () => launch.selectBranch('main'));
+    expect(launch.busy).toBeNull();
+    const done = { current: 'dev', detached: false, files: [], stashes: [] };
+    mocks.change.mockResolvedValue({ pending: false, status: done, receipt: { id: 'r', to: 'dev' } });
+    await act(async () => root.render(<LaunchProbe />));
+    expect(launch.folderBranch).toBe('dev');
+    expect(launch.worktree?.sourceBranch).toBe('main');
+    mocks.folder.mockResolvedValue(done);
+    mocks.change.mockResolvedValue({
+      pending: false,
+      status: { ...done, current: 'next' },
+      receipt: { id: 'r2', to: 'next' },
+    });
+    await act(async () => launch.checkout!.pick('next'));
+    expect(launch.worktree).toBeNull();
   });
 
   it('pulls where the new worktree is really made from', async () => {

@@ -3,6 +3,8 @@ import { matchesSearchText, normalizeSearchText } from '@cindy/maker-shared/sear
 export interface WorktreeRepo {
   repoRoot: string;
   currentBranch: string | null;
+  /** The computer can switch the branch of the folder itself. */
+  canSwitch?: boolean;
 }
 
 export interface WorktreeBranches {
@@ -37,7 +39,11 @@ export function parseWorktreeRepo(raw: unknown): WorktreeRepo | null {
   if (row.isInsideWorktree === true || row.gitInstalled === false) return null;
   const repoRoot = readText(row.repoRoot);
   if (!repoRoot) return null;
-  return { repoRoot, currentBranch: readText(row.currentBranch) };
+  return {
+    repoRoot,
+    currentBranch: readText(row.currentBranch),
+    ...(row.supportsCheckout === true ? { canSwitch: true } : {}),
+  };
 }
 
 function localNameOf(branch: string): string {

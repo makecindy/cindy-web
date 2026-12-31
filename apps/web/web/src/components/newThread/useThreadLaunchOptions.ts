@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api';
+import type { MessageKey } from '../../i18n';
 import type { NewThreadDraftRestore } from '../../pendingThreadCreation';
 import type { CreateThreadPayload, RunnerMetaResponse } from '../../types';
 import {
@@ -12,6 +13,12 @@ import { normalizeWorkingDirPrefKey } from '../../net/localCache';
 import type { NewThreadSharedRefs } from './sharedRefs';
 import type { ResolvedModelSelection, ThreadLaunchChoice } from './types';
 import { useBranchSync, type BranchSync } from './useBranchSync';
+import {
+  folderKeyOf,
+  isFolderUnsettled,
+  useFolderCheckout,
+  type FolderCheckout,
+} from './useFolderCheckout';
 
 export type BranchListState =
   | { status: 'idle' | 'loading' | 'error'; value: null }
@@ -26,8 +33,10 @@ export interface ThreadLaunchOptions {
   folderBranch: string;
   /** How the branch the task starts from compares with its remote. */
   sync: BranchSync;
-  /** The branch is changing right now, so a task would start from the wrong files. */
-  busy: boolean;
+  /** Switches the folder itself; null where the computer cannot. */
+  checkout: FolderCheckout | null;
+  /** Why a task would start from the wrong files now, while the folder or branch changes. */
+  busy: MessageKey | null;
   branches: BranchListState;
   loadBranches: () => void;
   selectBranch: (branch: string | null) => void;
@@ -84,6 +93,13 @@ export function useThreadLaunchOptions({
   );
   const [folderChecked, setFolderChecked] = useState(false);
   const listTurn = useRef(0);
+  const folderNow = useRef<{ turn: number; current: string | null } | null>(null);
+  // An answer about the folder that was open before says nothing about this one.
+  useLayoutEffect(() => {
+    listTurn.current += 1;
+    folderNow.current = null;
+    setFolderChecked(false);
+  }, [place]);
   const [planMode, setPlanMode] = useState(false);
   const restoredNonce = useRef<number | null>(null);
 
@@ -114,12 +130,16 @@ export function useThreadLaunchOptions({
     if (!open || !executorId || !directory) return;
     let live = true;
     const timer = window.setTimeout(() => {
+      const known = folderNow.current;
       void api
         .detectWorktreeRepo(executorId, directory)
         .catch(() => null)
         .then((repo) => {
           if (!live) return;
-          setFound({ place, repo });
+          // A switch that ended in the meantime knows better.
+          const now = folderNow.current;
+          const current = now === known ? (repo?.currentBranch ?? null) : now!.current;
+          setFound({ place, repo: repo && { ...repo, currentBranch: current } });
           // The list kept from an earlier visit does not know about a switch since then.
           setListed((prev) =>
             repo && prev?.place === place && prev.state.status === 'ready'
@@ -127,7 +147,7 @@ export function useThreadLaunchOptions({
                   ...prev,
                   state: {
                     status: 'ready',
-                    value: { ...prev.state.value, current: repo.currentBranch },
+                    value: { ...prev.state.value, current },
                   },
                 }
               : prev,
@@ -144,7 +164,14 @@ export function useThreadLaunchOptions({
     resolvedModel?.item,
     resolvedModel?.harness.wireModelId,
   );
-  const folderRepo = directory && found?.place === place ? found.repo : null;
+  const seenRepos = useRef(new Map<string, WorktreeRepo>()).current;
+  const isUnsettled = (repo: WorktreeRepo | null | undefined) =>
+    Boolean(repo && isFolderUnsettled(folderKeyOf(accountScope, executorId, repo.repoRoot)));
+  const seen = (found?.place === place ? found.repo : null) ?? seenRepos.get(place) ?? null;
+  // Until the folder is looked up again, a change that is still running there must hold tasks back.
+  const folderRepo =
+    directory && ((found?.place === place && found.repo) || isUnsettled(seen)) ? seen : null;
+  if (folderRepo) seenRepos.set(place, folderRepo);
   const repo = supported ? folderRepo : null;
   const worktree =
     supported && directory && chosen?.place === place ? chosen.request : null;
@@ -163,6 +190,41 @@ export function useThreadLaunchOptions({
   });
   // The folder may have moved on to another branch since it was last looked at.
   const canPull = sync.canPull && (worktree !== null || folderChecked);
+  const refreshSync = sync.refresh;
+
+  const choseSinceSwitch = useRef(false);
+  const checkout = useFolderCheckout({
+    accountScope,
+    deviceId: executorId,
+    baseRepo: open && folderRepo?.canSwitch ? folderRepo.repoRoot : null,
+    online,
+    onDone: (action) => {
+      if (action === 'switch' && !choseSinceSwitch.current) setChosen(null);
+      choseSinceSwitch.current = false;
+      refreshSync();
+    },
+  });
+  const folderStatus = checkout.status;
+  const switchUnsettled = checkout.unsettled;
+  useEffect(() => {
+    if (!switchUnsettled) choseSinceSwitch.current = false;
+  }, [switchUnsettled]);
+  useEffect(() => {
+    if (!folderStatus) return;
+    const current = folderStatus.detached ? null : folderStatus.current;
+    // A list that is still on its way may describe the folder before a switch.
+    folderNow.current = { turn: listTurn.current, current };
+    setFound((prev) =>
+      prev?.place === place && prev.repo
+        ? { place, repo: { ...prev.repo, currentBranch: current } }
+        : prev,
+    );
+    setListed((prev) =>
+      prev?.place === place && prev.state.status === 'ready'
+        ? { ...prev, state: { status: 'ready', value: { ...prev.state.value, current } } }
+        : prev,
+    );
+  }, [folderStatus, place]);
 
   const loadBranches = useCallback(() => {
     if (!repoRoot) return;
@@ -183,7 +245,10 @@ export function useThreadLaunchOptions({
       (value) => {
         if (turn !== listTurn.current) return;
         setFolderChecked(true);
-        settle({ status: 'ready', value });
+        const now = folderNow.current;
+        const current = now?.turn === turn ? now.current : value.current;
+        folderNow.current = { turn, current };
+        settle({ status: 'ready', value: { ...value, current } });
       },
       () => {
         if (turn === listTurn.current) settle({ status: 'error', value: null });
@@ -191,15 +256,22 @@ export function useThreadLaunchOptions({
     );
   }, [executorId, place, repoRoot]);
 
+  const branchGone = checkout.problem?.key === 'checkout.err.missing';
+  useEffect(() => {
+    if (branchGone) loadBranches();
+  }, [branchGone, loadBranches]);
+
   const selectBranch = useCallback(
     (branch: string | null) => {
+      // A switch without a known result must not undo this choice when it turns out to be done.
+      choseSinceSwitch.current = switchUnsettled;
       setChosen(
         branch && repoRoot
           ? { place, request: { baseRepo: repoRoot, sourceBranch: branch } }
           : null,
       );
     },
-    [place, repoRoot],
+    [place, repoRoot, switchUnsettled],
   );
 
   const reset = useCallback(() => {
@@ -217,8 +289,17 @@ export function useThreadLaunchOptions({
     repo,
     worktree,
     folderBranch,
-    sync: { ...sync, canPull },
-    busy: sync.pulling || sync.unsettled,
+    sync: { ...sync, canPull: canPull && !checkout.busy },
+    checkout: repo?.canSwitch ? { ...checkout, ready: checkout.ready && !sync.pulling } : null,
+    busy: sync.pulling
+      ? 'branchSync.fetching'
+      : checkout.holdsChoice || (checkout.busy && !worktree)
+        ? 'checkout.working'
+        : checkout.unsettled && !worktree
+          ? 'checkout.unconfirmed'
+          : sync.unsettled
+            ? 'branchSync.unconfirmed'
+            : null,
     branches,
     loadBranches,
     selectBranch,

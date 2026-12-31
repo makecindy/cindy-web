@@ -592,7 +592,7 @@ export function NewThreadModal({
     : 'Enter';
 
   const submitTooltip: NewThreadSubmitTooltip = launch.busy
-    ? { label: t('branchSync.fetching'), shortcut: null, ariaShortcut: null }
+    ? { label: t(launch.busy), shortcut: null, ariaShortcut: null }
     : attachments.hasUploading && !deferrable
     ? { label: t('composer.attachPendingSend'), shortcut: null, ariaShortcut: null }
     : (deferrable ? !attachments.sendable : attachments.hasFailed)
