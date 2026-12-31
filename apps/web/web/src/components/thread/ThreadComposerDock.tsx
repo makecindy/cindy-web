@@ -5,6 +5,7 @@ import {
   type Dispatch,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   type SetStateAction,
 } from 'react';
 import {
@@ -164,6 +165,7 @@ export interface ThreadComposerDockProps {
   ) => Promise<void>;
   onClearInputError?: (expectedTailRecoveryId?: string) => Promise<void>;
   tailNotice: TailNoticeControl;
+  restoredQuestionsBar?: ReactNode;
   sendError: string | null;
   setSendError: Dispatch<SetStateAction<string | null>>;
   taskMoveFence: ReturnType<typeof resolveTaskMoveFence>;
@@ -380,6 +382,7 @@ export function ThreadComposerDock({
   onRetryInputError,
   onClearInputError,
   tailNotice,
+  restoredQuestionsBar,
   sendError,
   setSendError,
   taskMoveFence,
@@ -696,6 +699,7 @@ export function ThreadComposerDock({
           running={inTurn}
           hidden={hideComposerForInteraction}
         />
+        {restoredQuestionsBar}
         {pendingCreation?.status === 'error' && pendingCreation.error && (
           <div className="nara-msg-error nara-input-error-bar" role="alert">
             <span className="nara-input-error-text">

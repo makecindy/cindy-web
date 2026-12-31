@@ -77,6 +77,27 @@ describe('demoRuntime', () => {
     rt.dispose();
   });
 
+  it('reminds of questions from before a restart until they are answered or dismissed', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const threadId = 'runner-studio::sess-long';
+    const left = async () => (await rt.getThreadInputProjection(threadId))?.restoredQuestions?.clientIds;
+    expect(await left()).toHaveLength(2);
+    await rt.sendQuestionSupplement(threadId, {
+      requestId: 'req-long-ask-notify',
+      persistId: 'm-long-ask-notify',
+      questions: [{ id: 'notify', question: 'Notify?' }],
+      answers: { notify: 'Yes' },
+      followUp: true,
+    });
+    expect(await left()).toEqual(['m-long-ask']);
+    expect(await rt.dismissRestoredQuestions(threadId, 'older')).toBe(false);
+    expect(await left()).toEqual(['m-long-ask']);
+    expect(await rt.dismissRestoredQuestions(threadId, 'demo-restart-1')).toBe(true);
+    expect(await left()).toEqual([]);
+    rt.dispose();
+  });
+
   it('takes one answer to an expired question', async () => {
     const rt = createDemoRuntime('default');
     await rt.bootstrap();

@@ -1038,6 +1038,8 @@ const fr: MessageCatalog = {
   'thread.interaction.answeredBelow': 'Complété plus bas',
   'thread.interaction.answerSending': 'Envoi du complément…',
   'thread.interaction.alreadyAnswered': 'Cette question a déjà reçu une réponse. Rien n’a été envoyé.',
+  'thread.interaction.restoredTitle': 'Questions d’avant le redémarrage · {count}',
+  'thread.interaction.restoredDismiss': 'Ne plus rappeler',
   'thread.interaction.status.answered': 'Répondu',
   'thread.interaction.status.skipped': 'Ignoré',
   'thread.interaction.status.withdrawn': 'Retiré',

@@ -9,6 +9,7 @@ import {
   HISTORY_WORK_PATCH_CHANNEL,
   HISTORY_WORK_ROLE,
 } from './historyView';
+import { normalizeInputProjection } from './inputProjection';
 import { ReadReceiptGate } from './readReceipt';
 import { decodeRemotePush, markHostTurnPushAccepted } from './net/remoteEvents';
 import { EMPTY_STREAMING, sameStructuredValue } from './streamingReconcile';
@@ -1505,5 +1506,30 @@ describe('how the last turn ended', () => {
     expect(store.getSnapshot().messages).toEqual([
       { ...row, content: { message: 'failed', reason: 'upstream-server-error', dismissed: true } },
     ]);
+  });
+});
+
+describe('questions from before the computer restarted', () => {
+  const read = (sequence: number, extra: Record<string, unknown> = {}, host = 'h1') =>
+    normalizeInputProjection({ pendingQueue: [], queueSnapshot: { host, sequence }, ...extra });
+  const named = (ids: unknown[], batch: unknown = 'b-1') => ({
+    restoredQuestionClientIds: ids,
+    restoredQuestionBatch: batch,
+  });
+
+  it('keeps them until the computer names others, none, or is another run of the app', () => {
+    const store = new ThreadSessionStore();
+    store.setThreadId('dev-1::s-1');
+    const apply = (next: ReturnType<typeof read>) => {
+      store.applyInputProjection('dev-1::s-1', next);
+      return store.getSnapshot().inputProjection?.restoredQuestions;
+    };
+    expect(apply(read(1))).toBeUndefined();
+    expect(apply(read(2, named(['q1', 7, '', 'q2'])))).toEqual({ clientIds: ['q1', 'q2'], batch: 'b-1' });
+    expect(apply(read(3))).toEqual({ clientIds: ['q1', 'q2'], batch: 'b-1' });
+    expect(apply(read(4, named(['q2'], 3)))).toEqual({ clientIds: ['q2'] });
+    expect(apply(read(1, {}, 'h2'))).toBeUndefined();
+    expect(apply(read(2, named(['q3']), 'h2'))?.clientIds).toEqual(['q3']);
+    expect(apply(read(3, named([]), 'h2'))?.clientIds).toEqual([]);
   });
 });

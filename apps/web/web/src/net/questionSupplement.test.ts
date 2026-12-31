@@ -286,8 +286,10 @@ describe('answers to questions from the history', () => {
     paused: boolean;
     dispatched: { clientId: string } | null;
     fail: string | null;
+    restored?: string[];
   };
   let calls: string[];
+  let sentOpts: unknown;
 
   function connect(): BrowserNaraRuntime {
     const next = new BrowserNaraRuntime();
@@ -321,12 +323,16 @@ describe('answers to questions from the history', () => {
         }
         case 'maker:input:enqueue':
           host.queue.push(args?.[1] as { clientId: string; text: string });
+          sentOpts = args?.[2];
           return projection() as never;
         case 'maker:input:resume':
           host.paused = false;
           return projection() as never;
         case 'maker:input:get-projection':
-          return projection() as never;
+          return {
+            ...projection(),
+            ...(host.restored ? { restoredQuestionClientIds: host.restored, restoredQuestionBatch: 'b' } : {}),
+          } as never;
         default:
           throw Object.assign(new Error('[UNSUPPORTED_CAPABILITY] unknown'), {
             code: 'UNSUPPORTED_CAPABILITY',
@@ -629,6 +635,26 @@ describe('answers to questions from the history', () => {
       code: 'ACCOUNT_SCOPE_CHANGED',
     });
     expect(host.queue).toHaveLength(0);
+  });
+
+  it('marks an answer to a question the computer brought back after a restart', async () => {
+    const sentAt = { sendAtMs: expect.any(Number) };
+    await connect().sendQuestionSupplement(THREAD, past);
+    expect(sentOpts).toEqual(sentAt);
+    host.queue = [];
+    host.restored = ['row-2'];
+    await connect().sendQuestionSupplement(THREAD, past);
+    expect(sentOpts).toEqual(sentAt);
+    host.queue = [];
+    host.restored = ['row-2', 'row-1'];
+    const runtime = connect();
+    await runtime.sendQuestionSupplement(THREAD, past);
+    expect(sentOpts).toEqual({ ...sentAt, restoredQuestion: true });
+    // The answer to the send does not name them, which does not make them go away.
+    expect(runtime.liveThreads.getSnapshot(THREAD)?.inputProjection?.restoredQuestions).toEqual({
+      clientIds: ['row-2', 'row-1'],
+      batch: 'b',
+    });
   });
 
   it('passes on the refusal of a computer that already took an answer', async () => {

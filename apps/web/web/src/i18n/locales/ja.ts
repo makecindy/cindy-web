@@ -1038,6 +1038,8 @@ const ja: MessageCatalog = {
   'thread.interaction.answeredBelow': '下で補足回答済み',
   'thread.interaction.answerSending': '補足回答を送信中…',
   'thread.interaction.alreadyAnswered': 'この質問は回答済みのため、送信しませんでした。',
+  'thread.interaction.restoredTitle': '再起動前の質問 · {count}',
+  'thread.interaction.restoredDismiss': '今後通知しない',
   'thread.interaction.status.answered': '回答済み',
   'thread.interaction.status.skipped': 'スキップ済み',
   'thread.interaction.status.withdrawn': '取り下げ済み',

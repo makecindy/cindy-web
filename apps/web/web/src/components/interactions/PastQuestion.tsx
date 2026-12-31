@@ -15,6 +15,9 @@ export interface PastQuestionHost {
   canAnswer: boolean;
   replies: ReadonlyMap<string, QuestionReply>;
   onShowMessage: (hash: string) => void;
+  /** The question that was opened from outside its card. */
+  openQuestionId?: string | null;
+  onQuestionOpened?: () => void;
 }
 
 export const PastQuestionContext = createContext<PastQuestionHost | null>(null);
@@ -51,9 +54,17 @@ export function usePastQuestion(
   if (editing && reply) setEditing(false);
   const sent = sentFor === questionsKey;
   const open = Boolean(host && requestId && persistId) && questions.length > 0 && !reply && !sent;
+  const canAnswer = open && refusal?.questionsKey !== questionsKey && Boolean(host?.canAnswer);
+  const isOpenedOutside = Boolean(persistId && host?.openQuestionId === persistId);
+  const onQuestionOpened = host?.onQuestionOpened;
+  useEffect(() => {
+    if (!isOpenedOutside) return;
+    if (canAnswer) setEditing(true);
+    onQuestionOpened?.();
+  }, [canAnswer, isOpenedOutside, onQuestionOpened]);
   return {
     reply: reply ?? (sent && questions.length > 0 ? { clientId: '', status: 'sending' } : undefined),
-    canAnswer: open && refusal?.questionsKey !== questionsKey && Boolean(host?.canAnswer),
+    canAnswer,
     editing: editing && open,
     refused: refusal !== null,
     edit: () => {

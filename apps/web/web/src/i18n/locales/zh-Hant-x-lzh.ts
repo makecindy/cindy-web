@@ -1035,6 +1035,8 @@ const zhHantLzh: MessageCatalog = {
   'thread.interaction.answeredBelow': '下方已補答',
   'thread.interaction.answerSending': '方遣補答…',
   'thread.interaction.alreadyAnswered': '此問已答，未復遣。',
+  'thread.interaction.restoredTitle': '重啟前之問 · {count}',
+  'thread.interaction.restoredDismiss': '勿復提醒',
   'thread.interaction.status.answered': '已答',
   'thread.interaction.status.skipped': '已略',
   'thread.interaction.status.withdrawn': '已撤',

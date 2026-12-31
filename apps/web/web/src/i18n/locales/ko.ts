@@ -1038,6 +1038,8 @@ const ko: MessageCatalog = {
   'thread.interaction.answeredBelow': '아래에서 추가 답변됨',
   'thread.interaction.answerSending': '추가 답변 전송 중…',
   'thread.interaction.alreadyAnswered': '이미 답변된 질문이므로 보내지 않았습니다.',
+  'thread.interaction.restoredTitle': '재시작 전 질문 · {count}',
+  'thread.interaction.restoredDismiss': '더 이상 알리지 않기',
   'thread.interaction.status.answered': '답변됨',
   'thread.interaction.status.skipped': '건너뜀',
   'thread.interaction.status.withdrawn': '철회됨',

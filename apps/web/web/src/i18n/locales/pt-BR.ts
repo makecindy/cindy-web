@@ -1038,6 +1038,8 @@ const ptBR: MessageCatalog = {
   'thread.interaction.answeredBelow': 'Respondido abaixo',
   'thread.interaction.answerSending': 'Enviando resposta…',
   'thread.interaction.alreadyAnswered': 'Esta pergunta já foi respondida. Nada foi enviado.',
+  'thread.interaction.restoredTitle': 'Perguntas de antes de reiniciar · {count}',
+  'thread.interaction.restoredDismiss': 'Parar de lembrar',
   'thread.interaction.status.answered': 'Respondida',
   'thread.interaction.status.skipped': 'Pulada',
   'thread.interaction.status.withdrawn': 'Retirada',

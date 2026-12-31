@@ -4,6 +4,7 @@ import {
   type AskQuestion,
   type AskUserCardClassification,
 } from '@cindy/maker-shared/interaction';
+import type { TranscriptItem } from './transcript/types';
 import type { RawMessage, ThreadInputProjection } from './types';
 
 export interface QuestionReply {
@@ -35,6 +36,24 @@ export function collectQuestionReplies(
     if (message.role === 'user') add(message.clientId, 'sent');
   }
   return replies;
+}
+
+/** Questions the computer still reminds of after a restart, without those whose answer is on its way. */
+export function findRestoredQuestions(
+  projection: ThreadInputProjection | null | undefined,
+  items: readonly TranscriptItem[],
+  replies: ReadonlyMap<string, QuestionReply>,
+): string[] {
+  const clientIds = projection?.restoredQuestions?.clientIds ?? [];
+  if (clientIds.length === 0) return [];
+  const replied = new Set(
+    items.flatMap((item) =>
+      item.kind === 'ask_user' && item.persistId && item.requestId && replies.has(item.requestId)
+        ? [item.persistId]
+        : [],
+    ),
+  );
+  return clientIds.filter((clientId) => !replied.has(clientId));
 }
 
 /** The questions of a finished card that nobody answered, skipped or withdrew. */

@@ -1035,6 +1035,8 @@ const zhTW: MessageCatalog = {
   'thread.interaction.answeredBelow': '已在下方補答',
   'thread.interaction.answerSending': '補答傳送中…',
   'thread.interaction.alreadyAnswered': '這個問題已經回答過，沒有重複傳送。',
+  'thread.interaction.restoredTitle': '重新啟動前的問題 · {count}',
+  'thread.interaction.restoredDismiss': '不再提醒',
   'thread.interaction.status.answered': '已回答',
   'thread.interaction.status.skipped': '已略過',
   'thread.interaction.status.withdrawn': '已撤回',

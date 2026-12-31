@@ -496,4 +496,95 @@ describe('ThreadView withdrawn questions', () => {
     expect(button('Answer as follow-up')).toBeUndefined();
     expect(button('Followed up below')).toBeDefined();
   });
+
+  describe('questions from before the computer restarted', () => {
+    const row = (requestId: string, text: string): RawMessage => ({
+      id: `row-${requestId}`,
+      clientId: `row-${requestId}`,
+      role: 'ask_user',
+      content: JSON.stringify({
+        requestId,
+        status: 'cancelled',
+        delivery: 'async',
+        questions: [{ id: requestId, question: text }],
+      }),
+      createdAt: 1_000,
+    });
+    const messages = [row('q-1', 'Which region?'), row('q-2', 'Which format?')];
+    const projection = (
+      restoredQuestions?: ThreadInputProjection['restoredQuestions'],
+      queue: string[] = [],
+    ): ThreadInputProjection => ({
+      pendingQueue: queue.map((clientId) => ({ clientId, text: '' })),
+      queuePaused: false,
+      error: null,
+      errorRetryText: null,
+      ...(restoredQuestions ? { restoredQuestions } : {}),
+    });
+    const show = (input: ThreadInputProjection, pending: PendingInteractionEntry[] = [], online = true) =>
+      renderView(pending, input, undefined, undefined, { messages, online });
+    const both = { clientIds: ['row-q-1', 'row-q-2'], batch: 'b-1' };
+    const bar = () =>
+      [...container.querySelectorAll<HTMLElement>('.nara-reveal:not([inert]) .nara-goal-main')].find((el) =>
+        el.textContent?.includes('before restart'),
+      );
+    const questionIn = () => container.querySelector('.nara-icard')?.textContent ?? '';
+
+    it('opens one question after the other on its own card', async () => {
+      await show(projection());
+      expect(bar()).toBeUndefined();
+      await show(projection(both));
+      expect(bar()?.textContent).toContain('2');
+      expect(container.querySelector('.nara-icard')).toBeNull();
+      await act(async () => bar()!.click());
+      expect(questionIn()).toContain('Which region?');
+
+      act(() => button('Collapse').click());
+      await show(projection({ ...both }));
+      expect(container.querySelector('.nara-icard')).toBeNull();
+      await act(async () => bar()!.click());
+      expect(questionIn()).toContain('Which format?');
+    });
+
+    it('leaves out a question whose answer is queued, and waits for a live question or the computer', async () => {
+      await show(projection(both, [`question-reply:followup:q-1:${'a'.repeat(64)}`]));
+      expect(bar()?.textContent).toContain('· 1');
+      await show(projection(both), [question('q-3', 'Who receives it?')]);
+      expect(bar()).toBeUndefined();
+      await show(projection(both), [], false);
+      expect(bar()).toBeUndefined();
+      await show(projection({ clientIds: [] }));
+      expect(bar()).toBeUndefined();
+    });
+
+    it('stops the reminder for exactly the batch that was shown', async () => {
+      const dismiss = vi.spyOn(api, 'dismissRestoredQuestions').mockResolvedValue(true);
+      vi.spyOn(api, 'getThreadInputProjection').mockResolvedValue(null);
+      await show(projection(both));
+      await act(async () => button('Stop reminding').click());
+      expect(dismiss).toHaveBeenCalledExactlyOnceWith(THREAD, 'b-1');
+      expect(bar()).toBeUndefined();
+
+      await show(projection({ clientIds: ['row-q-2'], batch: 'b-2' }));
+      expect(bar()?.textContent).toContain('· 1');
+      dismiss.mockResolvedValue(false);
+      await act(async () => button('Stop reminding').click());
+      expect(bar()).toBeDefined();
+    });
+
+    it.each([
+      ['the reminder is still there', projection(both), true],
+      ['the computer cannot be asked', null, true],
+      ['it did arrive', projection({ clientIds: [] }), false],
+      ['newer questions took its place', projection({ clientIds: ['row-q-2'], batch: 'b-2' }), false],
+    ])('reports a lost request to stop reminding only when %s', async (_case, current, reported) => {
+      vi.spyOn(api, 'dismissRestoredQuestions').mockRejectedValue(new Error('Request timed out'));
+      vi.spyOn(api, 'getThreadInputProjection').mockResolvedValue(current);
+      await show(projection(both));
+      await act(async () => button('Stop reminding').click());
+      expect(container.textContent?.includes('Request timed out')).toBe(reported);
+      expect(bar()).toBeDefined();
+      expect(button('Stop reminding').disabled).toBe(false);
+    });
+  });
 });
