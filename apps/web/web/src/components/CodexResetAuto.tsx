@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { registerAccountCacheReset } from '../accountCacheReset';
 import { api } from '../api';
 import type { CodexResetRules, CodexResets } from '../codexReset';
 import { useI18n, type MessageKey } from '../i18n';
@@ -27,6 +28,13 @@ function holds(rules: CodexResetRules, patch: Partial<CodexResetRules>): boolean
   return (Object.keys(patch) as (keyof CodexResetRules)[]).every((key) => rules[key] === patch[key]);
 }
 
+/**
+ * Changes without an answer, which may still arrive after the dialog was closed. `null` stands for
+ * more than one: then the rules of the computer cannot tell whether all of them did.
+ */
+const unsettled = new Map<string, Partial<CodexResetRules> | null>();
+registerAccountCacheReset(() => unsettled.clear());
+
 /** When a computer may use Codex resets without being asked. */
 export function CodexResetAuto({
   deviceId,
@@ -51,6 +59,7 @@ export function CodexResetAuto({
   const [busy, setBusy] = useState<'reading' | 'saving' | null>('reading');
   const [problem, setProblem] = useState<MessageKey | null>(null);
 
+  const changeKey = (accountKey: string) => JSON.stringify([deviceId, providerId, accountKey]);
   const read = () => api.readCodexResets(deviceId, providerId).catch(() => null);
   const show = (next: CodexResets) => {
     onRead(next);
@@ -64,8 +73,15 @@ export function CodexResetAuto({
     void read().then((next) => {
       if (stale) return;
       setBusy(null);
-      if (next?.auto) show(next);
-      else setProblem('codexReset.unavailable');
+      if (!next?.auto) {
+        setProblem('codexReset.unavailable');
+        return;
+      }
+      show(next);
+      const key = changeKey(next.auto.accountKey);
+      const sent = unsettled.get(key);
+      if (sent && holds(next.auto.rules, sent)) unsettled.delete(key);
+      else if (sent !== undefined) setProblem('codexReset.auto.unknown');
     });
     return () => {
       stale = true;
@@ -86,8 +102,11 @@ export function CodexResetAuto({
     if (!auto || !patch || busy) return;
     setBusy('saving');
     setProblem(null);
+    const key = changeKey(auto.accountKey);
+    const earlier = unsettled.get(key);
+    unsettled.set(key, earlier === undefined ? patch : null);
     // An earlier change without an answer may still arrive after a refused one.
-    let lost = problem === 'codexReset.auto.unknown';
+    let lost = earlier !== undefined;
     let arrived = true;
     const saved = await api
       .setCodexResetRules(deviceId, providerId, auto.accountKey, patch)
@@ -99,19 +118,26 @@ export function CodexResetAuto({
       });
     // The computer can also save and then fail to read the quota, so without an answer look again.
     const next = saved?.auto ? saved : await read();
+    const sameAccount = next?.auto?.accountKey === auto.accountKey;
+    // Rules that were already like this before do not prove that this change arrived.
+    const proven =
+      sameAccount &&
+      holds(next.auto!.rules, patch) &&
+      (Boolean(saved?.auto) || !holds(auto.rules, patch));
+    const unknown = !proven && (lost || (!next?.auto && arrived));
+    if (!unknown) unsettled.delete(key);
     if (!mountedRef.current) return;
     setBusy(null);
     if (!next?.auto) {
-      setProblem(lost || arrived ? 'codexReset.auto.unknown' : 'codexReset.auto.failed');
-    } else if (next.auto.accountKey !== auto.accountKey) {
+      setProblem(unknown ? 'codexReset.auto.unknown' : 'codexReset.auto.failed');
+    } else if (!sameAccount) {
       show(next);
       setProblem('codexReset.accountChanged');
     } else {
       onRead(next);
       setCurrent(next);
-      // Rules that were already like this before do not prove that this change arrived.
-      if (holds(next.auto.rules, patch) && (saved?.auto || !holds(auto.rules, patch))) onClose();
-      else setProblem(lost ? 'codexReset.auto.unknown' : 'codexReset.auto.failed');
+      if (proven) onClose();
+      else setProblem(unknown ? 'codexReset.auto.unknown' : 'codexReset.auto.failed');
     }
   };
 

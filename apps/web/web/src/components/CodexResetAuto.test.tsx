@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearAccountCaches } from '../accountCacheReset';
 import type { CodexResetRules, CodexResets } from '../codexReset';
 import { I18nProvider } from '../i18n';
 import { ProviderUsageScopeContext, type ProviderUsageScope } from '../providerUsageScope';
@@ -34,6 +35,7 @@ describe('CodexResetAuto', () => {
     localStorage.setItem('nara_locale', 'en');
     mocks.read.mockReset().mockResolvedValue(resets());
     mocks.save.mockReset();
+    clearAccountCaches();
     onOpenChange.mockReset();
     container = document.body.appendChild(document.createElement('div'));
     root = createRoot(container);
@@ -176,6 +178,41 @@ describe('CodexResetAuto', () => {
     await click(save());
     expect(dialog()).toBeNull();
     expect(opener()!.title).toBe('Use resets automatically: on');
+  });
+
+  it('remembers a change without an answer after it was closed, until the computer shows it', async () => {
+    await open();
+    await click(boxes()[0]!);
+    mocks.save.mockRejectedValue(Object.assign(new Error('late'), { code: 'INVOKE_TIMEOUT' }));
+    await click(save());
+    const reopen = async () => {
+      await click(dialog()!.querySelector<HTMLButtonElement>('.nara-btn-secondary')!);
+      await click(opener()!);
+    };
+    await reopen();
+    expect(alert()).toContain('may have been saved');
+    expect(boxes().map((box) => box.checked)).toEqual([false, false]);
+    expect(save().disabled).toBe(false);
+    mocks.read.mockResolvedValue(resets({ enabled: true, expiring: false }));
+    await reopen();
+    expect(alert()).toBeNull();
+    expect(boxes()[0]!.checked).toBe(true);
+
+    // Off arrived too, but of two changes without an answer the other one may still follow.
+    mocks.read.mockResolvedValue(resets({ enabled: true, expiring: false, minimumDays: 1 }));
+    await reopen();
+    await click(boxes()[0]!);
+    await click(save());
+    await click(boxes()[0]!);
+    await click(save());
+    mocks.read.mockResolvedValue(resets());
+    await reopen();
+    expect(alert()).toContain('may have been saved');
+    mocks.save.mockResolvedValueOnce(resets());
+    await click(save());
+    expect(dialog()).toBeNull();
+    await click(opener()!);
+    expect(alert()).toBeNull();
   });
 
   it('offers no rules it could not read', async () => {
