@@ -10,7 +10,14 @@
  * - tier：unit
  */
 import { describe, expect, it } from 'vitest';
-import { buildProjects, filterProjects, makeProjectId, projectDeviceId, PROJECT_ACTIVITY_DAYS } from './projects';
+import {
+  buildProjects,
+  filterProjects,
+  makeProjectId,
+  overlapsDirectory,
+  projectDeviceId,
+  PROJECT_ACTIVITY_DAYS,
+} from './projects';
 import { getThreadRecencyTimestamp } from './threadFilters';
 import type { RunnerDevice, RunnerProjectCatalog, UnifiedThread } from './types';
 
@@ -70,6 +77,44 @@ function catalog(deviceId: string, patch: Partial<RunnerProjectCatalog> = {}): R
     ...patch,
   };
 }
+
+describe('project directories', () => {
+  const directoriesOf = (settingsVersion: number, directories: unknown) =>
+    buildProjects({
+      now: NOW,
+      runners: [runner('dev-mac')],
+      threads: [],
+      catalogs: new Map([
+        [
+          'dev-mac',
+          catalog('dev-mac', {
+            directories: [{ path: '/work/app', lastUsedAt: NOW, exists: true }],
+            settings: { platform: 'darwin', aliases: [], settingsSupported: true, settingsVersion, icons: {} },
+            rawSettings: { directories },
+          }),
+        ],
+      ]),
+    })[0]!.directories;
+
+  it('tells a project without directories from one whose directories cannot be read', () => {
+    const docs = { path: '/work/docs', access: 'read' };
+    expect(directoriesOf(6, { 'local:/work/app': [docs] })).toEqual([docs]);
+    expect(directoriesOf(6, { 'local:/work/other': [docs] })).toEqual([]);
+    // Access a newer device may know, and a device from before project directories.
+    expect(directoriesOf(6, { 'local:/work/app': [{ path: '/work/docs', access: 'execute' }] })).toBeNull();
+    expect(directoriesOf(6, undefined)).toBeNull();
+    expect(directoriesOf(5, { 'local:/work/app': [docs] })).toBeNull();
+  });
+
+  it('finds overlapping directories the way their device spells them', () => {
+    expect(overlapsDirectory('/work', '/work/app', 'darwin')).toBe(true);
+    expect(overlapsDirectory('/', '/work/app', 'linux')).toBe(true);
+    expect(overlapsDirectory('/work/app/', '/work/app', 'linux')).toBe(true);
+    expect(overlapsDirectory('/work/app-docs', '/work/app', 'darwin')).toBe(false);
+    expect(overlapsDirectory('/Work/App', '/work/app', 'linux')).toBe(false);
+    expect(overlapsDirectory('C:\\Work\\App\\docs', 'c:/work/app', 'win32')).toBe(true);
+  });
+});
 
 describe('projects', () => {
   it('joins a device\'s listed directories, their settings, and the threads that ran there', () => {

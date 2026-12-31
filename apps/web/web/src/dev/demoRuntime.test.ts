@@ -237,6 +237,12 @@ describe('demoRuntime', () => {
       await rt.saveRunnerProject('runner-studio', { dir: newDir, create: true, name: 'Demo New' });
       const catalog = await rt.getRunnerProjectCatalog('runner-studio');
       expect(catalog.directories.some((entry) => entry.path === newDir)).toBe(true);
+      expect(
+        await rt.editProjectDirectory('runner-studio', newDir, { path: '/workspace/notes', access: 'read', askedAt: Date.now() }),
+      ).toEqual([{ path: '/workspace/notes', access: 'read' }]);
+      await expect(
+        rt.editProjectDirectory('runner-studio', newDir, { path: '/workspace', access: 'read', askedAt: Date.now() }),
+      ).rejects.toThrow('[INVALID_PARAMS]');
 
       const switched = await rt.switchThreadModel(threadId, {
         targetAgentKind: 'claude-code',

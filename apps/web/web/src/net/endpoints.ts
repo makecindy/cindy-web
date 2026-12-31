@@ -1,3 +1,4 @@
+import type { ProjectDirectory } from '@cindy/maker-shared/project-alias-sync';
 import type { ProviderConfig, SocialProvider } from '@cindy/auth-client';
 import {
   BOT_GROUP_SEND_TIMEOUT_MS,
@@ -104,6 +105,7 @@ import {
   type CodexResets,
 } from '../codexReset';
 import type { SchedulePatch, ScheduleRecord, ScheduleWriteSupport } from '../scheduleEditing';
+import type { ProjectDirectoryEdit } from '../projects';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
 import type {
   DesktopUpdatePolicyPatch,
@@ -176,6 +178,7 @@ import {
   WORKTREE_RESTORE_TIMEOUT_MS,
 } from './runtime/constants';
 import { removeThreadExtraDir } from './threadExtraDirs';
+import { editProjectDirectory } from './projectDirectories';
 import type { ThreadLiveSnapshot } from './threadLiveState';
 
 declare const ENDPOINT_SIGNATURE: unique symbol;
@@ -195,6 +198,7 @@ export type EndpointTimeoutKey =
   | 'reviewStartRpc'
   | 'worktreeRestoreRpc'
   | 'extraDirRpc'
+  | 'projectDirectoryRpc'
   | 'botGroupSendRpc'
   | 'buddyHandOverRpc';
 
@@ -204,6 +208,10 @@ export interface EndpointInvokeOptions {
   timeoutMs?: number;
   maxTimeoutMs?: number;
   noResultCache?: boolean;
+  /** Runs right before the request goes out; throwing keeps it from being sent. */
+  beforeDispatch?: () => void;
+  /** The same, when the request leaves the link's own send queue. */
+  preSend?: () => void;
 }
 
 export interface EndpointProxyOptions {
@@ -1477,6 +1485,13 @@ export const HOST_ENDPOINTS = {
     after: (_res, { host, deviceId }) => {
       void host.deviceConfigs.refreshWorkdirs(deviceId).catch(() => undefined);
     },
+  }),
+  editProjectDirectory: proxyEndpoint<
+    [deviceId: string, dir: string, edit: ProjectDirectoryEdit],
+    ProjectDirectory[]
+  >({
+    timeout: 'projectDirectoryRpc',
+    local: editProjectDirectory,
   }),
   listRunnerDirectory: deviceEndpoint<
     [deviceId: string, path: string],
