@@ -73,6 +73,9 @@ const UPDATES: Readonly<Record<string, { state: string; targetVersion?: string }
   'runner-office': { state: 'available', targetVersion: '0.20.0' },
 };
 
+const DEMO_DOWNLOAD_MS = 6_000;
+const DEMO_RELAUNCH_MS = 5_000;
+
 interface DemoTaskOpsHost {
   threads: () => UnifiedThread[];
   thread: (deviceId: string, sessionId: string) => UnifiedThread | undefined;
@@ -93,6 +96,7 @@ const slugOf = (text: string) =>
     .slice(0, 24) || 'task';
 
 export function createDemoTaskOps(host: DemoTaskOpsHost) {
+  const installs = new Map<string, { startedAt: number; targetVersion: string }>();
   const missingWorktrees = new Map([
     ['sess-archived-1', '/workspace/cindy/.worktrees/relay-handshake'],
   ]);
@@ -219,9 +223,37 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
         }
         case PEER_APP_UPDATE_CHANNEL: {
           const update = UPDATES[deviceId];
+          const request = asRecord(args[0]);
+          const targetVersion = update?.targetVersion;
+          if (request.action === 'install') {
+            if (!targetVersion || installs.has(deviceId)) {
+              throw new Error(`[PEER_APP_UPDATE_${targetVersion ? 'BUSY' : 'NO_UPDATE'}] demo`);
+            }
+            if (request.expectedVersion !== targetVersion) {
+              throw new Error('[PEER_APP_UPDATE_VERSION_CHANGED] demo');
+            }
+            installs.set(deviceId, { startedAt: Date.now(), targetVersion });
+            return { version: 1, accepted: true, state: 'downloading', targetVersion };
+          }
+          const currentVersion = host.appVersion(deviceId) ?? '0.19.4';
+          const install = installs.get(deviceId);
+          if (install) {
+            const elapsed = Date.now() - install.startedAt;
+            if (elapsed >= DEMO_DOWNLOAD_MS + DEMO_RELAUNCH_MS) {
+              return { version: 1, currentVersion: install.targetVersion, state: 'up-to-date' };
+            }
+            return {
+              version: 1,
+              currentVersion,
+              state: elapsed < DEMO_DOWNLOAD_MS ? 'downloading' : 'relaunching',
+              targetVersion: install.targetVersion,
+            };
+          }
           return {
             version: 1,
-            currentVersion: host.appVersion(deviceId) ?? '0.19.4',
+            currentVersion,
+            busy: host.threads().some((thread) => thread.executorId === deviceId && thread.running),
+            platform: deviceId === 'runner-linux' ? 'linux' : deviceId === 'runner-office' ? 'win32' : 'darwin',
             ...(update ?? { state: 'unsupported' }),
           };
         }
