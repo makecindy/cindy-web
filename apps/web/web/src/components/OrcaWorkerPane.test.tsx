@@ -107,6 +107,7 @@ describe('OrcaWorkerPane', () => {
             onOpenEditWorker={vi.fn()}
             onArchiveWorker={onArchiveWorker}
             onIdleWorker={vi.fn()}
+            onAssignTask={vi.fn()}
           />
         </I18nProvider>,
       );
@@ -283,5 +284,64 @@ describe('OrcaWorkerPane', () => {
       expect(onIdleWorker).not.toHaveBeenCalled();
       expect(dialog()!.textContent).toContain('Messages waiting in its queue stay there');
     });
+  });
+
+  it('gives the Worker a task from its menu, and keeps the text while the Lead is away', async () => {
+    const onAssignTask = vi.fn().mockResolvedValue(null);
+    session.workerThread = TEAM[1]!;
+    const show = (props: { leadOnline?: boolean; workerOnline?: boolean } = {}) =>
+      act(() => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <OrcaWorkerPane
+              accountScope="acct"
+              leadThread={{ ...LEAD, executorOnline: props.leadOnline ?? true }}
+              worker={WORKERS[1]!}
+              workerThread={{ ...TEAM[1]!, executorOnline: props.workerOnline ?? true }}
+              teamThreads={TEAM}
+              pending="loading"
+              threadById={new Map()}
+              runners={[]}
+              controllerOnline
+              isMobile={false}
+              covered={false}
+              sendMode="enter"
+              shortcuts={{ sendMessage: 'Enter', closeTab: 'Mod+W' }}
+              onBackToLead={vi.fn()}
+              onOpenEditWorker={vi.fn()}
+              onArchiveWorker={vi.fn()}
+              onAssignTask={onAssignTask}
+            />
+          </I18nProvider>,
+        );
+      });
+    const menuItem = () =>
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+        (item) => item.textContent === 'Assign task',
+      );
+    const toggleMenu = () =>
+      act(() => container.querySelector<HTMLButtonElement>('.nara-header-more')!.click());
+    const input = () => container.querySelector<HTMLTextAreaElement>('.nara-orca-modal textarea');
+    const send = () => container.querySelector<HTMLButtonElement>('.nara-orca-modal [type="submit"]')!;
+
+    show({ workerOnline: false });
+    toggleMenu();
+    expect(menuItem()!.disabled).toBe(true);
+    show();
+    act(() => menuItem()!.click());
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input(), 'Test it');
+      input()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    show({ leadOnline: false });
+    expect(input()!.value).toBe('Test it');
+    expect(send().disabled).toBe(true);
+    show();
+    await act(async () => send().click());
+    expect(onAssignTask).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ accountScope: 'acct', worker: WORKERS[1], workerThreadId: TEAM[1]!.id }),
+      'Test it',
+    );
+    expect(input()).toBeNull();
   });
 });

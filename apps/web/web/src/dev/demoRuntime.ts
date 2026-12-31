@@ -1341,6 +1341,8 @@ function createDemoController(
     return true;
   };
 
+  const orcaAssignmentClaims = new Set<string>();
+  const orcaTurnEnds = new Map<string, () => void>();
   const handleEnqueue = (deviceId: string, sessionId: string, queued: QueuedMessagePayload, mode: 'enqueue' | 'steer') => {
     const threadId = makeThreadKey(deviceId, sessionId);
     const rec = records.get(threadId);
@@ -1348,7 +1350,7 @@ function createDemoController(
     const now = Date.now();
     const text = queued.text ?? '';
     const files = queued.files ?? [];
-    failDemoSendOnce(queued.clientId, text);
+    if (!queued.clientId.startsWith('demo-assignment-')) failDemoSendOnce(queued.clientId, text);
     if (freshSessions.delete(threadId)) {
       const displayPrompt =
         text && queued.chatMessage.slashCommandRanges?.length
@@ -1482,6 +1484,7 @@ function createDemoController(
         pushRemote(deviceId, 'local-db:messages:created', { sessionId, message: finalMsg });
         pushRemote(deviceId, 'local-db:sessions:activity', { sessionId, phase: 'completed' });
         pushRemote(deviceId, 'maker:event', { sessionId, persistId, event: { type: 'done', data: {} } });
+        orcaTurnEnds.get(threadId)?.();
       }, 1050),
     ]);
     return null;
@@ -3332,6 +3335,62 @@ function createDemoController(
         return updateOrcaWorkers(deviceId, leadSessionId, (w) =>
           w === worker ? { ...w, status: 'idle' } : w,
         );
+      }
+      case 'maker:worker:dispatch-ui-assignment': {
+        const [leadSessionId, workerSessionId, task, snapshotBeforeMs] = args as [string, string, string, number];
+        failDemoSendOnce(`demo-assignment-${workerSessionId}-${task}`, task);
+        const claim = JSON.stringify(args.slice(0, 2).concat(snapshotBeforeMs));
+        if (orcaAssignmentClaims.has(claim)) return null;
+        orcaAssignmentClaims.add(claim);
+        const worker = orcaWorkersByLead
+          .get(makeThreadKey(deviceId, leadSessionId))
+          ?.find((w) => w.sessionId === workerSessionId);
+        if (!worker) {
+          throw demoError(`[IPC_ERROR] [NOT_FOUND] worker session ${workerSessionId} not found`, {
+            code: 'IPC_ERROR',
+            deviceAnswered: true,
+          });
+        }
+        const executorId = worker.executionDevice?.deviceId ?? deviceId;
+        const sessionId = worker.executionDevice?.remoteSessionId ?? workerSessionId;
+        const text = worker.executionDevice
+          ? task
+          : `[Orca UI Assignment]\n\nTask:\n${task}\n\nContext handoff:\nLead session id: "${leadSessionId}"\nsnapshot_before_ms: ${snapshotBeforeMs}`;
+        const clientId = `demo-assignment-${nextSeq++}`;
+        const rec = records.get(makeThreadKey(executorId, sessionId));
+        const readQueue = () => (rec?.inputProjection?.pendingQueue ?? []) as { clientId: string; text: string }[];
+        const writeQueue = (pendingQueue: unknown[]) => {
+          if (!rec) return;
+          const queueSnapshot = { host: 'demo', sequence: nextSeq++ };
+          rec.inputProjection = { queuePaused: false, ...rec.inputProjection, pendingQueue, queueSnapshot };
+        };
+        const setStatus = (status: OrcaTeamWorker['status']) =>
+          updateOrcaWorkers(deviceId, leadSessionId, (w) =>
+            w.sessionId === workerSessionId ? { ...w, status } : w,
+          );
+        const start = (input: { clientId: string; text: string }) => {
+          const persistedContent = JSON.stringify({ orcaSource: 'lead', content: input.text });
+          handleEnqueue(
+            executorId,
+            sessionId,
+            { ...input, persistedContent, chatMessage: { content: input.text } } as QueuedMessagePayload,
+            'enqueue',
+          );
+          setStatus('running');
+        };
+        orcaTurnEnds.set(makeThreadKey(executorId, sessionId), () => {
+          const [next, ...rest] = readQueue();
+          if (!next) return void setStatus('done');
+          writeQueue(rest);
+          start(next);
+        });
+        if (rec?.inTurn) {
+          writeQueue([...readQueue(), { clientId, text, origin: { kind: 'orca', senderLabel: 'Lead', displayText: text } }]);
+          pushRemote(executorId, SESSION_SYNC_CHANNEL, { sessionId, resyncRequired: true });
+        } else {
+          start({ clientId, text });
+        }
+        return null;
       }
       case 'maker:worker:archive': {
         const { leadSessionId, workerId } = args[0] as { leadSessionId: string; workerId: string };

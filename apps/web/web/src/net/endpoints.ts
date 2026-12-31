@@ -1221,6 +1221,18 @@ export const HOST_ENDPOINTS = {
     parse: toVoid,
     onFinally: (ctx) => emitOrcaWorkersChanged(ctx),
   }),
+  dispatchOrcaTask: threadEndpoint<
+    [leadThreadId: string, workerSessionId: string, task: string, snapshotBeforeMs: number],
+    void,
+    unknown
+  >({
+    channel: 'maker:worker:dispatch-ui-assignment',
+    payload: (leadSessionId, ...rest) => [leadSessionId, ...rest, false],
+    timeout: 'orcaWorkerArchiveRpc',
+    invokeTimeout: 'orcaWorkerArchiveInvoke',
+    parse: toVoid,
+    onFinally: (ctx) => emitOrcaWorkersChanged(ctx),
+  }),
   listBackgroundCommands: threadEndpoint<[threadId: string], unknown>({
     channel: 'maker:session-background-tasks:list',
     timeout: 'runnerInvoke',

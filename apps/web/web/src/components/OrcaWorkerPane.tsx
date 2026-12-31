@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useRef, type MutableRefObject, type ReactNode } from 'react';
-import { ChevronRight, CirclePause, Pencil, WifiOff } from 'lucide-react';
+import { ChevronRight, CirclePause, Pencil, Send, WifiOff } from 'lucide-react';
 import type { OrcaTeamWorker } from '@cindy/maker-shared/orca-team';
 import type { ComposerSendMode, ShortcutBindings } from '../shortcuts';
 import { localizeCodedError } from '../codedError';
@@ -19,6 +19,7 @@ import type { StatusTab, ThreadUrlAnchorContext } from '../router';
 import type { RunnerDevice, UnifiedThread } from '../types';
 import { useWorkerThreadSession } from '../useWorkerThreadSession';
 import { ActionModal } from './ActionModal';
+import { OrcaAssignTaskModal } from './OrcaAssignTaskModal';
 import { Spinner } from './Spinner';
 import { ThreadCrystal } from './ThreadCrystal';
 import type { ThreadRightSidebarController } from './ThreadRightSidebar';
@@ -29,6 +30,11 @@ import {
   readOrcaWorkerArchiveRefusal,
 } from '../orcaWorkerArchive';
 import type { OrcaWorkerIdleFailure } from '../orcaWorkerIdle';
+import {
+  readUnsettledOrcaAssignment,
+  type OrcaAssignmentFailure,
+  type OrcaAssignmentTarget,
+} from '../orcaAssignment';
 
 function OrcaConfirmDialog({
   title,
@@ -159,6 +165,7 @@ export function OrcaWorkerPane({
   onOpenEditWorker,
   onArchiveWorker,
   onIdleWorker,
+  onAssignTask,
   onOpenDeviceStatus,
   onToast,
   readReceiptGateRef,
@@ -201,6 +208,10 @@ export function OrcaWorkerPane({
     leadThreadId: string,
     worker: OrcaTeamWorker,
   ) => Promise<OrcaWorkerIdleFailure | null>;
+  onAssignTask: (
+    target: OrcaAssignmentTarget,
+    task: string,
+  ) => Promise<OrcaAssignmentFailure | null>;
   onOpenDeviceStatus?: (tab: StatusTab) => void;
   onToast?: (message: string, kind?: 'info' | 'error') => void;
   readReceiptGateRef?: MutableRefObject<ReadReceiptGate>;
@@ -209,12 +220,14 @@ export function OrcaWorkerPane({
   const { t, locale } = useI18n();
   const [confirmArchiveWorker, setConfirmArchiveWorker] = useState<OrcaTeamWorker | null>(null);
   const [confirmIdle, setConfirmIdle] = useState(false);
+  const [assigning, setAssigning] = useState(false);
   const [mutating, setMutating] = useState(false);
 
   // A confirmation belongs to the Worker it was opened for.
   useEffect(() => {
     setConfirmArchiveWorker(null);
     setConfirmIdle(false);
+    setAssigning(false);
   }, [leadThread.id, worker?.workerId]);
 
   const workerUrlAnchorContext = useMemo<ThreadUrlAnchorContext | undefined>(() => {
@@ -231,11 +244,15 @@ export function OrcaWorkerPane({
   const canManage = Boolean(worker && leadThread.executorOnline && controllerOnline);
   const canIdle = canManage && worker?.status !== 'idle';
   // The computer would call an unreachable Worker idle while it goes on working over there.
-  const idleReachable =
+  const workerReachable =
     worker?.executionDevice?.reachable !== false && workerThread?.executorOnline !== false;
-  const idleConfirming = confirmIdle && canIdle && idleReachable;
+  const idleConfirming = confirmIdle && canIdle && workerReachable;
+  const assignmentTarget: OrcaAssignmentTarget | null =
+    assigning && worker && workerThread
+      ? { accountScope, leadThread, worker, workerThreadId: workerThread.id }
+      : null;
   const workerChatCovered =
-    (chatCovered ?? covered) || Boolean(confirmArchiveWorker) || idleConfirming;
+    (chatCovered ?? covered) || Boolean(confirmArchiveWorker || assignmentTarget) || idleConfirming;
   const workerSession = useWorkerThreadSession({
     workerThread,
     enabled: Boolean(workerThread),
@@ -265,7 +282,7 @@ export function OrcaWorkerPane({
   useEffect(() => {
     // A confirmation is for the turn it was opened on, not for a later one.
     setConfirmIdle(false);
-  }, [workerSession.inTurn, worker?.status, canIdle, idleReachable]);
+  }, [workerSession.inTurn, worker?.status, canIdle, workerReachable]);
   // Until the queue is known, assume that something is waiting in it.
   const queue = workerSession.inputProjection;
   const idleNotes = [
@@ -392,16 +409,28 @@ export function OrcaWorkerPane({
             ) : undefined
           }
           taskActions={
-            canIdle
+            canManage
               ? [
                   {
-                    id: 'idle',
-                    Icon: CirclePause,
-                    label: t('orca.action.idleWorker'),
-                    trayLabel: 'threadBar.idle',
-                    disabled: mutating || !idleReachable,
-                    onSelect: () => setConfirmIdle(true),
+                    id: 'assign',
+                    Icon: Send,
+                    label: t('orca.assign.action'),
+                    trayLabel: 'threadBar.assign',
+                    disabled: mutating || !workerReachable,
+                    onSelect: () => setAssigning(true),
                   },
+                  ...(canIdle
+                    ? [
+                        {
+                          id: 'idle',
+                          Icon: CirclePause,
+                          label: t('orca.action.idleWorker'),
+                          trayLabel: 'threadBar.idle' as const,
+                          disabled: mutating || !workerReachable,
+                          onSelect: () => setConfirmIdle(true),
+                        },
+                      ]
+                    : []),
                 ]
               : undefined
           }
@@ -474,6 +503,27 @@ export function OrcaWorkerPane({
           busy={mutating}
           onClose={() => setConfirmIdle(false)}
           onConfirm={() => void handleIdle()}
+        />
+      )}
+
+      {assignmentTarget && (
+        <OrcaAssignTaskModal
+          key={`${leadThread.id}:${assignmentTarget.worker.workerId}`}
+          workerName={workerName}
+          unsettled={readUnsettledOrcaAssignment(assignmentTarget)}
+          busyWorker={assignmentTarget.worker.status === 'running' || workerSession.inTurn}
+          unavailable={
+            canManage && workerReachable
+              ? null
+              : t('orca.modal.deviceUnreachable', {
+                  name: canManage
+                    ? (workerThread?.executorName ?? workerName)
+                    : leadThread.executorName,
+                })
+          }
+          onAssign={(task) => onAssignTask(assignmentTarget, task)}
+          onClose={() => setAssigning(false)}
+          onToast={onToast}
         />
       )}
     </section>

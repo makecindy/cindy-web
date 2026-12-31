@@ -506,6 +506,17 @@ describe('declarative host endpoints', () => {
       ['dev-1', 'maker:worker:idle', [{ leadSessionId: 'lead', workerId: 'w1' }], { timeoutMs: 65_000 }],
     ]);
 
+    const assign = createEndpointInvoker('dispatchOrcaTask', HOST_ENDPOINTS.dispatchOrcaTask as never, timeouts);
+    await expect(assign(leader.host, 'dev-1::lead', 's-1', 'Test it', 123)).rejects.toThrow('boom');
+    expect(leader.invoke.mock.calls.slice(2)).toEqual([
+      [
+        'dev-1',
+        'maker:worker:dispatch-ui-assignment',
+        ['lead', 's-1', 'Test it', 123, false],
+        { timeoutMs: 65_000 },
+      ],
+    ]);
+
     const ping = createEndpointInvoker(
       'ping',
       proxyEndpoint<[value: string], string>({

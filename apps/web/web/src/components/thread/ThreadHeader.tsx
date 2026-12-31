@@ -55,6 +55,7 @@ type TrayLabelKey =
   | 'threadBar.device'
   | 'threadBar.find'
   | 'threadBar.prompts'
+  | 'threadBar.assign'
   | 'threadBar.idle'
   | 'threadBar.archive'
   | 'threadBar.restore';

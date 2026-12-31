@@ -355,6 +355,7 @@
 }
 
 .nara-orca-field-hint {
+  margin: 0;
   font-size: 0.6875rem;
   color: var(--nara-fg-muted);
 }
@@ -516,6 +517,10 @@
   background: color-mix(in srgb, var(--nara-red) 10%, transparent);
   color: var(--nara-red);
   font-size: 0.78125rem;
+}
+
+.nara-orca-modal-error > svg {
+  flex-shrink: 0;
 }
 
 .nara-orca-modal-footer {
