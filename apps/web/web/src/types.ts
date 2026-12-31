@@ -1,3 +1,4 @@
+import type { PeerAppUpdateRequest } from '@cindy/device-link';
 import type { SessionDeleteTarget, TaskTag } from '@cindy/maker-shared';
 import type { AgentInputTailRecovery } from '@cindy/maker-shared/agent-input-projection';
 import type { PluginSessionSource } from '@cindy/maker-shared/mcp-apps';
@@ -103,6 +104,12 @@ export interface PendingSsoLogin {
 }
 
 export type RunnerRelayVia = 'webrtc' | 'websocket';
+
+/** When the app on a computer may update itself; only the given fields change. */
+export type DesktopUpdatePolicyPatch = Omit<
+  Extract<PeerAppUpdateRequest, { action: 'set-policy' }>,
+  'action'
+>;
 
 export interface RunnerDevice {
   deviceId: string;

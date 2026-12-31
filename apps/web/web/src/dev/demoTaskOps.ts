@@ -99,6 +99,7 @@ const slugOf = (text: string) =>
 export function createDemoTaskOps(host: DemoTaskOpsHost) {
   const wokenAt = new Map<string, number>();
   const installs = new Map<string, { startedAt: number; targetVersion: string }>();
+  const updatePolicies = new Map<string, Record<string, unknown>>();
   const missingWorktrees = new Map([
     ['sess-archived-1', '/workspace/cindy/.worktrees/relay-handshake'],
   ]);
@@ -267,12 +268,29 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
             installs.set(deviceId, { startedAt: Date.now(), targetVersion });
             return { version: 1, accepted: true, state: 'downloading', targetVersion };
           }
+          if (request.action === 'set-policy') {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            const { action: _, ...change } = request;
+            updatePolicies.set(deviceId, { ...updatePolicies.get(deviceId), ...change });
+          }
           const currentVersion = host.appVersion(deviceId) ?? '0.19.4';
+          // The Linux build cannot install without someone at the computer.
+          const policy =
+            deviceId === 'runner-linux'
+              ? {}
+              : {
+                  canManageAutoUpdate: true,
+                  unattendedInstallSupported: true,
+                  autoRelaunchOnIdle: false,
+                  autoUpdateWindow: null,
+                  timeZone: 'Asia/Shanghai',
+                  ...updatePolicies.get(deviceId),
+                };
           const install = installs.get(deviceId);
           if (install) {
             const elapsed = Date.now() - install.startedAt;
             if (elapsed >= DEMO_DOWNLOAD_MS + DEMO_RELAUNCH_MS) {
-              return { version: 1, currentVersion: install.targetVersion, state: 'up-to-date' };
+              return { version: 1, currentVersion: install.targetVersion, state: 'up-to-date', ...policy };
             }
             return {
               version: 1,
@@ -287,6 +305,7 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
             busy: host.threads().some((thread) => thread.executorId === deviceId && thread.running),
             platform: deviceId === 'runner-linux' ? 'linux' : deviceId === 'runner-office' ? 'win32' : 'darwin',
             ...(update ?? { state: 'unsupported' }),
+            ...policy,
           };
         }
         default:
