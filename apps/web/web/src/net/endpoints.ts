@@ -84,6 +84,7 @@ import {
   type SettingsNavigationTarget,
 } from '@cindy/maker-shared/settings-navigation';
 import type { SessionPrRef, SessionPrRefAction } from '@cindy/maker-shared';
+import type { SubagentControlAction } from '@cindy/maker-shared/subagent-workspace';
 import type { RemoteScheduleTemplate, RemoteScheduleWriteInput } from '@cindy/maker-shared/schedule-types';
 import {
   parseImportApproval,
@@ -1361,6 +1362,20 @@ export const HOST_ENDPOINTS = {
     channel: 'maker:agent-task:stop',
     timeout: 'runnerInvoke',
     parse: toVoid,
+  }),
+  /** True once the subagent took it. False says nothing: it may still act on the request later. */
+  controlSubagent: threadEndpoint<
+    [
+      threadId: string,
+      request: { taskId: string; action: SubagentControlAction; message?: string; childId?: string },
+    ],
+    boolean,
+    unknown
+  >({
+    channel: 'maker:pi-subagent:control',
+    payload: (sessionId, request) => [{ sessionId, ...request }],
+    timeout: 'runnerInvoke',
+    parse: (raw) => Number((raw as { controlled?: unknown } | null)?.controlled) > 0,
   }),
   readCodexResets: deviceEndpoint<[deviceId: string, providerId: string], CodexResets | null, unknown>({
     channel: 'maker:usage:codex-rate-limits',

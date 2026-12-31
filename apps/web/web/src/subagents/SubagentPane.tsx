@@ -19,6 +19,7 @@ import { Reveal } from '../components/Reveal';
 import { useI18n } from '../i18n';
 import { formatActivityDuration } from '../transcriptModel';
 import { useVisibleClock } from '../useDocumentVisible';
+import { SubagentComposer } from './SubagentComposer';
 import { SubagentStatusDot } from './SubagentStatusDot';
 import {
   parseSubagentTabId,
@@ -240,6 +241,8 @@ function RunPane({
   runId,
   online,
   active,
+  controllable,
+  parentIsPi,
   mediaContext,
 }: {
   threadId: string;
@@ -247,6 +250,8 @@ function RunPane({
   runId: string;
   online: boolean;
   active: boolean;
+  controllable: boolean;
+  parentIsPi: boolean;
   mediaContext: MarkdownMediaContext;
 }) {
   const { t } = useI18n();
@@ -278,6 +283,11 @@ function RunPane({
     setAway(distance > el.clientHeight);
   }, []);
 
+  const onControlled = useCallback(() => {
+    followRef.current = true;
+    reload();
+  }, [reload]);
+
   if (!run) {
     if (!online) return <PaneNotice>{t('subagents.offline')}</PaneNotice>;
     if (state === 'loading') return <div className="nara-agent-loading" aria-busy="true" />;
@@ -299,7 +309,7 @@ function RunPane({
   const empty =
     !hasTranscript && !showResult && run.activity.length === 0 && !run.children?.length;
 
-  return (
+  const conversation = (
     <div className="nara-agent-pane">
       <div className="nara-agent-scroll" ref={scrollRef} onScroll={onScroll}>
         <div className="nara-agent-column">
@@ -379,6 +389,20 @@ function RunPane({
       )}
     </div>
   );
+  return (
+    <>
+      {conversation}
+      {controllable && (
+        <SubagentComposer
+          threadId={threadId}
+          run={run}
+          online={online}
+          parentIsPi={parentIsPi}
+          onSettled={onControlled}
+        />
+      )}
+    </>
+  );
 }
 
 export function SubagentPane({
@@ -386,12 +410,17 @@ export function SubagentPane({
   threadId,
   online,
   active,
+  controllable,
+  parentIsPi,
   mediaContext,
 }: {
   tabId: string;
   threadId: string;
   online: boolean;
   active: boolean;
+  /** Whether this user may give the task's subagents instructions. */
+  controllable: boolean;
+  parentIsPi: boolean;
   mediaContext: MarkdownMediaContext;
 }) {
   const { t } = useI18n();
@@ -405,6 +434,8 @@ export function SubagentPane({
       runId={target.runId}
       online={online}
       active={active}
+      controllable={controllable}
+      parentIsPi={parentIsPi}
       mediaContext={mediaContext}
     />
   );

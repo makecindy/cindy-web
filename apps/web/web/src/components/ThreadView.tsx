@@ -1972,6 +1972,8 @@ export function ThreadView({
         threadId={activeThread.id}
         online={activeThread.executorOnline}
         active={!covered}
+        controllable={!taskMoveFence && !isSharedTaskPeer(activeThread.executorId)}
+        parentIsPi={resolveThreadHarness(activeThread.agentKind, activeThread.providerId) === 'pi'}
         mediaContext={filePreviewMediaContext}
       />
     ) : null;

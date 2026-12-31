@@ -339,6 +339,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   listBackgroundCommands: 1,
   readBackgroundCommandOutput: 1,
   stopBackgroundCommand: 1,
+  controlSubagent: 1,
   compactThread: 1,
   getSessionEstimatedValue: 1,
   readCodexResets: 1,
