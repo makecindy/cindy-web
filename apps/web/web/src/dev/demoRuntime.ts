@@ -29,6 +29,7 @@ import {
   sameModelFavorite,
   type RemoteActionInvokeRequest,
   type RemoteCollectionListRequest,
+  type RemoteDesktopPermissions,
   type RemoteDesktopRequest,
   type RemoteModelFavorite,
   type RemoteResourceGetRequest,
@@ -218,6 +219,7 @@ export type DemoNaraRuntime = NaraRuntime & {
   emit(event: NaraRuntimeEvent): void;
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
+  revokeDesktopPermissions(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
 };
 
@@ -791,6 +793,7 @@ function createDemoController(
   buddiesForSnapshot(now: number): BuddyProfile[];
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
+  revokeDesktopPermissions(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
   dispose(): void;
 } {
@@ -1695,6 +1698,21 @@ function createDemoController(
   };
   const desktopVideo = createDemoDesktopVideo(desktopFrame, desktopInput);
 
+  let desktopPermissions: { guideAt: number | null } | null = null;
+  const revokeDesktopPermissions = () => {
+    desktopPermissions = { guideAt: null };
+    desktop = null;
+  };
+  /** Someone at the computer follows the guide, one permission after the other. */
+  const readDesktopPermissions = (): RemoteDesktopPermissions => {
+    if (!desktopPermissions) return { screenRecording: 'granted', accessibility: 'granted' };
+    const since = desktopPermissions.guideAt === null ? 0 : Date.now() - desktopPermissions.guideAt;
+    return {
+      screenRecording: since > 4000 ? 'granted' : 'missing',
+      accessibility: since > 8000 ? 'granted' : 'missing',
+    };
+  };
+
   const handleRemoteDesktop = async (deviceId: string, request: RemoteDesktopRequest): Promise<unknown> => {
     if (request.op === 'privacyScreen') await new Promise((resolve) => setTimeout(resolve, 1200));
     switch (request.op) {
@@ -1729,8 +1747,19 @@ function createDemoController(
           systemAudio: true,
           platform: runners.find((runner) => runner.deviceId === deviceId)?.platform ?? 'darwin',
           displays: DEMO_DISPLAYS,
+          permissions: readDesktopPermissions(),
         };
+      case 'permissions':
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        if (request.action === 'guide' && desktopPermissions) desktopPermissions.guideAt ??= Date.now();
+        return readDesktopPermissions();
       case 'start': {
+        if (readDesktopPermissions().screenRecording !== 'granted') {
+          throw demoError('DESKTOP_SCREEN_PERMISSION_REQUIRED', { code: 'IPC_ERROR' });
+        }
+        if (readDesktopPermissions().accessibility !== 'granted') {
+          throw demoError('DESKTOP_ACCESSIBILITY_REQUIRED', { code: 'IPC_ERROR' });
+        }
         const display = DEMO_DISPLAYS.find((d) => d.id === request.displayId) ?? DEMO_DISPLAYS[0]!;
         desktop = {
           lease: `demo-${Date.now()}`,
@@ -3871,6 +3900,7 @@ function createDemoController(
     loadRemoteDesktopIce: async () => ({ kind: 'stun' }),
     focusDemoWindowDisplay,
     setOnline,
+    revokeDesktopPermissions,
     withdrawQuestion,
   };
 }
@@ -4016,6 +4046,7 @@ export function createDemoRuntime(scenario: DemoScenario): DemoNaraRuntime {
     baseEmit(event);
   };
   demo.setOnline = controller.setOnline;
+  demo.revokeDesktopPermissions = controller.revokeDesktopPermissions;
   demo.withdrawQuestion = controller.withdrawQuestion;
   const followBrowser = () => controller.setOnline(navigator.onLine);
   if (typeof window !== 'undefined' && scenario !== 'offline') {
