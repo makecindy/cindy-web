@@ -777,6 +777,8 @@ const ko: MessageCatalog = {
   'composer.imageDownload': '이미지 다운로드',
   'composer.imageOpenOriginal': '원본 열기',
   'composer.imageStrip': '이미지',
+  'composer.imagePrevious': '이전 이미지',
+  'composer.imageNext': '다음 이미지',
   'composer.attachDownload': '{name} 다운로드',
   'composer.attachDownloading': '다운로드 중…',
   'composer.attachDownloadFailed': '다운로드 실패, 다시 시도',

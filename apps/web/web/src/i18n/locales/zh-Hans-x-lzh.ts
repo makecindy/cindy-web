@@ -777,6 +777,8 @@ const zhHansLzh: MessageCatalog = {
   'composer.imageDownload': '下取此图',
   'composer.imageOpenOriginal': '启视原图',
   'composer.imageStrip': '图',
+  'composer.imagePrevious': '前一张',
+  'composer.imageNext': '后一张',
   'composer.attachDownload': '下取 {name}',
   'composer.attachDownloading': '方下取…',
   'composer.attachDownloadFailed': '下取未成，请再试',

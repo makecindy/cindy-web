@@ -652,6 +652,8 @@ export const en = {
   'composer.imageDownload': 'Download image',
   'composer.imageOpenOriginal': 'Open original',
   'composer.imageStrip': 'Images',
+  'composer.imagePrevious': 'Previous image',
+  'composer.imageNext': 'Next image',
   'composer.attachDownload': 'Download {name}',
   'composer.attachDownloading': 'Downloading…',
   'composer.attachDownloadFailed': 'Download failed, try again',

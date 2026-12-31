@@ -777,6 +777,8 @@ const es: MessageCatalog = {
   'composer.imageDownload': 'Descargar imagen',
   'composer.imageOpenOriginal': 'Abrir original',
   'composer.imageStrip': 'Imágenes',
+  'composer.imagePrevious': 'Imagen anterior',
+  'composer.imageNext': 'Imagen siguiente',
   'composer.attachDownload': 'Descargar {name}',
   'composer.attachDownloading': 'Descargando…',
   'composer.attachDownloadFailed': 'Error al descargar, reintenta',

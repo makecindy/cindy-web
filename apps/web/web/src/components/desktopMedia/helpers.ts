@@ -12,6 +12,8 @@ export interface LightboxImageTarget {
   executorOnline?: boolean;
   sha256?: string;
   isLocalPreview?: boolean;
+  /** The images it belongs with, itself included, in reading order. */
+  gallery?: readonly LightboxImageTarget[];
 }
 
 export type DownloadStatus = 'idle' | 'downloading' | 'done' | 'error';

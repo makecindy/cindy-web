@@ -777,6 +777,8 @@ const ja: MessageCatalog = {
   'composer.imageDownload': '画像をダウンロード',
   'composer.imageOpenOriginal': '元の画像を開く',
   'composer.imageStrip': '画像',
+  'composer.imagePrevious': '前の画像',
+  'composer.imageNext': '次の画像',
   'composer.attachDownload': '{name} をダウンロード',
   'composer.attachDownloading': 'ダウンロード中…',
   'composer.attachDownloadFailed': 'ダウンロード失敗・再試行',

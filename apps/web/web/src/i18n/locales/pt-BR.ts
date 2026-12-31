@@ -777,6 +777,8 @@ const ptBR: MessageCatalog = {
   'composer.imageDownload': 'Baixar imagem',
   'composer.imageOpenOriginal': 'Abrir original',
   'composer.imageStrip': 'Imagens',
+  'composer.imagePrevious': 'Imagem anterior',
+  'composer.imageNext': 'Próxima imagem',
   'composer.attachDownload': 'Baixar {name}',
   'composer.attachDownloading': 'Baixando…',
   'composer.attachDownloadFailed': 'Falha ao baixar, tente novamente',

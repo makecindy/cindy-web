@@ -777,6 +777,8 @@ const zhTW: MessageCatalog = {
   'composer.imageDownload': '下載圖片',
   'composer.imageOpenOriginal': '開啟原圖',
   'composer.imageStrip': '圖片',
+  'composer.imagePrevious': '上一張',
+  'composer.imageNext': '下一張',
   'composer.attachDownload': '下載 {name}',
   'composer.attachDownloading': '下載中…',
   'composer.attachDownloadFailed': '下載失敗，點擊重試',

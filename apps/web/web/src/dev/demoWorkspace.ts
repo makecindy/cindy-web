@@ -26,6 +26,8 @@ const CINDY_FILES: readonly string[] = [
   'apps/nara/web/src/i18n/en.ts',
   'apps/nara/web/src/i18n/zh-CN.ts',
   'apps/nara/web/public/sidebar-empty.png',
+  'apps/nara/web/public/sidebar-loading.png',
+  'apps/nara/web/public/task-empty.png',
   'apps/nara/worker/src/index.ts',
   'apps/nara/worker/src/session.ts',
   'docs/e2ee-architecture.md',

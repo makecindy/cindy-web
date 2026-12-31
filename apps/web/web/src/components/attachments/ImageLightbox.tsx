@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Download, ExternalLink, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { AlertCircle, Check, ChevronLeft, ChevronRight, Download, ExternalLink, X } from 'lucide-react';
 import { Spinner } from '../Spinner';
 import { useModalFocusScope } from '../useModalFocusScope';
 import { api } from '../../api';
@@ -11,11 +11,13 @@ import {
   lookupSentMediaPreview,
 } from '../../desktopMedia';
 import { useI18n } from '../../i18n';
+import { trackPointerDrag } from '../../pointerDrag';
 import type { LightboxImageTarget } from '../DesktopMediaViews';
 
 const DIRECT_BROWSER_IMAGE_URL_RE = /^(?:data:image\/|blob:|https?:\/\/|\/\/[^/\\])/i;
 const EXTERNAL_WEB_URL_RE = /^(?:https?:\/\/|\/\/[^/\\])/i;
 const HTTP_URL_RE = /^https?:\/\//i;
+const SWIPE_MIN_PX = 56;
 
 function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -39,7 +41,7 @@ function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
 }
 
 export function ImageLightbox({
-  target,
+  target: opened,
   onClose,
 }: {
   target: LightboxImageTarget | null;
@@ -49,6 +51,13 @@ export function ImageLightbox({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const hadTargetRef = useRef(false);
+  const [page, setPage] = useState<{ opened: LightboxImageTarget; target: LightboxImageTarget } | null>(null);
+  const target = opened && page?.opened === opened ? page.target : opened;
+  const gallery = opened?.gallery ?? [];
+  const index = gallery.findIndex((image) => image.url === target?.url);
+  const paged = gallery.length > 1 && index >= 0;
+  const [drag, setDrag] = useState(0);
+  const stopDragRef = useRef<(() => void) | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [fullResSrc, setFullResSrc] = useState<{ url: string; mimeType?: string } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -57,12 +66,19 @@ export function ImageLightbox({
     'idle',
   );
   const downloadAbortRef = useRef<AbortController | null>(null);
+  const downloadsRef = useRef(new Set<AbortController>());
   const downloadDoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightFullResRef = useRef<Promise<{ url: string; mimeType?: string }> | null>(null);
 
+  const abortDownloads = useCallback(() => {
+    for (const download of downloadsRef.current) download.abort();
+    downloadsRef.current.clear();
+  }, []);
+  useEffect(() => abortDownloads, [abortDownloads]);
+
   useModalFocusScope(dialogRef, onClose, closeBtnRef, {
     enabled: target !== null,
-    resetKey: target,
+    resetKey: opened,
     capture: false,
     ignoreDefaultPrevented: true,
     stopEscapePropagation: false,
@@ -72,12 +88,13 @@ export function ImageLightbox({
     if (!target) {
       if (hadTargetRef.current) {
         hadTargetRef.current = false;
-        downloadAbortRef.current?.abort();
+        abortDownloads();
         downloadAbortRef.current = null;
         if (downloadDoneTimerRef.current !== null) {
           clearTimeout(downloadDoneTimerRef.current);
           downloadDoneTimerRef.current = null;
         }
+        setPage(null);
         setSrc(null);
         setFullResSrc(null);
         setLoading(false);
@@ -87,8 +104,67 @@ export function ImageLightbox({
       return;
     }
     hadTargetRef.current = true;
+    // A download goes on when another image is shown, but its outcome is not that image's.
+    downloadAbortRef.current = null;
+    if (downloadDoneTimerRef.current !== null) {
+      clearTimeout(downloadDoneTimerRef.current);
+      downloadDoneTimerRef.current = null;
+    }
     setDownloadStatus('idle');
-  }, [target]);
+  }, [target, abortDownloads]);
+
+  const goTo = (step: 1 | -1) => {
+    const next = paged ? gallery[index + step] : undefined;
+    if (opened && next) setPage({ opened, target: next });
+  };
+  const goToRef = useRef(goTo);
+  goToRef.current = goTo;
+
+  useEffect(() => {
+    if (!paged) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && !dialogRef.current?.contains(focused)) return;
+      event.preventDefault();
+      goToRef.current(event.key === 'ArrowLeft' ? -1 : 1);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [paged]);
+
+  // A page zoomed in with two fingers is moved around with one, so swiping rests meanwhile.
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!paged || !viewport) return;
+    const measure = () => setZoomed(viewport.scale > 1.01);
+    measure();
+    viewport.addEventListener('resize', measure);
+    return () => viewport.removeEventListener('resize', measure);
+  }, [paged]);
+
+  useEffect(() => () => stopDragRef.current?.(), []);
+  const onSwipeStart = (event: ReactPointerEvent) => {
+    stopDragRef.current?.();
+    if (!paged || zoomed || event.pointerType !== 'touch' || !event.isPrimary) return;
+    const { clientX, clientY } = event;
+    let moved = 0;
+    stopDragRef.current = trackPointerDrag(
+      event.pointerId,
+      (move) => {
+        const x = move.clientX - clientX;
+        moved = Math.abs(x) > Math.abs(move.clientY - clientY) ? x : 0;
+        setDrag(gallery[index + (moved > 0 ? -1 : 1)] ? moved : moved / 4);
+      },
+      (committed) => {
+        stopDragRef.current = null;
+        setDrag(0);
+        if (committed && Math.abs(moved) >= SWIPE_MIN_PX) goToRef.current(moved > 0 ? -1 : 1);
+      },
+    );
+  };
 
   useEffect(() => {
     if (!target) return;
@@ -224,6 +300,7 @@ export function ImageLightbox({
 
     const controller = new AbortController();
     downloadAbortRef.current = controller;
+    downloadsRef.current.add(controller);
     setDownloadStatus('downloading');
 
     const isRemoteDesktopSource = Boolean(
@@ -241,7 +318,7 @@ export function ImageLightbox({
             canFetchOriginalFromDesktop &&
             HTTP_URL_RE.test(fullResSrc.url)
           ) {
-            setFullResSrc(null);
+            if (downloadAbortRef.current === controller) setFullResSrc(null);
             return downloadDesktopMedia({
               executorId: target.executorId!,
               fetchUrl: target.url,
@@ -258,7 +335,17 @@ export function ImageLightbox({
               mimeType: resolved.mimeType,
               signal: controller.signal,
             }),
-          )
+          ).catch((err) => {
+            // Showing another image gave up the transfer this download was waiting for.
+            if (controller.signal.aborted || !canFetchOriginalFromDesktop || err?.name !== 'AbortError') throw err;
+            return downloadDesktopMedia({
+              executorId: target.executorId!,
+              fetchUrl: target.url,
+              fileName: target.name,
+              sha256: target.sha256,
+              signal: controller.signal,
+            });
+          })
         : canFetchOriginalFromDesktop
           ? downloadDesktopMedia({
               executorId: target.executorId!,
@@ -273,7 +360,7 @@ export function ImageLightbox({
 
     void work
       .then(() => {
-        if (controller.signal.aborted) return;
+        if (downloadAbortRef.current !== controller || controller.signal.aborted) return;
         setDownloadStatus('done');
         downloadDoneTimerRef.current = setTimeout(() => {
           downloadDoneTimerRef.current = null;
@@ -281,9 +368,10 @@ export function ImageLightbox({
         }, 1800);
       })
       .catch(() => {
-        if (controller.signal.aborted) return;
+        if (downloadAbortRef.current !== controller || controller.signal.aborted) return;
         setDownloadStatus('error');
-      });
+      })
+      .finally(() => downloadsRef.current.delete(controller));
   }, [target, fullResSrc, src, downloadStatus]);
 
   if (!target) return null;
@@ -316,7 +404,8 @@ export function ImageLightbox({
       }}
     >
       <div className="nara-lightbox-header">
-        <span className="nara-lightbox-title">{target.name}</span>
+        <span className="nara-lightbox-title" aria-live="polite">{target.name}</span>
+        {paged && <span className="nara-lightbox-position">{`${index + 1} / ${gallery.length}`}</span>}
         <div className="nara-lightbox-actions">
           {isExternalWebSource && (
             <a
@@ -361,7 +450,9 @@ export function ImageLightbox({
         </div>
       </div>
       <div
-        className="nara-lightbox-stage"
+        className={`nara-lightbox-stage${paged ? ' is-paged' : ''}${paged && !zoomed ? ' is-swipable' : ''}`}
+        data-owns-horizontal-swipe=""
+        onPointerDown={onSwipeStart}
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose();
         }}
@@ -377,9 +468,34 @@ export function ImageLightbox({
             src={src}
             alt={target.name}
             className="nara-lightbox-img"
+            style={drag ? { translate: `${drag}px 0`, transition: 'none' } : undefined}
             referrerPolicy={HTTP_URL_RE.test(src) ? 'no-referrer' : undefined}
             onError={() => setFailed(true)}
           />
+        )}
+        {paged && (
+          <>
+            <button
+              type="button"
+              className="nara-lightbox-page is-previous"
+              disabled={index === 0}
+              onClick={() => goTo(-1)}
+              title={t('composer.imagePrevious')}
+              aria-label={t('composer.imagePrevious')}
+            >
+              <ChevronLeft size={20} />
+            </button>
+            <button
+              type="button"
+              className="nara-lightbox-page is-next"
+              disabled={index === gallery.length - 1}
+              onClick={() => goTo(1)}
+              title={t('composer.imageNext')}
+              aria-label={t('composer.imageNext')}
+            >
+              <ChevronRight size={20} />
+            </button>
+          </>
         )}
       </div>
     </div>

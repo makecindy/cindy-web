@@ -777,6 +777,8 @@ const ptPT: MessageCatalog = {
   'composer.imageDownload': 'Transferir imagem',
   'composer.imageOpenOriginal': 'Abrir original',
   'composer.imageStrip': 'Imagens',
+  'composer.imagePrevious': 'Imagem anterior',
+  'composer.imageNext': 'Imagem seguinte',
   'composer.attachDownload': 'Transferir {name}',
   'composer.attachDownloading': 'A transferir…',
   'composer.attachDownloadFailed': 'Falha ao transferir, tente novamente',
