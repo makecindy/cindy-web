@@ -291,6 +291,8 @@ export interface EndpointHost {
     applyRemotePush(deviceId: string, channel: string, payload: unknown): boolean;
     getThreadLivePatchSeq?(threadId: string): number;
   };
+  /** Lists that are being read; cleared, the next one is read anew. */
+  readonly inFlightListThreads: { clear(): void };
   readonly deviceConfigs: {
     loadPrimaryMeta(deviceId: string, opts?: { onlyStale?: boolean }): Promise<RunnerMetaResponse>;
     refreshPluginsForPicker(deviceId: string): Promise<void>;
@@ -1725,6 +1727,10 @@ export const HOST_ENDPOINTS = {
           : { noResultCache: true };
       }
       return undefined;
+    },
+    after: (_res, { host, args: [, request] }) => {
+      // Another tab's reading may have begun before the pin.
+      if (request.actionId === 'pin') host.inFlightListThreads.clear();
     },
   }),
   readBuddyHomeVersion: deviceEndpoint<[deviceId: string], number, unknown>({
