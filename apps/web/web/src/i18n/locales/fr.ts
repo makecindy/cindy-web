@@ -993,6 +993,8 @@ const fr: MessageCatalog = {
   'thread.interaction.questionStepLabel': 'Question {current} sur {total}',
   'thread.interaction.prevPending': 'Demande précédente',
   'thread.interaction.nextPending': 'Demande suivante',
+  'thread.interaction.closeQuestions': 'Fermer les questions sans réponse',
+  'thread.interaction.showSource': 'Voir où la question a été posée',
   'thread.interaction.desktopOnlyBadge': 'Ordinateur',
   'thread.interaction.desktopOnlyBody': 'Confirmez dans Cindy sur votre ordinateur pour continuer.',
   'thread.interaction.ghostGrantTitle': '{name} demande l’accès aux fichiers',

@@ -9,6 +9,9 @@ export interface InteractionQueueMeta {
   index: number;
   total: number;
   onSelect: (index: number) => void;
+  /** Set while several questions wait that the task does not wait for. */
+  onCloseQuestions?: () => void;
+  closingQuestions?: boolean;
 }
 
 export type VerifiedPluginMarketSource =

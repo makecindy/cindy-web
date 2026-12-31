@@ -16,7 +16,11 @@ import {
   readLiveRuntimeAuthScope,
 } from './components/thread/modelSwitchCoordinator';
 import type { NaraSerializedAttachment } from './attachments';
-import type { ThreadWorkDetailRef, ThreadWorkDetailsResult } from './net/runtimeContract';
+import type {
+  ResolveInteractionOptions,
+  ThreadWorkDetailRef,
+  ThreadWorkDetailsResult,
+} from './net/runtimeContract';
 import {
   extractSessionClearedAt,
   mergeFreshLatestPage,
@@ -287,7 +291,11 @@ export interface UseWorkerThreadSessionResult {
     locked: boolean,
   ) => Promise<ThreadInputProjection | null>;
   onSteerQueuedInput: (item: QueuedInputItem) => Promise<boolean>;
-  onResolveInteraction: (requestId: string, decision: unknown) => Promise<void>;
+  onResolveInteraction: (
+    requestId: string,
+    decision: unknown,
+    opts?: ResolveInteractionOptions,
+  ) => Promise<void>;
   onSwitchModel: (
     threadId: string,
     payload: SwitchThreadModelPayload,
@@ -1515,10 +1523,10 @@ export function useWorkerThreadSession({
   );
 
   const onResolveInteraction = useCallback(
-    async (requestId: string, decision: unknown) => {
+    async (requestId: string, decision: unknown, opts?: ResolveInteractionOptions) => {
       const th = threadRef.current;
       if (!th) return;
-      await api.resolveInteraction(th.executorId, requestId, decision);
+      await api.resolveInteraction(th.executorId, requestId, decision, opts);
       if (shouldOptimisticallyDropInteraction(decision)) {
         store.updatePendingInteractions((prev) => dismissPendingInteraction(prev, requestId));
       }

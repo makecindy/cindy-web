@@ -51,6 +51,7 @@ import {
 import { readExpectedTailRecoveryId } from '@cindy/maker-shared/agent-input-projection';
 import { projectSlashCommandsInText } from '@cindy/maker-shared/composer-palette';
 import { isSyntheticTriggerContent } from '@cindy/maker-shared/synthetic-trigger';
+import { isAskUserDecisionCancelled } from '@cindy/maker-shared/interaction';
 import {
   MCP_APPS_INVOKE,
   MCP_APP_VIEW_PACKAGE_CAPABILITY,
@@ -2598,7 +2599,11 @@ function createDemoController(
           if (!rec.thread.needsYou && rec.thread.waitingOn === 'user') rec.thread.waitingOn = 'none';
           rec.thread.updatedAt = Date.now();
           if (entry.request?.delivery === 'async') {
-            settleAskRow(rec, entry.persistId, { status: 'answered', answers: decision?.answers ?? {} });
+            settleAskRow(rec, entry.persistId, {
+              status: decision && isAskUserDecisionCancelled(decision) ? 'cancelled' : 'answered',
+              answers: decision?.answers ?? {},
+              ...(decision?.skippedKeys ? { skippedKeys: decision.skippedKeys } : {}),
+            });
           }
           pushRemote(deviceId, 'maker:interaction-dismissed', { sessionId: rec.thread.sessionId, requestId });
           return { ok: true, accepted: true };

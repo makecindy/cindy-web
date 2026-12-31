@@ -993,6 +993,8 @@ const ko: MessageCatalog = {
   'thread.interaction.questionStepLabel': '질문 {current} / {total}',
   'thread.interaction.prevPending': '이전 항목',
   'thread.interaction.nextPending': '다음 항목',
+  'thread.interaction.closeQuestions': '답변하지 않은 질문 닫기',
+  'thread.interaction.showSource': '질문한 위치 보기',
   'thread.interaction.desktopOnlyBadge': '데스크톱',
   'thread.interaction.desktopOnlyBody': '계속하려면 컴퓨터의 Cindy에서 확인하세요.',
   'thread.interaction.ghostGrantTitle': '{name}에서 파일 접근을 요청합니다',

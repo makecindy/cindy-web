@@ -279,6 +279,18 @@ function readSubmissionThreadId(key: string): string | null {
 class AskUserDraftCache {
   private entries = new Map<string, AskUserWizardDraft>();
   private sources = new Map<string, { threadId: string; entry: PendingInteractionEntry }>();
+  private listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private notify(): void {
+    for (const listener of [...this.listeners]) listener();
+  }
 
   private makeKey(threadId: string | undefined, requestId: string): string {
     return makeDraftKey(threadId, requestId);
@@ -317,12 +329,14 @@ class AskUserDraftCache {
       customTexts: cloneNullProtoRecord(draft.customTexts, (s) => s),
       skippedKeys: [...draft.skippedKeys],
     });
+    this.notify();
   }
 
   delete(threadId: string | undefined, requestId: string): void {
     const key = this.makeKey(threadId, requestId);
     this.entries.delete(key);
     this.sources.delete(key);
+    this.notify();
   }
 
   getSource(threadId: string, requestId: string): PendingInteractionEntry | null {
@@ -371,6 +385,7 @@ class AskUserDraftCache {
         this.sources.delete(key);
       }
     }
+    this.notify();
   }
 
   deleteDevice(deviceId: string): void {
@@ -388,11 +403,13 @@ class AskUserDraftCache {
         this.sources.delete(key);
       }
     }
+    this.notify();
   }
 
   clear(): void {
     this.entries.clear();
     this.sources.clear();
+    this.notify();
   }
 }
 

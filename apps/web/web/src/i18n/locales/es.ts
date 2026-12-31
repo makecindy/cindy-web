@@ -993,6 +993,8 @@ const es: MessageCatalog = {
   'thread.interaction.questionStepLabel': 'Pregunta {current} de {total}',
   'thread.interaction.prevPending': 'Solicitud anterior',
   'thread.interaction.nextPending': 'Siguiente solicitud',
+  'thread.interaction.closeQuestions': 'Cerrar las preguntas sin responder',
+  'thread.interaction.showSource': 'Ver dónde se preguntó',
   'thread.interaction.desktopOnlyBadge': 'Escritorio',
   'thread.interaction.desktopOnlyBody': 'Confirma en Cindy en tu ordenador para continuar.',
   'thread.interaction.ghostGrantTitle': '{name} solicita acceso a archivos',

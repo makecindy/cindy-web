@@ -867,6 +867,8 @@ const zhCN: MessageCatalog = {
   'thread.interaction.questionStepLabel': '第 {current} / {total} 题',
   'thread.interaction.prevPending': '上一项',
   'thread.interaction.nextPending': '下一项',
+  'thread.interaction.closeQuestions': '关闭未回答的问题',
+  'thread.interaction.showSource': '定位到提问的位置',
   'thread.interaction.desktopOnlyBadge': '电脑端',
   'thread.interaction.desktopOnlyBody': '请在电脑端 Cindy 中确认后继续。',
   'thread.interaction.ghostGrantTitle': '{name} 请求文件访问权限',

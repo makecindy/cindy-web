@@ -287,6 +287,18 @@
   cursor: not-allowed;
 }
 
+@media (pointer: coarse) {
+  .nara-icard-header .nara-icard-icon-btn {
+    position: relative;
+  }
+
+  .nara-icard-header .nara-icard-icon-btn::after {
+    content: '';
+    position: absolute;
+    inset: -8px -2px;
+  }
+}
+
 .nara-icard-qhint-pill {
   font-size: 0.6875rem;
   font-weight: 500;
@@ -317,6 +329,9 @@
   }
   .nara-icard-stepper {
     gap: 5px;
+  }
+  .nara-icard-header-main:has(.nara-icard-qhint-pill) {
+    flex-basis: 200px;
   }
   .nara-icard-header-right {
     gap: 4px;

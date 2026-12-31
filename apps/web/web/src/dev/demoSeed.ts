@@ -1513,6 +1513,11 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       persistId: 'm-async-ask-2',
       questions: [{ id: 'req-async-2', question: 'Who should receive the report each month?' }],
     },
+    {
+      requestId: 'req-async-3',
+      persistId: 'm-async-ask-3',
+      questions: [{ id: 'req-async-3', question: 'Should it also be stored in the shared folder?' }],
+    },
   ];
   addRecord({
     thread: {
@@ -1522,7 +1527,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       executorName: 'MacBook Pro · Studio',
       executorOnline: !allOffline,
       title: 'Monthly report export',
-      preview: 'Preparing the export while waiting for two answers',
+      preview: 'Preparing the export while waiting for three answers',
       workingDir: '/workspace/cindy',
       projectDir: '/workspace/cindy',
       projectName: 'cindy',
@@ -1548,7 +1553,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       {
         id: 'm-async-2',
         role: 'assistant',
-        content: 'I am checking the existing exporter. Two details would help in the meantime.',
+        content: 'I am checking the existing exporter. Three details would help in the meantime.',
         createdAt: now - 10 * 60 * 1000,
       },
       ...asyncQuestions.map(({ requestId, persistId, questions }) => ({
@@ -1558,6 +1563,13 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
         content: JSON.stringify({ requestId, status: 'pending', questions }),
         createdAt: now - 9 * 60 * 1000,
       })),
+      {
+        id: 'm-async-3',
+        role: 'assistant',
+        content:
+          'The exporter already groups rows by month, so I only need to add the schedule and the file format. I am writing the schedule now:\n\n1. Collect the rows of the past month.\n2. Check that every row has an owner.\n3. Write the file and keep the last twelve.\n4. Send it on the first working day.',
+        createdAt: now - 8 * 60 * 1000,
+      },
     ],
     pendingInteractions: asyncQuestions.map(({ requestId, persistId, questions }) => ({
       persistId,
