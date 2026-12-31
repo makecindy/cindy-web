@@ -1,6 +1,7 @@
-import { Fragment, memo, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown, RefreshCw } from 'lucide-react';
-import type { UnsentInputMutation } from '@cindy/device-link';
+import { isScopedPeer, type UnsentInputMutation } from '@cindy/device-link';
+import type { BotLearningReceipt } from '@cindy/maker-shared/bot-learning';
 import type { MessageSender } from '@cindy/maker-shared/message-sender';
 import {
   GhostCardRegistryProvider,
@@ -32,6 +33,7 @@ import type { LightboxImageTarget } from '../ComposerAttachments';
 import { ToolMediaStrip } from '../DesktopMediaViews';
 import { GeneratedFilesCard } from '../GeneratedFilesCard';
 import { MarkdownResizedContext } from '../MarkdownProse';
+import { MemoryEntryDialog } from '../MemoryEntryDialog';
 import { RelayFold } from '../RelayFold';
 import { RouteDeviceNameContext, RouteProviderNameContext } from '../RouteDivider';
 import { OutboxMarker } from '../OutboxMarker';
@@ -372,6 +374,15 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
       }
     }
   }, [tailPendingSends, scrollRef]);
+  const memoryContext = JSON.stringify([accountScope, activeThread.id]);
+  const [openedMemory, setOpenedMemory] = useState<{ context: string; memory: BotLearningReceipt } | null>(null);
+  const openMemory = useCallback(
+    (memory: BotLearningReceipt) => setOpenedMemory({ context: memoryContext, memory }),
+    [memoryContext],
+  );
+  // Leaving the conversation closes it for good, so it does not come back with the conversation.
+  if (openedMemory && openedMemory.context !== memoryContext) setOpenedMemory(null);
+  const memory = openedMemory?.context === memoryContext ? openedMemory.memory : null;
   const messageOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const lastDisplayRow = displayRows[displayRows.length - 1];
   const tailErrorKey =
@@ -444,6 +455,7 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
         }
         isBuddyThread={activeThread.isBuddyThread}
         companionId={activeThread.companionId}
+        onOpenMemory={isScopedPeer(executorId) ? undefined : openMemory}
         canEnableOrcaTeam={canEnableOrcaTeam}
         orcaTeamActive={orcaTeamActive}
         onEnableOrcaTeam={onEnableOrcaTeam}
@@ -769,6 +781,23 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
         </button>
       )}
       {overlay}
+      {memory?.scope && (
+        <MemoryEntryDialog
+          key={memoryContext}
+          deviceId={executorId}
+          deviceName={activeThread.executorName}
+          online={activeThread.executorOnline}
+          target={{
+            filename: memory.key,
+            scope: memory.scope,
+            task: activeThread.workingDir
+              ? { workingDir: activeThread.workingDir, remoteHostId: activeThread.remoteHostId ?? null }
+              : null,
+          }}
+          onToast={onToast}
+          onClose={() => setOpenedMemory(null)}
+        />
+      )}
     </div>
   );
 });

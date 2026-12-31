@@ -11,17 +11,22 @@ function labelKey(row: BotLearningReceipt): MessageKey {
   return row.action === 'created' ? 'message.learned.skillCreated' : 'message.learned.skillUpdated';
 }
 
-/** What a reply saved. Only the buddy's own memories have a page here, so the other rows are plain text. */
+/**
+ * What a reply saved. The buddy's own memories open its Memory page and any other memory opens by
+ * itself; a memory without a scope came from an older computer, which cannot tell where it is.
+ */
 export function LearnedNotes({
   learned,
   executorId,
   isBuddyThread,
   companionId,
+  onOpenMemory,
 }: {
   learned: readonly BotLearningReceipt[];
   executorId: string;
   isBuddyThread: boolean;
   companionId?: string | null;
+  onOpenMemory?: (memory: BotLearningReceipt) => void;
 }) {
   const { t } = useI18n();
   const buddies = useContext(BuddyLookupContext);
@@ -31,11 +36,11 @@ export function LearnedNotes({
   const rows = isBuddyThread
     ? [
         ...botLearningRows(own),
-        ...botLearningRows(memories.filter((item) => item.scope === 'user')),
+        ...memories.filter((item) => item.scope === 'user'),
         ...botLearningRows(skills.filter((item) => item.action === 'created')),
         ...botLearningRows(skills.filter((item) => item.action === 'updated')),
       ]
-    : botLearningRows(memories);
+    : memories;
   if (rows.length === 0) return null;
 
   const buddy =
@@ -64,11 +69,20 @@ export function LearnedNotes({
             <span>{label}</span>
           </>
         );
-        return memoryHref && index === 0 ? (
-          <NaraLink key={index} href={memoryHref} className="nara-learned-note">
+        const chevron = <ChevronRight size={13} strokeWidth={1.8} aria-hidden="true" />;
+        const ownMemories = own.length > 0 && index === 0;
+        if (memoryHref && ownMemories)
+          return (
+            <NaraLink key={index} href={memoryHref} className="nara-learned-note">
+              {body}
+              {chevron}
+            </NaraLink>
+          );
+        return onOpenMemory && row.kind === 'memory' && row.scope && !ownMemories ? (
+          <button key={index} type="button" className="nara-learned-note" onClick={() => onOpenMemory(row)}>
             {body}
-            <ChevronRight size={13} strokeWidth={1.8} aria-hidden="true" />
-          </NaraLink>
+            {chevron}
+          </button>
         ) : (
           <div key={index} className="nara-learned-note">
             {body}

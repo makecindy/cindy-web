@@ -1341,6 +1341,7 @@ a.nara-started-task-link:focus-visible {
   color: var(--nara-fg-muted);
   font-size: 0.8125rem;
   line-height: 1.25rem;
+  text-align: start;
   text-decoration: none;
   border-radius: 4px;
 }
@@ -1355,17 +1356,17 @@ a.nara-started-task-link:focus-visible {
   overflow-wrap: anywhere;
 }
 
-a.nara-learned-note:hover {
+:is(a, button).nara-learned-note:hover {
   color: var(--nara-fg);
 }
 
-a.nara-learned-note:focus-visible {
+:is(a, button).nara-learned-note:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--nara-blue) 60%, transparent);
   outline-offset: 2px;
 }
 
 @media (pointer: coarse) {
-  a.nara-learned-note {
+  :is(a, button).nara-learned-note {
     padding: 12px 0;
   }
 }
