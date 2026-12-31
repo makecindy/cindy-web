@@ -53,8 +53,14 @@ export interface MarketPage {
 type Options = { locale?: string; port?: Pick<PluginApiPort, 'remoteResourceInvoke'> };
 
 /** Publishers choose these texts, so they must not be able to reorder or hide what stands next to them. */
-const text = (value: unknown, max: number): string =>
-  typeof value === 'string' ? value.replace(/[\p{Cc}\p{Bidi_Control}]+/gu, ' ').trim().slice(0, max) : '';
+function text(value: unknown, max: number): string {
+  if (typeof value !== 'string') return '';
+  const shown = value
+    .replace(/[\p{Cc}\p{Bidi_Control}\u200b\u2060\ufeff]+/gu, ' ')
+    .trim()
+    .slice(0, max);
+  return /[^\p{Default_Ignorable_Code_Point}\p{M}\s]/u.test(shown) ? shown : '';
+}
 const names = (value: unknown): string[] =>
   Array.isArray(value) ? value.map((name) => text(name, 128)).filter(Boolean) : [];
 

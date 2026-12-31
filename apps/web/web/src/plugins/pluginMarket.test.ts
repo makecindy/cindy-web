@@ -51,7 +51,10 @@ describe('parseMarketEntry', () => {
   it('keeps texts from reordering or breaking what stands next to them', () => {
     const entry = parseMarketEntry({ ...ITEM, name: ' \u202Eevil\u0000name ', description: 'a\n\u2066b' });
     expect(entry).toMatchObject({ name: 'evil name', description: 'a b' });
-    expect(parseMarketEntry({ ...ITEM, name: '\u202E' })?.name).toBe('weather');
+    for (const name of ['\u202E', '\u200B\u2060', '\u200D\uFE0F', '\u3164']) {
+      expect(parseMarketEntry({ ...ITEM, name })?.name).toBe('weather');
+    }
+    expect(parseMarketEntry({ ...ITEM, name: '\u200B👩‍💻 Pairs' })?.name).toBe('👩‍💻 Pairs');
   });
 
   it('only shows pictures from https addresses that still work', () => {
