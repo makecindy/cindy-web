@@ -528,7 +528,7 @@ export function SessionImportDialog({
               const { sessionId } = item;
               return (
                 <li key={item.key} title={importSourceName(item.source)}>
-                  {!running && item.status === 'ready' && sessionId ? (
+                  {!running && (item.status === 'ready' || item.status === 'action') && sessionId ? (
                     <button type="button" className="nara-session-import-result" onClick={() => onOpenSession(sessionId)}>
                       {body}
                     </button>

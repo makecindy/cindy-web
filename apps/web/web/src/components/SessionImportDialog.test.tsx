@@ -138,7 +138,7 @@ describe('SessionImportDialog', () => {
     answers['job:job-1'] = jobOf('job-1', 'done', [
       { key: 'a', status: 'ready', harness: 'codex', sessionId: 's' },
       { key: 'b', status: 'failed', issue: 'something new' },
-      { key: 'c', status: 'action', issue: 'missing-dir' },
+      { key: 'c', status: 'action', issue: 'missing-dir', sessionId: 'imp-c' },
     ]);
     await render();
     await tick();
@@ -148,6 +148,9 @@ describe('SessionImportDialog', () => {
       expect.stringContaining('history can’t be read'),
       expect.stringContaining('Codex picks it up'),
     ]);
+    // It is imported and only needs a folder, so it opens like the others.
+    await press('Import c');
+    expect(onOpenSession).toHaveBeenCalledWith('imp-c');
   });
 
   it('shows an import that another device started, and stops it', async () => {
