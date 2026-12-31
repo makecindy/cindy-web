@@ -53,7 +53,6 @@ import {
   uploadBuddyAvatar,
   type BuddyMemoryDetail,
   type BuddyMemorySummary,
-  type BuddyMemoryType,
   type BuddyPermissionMode,
   type BuddySettingsSnapshot,
 } from '../net/buddySettings';
@@ -77,6 +76,7 @@ import {
   type BotAvatarHue,
 } from './BuddyAvatar';
 import { BuddyHomeRow, BuddyMoveProgress } from './BuddyHomeRow';
+import { MEMORY_TYPE_LABEL_KEYS } from './memoryTypeLabels';
 import { ModelPicker } from './ModelPicker';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 
@@ -96,13 +96,6 @@ export interface BuddySettingsModalProps {
   onToast: (message: string, kind?: 'info' | 'error') => void;
   onClose: () => void;
 }
-
-const MEMORY_TYPE_LABEL_KEYS: Record<BuddyMemoryType, MessageKey> = {
-  user: 'buddy.settings.memory.typeUser',
-  feedback: 'buddy.settings.memory.typeFeedback',
-  project: 'buddy.settings.memory.typeProject',
-  reference: 'buddy.settings.memory.typeReference',
-};
 
 const HUE_LABEL_KEYS: Record<BotAvatarHue, MessageKey> = {
   red: 'tags.color.red',

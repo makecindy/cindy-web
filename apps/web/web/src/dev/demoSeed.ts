@@ -1119,6 +1119,13 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
         role: 'assistant',
         content: '已经整理好代理层调整方案，并准备执行 `wrangler deploy --dry-run` 验证产物。请先确认下方计划和命令授权。',
         createdAt: now - 6 * 60 * 1000,
+        agentMeta: {
+          botLearning: [
+            { kind: 'memory', key: 'project_worker_cache.md', title: 'Worker keeps HTML out of the cache', action: 'created', scope: 'project' },
+            { kind: 'memory', key: 'user_quiet_hours.md', title: 'No pings after 22:00', action: 'updated', scope: 'user' },
+            { kind: 'memory', key: 'project_old_proxy.md', title: 'Old proxy settings', action: 'created', scope: 'project' },
+          ],
+        },
       },
     ],
     pendingInteractions: [

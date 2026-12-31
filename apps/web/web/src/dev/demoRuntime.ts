@@ -154,6 +154,7 @@ import { searchDemoConversations } from './demoConversationSearch';
 import { DEMO_CLARA_AVATAR_URL, createDemoBuddySettings } from './demoBuddySettings';
 import { createDemoBotGroups } from './demoBotGroups';
 import { BOT_GROUP_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/botGroupChat';
+import { MAKER_MEMORY_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/maker-memory-remote';
 import {
   demoFileBinary,
   demoFileMimeType,
@@ -213,6 +214,7 @@ import {
   demoThreadPrEntries,
 } from './demoWorkFold';
 import { createDemoSessionImports } from './demoSessionImports';
+import { createDemoMakerMemory } from './demoMakerMemory';
 import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
 
 export { parseDemoScenario, type DemoScenario };
@@ -1066,6 +1068,9 @@ function createDemoController(
       [...records.values()].find(({ thread }) => thread.executorId === deviceId)?.thread.sessionId ?? null,
     refuse: (code, message) => demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
   });
+  const makerMemory = createDemoMakerMemory((code, message) =>
+    demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+  );
   const prLinks = createDemoPrLinks((code, message) =>
     demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR' }),
   );
@@ -2211,6 +2216,7 @@ function createDemoController(
       case REMOTE_RESOURCE_INVOKE_CHANNEL: {
         const req = args[0] as RemoteActionInvokeRequest;
         if (req?.collectionId === SESSION_IMPORT_COLLECTION) return sessionImports.invoke(deviceId, req);
+        if (req?.collectionId === MAKER_MEMORY_REMOTE_COLLECTION_ID) return makerMemory(deviceId, req);
         if (
           req?.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID ||
           req?.resourceRef?.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID

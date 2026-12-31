@@ -1,5 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRightLeft, ArrowUpRight, Check, ChevronRight, CircleSlash, Clock, RefreshCw, RotateCcw, X } from 'lucide-react';
+import type { BotLearningReceipt } from '@cindy/maker-shared/bot-learning';
 import { sameMessageSender, type MessageSender } from '@cindy/maker-shared/message-sender';
 import type { SettingsNavigationTarget } from '@cindy/maker-shared/settings-navigation';
 import {
@@ -143,6 +144,7 @@ export interface TranscriptItemRowProps {
   startedTasks?: readonly StartedTask[];
   isBuddyThread?: boolean;
   companionId?: string | null;
+  onOpenMemory?: (memory: BotLearningReceipt) => void;
   canEnableOrcaTeam?: boolean;
   orcaTeamActive?: boolean;
   onEnableOrcaTeam?: () => void;
@@ -203,6 +205,7 @@ function areTranscriptItemRowPropsEqual(
     !startedTasksEqual(prev.startedTasks, next.startedTasks) ||
     prev.isBuddyThread !== next.isBuddyThread ||
     prev.companionId !== next.companionId ||
+    prev.onOpenMemory !== next.onOpenMemory ||
     (((prev.item.kind === 'system_card' && prev.item.card.cardType === 'orca-team-enable') ||
       (next.item.kind === 'system_card' && next.item.card.cardType === 'orca-team-enable')) &&
       (prev.canEnableOrcaTeam !== next.canEnableOrcaTeam ||
@@ -735,6 +738,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   startedTasks,
   isBuddyThread = false,
   companionId,
+  onOpenMemory,
   canEnableOrcaTeam,
   orcaTeamActive,
   onEnableOrcaTeam,
@@ -1381,6 +1385,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
           executorId={executorId}
           isBuddyThread={isBuddyThread}
           companionId={companionId}
+          onOpenMemory={onOpenMemory}
         />
       )}
       {showActionBar && (

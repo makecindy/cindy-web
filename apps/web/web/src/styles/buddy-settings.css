@@ -407,6 +407,65 @@
   flex-wrap: wrap;
 }
 
+.nara-memory-dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.nara-memory-dialog .nara-action-modal-err {
+  margin: 0;
+}
+
+.nara-memory-dialog .nara-action-modal-title {
+  min-width: 0;
+}
+
+.nara-memory-dialog-project {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-memory-dialog-delete {
+  margin-inline-end: auto;
+}
+
+.nara-memory-dialog-ask {
+  flex: 1 1 auto;
+  font-size: 0.8125rem;
+  color: var(--nara-fg-secondary);
+}
+
+.nara-memory-dialog-latest {
+  max-height: 180px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  padding: 9px 11px;
+  border: 1px solid var(--nara-border);
+  border-radius: 9px;
+  background: var(--nara-subtle);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.nara-memory-dialog-latest p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+@media (pointer: coarse) {
+  .nara-memory-dialog .nara-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .nara-memory-dialog .nara-action-modal-footer > button:not(.nara-icon-btn) {
+    min-height: 40px;
+  }
+}
+
 .nara-buddy-perm-list {
   display: flex;
   flex-direction: column;
