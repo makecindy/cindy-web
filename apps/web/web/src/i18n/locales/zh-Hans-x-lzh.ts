@@ -990,6 +990,8 @@ const zhHansLzh: MessageCatalog = {
   'thread.interaction.questionStepLabel': '第 {current} / {total} 问',
   'thread.interaction.prevPending': '前项',
   'thread.interaction.nextPending': '次项',
+  'thread.interaction.closeQuestions': '阖未答之问',
+  'thread.interaction.showSource': '寻发问之处',
   'thread.interaction.desktopOnlyBadge': '电脑端',
   'thread.interaction.desktopOnlyBody': '请于电脑端 Cindy 确认后方续。',
   'thread.interaction.ghostGrantTitle': '{name} 请授文件访问之权',

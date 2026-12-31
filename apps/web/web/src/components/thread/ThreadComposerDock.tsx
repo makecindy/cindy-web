@@ -40,6 +40,7 @@ import type { LiveGeneration } from '../../liveGeneration';
 import type { ModelRetryProgress } from '../../modelRetry';
 import type { ThreadLiveTelemetrySource } from '../../threadSessionStore';
 import type { WebPluginAuthIdentity } from '../../net/pluginOauthClient';
+import type { ResolveInteractionOptions } from '../../net/runtimeContract';
 import type { PendingSend } from '../../pendingSends';
 import type { PendingThreadCreation } from '../../pendingThreadCreation';
 import type { resolveQueuePauseState } from '../../queuePauseState';
@@ -72,6 +73,7 @@ import { GoalBar } from '../composer/GoalBar';
 import { PlanModeToggle } from '../composer/PlanModeToggle';
 import { SessionDialogs } from '../composer/SessionDialogs';
 import { CollapsedInteractionBar, InteractionCard } from '../InteractionCard';
+import { useCloseAsyncQuestions } from '../interactions/useCloseAsyncQuestions';
 import { LiveTokenRate } from '../LiveTokenRate';
 import {
   MarkdownComposer,
@@ -128,7 +130,12 @@ export interface ThreadComposerDockProps {
   hasComposerAuxStrip: boolean;
   setActiveInteractionId: Dispatch<SetStateAction<string | null>>;
   setInteractionsCollapsed: Dispatch<SetStateAction<boolean>>;
-  onResolveInteraction: (requestId: string, decision: unknown) => Promise<void>;
+  onResolveInteraction: (
+    requestId: string,
+    decision: unknown,
+    opts?: ResolveInteractionOptions,
+  ) => Promise<void>;
+  onShowQuestionSource?: () => void;
   authIdentity?: WebPluginAuthIdentity | null;
   onOpenRemoteDesktop?: () => void;
   onOpenHandoffLiveView?: (requestId: string, title?: string) => void;
@@ -222,7 +229,12 @@ export interface ThreadInteractionDockProps {
   composerHasHiddenDraft: boolean;
   setActiveInteractionId: Dispatch<SetStateAction<string | null>>;
   setInteractionsCollapsed: Dispatch<SetStateAction<boolean>>;
-  onResolveInteraction: (requestId: string, decision: unknown) => Promise<void>;
+  onResolveInteraction: (
+    requestId: string,
+    decision: unknown,
+    opts?: ResolveInteractionOptions,
+  ) => Promise<void>;
+  onShowQuestionSource?: () => void;
   authIdentity?: WebPluginAuthIdentity | null;
   onOpenRemoteDesktop?: () => void;
   onOpenHandoffLiveView?: (requestId: string, title?: string) => void;
@@ -247,10 +259,18 @@ export function ThreadInteractionDock({
   setActiveInteractionId,
   setInteractionsCollapsed,
   onResolveInteraction,
+  onShowQuestionSource,
   authIdentity,
   onOpenRemoteDesktop,
   onOpenHandoffLiveView,
 }: ThreadInteractionDockProps) {
+  const closeQuestions = useCloseAsyncQuestions({
+    threadId,
+    entries: interactionEntries,
+    activeRequestId: activeInteractionReqId,
+    onResolve: onResolveInteraction,
+    onShow: setActiveInteractionId,
+  });
   if (!activeInteractionEntry) return null;
   return (
     <div
@@ -303,12 +323,15 @@ export function ThreadInteractionDock({
                     const targetId = target?.request?.requestId ?? target?.requestId ?? null;
                     setActiveInteractionId(targetId);
                   },
+                  onCloseQuestions: closeQuestions.close,
+                  closingQuestions: closeQuestions.closing,
                 }
               : undefined
           }
           onCollapse={
             canCollapseInteractions ? () => setInteractionsCollapsed(true) : undefined
           }
+          onShowSource={onShowQuestionSource}
           onResolve={onResolveInteraction}
         />
       )}
@@ -339,6 +362,7 @@ export function ThreadComposerDock({
   setActiveInteractionId,
   setInteractionsCollapsed,
   onResolveInteraction,
+  onShowQuestionSource,
   authIdentity,
   onOpenRemoteDesktop,
   onOpenHandoffLiveView,
@@ -641,6 +665,7 @@ export function ThreadComposerDock({
         setActiveInteractionId={setActiveInteractionId}
         setInteractionsCollapsed={setInteractionsCollapsed}
         onResolveInteraction={onResolveInteraction}
+        onShowQuestionSource={onShowQuestionSource}
         authIdentity={authIdentity}
         onOpenRemoteDesktop={onOpenRemoteDesktop}
         onOpenHandoffLiveView={onOpenHandoffLiveView}

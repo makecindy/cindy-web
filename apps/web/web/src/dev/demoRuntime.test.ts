@@ -37,7 +37,7 @@ describe('demoRuntime', () => {
     rt.onEvent((event) => events.push(event));
     expect(rt.withdrawQuestion('req-async-1', 'Found the setting')).toBe(true);
     expect(rt.withdrawQuestion('req-async-1', 'again')).toBe(false);
-    expect((await rt.getThreadMessages(threadId)).pendingInteractions).toHaveLength(1);
+    expect((await rt.getThreadMessages(threadId)).pendingInteractions).toHaveLength(2);
     expect(events).toContainEqual({
       type: 'remote-push',
       data: expect.objectContaining({
@@ -57,6 +57,23 @@ describe('demoRuntime', () => {
     });
     const messages = unwrapMessages((await rt.getThreadMessages(threadId)).messages);
     expect(messages.some((m) => m.clientId?.startsWith('question-reply:req-async-1:'))).toBe(true);
+    rt.dispose();
+  });
+
+  it('takes a late answer to a question that was closed without one', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const threadId = 'runner-studio::sess-async-questions';
+    await rt.resolveInteraction('runner-studio', 'req-async-2', { kind: 'ask_user_question', answers: {} });
+    await rt.sendQuestionSupplement(threadId, {
+      requestId: 'req-async-2',
+      persistId: 'm-async-ask-2',
+      questions: [{ id: 'req-async-2', question: 'Who?' }],
+      answers: { 'req-async-2': 'Finance' },
+      followUp: true,
+    });
+    const messages = unwrapMessages((await rt.getThreadMessages(threadId)).messages);
+    expect(messages.some((m) => m.clientId?.startsWith('question-reply:followup:req-async-2:'))).toBe(true);
     rt.dispose();
   });
 

@@ -42,6 +42,7 @@ export function InteractionCard({
   pendingRequestIds,
   mediaContext,
   onCollapse,
+  onShowSource,
   onResolve,
 }: {
   entry: PendingInteractionEntry;
@@ -57,6 +58,7 @@ export function InteractionCard({
   pendingRequestIds?: readonly string[];
   mediaContext?: MarkdownMediaContext;
   onCollapse?: () => void;
+  onShowSource?: () => void;
   onResolve: (requestId: string, decision: unknown) => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -143,6 +145,7 @@ export function InteractionCard({
         queueMeta={queueMeta}
         mediaContext={mediaContext}
         onCollapse={onCollapse}
+        onShowSource={onShowSource}
         onSubmit={submit}
       />
     );

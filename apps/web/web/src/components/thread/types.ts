@@ -5,7 +5,11 @@ import type { NaraSerializedAttachment } from '../../attachments';
 import type { BackgroundToolWaitStatus } from '../../backgroundToolWait';
 import type { StashedComposerDraft } from '../../composerState';
 import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
-import type { ThreadWorkDetailRef, ThreadWorkDetailsResult } from '../../net/runtimeContract';
+import type {
+  ResolveInteractionOptions,
+  ThreadWorkDetailRef,
+  ThreadWorkDetailsResult,
+} from '../../net/runtimeContract';
 import type { MessageKey } from '../../i18n';
 import type { LiveGeneration } from '../../liveGeneration';
 import type { ModelRetryProgress } from '../../modelRetry';
@@ -168,7 +172,11 @@ export interface ThreadViewProps {
   onDismissPendingCreation?: () => void;
   onArchiveToggle: () => Promise<void>;
   archiveDisabled?: boolean;
-  onResolveInteraction: (requestId: string, decision: unknown) => Promise<void>;
+  onResolveInteraction: (
+    requestId: string,
+    decision: unknown,
+    opts?: ResolveInteractionOptions,
+  ) => Promise<void>;
   threadSchedules?: readonly UnifiedSchedule[];
   onToggleSchedulePause?: (schedule: UnifiedSchedule) => Promise<void>;
   onRunScheduleNow?: (schedule: UnifiedSchedule) => Promise<RunScheduleNowResult>;

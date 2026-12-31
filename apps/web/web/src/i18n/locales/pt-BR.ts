@@ -993,6 +993,8 @@ const ptBR: MessageCatalog = {
   'thread.interaction.questionStepLabel': 'Pergunta {current} de {total}',
   'thread.interaction.prevPending': 'Solicitação anterior',
   'thread.interaction.nextPending': 'Próxima solicitação',
+  'thread.interaction.closeQuestions': 'Fechar as perguntas sem resposta',
+  'thread.interaction.showSource': 'Ver onde a pergunta foi feita',
   'thread.interaction.desktopOnlyBadge': 'Computador',
   'thread.interaction.desktopOnlyBody': 'Confirme no Cindy no seu computador para continuar.',
   'thread.interaction.ghostGrantTitle': '{name} solicita acesso a arquivos',

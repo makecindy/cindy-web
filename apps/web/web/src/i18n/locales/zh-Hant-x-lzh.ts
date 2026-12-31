@@ -990,6 +990,8 @@ const zhHantLzh: MessageCatalog = {
   'thread.interaction.questionStepLabel': '第 {current} / {total} 問',
   'thread.interaction.prevPending': '前項',
   'thread.interaction.nextPending': '次項',
+  'thread.interaction.closeQuestions': '闔未答之問',
+  'thread.interaction.showSource': '尋發問之處',
   'thread.interaction.desktopOnlyBadge': '電腦端',
   'thread.interaction.desktopOnlyBody': '請於電腦端 Cindy 確認後方續。',
   'thread.interaction.ghostGrantTitle': '{name} 請授檔案存取之權',

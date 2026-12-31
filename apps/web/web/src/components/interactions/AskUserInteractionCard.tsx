@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, HelpCircle } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, HelpCircle } from 'lucide-react';
 import {
   buildAskUserQuestionDecision,
   encodeMultiSelectAnswer,
@@ -40,6 +40,7 @@ export function AskUserInteractionCard({
   queueMeta,
   mediaContext,
   onCollapse,
+  onShowSource,
   onSubmit,
 }: {
   req: InteractionRequest;
@@ -50,6 +51,7 @@ export function AskUserInteractionCard({
   queueMeta?: InteractionQueueMeta;
   mediaContext?: MarkdownMediaContext;
   onCollapse?: () => void;
+  onShowSource?: () => void;
   onSubmit: (decision: unknown) => Promise<boolean>;
 }) {
   const { t } = useI18n();
@@ -491,19 +493,32 @@ export function AskUserInteractionCard({
         ) : undefined
       }
       headerAction={
-        totalQuestions > 1 ? (
-          <AskUserStepperHeader
-            questions={questions}
-            questionKeys={questionKeys}
-            answeredKeySet={answeredKeySet}
-            skippedKeys={skippedKeys}
-            builtAnswers={builtAnswers}
-            safeIndex={safeIndex}
-            submitting={submitting}
-            onGoToIndex={goToIndex}
-            t={t}
-          />
-        ) : undefined
+        <>
+          {onShowSource && (
+            <button
+              type="button"
+              className="nara-icard-icon-btn"
+              title={t('thread.interaction.showSource')}
+              aria-label={t('thread.interaction.showSource')}
+              onClick={onShowSource}
+            >
+              <ArrowUpRight size={14} />
+            </button>
+          )}
+          {totalQuestions > 1 && (
+            <AskUserStepperHeader
+              questions={questions}
+              questionKeys={questionKeys}
+              answeredKeySet={answeredKeySet}
+              skippedKeys={skippedKeys}
+              builtAnswers={builtAnswers}
+              safeIndex={safeIndex}
+              submitting={submitting}
+              onGoToIndex={goToIndex}
+              t={t}
+            />
+          )}
+        </>
       }
       queueMeta={queueMeta}
       onCollapse={onCollapse}

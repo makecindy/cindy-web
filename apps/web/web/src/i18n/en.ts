@@ -868,6 +868,8 @@ export const en = {
   'thread.interaction.questionStepLabel': 'Question {current} of {total}',
   'thread.interaction.prevPending': 'Previous request',
   'thread.interaction.nextPending': 'Next request',
+  'thread.interaction.closeQuestions': 'Close unanswered questions',
+  'thread.interaction.showSource': 'Show where this was asked',
   'thread.interaction.desktopOnlyBadge': 'Desktop',
   'thread.interaction.desktopOnlyBody': 'Confirm in Cindy on your computer to continue.',
   'thread.interaction.ghostGrantTitle': '{name} requests file access',

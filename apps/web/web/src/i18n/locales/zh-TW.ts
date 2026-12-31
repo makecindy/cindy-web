@@ -990,6 +990,8 @@ const zhTW: MessageCatalog = {
   'thread.interaction.questionStepLabel': '第 {current} / {total} 題',
   'thread.interaction.prevPending': '上一項',
   'thread.interaction.nextPending': '下一項',
+  'thread.interaction.closeQuestions': '關閉未回答的問題',
+  'thread.interaction.showSource': '定位到提問的位置',
   'thread.interaction.desktopOnlyBadge': '電腦端',
   'thread.interaction.desktopOnlyBody': '請在電腦端 Cindy 中確認後繼續。',
   'thread.interaction.ghostGrantTitle': '{name} 請求檔案存取權限',

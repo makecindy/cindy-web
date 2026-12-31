@@ -97,6 +97,7 @@ import { useAutoContinueWait } from './AutoContinueWaitLabel';
 import { AuthorizationCardHostContext } from './BotAuthorizationCard';
 import { PastQuestionContext } from './interactions/PastQuestion';
 import { collectQuestionReplies, type QuestionReply } from '../questionReplies';
+import { findQuestionSource } from '../questionSource';
 import {
   ImageLightbox,
   useComposerAttachments,
@@ -2225,6 +2226,17 @@ export function ThreadView({
     [activeThread.id, canAnswerPastQuestions, questionRepliesKey, showMessage],
   );
 
+  const questionSourceId = useMemo(
+    () => findQuestionSource(activeInteractionEntry, messages, transcriptItems),
+    [activeInteractionEntry, messages, transcriptItems],
+  );
+  const showQuestionSource = () => {
+    if (!questionSourceId) return;
+    // On a narrow page the card would cover most of what it leads to.
+    if (isMobile) setInteractionsCollapsed(true);
+    showMessage(`#msg=${encodeURIComponent(questionSourceId)}`);
+  };
+
   const rightSidebarButton = useMemo(
     () =>
       isPluginPage
@@ -2513,6 +2525,7 @@ export function ThreadView({
           setActiveInteractionId={setActiveInteractionId}
           setInteractionsCollapsed={setInteractionsCollapsed}
           onResolveInteraction={onResolveInteraction}
+          onShowQuestionSource={questionSourceId ? showQuestionSource : undefined}
           authIdentity={authIdentity}
           onOpenRemoteDesktop={openRemoteDesktop}
           onOpenHandoffLiveView={

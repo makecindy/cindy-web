@@ -993,6 +993,8 @@ const ja: MessageCatalog = {
   'thread.interaction.questionStepLabel': '質問 {current} / {total}',
   'thread.interaction.prevPending': '前の項目',
   'thread.interaction.nextPending': '次の項目',
+  'thread.interaction.closeQuestions': '未回答の質問を閉じる',
+  'thread.interaction.showSource': '質問された箇所を表示',
   'thread.interaction.desktopOnlyBadge': 'デスクトップ',
   'thread.interaction.desktopOnlyBody': '続行するには、お使いのコンピューターの Cindy で確認してください。',
   'thread.interaction.ghostGrantTitle': '{name} がファイルアクセスをリクエストしています',
