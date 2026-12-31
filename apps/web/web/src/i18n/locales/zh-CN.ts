@@ -496,6 +496,8 @@ const zhCN: MessageCatalog = {
   'thread.continueInNewNote': '原任务保留。新任务带上对话记录，但不含模型的加密推理内容。请在新任务中重新发送刚才的消息。',
   'thread.tail.interrupted': '任务执行到一半时应用退出，已被中断。',
   'thread.tail.continue': '继续任务',
+  'thread.scheduleFailure.text': '此前有自动运行失败。',
+  'thread.scheduleFailure.open': '查看自动化',
   'thread.unsentLabel': '未发送',
   'thread.unsentResend': '重发',
   'thread.error.notConnected': '连接已断开',

@@ -496,6 +496,8 @@ const fr: MessageCatalog = {
   'thread.continueInNewNote': 'Cette tâche est conservée. La nouvelle reprend votre historique de conversation, mais pas le raisonnement chiffré du modèle. Renvoyez-y votre dernier message.',
   'thread.tail.interrupted': 'L\'application s\'est fermée en cours de tâche : celle-ci a donc été interrompue.',
   'thread.tail.continue': 'Poursuivre la tâche',
+  'thread.scheduleFailure.text': 'Une exécution automatique a échoué.',
+  'thread.scheduleFailure.open': 'Voir l’automatisation',
   'thread.unsentLabel': 'Non envoyé',
   'thread.unsentResend': 'Renvoyer',
   'thread.error.notConnected': 'Non connecté',

@@ -11,7 +11,8 @@ import {
 } from '@cindy/maker-shared/schedule-model';
 import type { MessageKey } from './i18n/core';
 import { toActiveFailureRemoteRun } from './schedules';
-import type { ScheduleRunEntry } from './types';
+import { findSavedErrorTail } from './tailNotice';
+import type { RawMessage, ScheduleRunEntry, UnifiedSchedule } from './types';
 
 type Translate = (key: MessageKey, params?: Record<string, string | number>) => string;
 
@@ -30,6 +31,25 @@ const PR_CHECK_KEYS = {
   'rate-limit': 'automations.failure.prCheck.rateLimit',
   unknown: 'automations.failure.prCheck.unknown',
 } as const satisfies Record<string, MessageKey>;
+
+export function failedRunSnapshot(
+  run: ScheduleRunEntry,
+  schedule: Pick<UnifiedSchedule, 'name' | 'status'>,
+): FailedScheduleRunSnapshot {
+  return {
+    ...toFailureSnapshot(run, schedule.name),
+    ...(run.finishedAt ? { finishedAt: run.finishedAt } : {}),
+    scheduleStatus: schedule.status,
+    // For an interrupted run this only tells how the app ended.
+    errorMsg: run.status === 'failed' ? (run.errorMsg ?? undefined) : undefined,
+  };
+}
+
+/** The transcript already ends with the error of this run, even if the user has ignored it. */
+export function endedWithErrorRow(run: ScheduleRunEntry, messages: readonly RawMessage[]): boolean {
+  const saved = findSavedErrorTail(messages);
+  return saved !== null && (saved.createdAt === null || saved.createdAt >= run.firedAt);
+}
 
 function toFailureSnapshot(run: ScheduleRunEntry, scheduleName?: string): FailedScheduleRunSnapshot {
   const trimmedName = scheduleName?.trim();

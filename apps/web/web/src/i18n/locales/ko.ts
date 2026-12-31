@@ -496,6 +496,8 @@ const ko: MessageCatalog = {
   'thread.continueInNewNote': '기존 작업은 유지됩니다. 새 작업은 대화 기록을 이어받지만 모델의 암호화된 추론은 포함하지 않습니다. 새 작업에서 마지막 메시지를 다시 보내 주세요.',
   'thread.tail.interrupted': '작업 실행 도중 앱이 종료되어 중단되었습니다.',
   'thread.tail.continue': '작업 계속',
+  'thread.scheduleFailure.text': '실패한 자동 실행이 있습니다.',
+  'thread.scheduleFailure.open': '자동화 보기',
   'thread.unsentLabel': '전송 안 됨',
   'thread.unsentResend': '다시 보내기',
   'thread.error.notConnected': '연결되지 않음',

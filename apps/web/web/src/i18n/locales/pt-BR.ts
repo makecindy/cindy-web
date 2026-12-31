@@ -496,6 +496,8 @@ const ptBR: MessageCatalog = {
   'thread.continueInNewNote': 'Esta tarefa é mantida. A nova conserva seu histórico de conversa, mas não o raciocínio criptografado do modelo. Reenvie sua última mensagem nela.',
   'thread.tail.interrupted': 'O aplicativo foi fechado durante a tarefa, que foi interrompida.',
   'thread.tail.continue': 'Continuar tarefa',
+  'thread.scheduleFailure.text': 'Uma execução automática falhou.',
+  'thread.scheduleFailure.open': 'Ver automação',
   'thread.unsentLabel': 'Não enviado',
   'thread.unsentResend': 'Reenviar',
   'thread.error.notConnected': 'Sem conexão',

@@ -496,6 +496,8 @@ const de: MessageCatalog = {
   'thread.continueInNewNote': 'Diese Aufgabe bleibt erhalten. Die neue übernimmt deinen Chatverlauf, aber nicht die verschlüsselten Überlegungen des Modells. Sende dort deine letzte Nachricht erneut.',
   'thread.tail.interrupted': 'Die App wurde während der Aufgabe beendet. Die Aufgabe wurde dadurch unterbrochen.',
   'thread.tail.continue': 'Aufgabe fortsetzen',
+  'thread.scheduleFailure.text': 'Ein automatischer Durchlauf ist fehlgeschlagen.',
+  'thread.scheduleFailure.open': 'Automatisierung anzeigen',
   'thread.unsentLabel': 'Nicht gesendet',
   'thread.unsentResend': 'Erneut senden',
   'thread.error.notConnected': 'Nicht verbunden',

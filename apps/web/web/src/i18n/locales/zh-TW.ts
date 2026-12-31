@@ -496,6 +496,8 @@ const zhTW: MessageCatalog = {
   'thread.continueInNewNote': '原任務保留。新任務帶上對話記錄，但不含模型的加密推理內容。請在新任務中重新傳送剛才的訊息。',
   'thread.tail.interrupted': '任務執行到一半時應用退出，已被中斷。',
   'thread.tail.continue': '繼續任務',
+  'thread.scheduleFailure.text': '先前有自動執行失敗。',
+  'thread.scheduleFailure.open': '查看自動化',
   'thread.unsentLabel': '未傳送',
   'thread.unsentResend': '重新傳送',
   'thread.error.notConnected': '連線已中斷',

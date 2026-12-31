@@ -20,6 +20,7 @@ import type { PendingThreadCreation } from '../../pendingThreadCreation';
 import type { SharedPermissionMode } from '../../permissionMode';
 import type { QueueMoveDirection } from '../../queueMove';
 import type { StatusTab, ThreadUrlAnchorContext } from '../../router';
+import type { FailedTaskRun } from '../../schedules';
 import type { ComposerSendMode, ShortcutBindings } from '../../shortcuts';
 import type { SlashCommandRange } from '../../slashCommands';
 import type { StreamingState } from '../../streamingReconcile';
@@ -180,6 +181,8 @@ export interface ThreadViewProps {
     opts?: ResolveInteractionOptions,
   ) => Promise<void>;
   threadSchedules?: readonly UnifiedSchedule[];
+  /** The latest failed automation run in this task that nothing has recovered from. */
+  failedTaskRun?: FailedTaskRun | null;
   onToggleSchedulePause?: (schedule: UnifiedSchedule) => Promise<void>;
   onRunScheduleNow?: (schedule: UnifiedSchedule) => Promise<RunScheduleNowResult>;
   onDeleteSchedule?: (schedule: UnifiedSchedule) => Promise<void>;

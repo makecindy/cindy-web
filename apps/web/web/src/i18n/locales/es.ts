@@ -496,6 +496,8 @@ const es: MessageCatalog = {
   'thread.continueInNewNote': 'Esta tarea se conserva. La nueva mantiene tu historial de conversación, pero no el razonamiento cifrado del modelo. Reenvía tu último mensaje allí.',
   'thread.tail.interrupted': 'La aplicación salió a mitad de la tarea, por lo que fue interrumpida.',
   'thread.tail.continue': 'Continuar tarea',
+  'thread.scheduleFailure.text': 'Error en la ejecución automática.',
+  'thread.scheduleFailure.open': 'Ver automatización',
   'thread.unsentLabel': 'No enviado',
   'thread.unsentResend': 'Reenviar',
   'thread.error.notConnected': 'Sin conexión',

@@ -18,6 +18,8 @@ export interface TailNoticeControl {
   /** The notice to show above the composer, if any. */
   notice: TailNotice | null;
   busy: 'continue' | 'dismiss' | null;
+  /** The computer accepted Continue, but no turn has started yet. */
+  starting: boolean;
   canContinue: boolean;
   onContinue: () => void;
   onDismiss: () => void;
@@ -173,6 +175,7 @@ export function useTailNotice({
   return {
     notice,
     busy,
+    starting: stateOf(candidate?.key) === 'waiting',
     canContinue: canSendNow(),
     onContinue: () => {
       if (notice?.prompt) continueWith(notice.key, notice.prompt);

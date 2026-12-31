@@ -496,6 +496,8 @@ const ja: MessageCatalog = {
   'thread.continueInNewNote': '元のタスクは残ります。新しいタスクにはチャット履歴を引き継ぎますが、モデルの暗号化された推論は引き継がれません。新しいタスクで直前のメッセージを再送してください。',
   'thread.tail.interrupted': 'タスクの実行中にアプリが終了したため、中断されました。',
   'thread.tail.continue': 'タスクを続ける',
+  'thread.scheduleFailure.text': '自動実行に失敗した記録があります。',
+  'thread.scheduleFailure.open': '自動化を表示',
   'thread.unsentLabel': '未送信',
   'thread.unsentResend': '再送信',
   'thread.error.notConnected': '未接続',

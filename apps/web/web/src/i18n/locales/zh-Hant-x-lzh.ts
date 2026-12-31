@@ -496,6 +496,8 @@ const zhHantLzh: MessageCatalog = {
   'thread.continueInNewNote': '原差事仍存。新差事攜言談錄，然不含模型加密之推理。請於新差事重遣方才之訊。',
   'thread.tail.interrupted': '差事行至半途，應用退出，已遭中斷。',
   'thread.tail.continue': '續差事',
+  'thread.scheduleFailure.text': '先前曾有自運未成。',
+  'thread.scheduleFailure.open': '閱自動化',
   'thread.unsentLabel': '未遣',
   'thread.unsentResend': '重遣',
   'thread.error.notConnected': '未連',

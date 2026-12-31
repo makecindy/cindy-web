@@ -494,6 +494,8 @@ export const en = {
   'thread.continueInNewNote': 'This session stays. The new one keeps your chat history but not the model’s encrypted reasoning. Send your last message again there.',
   'thread.tail.interrupted': 'The app exited mid-task, so the task was interrupted.',
   'thread.tail.continue': 'Continue task',
+  'thread.scheduleFailure.text': 'An automatic run failed.',
+  'thread.scheduleFailure.open': 'View automation',
   'thread.unsentLabel': 'Not sent',
   'thread.unsentResend': 'Resend',
   'thread.error.notConnected': 'Not connected',
