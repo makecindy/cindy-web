@@ -7,6 +7,7 @@ import {
 } from '@cindy/device-link';
 import { api } from '../api';
 import { isDeviceMissingChannelError } from './channelErrors';
+import { botRef, minimalClient } from './buddySettings';
 import { isUncertainDeliveryError } from './uncertainDelivery';
 
 export type BuddyHomeTarget = CompanionCloudRemoteTarget;
@@ -66,6 +67,23 @@ export async function loadBuddyHomeTargets(
     };
   } catch {
     return { kind: 'devices-failed' };
+  }
+}
+
+/** Asks the computer itself: the buddy list keeps old entries when a refresh fails. */
+export async function confirmBuddyOn(
+  deviceId: string,
+  botId: string,
+  transport: Pick<typeof api, 'remoteResourceGet'> = api,
+): Promise<boolean> {
+  try {
+    const resource = await transport.remoteResourceGet(deviceId, {
+      ref: botRef(botId),
+      client: minimalClient(undefined),
+    });
+    return resource?.ref?.id === botId;
+  } catch {
+    return false;
   }
 }
 

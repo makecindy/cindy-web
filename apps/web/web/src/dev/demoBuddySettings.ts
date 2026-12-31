@@ -415,6 +415,24 @@ export function createDemoBuddySettings(
         ...(supports(runner.deviceId) ? {} : { outdated: true }),
       }));
 
+  const moveTimers = new Map<ReturnType<typeof setTimeout>, () => void>();
+  /** Resolves to false when the demo stops first. */
+  const waitForMove = (ms: number) =>
+    new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        moveTimers.delete(timer);
+        resolve(true);
+      }, ms);
+      moveTimers.set(timer, () => resolve(false));
+    });
+  const dispose = () => {
+    for (const [timer, cancel] of moveTimers) {
+      clearTimeout(timer);
+      cancel();
+    }
+    moveTimers.clear();
+  };
+
   /** Clara is always mid-reply, and computers without buddies refuse to take one over. */
   const handOver = async (
     deviceId: string,
@@ -428,16 +446,17 @@ export function createDemoBuddySettings(
     if (bot.id === 'bot-clara' && whenBusy !== 'wait' && whenBusy !== 'stop') {
       return { ok: false, code: 'BUSY' };
     }
-    await new Promise((resolve) => setTimeout(resolve, whenBusy === 'wait' ? 4000 : 1500));
+    if (!(await waitForMove(whenBusy === 'wait' ? 4000 : 1500))) return { ok: false, code: 'OFFLINE' };
     bot.inTransit = true;
     onChanged(deviceId);
-    setTimeout(() => {
+    void waitForMove(3000).then((arrived) => {
+      if (!arrived) return;
       bot.inTransit = false;
       bot.home = targetDeviceId;
       onBotMoved?.(deviceId, targetDeviceId, bot.id);
       onChanged(deviceId);
       onChanged(targetDeviceId);
-    }, 3000);
+    });
     return { ok: true };
   };
 
@@ -1249,6 +1268,7 @@ export function createDemoBuddySettings(
     listBuddyProfiles,
     listHomeTargets,
     handOver,
+    dispose,
     handleManifest,
     handleList,
     handleGet,

@@ -31,6 +31,7 @@ vi.mock('../api', async () => {
       readBuddyHomeVersion: vi.fn(),
       listBuddyHomeTargets: vi.fn(),
       handOverBuddy: vi.fn(),
+      remoteResourceGet: vi.fn(),
     },
   };
 });
@@ -176,6 +177,7 @@ describe('moving a buddy to another computer', () => {
       { deviceId: 'next', name: 'reported', online: true },
     ]);
     vi.mocked(api.handOverBuddy).mockResolvedValue({ ok: true });
+    vi.mocked(api.remoteResourceGet).mockRejectedValue(new Error('[NOT_FOUND] gone'));
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -300,20 +302,28 @@ describe('moving a buddy to another computer', () => {
     expect(container.textContent).toContain('Getting ready on “Laptop”');
   });
 
-  it('does not take an old list from an unreachable computer for a move back', async () => {
+  it('believes a move back only when the main computer itself confirms it', async () => {
     await render();
     await chooseLaptop();
     vi.useFakeTimers();
     await click('Move to “Laptop”');
-    const offline = {
+    await render({
       buddy: buddyOn('home', { executorOnline: false }),
       runners: [{ ...runner('home', 'Studio'), online: false }, runner('next', 'Laptop')],
-    };
-    await render(offline);
+    });
     await act(async () => vi.advanceTimersByTime(BUDDY_ARRIVAL_TIMEOUT_MS));
     expect(container.textContent).toContain('still getting ready there');
+    expect(api.remoteResourceGet).not.toHaveBeenCalled();
 
+    // Back online, but the list on screen may still be the one from before the move.
     await render();
+    expect(api.remoteResourceGet).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('still getting ready there');
+
+    vi.mocked(api.remoteResourceGet).mockResolvedValue({
+      ref: { collectionId: 'teammates', kind: 'bot', id: 'bot-clara' },
+    } as Awaited<ReturnType<typeof api.remoteResourceGet>>);
+    await act(async () => vi.advanceTimersByTimeAsync(BUDDY_ARRIVAL_POLL_MS));
     expect(button('Change')?.disabled).toBe(false);
   });
 

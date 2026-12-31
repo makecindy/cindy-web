@@ -60,6 +60,7 @@ import {
 import { BUILTIN_CINDY_BUDDY_ID } from '../net/buddies';
 import {
   BUDDY_ARRIVAL_POLL_MS,
+  confirmBuddyOn,
   findBuddyMove,
   settleBuddyMove,
   subscribeBuddyMoves,
@@ -342,17 +343,31 @@ export function BuddySettingsModal({
     !(move.alreadyOnTarget && stillHome)
       ? move.target.deviceId
       : null;
-  // An unreachable computer leaves its last known list behind, which proves nothing.
-  const movedBack = move?.phase === 'late' && !arrivedOn && stillHome && targetOnline;
+  const maybeMovedBack = move?.phase === 'late' && !arrivedOn && stillHome && targetOnline;
   useEffect(() => {
     if (!move) return;
     if (arrivedOn && buddy) {
       settleBuddyMove(move, true);
       onBuddyMoved(buddy, arrivedOn);
-    } else if (movedBack) {
-      settleBuddyMove(move, false);
     }
-  }, [arrivedOn, buddy, move, movedBack, onBuddyMoved]);
+  }, [arrivedOn, buddy, move, onBuddyMoved]);
+  // The list can be left over from before the move, so only the computer's own word ends it.
+  useEffect(() => {
+    if (!move || !maybeMovedBack) return;
+    let active = true;
+    let timer: number | undefined;
+    const ask = async () => {
+      const back = await confirmBuddyOn(move.homeDeviceId, move.botId);
+      if (!active) return;
+      if (back) settleBuddyMove(move, false);
+      else timer = window.setTimeout(() => void ask(), BUDDY_ARRIVAL_POLL_MS);
+    };
+    void ask();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [move, maybeMovedBack]);
   const onBuddyUpdatedRef = useRef(onBuddyUpdated);
   onBuddyUpdatedRef.current = onBuddyUpdated;
   useEffect(() => {

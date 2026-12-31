@@ -1113,6 +1113,7 @@ function createDemoController(
   const clearAllTimers = () => {
     for (const threadId of [...activeTimers.keys()]) clearThreadTimers(threadId);
     demoBotGroups.dispose();
+    buddySettings.dispose();
     prLiveStory.stop();
   };
 
