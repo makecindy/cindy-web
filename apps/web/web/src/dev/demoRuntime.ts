@@ -1113,7 +1113,6 @@ function createDemoController(
   const clearAllTimers = () => {
     for (const threadId of [...activeTimers.keys()]) clearThreadTimers(threadId);
     demoBotGroups.dispose();
-    buddySettings.dispose();
     prLiveStory.stop();
   };
 
@@ -3304,6 +3303,7 @@ function createDemoController(
     dispose: () => {
       demoAgents.dispose();
       pluginOauthHost.dispose();
+      buddySettings.dispose();
       clearAllTimers();
     },
     start: async () => undefined,
