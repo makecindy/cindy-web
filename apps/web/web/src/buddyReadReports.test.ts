@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BUDDY_READ_MIN_INTERVAL_MS, BuddyReadReports } from './buddyReadReports';
+import { BUDDY_READ_MIN_INTERVAL_MS, BuddyReadReports, buildBuddyReadRequest } from './buddyReadReports';
 import { diagnosticsReporter } from './diagnosticsReporter';
 import type { BuddyReadMark } from './types';
 
@@ -23,6 +23,28 @@ describe('BuddyReadReports', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.useRealTimers();
+  });
+
+  it('keeps the position of a topic apart from the one of the chat', async () => {
+    const send = vi.fn(async () => undefined);
+    const reports = new BuddyReadReports(send);
+    const topic = { ...mark(0), threadId: 'dev-1::topic-1', topicSessionId: 'topic-1' };
+    reports.report(topic, 150);
+    await flushed();
+    // This computer does not keep read positions, or is not known yet.
+    expect(send).not.toHaveBeenCalled();
+
+    reports.sync([mark(200)], ONLINE);
+    reports.report(topic, 150);
+    await flushed();
+    expect(send).toHaveBeenCalledExactlyOnceWith('dev-1', 'bot-1', 150, 'topic-1');
+    expect(reports.position(topic)).toBe(150);
+    expect(reports.position(mark(200))).toBe(0);
+    expect(buildBuddyReadRequest('bot-1', 150.5, 'topic-1').input).toEqual({
+      at: 150,
+      threadSessionId: 'topic-1',
+    });
+    expect(buildBuddyReadRequest('bot-1', 150).input).toEqual({ at: 150 });
   });
 
   it('sends each newer position once and never moves backwards', async () => {

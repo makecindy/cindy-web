@@ -623,7 +623,8 @@ button.nara-device-version:hover {
   outline-offset: 2px;
 }
 
-.is-picking .nara-msg-action-bar {
+.is-picking .nara-msg-action-bar,
+.is-picking .nara-buddy-topic-line {
   visibility: hidden;
 }
 

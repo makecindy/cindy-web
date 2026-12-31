@@ -15,7 +15,7 @@ import {
   onUserInteractionAfterUnattendedSwap,
 } from '../../shellHost';
 import type { TranscriptItem } from '../../transcriptModel';
-import type { RawMessage, UnifiedThread } from '../../types';
+import type { BuddyReadMark, RawMessage, UnifiedThread } from '../../types';
 import type { ThreadViewProps } from './types';
 import type { useThreadScrollPagination } from './useThreadScrollPagination';
 
@@ -162,13 +162,16 @@ export function useBuddyConversationRead(view: {
   canLoadOlderRemote: boolean;
   onLoadOlder?: ThreadViewProps['onLoadOlder'];
   scroll: ReturnType<typeof useThreadScrollPagination>;
+  topicMark?: BuddyReadMark;
 }): void {
   const { activeThread, chatVisible, busy, displayRows, messages, scroll } = view;
   const { locatingHashTargetRef, scrollRef } = scroll;
   const threadId = activeThread.id;
   const buddies = useContext(BuddyLookupContext);
   const isBuddyChat = !view.embedded && activeThread.isBuddyThread === true;
-  const mark = isBuddyChat ? findBuddyReadMark(buddies, threadId) : undefined;
+  const mark = isBuddyChat
+    ? (view.topicMark ?? findBuddyReadMark(buddies, threadId))
+    : undefined;
   const visitSeqRef = useRef(0);
   const visitRef = useRef<BuddyVisit | null>(null);
   const [settledVisit, setSettledVisit] = useState(0);

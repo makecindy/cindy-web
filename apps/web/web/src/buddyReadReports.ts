@@ -16,11 +16,12 @@ import type { BuddyReadMark } from './types';
 export const BUDDY_READ_MIN_INTERVAL_MS = 2_000;
 export const BUDDY_READ_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 45_000];
 
-type BuddyKey = Pick<BuddyReadMark, 'executorId' | 'botId'>;
+type BuddyKey = Pick<BuddyReadMark, 'executorId' | 'botId' | 'topicSessionId'>;
 
 interface ReadReport {
   deviceId: string;
   botId: string;
+  topicSessionId?: string;
   seen: number;
   acked: number;
   sending: boolean;
@@ -32,7 +33,8 @@ interface ReadReport {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-const keyOf = (deviceId: string, botId: string): string => `${deviceId}\n${botId}`;
+const keyOf = (deviceId: string, botId: string, topicSessionId = ''): string =>
+  `${deviceId}\n${botId}\n${topicSessionId}`;
 
 function readConfirmedPosition(response: unknown): number | null {
   const at = (response as { lastReadAt?: unknown } | null | undefined)?.lastReadAt;
@@ -46,7 +48,12 @@ export class BuddyReadReports {
   private recordedOutages = new Set<string>();
 
   constructor(
-    private readonly send: (deviceId: string, botId: string, at: number) => Promise<unknown>,
+    private readonly send: (
+      deviceId: string,
+      botId: string,
+      at: number,
+      topicSessionId?: string,
+    ) => Promise<unknown>,
   ) {}
 
   clear(): void {
@@ -80,20 +87,24 @@ export class BuddyReadReports {
   }
 
   position(buddy: BuddyKey): number {
-    const report = this.reports.get(keyOf(buddy.executorId, buddy.botId));
+    const report = this.reports.get(
+      keyOf(buddy.executorId, buddy.botId, buddy.topicSessionId),
+    );
     return report ? Math.max(report.seen, report.acked) : 0;
   }
 
   report(mark: BuddyReadMark, at: number): void {
     if (!Number.isFinite(at) || at <= 0) return;
-    const key = keyOf(mark.executorId, mark.botId);
-    if (!this.known.has(key)) return;
+    // A computer that keeps the read position of the chat keeps those of its topics.
+    if (!this.known.has(keyOf(mark.executorId, mark.botId))) return;
+    const key = keyOf(mark.executorId, mark.botId, mark.topicSessionId);
     let report = this.reports.get(key);
     if (!report) {
       if (mark.lastReadAt >= at) return;
       report = {
         deviceId: mark.executorId,
         botId: mark.botId,
+        topicSessionId: mark.topicSessionId,
         seen: 0,
         acked: mark.lastReadAt,
         sending: false,
@@ -153,13 +164,16 @@ export class BuddyReadReports {
     let confirmed = 0;
     let failure: unknown = null;
     try {
-      const response = await this.send(report.deviceId, report.botId, at);
+      const response = await (report.topicSessionId
+        ? this.send(report.deviceId, report.botId, at, report.topicSessionId)
+        : this.send(report.deviceId, report.botId, at));
       confirmed = readConfirmedPosition(response) ?? at;
     } catch (error) {
       failure = error ?? new Error();
     }
     report.sending = false;
-    if (this.reports.get(keyOf(report.deviceId, report.botId)) !== report) return;
+    const key = keyOf(report.deviceId, report.botId, report.topicSessionId);
+    if (this.reports.get(key) !== report) return;
     report.acked = Math.max(report.acked, confirmed);
     if (report.acked >= at) {
       report.failures = 0;
@@ -204,18 +218,25 @@ export class BuddyReadReports {
   }
 }
 
-export function buildBuddyReadRequest(botId: string, at: number): RemoteActionInvokeRequest {
+export function buildBuddyReadRequest(
+  botId: string,
+  at: number,
+  topicSessionId?: string,
+): RemoteActionInvokeRequest {
   return {
     client: { protocolVersion: REMOTE_RESOURCE_PROTOCOL_VERSION, primitives: [] },
     collectionId: TEAMMATES_COLLECTION_ID,
     actionId: 'read',
     resourceRef: { collectionId: TEAMMATES_COLLECTION_ID, kind: 'bot', id: botId },
-    input: { at: Math.floor(at) },
+    input: {
+      at: Math.floor(at),
+      ...(topicSessionId ? { threadSessionId: topicSessionId } : {}),
+    },
   };
 }
 
-export const buddyReadReports = new BuddyReadReports((deviceId, botId, at) =>
-  api.remoteResourceInvoke(deviceId, buildBuddyReadRequest(botId, at)),
+export const buddyReadReports = new BuddyReadReports((deviceId, botId, at, topicSessionId) =>
+  api.remoteResourceInvoke(deviceId, buildBuddyReadRequest(botId, at, topicSessionId)),
 );
 
 registerAccountCacheReset(() => buddyReadReports.clear());

@@ -577,3 +577,73 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.nara-buddy-topic-line,
+.nara-buddy-topic-root {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  text-decoration: none;
+}
+
+.nara-buddy-topic-line {
+  position: relative;
+  width: fit-content;
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nara-subtle) 65%, transparent);
+}
+
+a.nara-buddy-topic-line:hover,
+.nara-buddy-topic-root:hover {
+  background: var(--nara-hover);
+}
+
+.nara-buddy-topic-count {
+  color: var(--nara-fg-secondary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nara-buddy-topic-root {
+  flex-shrink: 0;
+  padding: 7px 24px;
+  border-bottom: 1px solid var(--nara-border);
+}
+
+.nara-buddy-topic-root > svg {
+  flex-shrink: 0;
+}
+
+.nara-buddy-topic-root > strong {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--nara-fg-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-buddy-topic-root > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .nara-buddy-topic-line::after {
+    position: absolute;
+    inset: -8px 0;
+    content: '';
+  }
+
+  .nara-buddy-topic-root {
+    padding-block: 12px;
+  }
+}

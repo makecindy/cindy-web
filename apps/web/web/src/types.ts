@@ -134,6 +134,8 @@ export type ThreadWaitingOn = 'none' | 'user' | 'schedule';
 export interface BuddyReadMark {
   executorId: string;
   botId: string;
+  /** Set for a topic, which has a read position of its own. */
+  topicSessionId?: string;
   threadId: string;
   lastReadAt: number;
 }

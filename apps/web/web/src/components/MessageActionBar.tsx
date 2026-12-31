@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, CircleCheck, Copy, Ellipsis, Link2, PencilLine, Reply, Split, TextQuote, Trash2, Undo2 } from 'lucide-react';
+import { Check, CircleCheck, Copy, Ellipsis, Link2, MessagesSquare, PencilLine, Reply, Split, TextQuote, Trash2, Undo2 } from 'lucide-react';
 import {
   messageCostParts,
   type UsageCostMoney,
@@ -27,6 +27,7 @@ import {
   type MessageSubject,
 } from '../messageTools/messageTools';
 import { useMinuteClock } from '../useMinuteClock';
+import { BuddyTopicsContext } from './buddyTopicsContext';
 import { Spinner } from './Spinner';
 import { useAnchoredMenu } from './useAnchoredMenu';
 
@@ -198,7 +199,7 @@ export interface MessageActionBarProps {
 }
 
 /** Subscribes to the shared clock only while a timestamp is shown; formats against live wall time. */
-function MessageRelativeTime({ createdAtMs, leading }: { createdAtMs: number; leading: boolean }) {
+export function MessageRelativeTime({ createdAtMs, leading }: { createdAtMs: number; leading: boolean }) {
   const { locale, t, tp } = useI18n();
   useMinuteClock();
   const absTime = useMemo(() => formatAbsoluteMessageTime(createdAtMs, locale), [createdAtMs, locale]);
@@ -231,6 +232,7 @@ export function MessageActionBar({
   const extra = resolveMessageToolActions(
     useContext(MessageToolsContext),
     subject && { ...subject, text: copyText },
+    useContext(BuddyTopicsContext),
   );
   const { locale, t, tp } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -278,7 +280,7 @@ export function MessageActionBar({
     [align, usage, t],
   );
 
-  const hasMoreItems = Boolean(copyLinkText || onDelete || extra.quote || extra.select || extra.rewind);
+  const hasMoreItems = Boolean(copyLinkText || onDelete || extra.quote || extra.topic || extra.select || extra.rewind);
 
   const copyBtn = (
     <button
@@ -464,6 +466,22 @@ export function MessageActionBar({
                 <span className="nara-ctx-label">{t('messageTools.quote')}</span>
               </button>
             )}
+            {extra.topic && (
+              <button
+                type="button"
+                role="menuitem"
+                className="nara-ctx-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  extra.topic?.();
+                }}
+              >
+                <span className="nara-ctx-icon">
+                  <MessagesSquare size={14} />
+                </span>
+                <span className="nara-ctx-label">{t('buddyTopic.start')}</span>
+              </button>
+            )}
             {extra.select && (
               <button
                 type="button"
@@ -480,7 +498,7 @@ export function MessageActionBar({
                 <span className="nara-ctx-label">{t('messageShare.select')}</span>
               </button>
             )}
-            {(copyLinkText || extra.quote || extra.select) && (onDelete || extra.rewind) && (
+            {(copyLinkText || extra.quote || extra.topic || extra.select) && (onDelete || extra.rewind) && (
               <div className="nara-ctx-divider" />
             )}
             {extra.rewind && (
