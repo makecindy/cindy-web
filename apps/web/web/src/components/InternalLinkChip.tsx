@@ -29,6 +29,7 @@ import {
   KnownThreadLookupContext,
 } from '../messageLinks';
 import { BUILTIN_CINDY_BUDDY_ID } from '../net/buddies';
+import { findBuddyMember } from '../net/buddyDirect';
 import {
   getOrcaWorkerRouteIds,
   readOrcaWorkerIdentity,
@@ -511,6 +512,7 @@ function describeInternalLink(
   catalog: InternalLinkCatalog | null,
   resolveThread: (threadId: string) => ResolvedInternalThread | undefined,
   resolveBuddy: (buddyId: string) => BuddyProfile | undefined,
+  buddies: readonly BuddyProfile[],
   isArchived: (threadId: string) => boolean,
   t: (key: MessageKey) => string,
 ): InternalLinkPresentation {
@@ -664,6 +666,24 @@ function describeInternalLink(
         meta,
         tooltip: buildTooltip(label, meta, fallback, route.deviceId ?? buddy?.executorId ?? parsed?.executorId),
         fallback,
+      };
+    }
+    case 'buddy-direct': {
+      const buddy = findBuddyMember(buddies, route.deviceId, route.botId);
+      const label = buddy?.name.trim() || shortEntityId(route.botId);
+      const meta = t('buddyDirect.title');
+      return {
+        icon: buddy ? (
+          <span className="nara-internal-link-icon is-avatar" aria-hidden="true">
+            <BuddyAvatar buddy={buddy} size={15} />
+          </span>
+        ) : (
+          renderGlyph(<MessageSquare size={13} strokeWidth={1.85} />)
+        ),
+        label,
+        meta,
+        tooltip: buildTooltip(label, meta, !buddy, route.deviceId),
+        fallback: !buddy,
       };
     }
     case 'bot-group': {
@@ -851,6 +871,7 @@ function InternalLinkChip({
     catalog,
     resolveThread,
     resolveBuddy,
+    buddies,
     isArchived,
     t,
   );

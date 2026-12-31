@@ -78,6 +78,11 @@ export const BuddySettingsModal = lazyView(
   (mod) => mod.BuddySettingsModal,
   { fallback: (props) => <OverlayLoadingScrim onClose={props.onClose} /> },
 );
+export const BuddyDirectModal = lazyView(
+  () => import('../components/BuddyDirectModal'),
+  (mod) => mod.BuddyDirectModal,
+  { fallback: (props) => <OverlayLoadingScrim onClose={props.onClose} /> },
+);
 export const UsageSettings = lazyView(
   () => import('../components/UsageSettings'),
   (mod) => mod.UsageSettings,

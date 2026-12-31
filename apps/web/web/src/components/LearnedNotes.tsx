@@ -3,6 +3,7 @@ import { BookOpen, Brain, ChevronRight } from 'lucide-react';
 import { botLearningRows, type BotLearningReceipt } from '@cindy/maker-shared/bot-learning';
 import { useI18n, type MessageKey } from '../i18n';
 import { BuddyLookupContext } from '../messageLinks';
+import { findBuddyMember } from '../net/buddyDirect';
 import { formatNaraUrl } from '../router';
 import { NaraLink } from './NaraLink';
 
@@ -45,11 +46,7 @@ export function LearnedNotes({
 
   const buddy =
     own.length > 0 && companionId
-      ? buddies.find((entry) =>
-          (entry.memberKeys?.length ? entry.memberKeys : [entry]).some(
-            (member) => member.executorId === executorId && member.botId === companionId,
-          ),
-        )
+      ? findBuddyMember(buddies, executorId, companionId)
       : undefined;
   const memoryHref = buddy
     ? formatNaraUrl(

@@ -229,6 +229,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   remoteResourceGet: 1,
   remoteResourceInvoke: 1,
   readBuddyHomeVersion: 1,
+  readBuddyDirectThread: 1,
   listBuddyHomeTargets: 1,
   handOverBuddy: 1,
   pluginOauthRequest: 1,

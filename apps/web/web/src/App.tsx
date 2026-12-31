@@ -72,6 +72,7 @@ import {
   LAST_BUDDY_STORAGE_KEY,
   isBuddyMainThread,
   listThreadsForBuddy,
+  makeBuddyKey,
   pickDefaultBuddy,
   removeBuddyMemberFromList,
 } from './net/buddies';
@@ -287,6 +288,7 @@ export function App() {
   const [activeBuddyId, setActiveBuddyId] = useState<string | null>(() => {
     const initial = readCurrentRoute();
     if (initial.kind === 'buddy' || initial.kind === 'buddy-settings') return initial.buddyId;
+    if (initial.kind === 'buddy-direct') return makeBuddyKey(initial.deviceId, initial.botId);
     const saved = localStorage.getItem(LAST_BUDDY_STORAGE_KEY);
     return saved && saved.trim() ? saved.trim() : null;
   });

@@ -26,6 +26,7 @@ import type {
 import type { useProjectImports } from '../useProjectImports';
 import type { useProjects } from '../useProjects';
 import {
+  BuddyDirectModal,
   BuddySettingsModal,
   DeleteMessageConfirmModal,
   ForkSessionConfirmModal,
@@ -342,6 +343,18 @@ export function AppModals(props: AppModalsProps) {
           }
           onBuddyDeleted={props.onBuddyDeleted}
           onToast={showToast}
+          onClose={closeOverlayPanel}
+        />
+      )}
+
+      {route.kind === 'buddy-direct' && (
+        <BuddyDirectModal
+          key={`${authScopeKey}|${route.deviceId}|${route.botId}|${route.directId}`}
+          deviceId={route.deviceId}
+          botId={route.botId}
+          directId={route.directId}
+          buddies={props.buddies}
+          runners={runners}
           onClose={closeOverlayPanel}
         />
       )}

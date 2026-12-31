@@ -68,6 +68,7 @@ import {
   MCP_APPS_INVOKE,
   MCP_APP_VIEW_PACKAGE_CAPABILITY,
 } from '@cindy/maker-shared/mcp-apps';
+import type { BotDirectMessageThreadView } from '@cindy/maker-shared/botDirectMessage';
 import {
   DEFAULT_ORCA_COLLABORATION_SETTINGS,
   parseOrcaCollaborationSettings,
@@ -191,6 +192,7 @@ import {
   isAuthoritativeSessionNotFoundError,
   isDeviceMissingChannelError,
   isUnsupportedChannelError,
+  readHostErrorCode,
   type ThreadSessionLookupResult,
 } from './channelErrors';
 import type {
@@ -220,6 +222,7 @@ import {
 import { nameGoalTask } from './goalTaskTitle';
 import { removeThreadExtraDir } from './threadExtraDirs';
 import { editProjectDirectory } from './projectDirectories';
+import { parseBuddyDirectThread } from './buddyDirect';
 import { previewTaskLink, type TaskLinkPreview } from './taskReferences';
 import { actOnProjectImport, cloneRunnerProject, parseProjectFolderPreview } from './projectImports';
 import type { ThreadLiveSnapshot } from './threadLiveState';
@@ -1851,6 +1854,24 @@ export const HOST_ENDPOINTS = {
     after: (_res, { host, args: [, request] }) => {
       // Another tab's reading may have begun before the pin.
       if (request.actionId === 'pin') host.inFlightListThreads.clear();
+    },
+  }),
+  /** What two buddies of a computer wrote each other; null when the computer no longer has it. */
+  readBuddyDirectThread: deviceEndpoint<
+    [deviceId: string, directId: string, viewerBotId: string],
+    BotDirectMessageThreadView | null,
+    unknown
+  >({
+    channel: 'maker:bot-direct-message-thread:get',
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    invokeOptions: () => ({ noResultCache: true }),
+    parse: (raw, { args: [, directId, viewerBotId] }) =>
+      parseBuddyDirectThread(raw, directId, viewerBotId),
+    onError: (err) => {
+      if (!isDeviceMissingChannelError(err) && readHostErrorCode(err) === 'NOT_FOUND') return null;
+      throw err;
     },
   }),
   readBuddyHomeVersion: deviceEndpoint<[deviceId: string], number, unknown>({

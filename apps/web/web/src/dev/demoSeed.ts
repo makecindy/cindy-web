@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import { DEMO_ATTACHMENTS_SESSION_ID, buildDemoAttachmentMessages } from './demoAttachments';
 import { DEMO_AUTO_RESUME_SESSION_ID, buildDemoAutoResumeMessages } from './demoAutoResume';
+import { buildDemoBuddyDirectLines } from './demoBuddyDirect';
 import { DEMO_RESTORED_QUESTIONS } from './demoRestoredQuestions';
 import { buildDemoTailNoticeRecords } from './demoTailNotice';
 import {
@@ -2763,6 +2764,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
           },
         ];
       }).flat(),
+      ...buildDemoBuddyDirectLines(now),
       {
         id: 'm-da-1',
         role: 'user',
