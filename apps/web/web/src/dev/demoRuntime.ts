@@ -6,6 +6,8 @@ import {
   COMPANION_CLOUD_VERSION,
   DEVICE_LINK_CAPABILITY_HISTORY_VIEW_V1,
   DEVICE_REMOTE_SETTINGS_CHANNEL,
+  MODEL_FAVORITES_APPLY,
+  MODEL_FAVORITES_CHANGED,
   MODEL_FAVORITES_GET,
   ORCA_EXECUTION_DEVICES_CHANNEL,
   PLUGIN_COLLECTION,
@@ -23,9 +25,12 @@ import {
   SESSION_SYNC_CHANNEL,
   SHARED_TASK_HOST_CHANNEL,
   TASK_MIGRATION_CHANNEL,
+  parseModelFavoriteMutation,
+  sameModelFavorite,
   type RemoteActionInvokeRequest,
   type RemoteCollectionListRequest,
   type RemoteDesktopRequest,
+  type RemoteModelFavorite,
   type RemoteResourceGetRequest,
   type SharedTaskHostCommand,
   type Topic,
@@ -228,7 +233,7 @@ const DEMO_AGENTS = [
   { id: 'pi', name: 'Pi' },
 ];
 
-const DEMO_FAVORITES = [
+const DEMO_FAVORITES: RemoteModelFavorite[] = [
   { uid: 'demo-fav-opus', providerId: 'anthropic', modelId: 'claude-opus-5-5', agent: 'cc', effort: 'medium' },
   { uid: 'demo-fav-astra', providerId: 'openai', modelId: 'gpt-6.2-astra', agent: 'codex', effort: 'high', fast: true },
 ];
@@ -815,6 +820,32 @@ function createDemoController(
   } | null = null;
   let nextSeq = 1;
 
+  const favoritesByDevice = new Map<string, RemoteModelFavorite[]>();
+  const favoritesOf = (deviceId: string) => favoritesByDevice.get(deviceId) ?? DEMO_FAVORITES;
+  let favoriteSeq = 1;
+  const applyFavorite = (deviceId: string, raw: unknown): RemoteModelFavorite[] => {
+    const mutation = parseModelFavoriteMutation(raw);
+    let next = favoritesOf(deviceId);
+    if (mutation.kind === 'add') {
+      const uid = `demo-fav-${favoriteSeq++}`;
+      if (!next.some((favorite) => sameModelFavorite({ ...favorite, uid }, { ...mutation.item, uid }))) {
+        next = [...next, { ...mutation.item, uid }];
+      }
+    } else {
+      if (!next.some((favorite) => sameModelFavorite(favorite, mutation.expected))) {
+        throw demoError('[PRECONDITION_FAILED] Favorites were not confirmed; refresh before retrying', {
+          code: 'PRECONDITION_FAILED',
+        });
+      }
+      next = next.flatMap((favorite) => {
+        if (favorite.uid !== mutation.expected.uid) return [favorite];
+        return mutation.kind === 'update' ? [{ ...mutation.item, uid: favorite.uid }] : [];
+      });
+    }
+    favoritesByDevice.set(deviceId, next);
+    pushRemote(deviceId, MODEL_FAVORITES_CHANGED, {});
+    return next;
+  };
   const projectsOf = (deviceId: string): DemoDeviceProjects => {
     let state = projectsByDevice.get(deviceId);
     if (!state) {
@@ -2674,7 +2705,10 @@ function createDemoController(
         return { ok: true };
       }
       case MODEL_FAVORITES_GET:
-        return DEMO_FAVORITES;
+        return favoritesOf(deviceId);
+      case MODEL_FAVORITES_APPLY:
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return applyFavorite(deviceId, args[0]);
       case 'maker:list-plugin-engines':
         return demoPluginEnginesForHost(scenario, deviceId);
       case PROVIDER_SHARE_RECEIVED_CATALOGS_CHANNEL:

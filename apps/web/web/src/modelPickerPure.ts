@@ -19,6 +19,7 @@ import { remoteInvocationModels } from '@cindy/model-providers/remote-models';
 import { translateRuntime } from './i18n/runtimeBridge';
 import type {
   ModelSpeed,
+  NaraModelFavorite,
   NaraPluginEngine,
   NaraPluginEngineModel,
   ThreadModelSwitchIntent,
@@ -63,6 +64,11 @@ export interface PickerHarnessOption {
   contextWindowUnverified?: true;
 }
 
+export interface FavoriteTarget {
+  providerId: string;
+  modelId: string;
+}
+
 export interface ModelPickerItem {
   id: string;
   section: 'favorite' | 'other';
@@ -84,6 +90,8 @@ export interface ModelPickerItem {
   defaultPermissionMode?: string;
   permissionModes?: string[];
   favoriteUid?: string;
+  /** The source and model a favorite of this row is stored under. */
+  favoriteTarget?: FavoriteTarget;
   /** True when multiple primary rows share this displayName and the UI should render a localized preset hint. */
   needsDisambiguation?: true;
   /** True when this row represents a temporarily offline active share (visible, non-selectable). */
@@ -107,6 +115,10 @@ export interface ModelPickerCatalog {
   availableAgents: AgentOption[];
   sources?: ModelPickerSources;
   aliasSources?: ModelPickerSources;
+  /** Favorites of the computer this catalog belongs to; absent when that computer keeps none for us. */
+  favorites?: { deviceId: string; items: NaraModelFavorite[] };
+  /** Models of sources the user hid. Never listed; they only keep a choice whose favorite was removed. */
+  hiddenItems?: ModelPickerItem[];
 }
 
 export interface ModelSelectionState {

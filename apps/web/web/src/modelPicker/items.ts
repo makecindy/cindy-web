@@ -10,6 +10,7 @@ import {
   isGeminiModel,
   type AgentOption,
   type BuiltinAgentKind,
+  type FavoriteTarget,
   type ModelPickerItem,
   type PickerHarnessId,
   type PickerHarnessOption,
@@ -162,6 +163,7 @@ export function makeBuiltinItem(opts: {
   defaultEffort: string;
   defaultSpeed: ModelSpeed;
   favoriteUid?: string;
+  favoriteTarget?: FavoriteTarget;
   agentDeviceId?: string;
   agentDeviceName?: string;
 }): ModelPickerItem {
@@ -187,6 +189,7 @@ export function makeBuiltinItem(opts: {
     defaultEffort: opts.defaultEffort,
     defaultSpeed: opts.defaultSpeed,
     ...(opts.favoriteUid ? { favoriteUid: opts.favoriteUid } : {}),
+    ...(opts.favoriteTarget ? { favoriteTarget: opts.favoriteTarget } : {}),
     sourceTag: opts.agentDeviceName
       ? `${opts.providerName} · ${opts.agentDeviceName}`
       : opts.providerName,
@@ -200,6 +203,7 @@ export function makePluginItem(opts: {
   model: NaraPluginEngineModel;
   requestedEffort?: string;
   favoriteUid?: string;
+  favoriteTarget?: FavoriteTarget;
 }): ModelPickerItem {
   const harness = buildPluginHarness(opts.engine, opts.model);
   const isAg = isAntigravityEngine(opts.engine);
@@ -226,6 +230,7 @@ export function makePluginItem(opts: {
     defaultPermissionMode: opts.engine.defaultPermissionMode,
     permissionModes: opts.engine.permissionModes.map((m) => m.id),
     ...(opts.favoriteUid ? { favoriteUid: opts.favoriteUid } : {}),
+    ...(opts.favoriteTarget ? { favoriteTarget: opts.favoriteTarget } : {}),
     ...(isAg ? { harnessBrand: 'antigravity' as const } : {}),
     sourceTag: opts.engine.agentDeviceName
       ? `${opts.engine.name} · ${opts.engine.agentDeviceName}`

@@ -1,6 +1,11 @@
-import { MODEL_FAVORITES_GET, parseModelFavorites } from '@cindy/device-link';
+import {
+  MODEL_FAVORITES_APPLY,
+  MODEL_FAVORITES_GET,
+  parseModelFavorites,
+  type ModelFavoriteMutation,
+} from '@cindy/device-link';
 import { normalizePluginEngines, parseProviderListPayload } from '../../modelPickerPure';
-import type { NaraAgentCapabilitySnapshot, RunnerMetaResponse } from '../../types';
+import type { NaraAgentCapabilitySnapshot, NaraModelFavorite, RunnerMetaResponse } from '../../types';
 import {
   isAgentNotRegisteredError,
   isDeviceMissingChannelError,
@@ -201,6 +206,52 @@ export function refreshProviders(
   });
 }
 
+function commitFavorites(
+  ctx: DeviceConfigContext,
+  state: InternalDeviceState,
+  startGen: number,
+  favorites: NaraModelFavorite[],
+): void {
+  state.localFavorites = favorites;
+  state.favoritesConfirmed = true;
+  state.favoritesLive = true;
+  state.staleDomains.delete('favorites');
+  state.meta = {
+    ...state.meta,
+    favorites,
+    favoritesLoaded: true,
+    favoritesSourceDeviceId: undefined,
+  };
+  maybeMarkPrimaryLoaded(state);
+  persistIfValid(ctx, state, startGen);
+  emitDeviceChange(ctx, state.deviceId, ['favorites']);
+}
+
+export async function applyModelFavorite(
+  ctx: DeviceConfigContext,
+  deviceId: string,
+  mutation: ModelFavoriteMutation,
+): Promise<void> {
+  const state = getOrCreateDeviceState(ctx, deviceId);
+  state.tracked = true;
+  const startGen = ctx.deps.getScopeGeneration();
+  const startLinkEpoch = state.linkEpoch;
+  const isScopeCurrent = () =>
+    ctx.deps.getScopeGeneration() === startGen && ctx.devices.get(deviceId) === state;
+  try {
+    const applied = parseModelFavorites(
+      await ctx.deps.invoke<unknown>(deviceId, MODEL_FAVORITES_APPLY, [mutation]),
+    );
+    if (!isScopeCurrent() || state.linkEpoch !== startLinkEpoch) return;
+    // Reads sent before the computer applied this would bring the old list back.
+    markStale(ctx, state, 'favorites');
+    commitFavorites(ctx, state, startGen, applied);
+  } finally {
+    // Settles on the computer's list whether this was refused, unanswered, or raced another client.
+    if (isScopeCurrent()) void refreshFavorites(ctx, deviceId, 'trailing');
+  }
+}
+
 export function refreshFavorites(
   ctx: DeviceConfigContext,
   deviceId: string,
@@ -210,19 +261,7 @@ export function refreshFavorites(
     try {
       const parsed = parseModelFavorites(await ctx.deps.invoke<unknown>(deviceId, MODEL_FAVORITES_GET, []));
       if (!isCurrent()) return;
-      state.localFavorites = parsed;
-      state.favoritesConfirmed = true;
-      state.favoritesLive = true;
-      state.staleDomains.delete('favorites');
-      state.meta = {
-        ...state.meta,
-        favorites: parsed,
-        favoritesLoaded: true,
-        favoritesSourceDeviceId: undefined,
-      };
-      maybeMarkPrimaryLoaded(state);
-      persistIfValid(ctx, state, startGen);
-      emitDeviceChange(ctx, deviceId, ['favorites']);
+      commitFavorites(ctx, state, startGen, parsed);
     } catch {
       if (isScopeCurrent()) state.staleDomains.add('favorites');
     }
