@@ -35,6 +35,7 @@ import {
 import type { PluginPageRouteSurface } from '../router';
 import type { DraftChange } from '../pluginCommands';
 import type { AuthState, RunnerDevice, UnifiedThread } from '../types';
+import { PluginAbout } from './PluginAbout';
 import { PluginConfirmDialog } from './PluginDialogs';
 import { PluginSettingsPane } from './PluginSettingsPane';
 import { PluginTaskActions } from './PluginTaskActions';
@@ -763,6 +764,14 @@ export function PluginsSettings({
             );
           })()}
         </section>
+
+        {plugin && runnerOnline && !removing && (
+          <PluginAbout
+            key={`${toggleKey}:${plugin.version}:${plugin.approvalToken}`}
+            deviceId={selectedRunnerId}
+            pluginId={plugin.id}
+          />
+        )}
       </div>
     );
   }

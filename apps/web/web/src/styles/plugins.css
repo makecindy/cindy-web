@@ -268,6 +268,89 @@
   color: var(--nara-fg-muted);
 }
 
+.nara-plugin-about {
+  overflow: hidden;
+}
+
+.nara-plugin-fold + .nara-plugin-fold {
+  border-top: 1px solid var(--nara-border);
+}
+
+.nara-plugin-fold-head {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  color: var(--nara-fg);
+  cursor: pointer;
+}
+
+.nara-plugin-fold-head:hover {
+  background: var(--nara-hover);
+}
+
+.nara-plugin-fold-head:focus-visible {
+  outline-offset: -2px;
+}
+
+.nara-plugin-fold-head svg {
+  margin-inline-start: auto;
+  color: var(--nara-fg-muted);
+  transition: transform 0.15s ease;
+}
+
+.nara-plugin-fold-head[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.nara-plugin-fold-count {
+  font-size: 0.75rem;
+  color: var(--nara-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nara-plugin-readme,
+.nara-plugin-facts {
+  padding: 4px 14px 14px;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.nara-plugin-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  list-style: none;
+  line-height: 1.45;
+}
+
+.nara-plugin-facts p {
+  margin: 2px 0 0;
+  font-size: 0.78125rem;
+  white-space: pre-line;
+  color: var(--nara-fg-secondary);
+}
+
+@media (pointer: coarse) {
+  .nara-plugin-fold-head {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nara-plugin-fold-head svg {
+    transition: none;
+  }
+}
+
 .nara-plugin-error-card {
   display: flex;
   align-items: center;
