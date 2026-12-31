@@ -51,6 +51,7 @@ import { isPayloadDesktopLocalMediaUrl } from '@cindy/maker-shared/payload-summa
 import { api } from '../api';
 import { createScopedStore } from '../scopedStorage';
 import type { BuddyProfile, RunnerDevice } from '../types';
+import { isAnswerLost } from './uncertainDelivery';
 
 export const BOT_GROUP_TEAMMATES_COLLECTION_ID = 'teammates';
 export const BOT_GROUP_CLIENT_PRIMITIVES: readonly string[] = [
@@ -568,6 +569,7 @@ function parseMessage(value: unknown): BotGroupMessageView | null {
       : {}),
     ...(record.locked === true ? { locked: true as const } : {}),
     ...(record.canLock === true ? { canLock: true as const } : {}),
+    ...(record.canRenameTopic === true ? { canRenameTopic: true as const } : {}),
     ...(record.canDelete === true ? { canDelete: true as const } : {}),
     content,
     mentions: parseMentions(record.mentions),
@@ -829,6 +831,8 @@ export function parseBotGroupChatData(value: unknown): BotGroupRemoteChatData | 
     ...(record.supportsMessageDelete === true ? { supportsMessageDelete: true } : {}),
     ...(record.supportsSlowmode === true ? { supportsSlowmode: true } : {}),
     ...(record.supportsTopicLock === true ? { supportsTopicLock: true } : {}),
+    ...(record.supportsTopicLockManagement === true ? { supportsTopicLockManagement: true } : {}),
+    ...(record.supportsTopicRenameManagement === true ? { supportsTopicRenameManagement: true } : {}),
     ...(record.chatMode === 'topic' || record.chatMode === 'standard'
       ? { chatMode: record.chatMode }
       : {}),
@@ -969,6 +973,9 @@ export type BotGroupUserErrorKey =
   | 'botGroup.error.sendFailed'
   | 'botGroup.error.actionFailed'
   | 'botGroup.error.permissionDenied'
+  | 'botGroup.error.unconfirmed'
+  | 'botGroup.error.planClosed'
+  | 'botGroup.error.memberUnavailable'
   | 'botGroup.state.archived'
   | 'botGroup.state.dissolved'
   | 'botGroup.state.offline'
@@ -990,6 +997,8 @@ export function resolveBotGroupErrorKey(
   if (
     haystack.includes('PERMISSION_DENIED') ||
     haystack.includes('ROLE_REQUIRED') ||
+    haystack.includes('TOPIC_LOCK_FORBIDDEN') ||
+    haystack.includes('TOPIC_RENAME_FORBIDDEN') ||
     haystack.includes('ALL_BOTS_MENTION_DISABLED')
   ) {
     return 'botGroup.error.permissionDenied';
@@ -1000,6 +1009,11 @@ export function resolveBotGroupErrorKey(
     haystack.includes('CHAT_UNAVAILABLE')
   ) {
     return 'botGroup.state.offline';
+  }
+  if (fallback === 'action') {
+    if (haystack.includes('PLAN_CLOSED')) return 'botGroup.error.planClosed';
+    if (haystack.includes('MEMBER_UNAVAILABLE')) return 'botGroup.error.memberUnavailable';
+    if (isAnswerLost(err)) return 'botGroup.error.unconfirmed';
   }
   if (fallback === 'load') return 'botGroup.error.loadFailed';
   if (fallback === 'send') return 'botGroup.error.sendFailed';

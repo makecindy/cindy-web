@@ -43,6 +43,7 @@ export const ATTACHMENT_LOST = 'OUTBOX_ATTACHMENT_LOST';
 export type OutboxState = 'waiting' | 'failed' | 'withdrawn';
 
 export interface OutboxGroupSend {
+  title?: string;
   mentions: BotGroupMention;
   trackedMentions: BotGroupTrackedMention[];
   quote: BotGroupMessageView | null;
@@ -95,6 +96,7 @@ export const conversationGroupId = (id: string): string | null =>
 function readGroupSend(raw: unknown): OutboxGroupSend | undefined {
   if (!isRecord(raw) || !isRecord(raw.mentions)) return undefined;
   return {
+    ...(typeof raw.title === 'string' && raw.title ? { title: raw.title } : {}),
     mentions: raw.mentions as unknown as BotGroupMention,
     trackedMentions: Array.isArray(raw.trackedMentions)
       ? (raw.trackedMentions as BotGroupTrackedMention[])

@@ -29,6 +29,7 @@ import {
 import { kickOutbox, registerOutboxRoute, useOutboxSending } from './outboxRunner';
 import { useI18n } from './i18n';
 import { randomUuid } from './net/browserCrypto';
+import { isAnswerLost } from './net/uncertainDelivery';
 import {
   getRemoteBotGroupOnDevice,
   invokeRemoteBotGroupAction,
@@ -66,6 +67,7 @@ export interface OutgoingGroupAttachment {
 
 export interface SendBotGroupMessageParams {
   text: string;
+  title?: string;
   mentions: BotGroupMention;
   trackedMentions?: BotGroupTrackedMention[];
   quote?: BotGroupMessageView | null;
@@ -99,6 +101,10 @@ export interface UseBotGroupChatResult {
   retryPlan: (planId: string) => Promise<boolean>;
   setPlanAutoContinue: (planId: string, autoContinue: boolean) => Promise<boolean>;
   skipPlanStep: (planId: string, position: number, executionId?: string) => Promise<boolean>;
+  reassignPlanStep: (planId: string, position: number, botId: string) => Promise<boolean>;
+  removePlanStep: (planId: string, position: number) => Promise<boolean>;
+  setTopicLocked: (messageId: string, locked: boolean) => Promise<boolean>;
+  renameTopic: (messageId: string, title: string) => Promise<boolean>;
 }
 
 function isRunnerConnectable(runner: RunnerDevice | undefined): boolean {
@@ -415,6 +421,10 @@ export function useBotGroupChat({
         if (isBotGroupUnsupportedError(err)) {
           setFailedHosts((prev) => new Set([...prev, targetDeviceId]));
         }
+        if (isAnswerLost(err) && activeDeviceIdRef.current === targetDeviceId) {
+          await loadFromHost(targetDeviceId, false);
+          if (groupEpochRef.current !== startEpoch) return false;
+        }
         setActionErrorKey(resolveBotGroupErrorKey(err, 'action'));
         return false;
       } finally {
@@ -505,6 +515,7 @@ export function useBotGroupChat({
         deviceId: activeDeviceId ?? '',
         reason: '',
         group: {
+          ...(params.title ? { title: params.title } : {}),
           mentions: params.mentions,
           trackedMentions: params.trackedMentions ?? [],
           quote: params.quote ?? null,
@@ -544,7 +555,7 @@ export function useBotGroupChat({
     const self = latestSelfMessage(ownGroup?.messages ?? []);
     return entries.flatMap((entry) => {
       if (entry.state !== 'failed' || !entry.group) return [];
-      const { mentions, quote, placedAfter } = entry.group;
+      const { title, mentions, quote, placedAfter } = entry.group;
       return [
         {
           entry,
@@ -552,6 +563,7 @@ export function useBotGroupChat({
           message: groupSendMessage({
             ...entry,
             attachments: withLocalPreviews(outboxScope, entry.attachments),
+            title,
             mentions,
             quote,
             placedAfter,
@@ -655,6 +667,25 @@ export function useBotGroupChat({
     [invokeAction],
   );
 
+  const reassignPlanStep = useCallback(
+    (planId: string, position: number, botId: string) =>
+      invokeAction('plan-edit', { planId, position, action: 'reassign', botId }),
+    [invokeAction],
+  );
+  const removePlanStep = useCallback(
+    (planId: string, position: number) =>
+      invokeAction('plan-edit', { planId, position, action: 'remove' }),
+    [invokeAction],
+  );
+  const setTopicLocked = useCallback(
+    (messageId: string, locked: boolean) => invokeAction('lockTopic', { messageId, locked }),
+    [invokeAction],
+  );
+  const renameTopic = useCallback(
+    (messageId: string, title: string) => invokeAction('renameTopic', { messageId, title }),
+    [invokeAction],
+  );
+
   const clearActionError = useCallback(() => setActionErrorKey(null), []);
 
   return {
@@ -684,5 +715,9 @@ export function useBotGroupChat({
     retryPlan,
     setPlanAutoContinue,
     skipPlanStep,
+    reassignPlanStep,
+    removePlanStep,
+    setTopicLocked,
+    renameTopic,
   };
 }

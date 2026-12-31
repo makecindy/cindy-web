@@ -4,7 +4,12 @@ import {
   type BotGroupMessageView,
 } from '@cindy/maker-shared/botGroupChat';
 import type { OutboxEntry } from './outbox';
-import { groupOutboxRoute, groupSendMessage, pendingGroupSend } from './groupOutbox';
+import {
+  groupOutboxRoute,
+  groupSendMessage,
+  pendingGroupSend,
+  reconcileGroupSends,
+} from './groupOutbox';
 
 const invokeRemoteBotGroupAction = vi.fn(async (..._args: unknown[]) => ({ ok: true }));
 
@@ -159,4 +164,18 @@ it('extracts plain text for optimistic bot quotes before clipping, leaves human 
     clientId: 'c-wire',
     quote: { messageId: longUiBotQuote.id },
   });
+});
+
+it('does not take another topic with the same words for the one being sent', () => {
+  const sending = entry({
+    group: { mentions: { all: false, botIds: [] }, quote: null, title: 'Snacks', afterSequence: 0, placedAfter: 0 },
+  });
+  const left = (title?: string) => {
+    const arrived = makeMessage({ authorKind: 'user', isSelf: true, content: 'hi', title });
+    const outbox = { pendingSends: [pendingGroupSend('s', sending, undefined)], messageKeys: new Map() };
+    return reconcileGroupSends(outbox, [arrived]).pendingSends.length;
+  };
+  expect(left('Drinks')).toBe(1);
+  expect(left('Snacks')).toBe(0);
+  expect(left()).toBe(0);
 });

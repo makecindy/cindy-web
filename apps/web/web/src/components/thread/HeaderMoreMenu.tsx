@@ -9,22 +9,34 @@ export interface HeaderMenuItem {
   icon: ReactNode;
   label: string;
   shortcut?: string;
+  danger?: boolean;
   disabled?: boolean;
   separated?: boolean;
   onSelect: () => void;
 }
 
-export function HeaderMoreMenu({ items }: { items: readonly HeaderMenuItem[] }) {
+export function HeaderMoreMenu({
+  items,
+  label: ownLabel,
+  className = '',
+  disabled = false,
+}: {
+  items: readonly HeaderMenuItem[];
+  label?: string;
+  className?: string;
+  disabled?: boolean;
+}) {
   const { t } = useI18n();
   const { menuOpen, setMenuOpen, triggerRef, menuRef, menuStyle } = useAnchoredMenu('right');
-  const label = t('nav.moreActions');
+  const label = ownLabel ?? t('nav.moreActions');
 
   return (
     <>
       <button
         ref={triggerRef}
         type="button"
-        className={`nara-icon-btn nara-header-more${menuOpen ? ' active' : ''}`}
+        className={`nara-icon-btn nara-header-more ${className}${menuOpen ? ' active' : ''}`}
+        disabled={disabled}
         title={label}
         aria-label={label}
         aria-haspopup="menu"
@@ -70,7 +82,7 @@ export function HeaderMoreMenu({ items }: { items: readonly HeaderMenuItem[] }) 
                 <button
                   type="button"
                   role="menuitem"
-                  className="nara-ctx-item"
+                  className={`nara-ctx-item${item.danger ? ' danger' : ''}`}
                   disabled={item.disabled}
                   onClick={() => {
                     setMenuOpen(false);

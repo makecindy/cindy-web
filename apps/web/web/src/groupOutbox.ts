@@ -49,6 +49,7 @@ export function reconcileGroupSends(
       candidate.authorKind === 'user' &&
       candidate.isSelf !== false &&
       candidate.content.trim() === message.content &&
+      (!candidate.title || candidate.title === message.title) &&
       (!candidate.quote || candidate.quote.messageId === message.quote?.messageId) &&
       candidate.attachments.length === message.attachments.length,
     );
@@ -76,6 +77,7 @@ function optimisticBotGroupQuote(quote: BotGroupMessageView): BotGroupQuoteView 
 export function groupSendMessage({
   clientId,
   text,
+  title,
   mentions,
   quote,
   attachments,
@@ -85,6 +87,7 @@ export function groupSendMessage({
 }: {
   clientId: string;
   text: string;
+  title?: string;
   mentions: BotGroupMention;
   quote: BotGroupMessageView | null;
   attachments: readonly NaraSerializedAttachment[];
@@ -100,6 +103,7 @@ export function groupSendMessage({
     authorName: self?.authorName ?? '',
     authorBotId: self?.authorBotId ?? null,
     isSelf: true,
+    ...(title ? { title } : {}),
     content: text,
     mentions,
     ...(quote ? { quote: optimisticBotGroupQuote(quote) } : {}),
@@ -124,6 +128,7 @@ export function pendingGroupSend(
     message: groupSendMessage({
       clientId: entry.clientId,
       text: entry.text,
+      title: entry.group?.title,
       mentions: entry.group?.mentions ?? { all: false, botIds: [] },
       quote: entry.group?.quote ?? null,
       attachments: withLocalPreviews(scope, entry.attachments),
@@ -161,6 +166,7 @@ export function groupOutboxRoute({
       const quote = entry.group?.quote;
       await invokeRemoteBotGroupAction(deviceId, groupId, 'send', locale(), {
         text: entry.text,
+        ...(entry.group?.title ? { title: entry.group.title } : {}),
         mentions: entry.group?.mentions ?? { all: false, botIds: [] },
         clientId: entry.clientId,
         ...(quote ? { quote: { messageId: quote.id } } : {}),

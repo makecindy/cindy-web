@@ -30,6 +30,7 @@ import {
   canPostNewBotGroupTopic,
   computeBotGroupSlowmodeCooldownMs,
   formatBotGroupSelectionQuotes,
+  normalizeBotGroupTopicTitle,
   parseBotGroupSelectionQuotes,
   type BotGroupMemberView,
   type BotGroupMention,
@@ -77,6 +78,7 @@ import { assistantPlainText } from '../AssistantBody';
 import { BotGroupListAvatar, BotGroupListName } from './BotGroupListMember';
 import { canStopBotGroupRound } from './BotGroupLiveStrip';
 import { BotGroupSelectionQuoteChips } from './BotGroupSelectionQuotes';
+import { BotGroupTopicTitleInput } from './BotGroupTopic';
 
 export interface BotGroupComposerHandle {
   insertMemberMention: (member: BotGroupMemberView) => void;
@@ -102,6 +104,9 @@ interface DraftAttachmentItem {
 // Strictly exceeds IME_SETTLE_MAX_WAIT_MS so legitimate delayed `compositionend` commits
 // after touch-triggered blur stay protected until the touch-send wait window expires.
 const BLUR_COMPOSITION_FALLBACK_MS = IME_SETTLE_MAX_WAIT_MS + 50;
+
+/** A title mentions nobody, and must not start to once it is part of the text. */
+const titleAsText = (title: string) => `${title.replace(/[@＠]/g, '$& ')}\n`;
 
 const MENTION_HINT_KEYS = {
   assistant: 'botGroup.role.assistant',
@@ -164,6 +169,8 @@ export const BotGroupComposer = forwardRef<
 ) {
   const { t } = useI18n();
   const [text, setText] = useState('');
+  const [title, setTitle] = useState('');
+  const titleRef = useRef({ title, hasField: false });
   const [caret, setCaret] = useState(0);
   const [trackedMentions, setTrackedMentions] = useState<BotGroupTrackedMention[]>([]);
   const [mentionDismissedAt, setMentionDismissedAt] = useState<number | null>(null);
@@ -239,6 +246,7 @@ export const BotGroupComposer = forwardRef<
     setMentionHighlight(null);
     setRoomNeeded(0);
     setText('');
+    setTitle('');
     setCaret(0);
     setAttachments((prev) => {
       disposeAttachmentItems(prev, true);
@@ -290,6 +298,21 @@ export const BotGroupComposer = forwardRef<
   }, [readOnlyReason, clearBlurCompositionTimer]);
 
   const canSend = Boolean(group && !readOnlyReason);
+  const hasTitleField = group?.chatMode === 'topic';
+  titleRef.current = { title, hasField: hasTitleField };
+  const titleLostField = Boolean(group && !hasTitleField && title.trim());
+  useEffect(() => {
+    if (!titleLostField) return;
+    const lead = titleAsText(titleRef.current.title.trim());
+    textRef.current = lead + textRef.current;
+    trackedMentionsRef.current = trackedMentionsRef.current.map((item) => ({
+      ...item,
+      start: item.start + lead.length,
+    }));
+    setText(textRef.current);
+    setTrackedMentions(trackedMentionsRef.current);
+    setTitle('');
+  }, [titleLostField]);
   const canAttach = Boolean(canSend && group?.supportsAttachments === true && executorId);
   const canRetainAttachments = Boolean(
     group &&
@@ -542,12 +565,20 @@ export const BotGroupComposer = forwardRef<
   const restore = useCallback(
     (entry: OutboxEntry, files: readonly StashedDraftAttachment[]) => {
       const current = textRef.current;
-      const { quotes, body } = parseBotGroupSelectionQuotes(entry.text);
+      const { quotes, body: ownText } = parseBotGroupSelectionQuotes(entry.text);
+      const failedTitle = entry.group?.title ?? '';
+      const titleFits = titleRef.current.hasField && !titleRef.current.title.trim();
+      if (failedTitle && titleFits) setTitle(failedTitle);
+      const lead = failedTitle && !titleFits ? titleAsText(failedTitle) : '';
+      const body = `${lead}${ownText}`;
       const nextText = [body, current].filter(Boolean).join('\n');
       const shift = nextText.length - current.length;
       const quote = entry.group?.quote ?? null;
       const nextTracked = [
-        ...(entry.group?.trackedMentions ?? []),
+        ...(entry.group?.trackedMentions ?? []).map((item) => ({
+          ...item,
+          start: item.start + lead.length,
+        })),
         ...trackedMentionsRef.current.map((item) => ({ ...item, start: item.start + shift })),
       ];
       textRef.current = nextText;
@@ -736,8 +767,10 @@ export const BotGroupComposer = forwardRef<
       start: Math.max(0, item.start - leadingTrim),
     }));
     const items = attachmentsRef.current;
+    const topicTitle = hasTitleField ? normalizeBotGroupTopicTitle(title) : null;
     const queued = onSend({
       text: outgoingText,
+      ...(topicTitle ? { title: topicTitle } : {}),
       mentions: resolveBotGroupMentions(payloadText, {
         members: mentionRoster,
         allLabels,
@@ -766,6 +799,7 @@ export const BotGroupComposer = forwardRef<
     selectionRef.current = { start: 0, end: 0 };
     pendingSelectionRef.current = null;
     setText('');
+    setTitle('');
     setCaret(0);
     setTrackedMentions([]);
     setMentionDismissedAt(null);
@@ -783,6 +817,8 @@ export const BotGroupComposer = forwardRef<
     group,
     scopeKey,
     text,
+    title,
+    hasTitleField,
     outgoingText,
     mentionRoster,
     allLabels,
@@ -1069,6 +1105,20 @@ export const BotGroupComposer = forwardRef<
           )}
 
           <div className="nara-dock-body">
+            {hasTitleField && (
+              <BotGroupTopicTitleInput
+                className="nara-bg-topic-title-input"
+                value={title}
+                aria-label={t('botGroup.topic.titlePlaceholder')}
+                placeholder={t('botGroup.topic.titlePlaceholder')}
+                onValueChange={setTitle}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' || isImeComposing(event)) return;
+                  event.preventDefault();
+                  textareaRef.current?.focus();
+                }}
+              />
+            )}
             <textarea
               ref={textareaRef}
               className="nara-bg-textarea"
@@ -1077,7 +1127,9 @@ export const BotGroupComposer = forwardRef<
               value={text}
               placeholder={
                 hostOnline
-                  ? t('botGroup.composer.placeholder', { name: group?.name ?? '' })
+                  ? hasTitleField
+                    ? t('botGroup.topic.newPlaceholder')
+                    : t('botGroup.composer.placeholder', { name: group?.name ?? '' })
                   : t('outbox.waitingTurn')
               }
               onChange={(e) => {
