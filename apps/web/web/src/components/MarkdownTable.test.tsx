@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
 import { readSelectionContent } from '../selectionContent';
 import { MarkdownProse } from './MarkdownProse';
+import { RichAnswer } from './RichAnswer';
 
 let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
@@ -158,6 +159,93 @@ describe('Tables in a reply', () => {
     const { markdown, html } = readSelectionContent(range, container);
     expect(markdown).toBe('前文\n\n| 谁 | 应该看到 |\n| --- | ---: |\n| 同事 | 被拒绝 |\n\n后文');
     expect(html).not.toMatch(/<button|<svg/);
+  });
+
+  describe('line breaks written as <br>', () => {
+    const cellHtml = (cell: string) => {
+      draw(`| ${cell} |\n| --- |\n| ${cell} |`);
+      const [head, body] = Array.from(container.querySelectorAll('th, td'), (el) => el.innerHTML.replaceAll('\n', ''));
+      expect(body).toBe(head);
+      return body;
+    };
+
+    it.each(['<br>', '<br/>', '<br />', '<BR>', '<Br />'])('breaks the line at %s in headers and cells', (tag) => {
+      expect(cellHtml(`甲${tag}乙`)).toBe('甲<br>乙');
+    });
+
+    it('breaks lines next to and inside other formatting', () => {
+      expect(cellHtml('**粗**<br>`code`<br><br>*a<br>b*')).toBe(
+        '<strong>粗</strong><br><code>code</code><br><br><em>a<br>b</em>',
+      );
+      expect(cellHtml('[a<br>b](https://example.com)')).toContain('a<br>b</a>');
+    });
+
+    it.each([
+      ['`<br>`', '<code>&lt;br&gt;</code>'],
+      ['&lt;br&gt;', '&lt;br&gt;'],
+      ['\\<br>', '&lt;br&gt;'],
+      ['<br', '&lt;br'],
+      ['<break>', '&lt;break&gt;'],
+      ['<br onclick="alert(1)">', '&lt;br onclick="alert(1)"&gt;'],
+      ['</br>', '&lt;/br&gt;'],
+    ])('keeps %s as text', (source, html) => {
+      expect(cellHtml(source)).toBe(html);
+    });
+
+    it('never turns other HTML into elements', () => {
+      const source = '<img src=x onerror=alert(1)><br><script>alert(1)</script><b>x</b>';
+      cellHtml(source);
+      expect(container.querySelector('td')!.textContent!.replace('\n', '')).toBe(source.replace('<br>', ''));
+      expect(container.querySelectorAll('td br')).toHaveLength(1);
+      expect(container.querySelector('td :not(br)')).toBeNull();
+    });
+
+    it('leaves <br> outside tables and in code blocks as text', () => {
+      draw('a<br>b\n\n```html\n| a<br>b |\n```');
+      expect(container.querySelector('br')).toBeNull();
+      expect(container.querySelector('p')!.textContent).toBe('a<br>b');
+      expect(container.querySelector('pre')!.textContent).toContain('| a<br>b |');
+    });
+
+    it('works while the reply is written and with a device behind it', () => {
+      const text = '| a<br>b |\n| --- |\n| c<br>d |';
+      const mediaContext = { executorId: 'exec-1', executorOnline: true };
+      for (const streaming of [true, false]) {
+        for (const allowPrivilegedLinks of [true, false]) {
+          act(() =>
+            root.render(
+              <I18nProvider>
+                <MarkdownProse {...{ text, streaming, mediaContext, allowPrivilegedLinks }} />
+              </I18nProvider>,
+            ),
+          );
+          expect(container.querySelectorAll('th br, td br')).toHaveLength(2);
+        }
+      }
+    });
+
+    it('works in the Markdown of an answer component', () => {
+      const source = JSON.stringify({
+        version: 1, seq: 1, op: 'create', id: 'md', kind: 'markdown',
+        props: { text: '| a<br>b |\n| --- |\n| `<br>`<br />d |' },
+      });
+      act(() => root.render(<I18nProvider><RichAnswer source={source} complete stateKey="br" /></I18nProvider>));
+      expect(container.querySelectorAll('th br, td br')).toHaveLength(2);
+      expect(container.querySelector('td code')!.textContent).toBe('<br>');
+    });
+
+    it('sizes a cell by its longest line', () => {
+      draw(`| h | h |\n| --- | --- |\n| ${'短短短短短短<br>'.repeat(12)} | 短<br>**${'长'.repeat(13)}** |`);
+      expect(Array.from(container.querySelectorAll('td'), (cell) => cell.className)).toEqual(['', 'is-phrase']);
+    });
+
+    it('copies back to the Markdown it was written as', () => {
+      const table = '| a<br>b | `<br>` |\n| --- | --- |\n| **c**<br>d | \\<br> |';
+      draw(table);
+      const range = document.createRange();
+      range.selectNodeContents(container);
+      expect(readSelectionContent(range, container).markdown).toBe(table);
+    });
   });
 
   it('exempts both other and self bot-group shrink-to-fit bubbles from inline-size containment', () => {

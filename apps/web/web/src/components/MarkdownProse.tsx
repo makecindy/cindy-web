@@ -67,6 +67,7 @@ import {
 import { NARA_LOCAL_FILE_PROP, remarkSpacedFileLinks } from '../remarkSpacedFileLinks';
 import { MAX_SPACED_DESTINATION_CHARS, isLocalFileDestination, matchSpacedFileDestination } from '../spacedFileDestination';
 import { joinBlocksAcrossDisplayMath, normalizeMarkdownMath } from '../markdownMath';
+import { remarkTableLineBreaks } from '../remarkTableLineBreaks';
 import { RAW_NARA_SVG_OPEN_PROP, remarkMarkOpenSvgFences } from '../svgDiagram';
 import { MarkdownCarouselBlock } from './MarkdownCarouselBlock';
 import { MarkdownMath } from './MarkdownMath';
@@ -323,14 +324,16 @@ export const USER_MARKDOWN_MAX_CHARS = 24_000;
 export const USER_MARKDOWN_MAX_LINES = 400;
 export const USER_MARKDOWN_MAX_QUOTE_DEPTH = 16;
 
-const BASE_REMARK_PLUGINS = [...MARKDOWN_SYNTAX_PLUGINS, remarkMarkOpenSvgFences];
+const BASE_REMARK_PLUGINS = [...MARKDOWN_SYNTAX_PLUGINS, remarkTableLineBreaks, remarkMarkOpenSvgFences];
 const DESKTOP_SAFE_REMARK_PLUGINS = [
   ...MARKDOWN_SYNTAX_PLUGINS,
+  remarkTableLineBreaks,
   remarkMarkOpenSvgFences,
   remarkPreserveDesktopDestinations,
 ];
 const DESKTOP_REMARK_PLUGINS = [
   ...MARKDOWN_SYNTAX_PLUGINS,
+  remarkTableLineBreaks,
   remarkMarkOpenSvgFences,
   remarkSessionLinks,
   remarkPreserveDesktopDestinations,

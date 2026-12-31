@@ -319,7 +319,12 @@ function escapeTableTextPipes(text: string): string {
   // Escaping every backslash in plain table text keeps trailing backslash parity even across
   // adjacent DOM nodes (e.g. `a\<span>\|b</span>`), so concatenated fragments never turn `\|`
   // into an unescaped cell separator.
-  return text.replace(/[\\|]/g, '\\$&');
+  return escapeLineBreakTags(text.replace(/[\\|]/g, '\\$&'));
+}
+
+/** `<br>` breaks the line in a table cell, so one that was shown as text is escaped. */
+function escapeLineBreakTags(text: string): string {
+  return text.replace(/<(?=br\s*\/?>)/gi, '\\<');
 }
 
 function inlineCode(text: string, inTableCell = false): string {
@@ -339,7 +344,7 @@ function isWebUrl(url: string): boolean {
 }
 
 function escapeMarkdownLinkText(text: string, inTableCell = false): string {
-  return inTableCell ? text.replace(/[\\[\]|]/g, '\\$&') : text.replace(/[\\[\]]/g, '\\$&');
+  return inTableCell ? escapeLineBreakTags(text.replace(/[\\[\]|]/g, '\\$&')) : text.replace(/[\\[\]]/g, '\\$&');
 }
 
 function escapeMarkdownUrlForTable(url: string, inTableCell: boolean): string {
@@ -348,6 +353,8 @@ function escapeMarkdownUrlForTable(url: string, inTableCell: boolean): string {
 
 function inlineMarkdown(node: Node, escapeLinkText = false, inTableCell = false): string {
   if (isText(node)) {
+    // The renderer puts a bare newline after every line break.
+    if (inTableCell && node.data.trim() === '' && node.previousSibling?.nodeName === 'BR') return '';
     if (escapeLinkText) return escapeMarkdownLinkText(node.data, inTableCell);
     return inTableCell ? escapeTableTextPipes(node.data) : node.data;
   }
@@ -362,7 +369,7 @@ function inlineMarkdown(node: Node, escapeLinkText = false, inTableCell = false)
       .join('');
   switch (node.tagName) {
     case 'BR':
-      return '\n';
+      return inTableCell ? '<br>' : '\n';
     case 'STRONG':
     case 'B':
       return wrapMark(children(), '**');
