@@ -15,6 +15,8 @@ import type { UnifiedThread } from '../types';
 import { ActionModal } from './ActionModal';
 
 const TASK_LIMIT = 500;
+/** When to ask again after the computer could not be asked. */
+const RETRY_DELAYS_MS = [2_000, 10_000, 30_000];
 
 function PluginTaskPicker({
   deviceId,
@@ -151,11 +153,17 @@ export function PluginTaskActions({
 
   useEffect(() => {
     let current = true;
-    void isPluginUsableInTasks(deviceId, plugin.id, { locale }).then((next) => {
-      if (current && next !== null) setUsable(next);
-    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const ask = async (retry: number) => {
+      const next = await isPluginUsableInTasks(deviceId, plugin.id, { locale });
+      if (!current) return;
+      if (next !== null) setUsable(next);
+      else if (retry < RETRY_DELAYS_MS.length) timer = setTimeout(() => void ask(retry + 1), RETRY_DELAYS_MS[retry]);
+    };
+    void ask(0);
     return () => {
       current = false;
+      clearTimeout(timer);
     };
     // The catalog is read again whenever the computer reports a change to its plugins.
   }, [catalog, deviceId, locale, plugin.id]);

@@ -149,6 +149,25 @@ describe('PluginTaskActions', () => {
     expect(container.textContent).toBe('');
   });
 
+  it('asks again by itself after the computer could not be asked', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(api.remoteResourceGet)
+        .mockRejectedValueOnce(new Error('timeout'))
+        .mockRejectedValueOnce(new Error('timeout'));
+      await render();
+      expect(container.textContent).toBe('');
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      expect(container.textContent).toBe('');
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(button('Use in a new task')).toBeDefined();
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(api.remoteResourceGet).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('still offers a plugin that needs setup, and one on a computer that reports no usage', async () => {
     reports({ usage: { ...USAGE, setup: { ...USAGE.setup, state: 'required', missing: ['Token'] } } });
     await render();

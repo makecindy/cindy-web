@@ -15,8 +15,23 @@ import type {
   ComposerAttachmentsController,
   RetainedAttachmentExpiryCheck,
   NewThreadSetters,
+  ParkedProjectLaunchDraft,
 } from './types';
 import { EMPTY_LAUNCH_CHOICE, type NewThreadSharedRefs } from './sharedRefs';
+
+/** A draft moved to a computer that has one already: the texts and files add up, its own choices stay. */
+export function joinParkedDrafts(
+  there: ParkedProjectLaunchDraft | undefined,
+  moved: ParkedProjectLaunchDraft,
+): ParkedProjectLaunchDraft {
+  return {
+    ...(there ?? moved),
+    manualRunnerId: null,
+    prompt: [there?.prompt, moved.prompt].filter(Boolean).join('\n\n'),
+    readyAttachments: [...(there?.readyAttachments ?? []), ...moved.readyAttachments],
+    pendingFiles: [...(there?.pendingFiles ?? []), ...moved.pendingFiles],
+  };
+}
 
 export function useProjectLaunchLifecycle({
   open,
@@ -210,13 +225,7 @@ export function useProjectLaunchLifecycle({
           const itsKey = buildProjectLaunchKey(accountScope, movedTo, parkedDraft.workingDir);
           const there = refs.projectLaunchDrafts.get(itsKey);
           refs.projectLaunchDrafts.delete(projectLaunchKey!);
-          refs.projectLaunchDrafts.set(itsKey, {
-            ...parkedDraft,
-            manualRunnerId: null,
-            prompt: [there?.prompt, parkedDraft.prompt].filter(Boolean).join('\n\n'),
-            readyAttachments: [...(there?.readyAttachments ?? []), ...parkedDraft.readyAttachments],
-            pendingFiles: [...(there?.pendingFiles ?? []), ...parkedDraft.pendingFiles],
-          });
+          refs.projectLaunchDrafts.set(itsKey, joinParkedDrafts(there, parkedDraft));
           setParkedProjectDraftCount(refs.projectLaunchDrafts.size);
           attachments.clearAll({ discardRemote: false });
           savedProjectDraft = null;
