@@ -225,6 +225,43 @@
   flex-direction: column;
 }
 
+.nara-agent-composer {
+  flex-shrink: 0;
+  padding: 4px 16px max(14px, var(--nara-safe-bottom, 0px));
+}
+
+.nara-agent-composer .nara-msg-editor {
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.nara-agent-target {
+  max-width: 45%;
+  min-height: 32px;
+  margin-right: auto;
+  border: 0;
+  background: transparent;
+  color: var(--nara-fg-secondary);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.nara-agent-composer-note {
+  padding: 6px 0 2px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 0.75rem;
+  color: var(--nara-fg-muted);
+}
+
+.nara-agent-composer-note.is-error {
+  color: var(--nara-red);
+}
+
 .nara-agent-scroll {
   flex: 1;
   min-height: 0;
@@ -470,6 +507,10 @@
 
   .nara-agent-column {
     padding: 18px 16px 56px;
+  }
+
+  .nara-agent-target {
+    min-height: 38px;
   }
 }
 

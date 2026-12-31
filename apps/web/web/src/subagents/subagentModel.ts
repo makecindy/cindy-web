@@ -67,6 +67,8 @@ export function parseSubagentRun(raw: unknown): SubagentRun | null {
     return null;
   }
   const caps = asRecord(rec.capabilities) ?? {};
+  // Only the subagents of Pi take instructions.
+  const controllable = rec.provider === 'pi';
   const startedAt = finite(rec.startedAt) ?? 0;
   const runUsage = usage(rec.usage);
   const endedAt = finite(rec.endedAt);
@@ -88,9 +90,9 @@ export function parseSubagentRun(raw: unknown): SubagentRun | null {
       viewActivity: caps.viewActivity === true,
       viewReturnedResult: caps.viewReturnedResult === true,
       viewFullTranscript: caps.viewFullTranscript === true,
-      resume: false,
-      steer: false,
-      stop: false,
+      resume: controllable && caps.resume === true,
+      steer: controllable && caps.steer === true,
+      stop: controllable && caps.stop === true,
       parentContext: 'unknown',
     },
     startedAt,
@@ -112,8 +114,10 @@ function parseChild(raw: unknown): SubagentChildRun | null {
   const rec = asRecord(raw);
   if (!rec || typeof rec.id !== 'string' || !rec.id) return null;
   const childUsage = usage(rec.usage);
+  const aliases = strings(rec.identityAliases);
   return {
     id: rec.id,
+    ...(aliases.length > 0 ? { identityAliases: aliases } : {}),
     role: text(rec.role) ?? '',
     status: (CHILD_STATUSES.has(rec.status) ? rec.status : 'unknown') as SubagentChildRun['status'],
     ...(text(rec.title) ? { title: rec.title as string } : {}),
@@ -121,6 +125,7 @@ function parseChild(raw: unknown): SubagentChildRun | null {
     ...(text(rec.model) ? { model: rec.model as string } : {}),
     ...(childUsage ? { usage: childUsage } : {}),
     ...(text(rec.output) ? { output: rec.output as string } : {}),
+    ...(typeof rec.resultReady === 'boolean' ? { resultReady: rec.resultReady } : {}),
     ...(text(rec.error) ? { error: rec.error as string } : {}),
   };
 }

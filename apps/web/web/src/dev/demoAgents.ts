@@ -1,5 +1,6 @@
 import type { SubagentRun, SubagentTranscriptEntry } from '@cindy/maker-shared/subagent-workspace';
 import type { RawMessage } from '../types';
+import { createDemoPiSubagents, DEMO_PI_SESSION_ID } from './demoPiSubagents';
 import type { DemoThreadRecord } from './demoSeed';
 
 export const DEMO_AGENTS_SESSION_ID = 'sess-agents';
@@ -285,6 +286,7 @@ const CHANNELS = new Set([
   'local-db:subagent-runs:list',
   'local-db:subagent-runs:detail',
   'local-db:subagent-runs:transcript',
+  'maker:pi-subagent:control',
   'local-db:messages:nav-index',
   'maker:rewind:preview',
   'maker:rewind:commit',
@@ -297,6 +299,11 @@ export function createDemoAgents(ports: DemoAgentsPorts) {
   let liveSteps = NARROW_HEAD_START;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let imageRetried = false;
+  const pi = createDemoPiSubagents({
+    now: ports.now,
+    changed: (deviceId, sessionId, runId) =>
+      ports.push(deviceId, 'local-db:subagent-runs:changed', { sessionId, runId }),
+  });
 
   const tick = (deviceId: string) => {
     if (timer !== null || liveSteps >= NARROW_SCRIPT.length) return;
@@ -439,13 +446,18 @@ export function createDemoAgents(ports: DemoAgentsPorts) {
 
   const invoke = async (deviceId: string, channel: string, args: unknown[]): Promise<unknown> => {
     const request = (args[0] ?? {}) as { sessionId?: string; cursor?: string; limit?: number; runIdOrAlias?: string };
+    const isPi = request.sessionId === DEMO_PI_SESSION_ID;
     switch (channel) {
+      case 'maker:pi-subagent:control':
+        return pi.control(deviceId, args[0] as Parameters<typeof pi.control>[1]);
       case 'local-db:subagent-runs:list': {
+        if (isPi) return { supported: true, runs: pi.list(), nextCursor: null, changePush: true };
         const own = request.sessionId === DEMO_AGENTS_SESSION_ID && ports.recordOf(deviceId, DEMO_AGENTS_SESSION_ID);
         if (own) tick(deviceId);
         return { supported: true, runs: own ? runs() : [], nextCursor: null, changePush: true };
       }
       case 'local-db:subagent-runs:detail': {
+        if (isPi) return { supported: true, run: pi.detail(request.runIdOrAlias) };
         const found = matching(request.runIdOrAlias);
         return {
           supported: true,
@@ -460,7 +472,7 @@ export function createDemoAgents(ports: DemoAgentsPorts) {
       }
       case 'local-db:subagent-runs:transcript': {
         const found = matching(request.runIdOrAlias);
-        const all = found ? transcript(found.id) : [];
+        const all = isPi ? pi.transcript(request.runIdOrAlias) : found ? transcript(found.id) : [];
         const from = Number(request.cursor ?? 0);
         const to = Math.min(all.length, from + (request.limit ?? 25));
         return {
