@@ -24,6 +24,7 @@ import { useMinuteClock } from '../useMinuteClock';
 import { formatWorkdirDisplay } from './ComposerPickers';
 import { isImeComposing } from '../ime';
 import { ActionModal } from './ActionModal';
+import { ProjectDirectories } from './ProjectDirectories';
 import { ProjectError } from './ProjectError';
 import { ProjectIcon } from './ProjectIcon';
 
@@ -335,6 +336,14 @@ function ProjectDetail({
             </span>
             {lastActive && <span className="nara-project-fact-muted">{lastActive}</span>}
           </section>
+
+          {project.directories && (
+            <ProjectDirectories
+              project={project}
+              directories={project.directories}
+              onChanged={onChanged}
+            />
+          )}
 
           <section className="nara-auto-section">
             <div className="nara-auto-section-head">

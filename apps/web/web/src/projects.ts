@@ -3,9 +3,11 @@
  * project list (and the names, icons and mutes it stores for them) and the threads that ran there.
  */
 import {
+  parseProjectDirectories,
   projectAliasComparisonKey,
   resolveProjectIcon,
   resolveProjectNotificationsMuted,
+  type ProjectDirectory,
 } from '@cindy/maker-shared/project-alias-sync';
 import { matchesSearchText, normalizeSearchText } from '@cindy/maker-shared/search-text';
 import { isTeammateProjectPath } from '@cindy/maker-shared/teammate-project';
@@ -21,7 +23,19 @@ const DAY_MS = 86_400_000;
 /** A device stores names from this project-settings version on, and mutes from the later one. */
 const SETTINGS_VERSION_NAME = 2;
 const SETTINGS_VERSION_CREATE = 6;
+const SETTINGS_VERSION_DIRECTORIES = 6;
 const SETTINGS_VERSION_MUTE = 9;
+
+/** How many directories a device keeps for one project besides its own. */
+export const MAX_PROJECT_DIRECTORIES = 10;
+
+export interface ProjectDirectoryEdit {
+  path: string;
+  /** What tasks may do there; null takes the directory away. */
+  access: ProjectDirectory['access'] | null;
+  /** When the page asked (`Date.now()`); its tabs share one clock. */
+  askedAt: number;
+}
 
 /**
  * What a project action can fail with that the page has words for. The runtime throws these as
@@ -47,6 +61,12 @@ export interface ProjectSummary {
   /** The device's icon value for it; null draws its initials. */
   icon: string | null;
   muted: boolean;
+  /** What its tasks may use besides `dir`; null when the device does not say, or not legibly. */
+  directories: readonly ProjectDirectory[] | null;
+  /** The device's answer `directories` came from; every read of the device brings a new one. */
+  directoriesSource: object | null;
+  /** The platform the device compares its directories by. */
+  platform: string;
   /** On the device's project list, as opposed to only implied by threads that ran there. */
   listed: boolean;
   /** The device no longer finds the directory (moved, deleted or unmounted). */
@@ -108,6 +128,40 @@ export function canCreateProjects(catalog: RunnerProjectCatalog | undefined): bo
   return (catalog?.settings?.settingsVersion ?? 0) >= SETTINGS_VERSION_CREATE;
 }
 
+export function storesProjectDirectories(settings: { settingsVersion?: number } | null | undefined): boolean {
+  return (settings?.settingsVersion ?? 0) >= SETTINGS_VERSION_DIRECTORIES;
+}
+
+/**
+ * The directories a device's settings answer gives a project. Null when they cannot be read: they
+ * are permissions, so that must never pass for a project without any.
+ */
+export function readProjectDirectories(
+  raw: unknown,
+  platform: string,
+  projectKey: string,
+): ProjectDirectory[] | null {
+  const stored = raw && typeof raw === 'object' ? (raw as { directories?: unknown }).directories : null;
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return null;
+  const wanted = projectAliasComparisonKey(projectKey, platform);
+  const entry = Object.entries(stored).find(
+    ([key]) => projectAliasComparisonKey(key, platform) === wanted,
+  );
+  return entry ? parseProjectDirectories(entry[1]) : [];
+}
+
+/** Two spellings of one directory on a device share a key. */
+export function directoryKey(path: string, platform: string): string {
+  if (platform !== 'win32') return path.replace(/(?!^)\/+$/, '');
+  return path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase();
+}
+
+/** Whether one directory is the other or lies inside it, which a device refuses. */
+export function overlapsDirectory(a: string, b: string, platform: string): boolean {
+  const [left, right] = [a, b].map((path) => `${directoryKey(path, platform)}/`.replace(/^\/\/$/, '/'));
+  return left!.startsWith(right!) || right!.startsWith(left!);
+}
+
 /** The directory a thread counts toward; null for threads that belong to no local project. */
 function threadProjectDir(thread: UnifiedThread): string | null {
   if (thread.isBuddyThread || thread.remoteHostId || thread.workspaceKind === 'dialogue') return null;
@@ -159,6 +213,11 @@ export function buildProjects(input: {
         alias,
         icon: resolveProjectIcon(settings, projectKey),
         muted: resolveProjectNotificationsMuted(settings, projectKey),
+        directories: storesProjectDirectories(settings)
+          ? readProjectDirectories(catalog?.rawSettings, platform, projectKey)
+          : null,
+        directoriesSource: catalog?.rawSettings ?? null,
+        platform,
         listed: false,
         folderMissing: false,
         canRename: version >= SETTINGS_VERSION_NAME,

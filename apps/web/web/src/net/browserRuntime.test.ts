@@ -4700,6 +4700,7 @@ describe('BrowserNaraRuntime & review regressions', () => {
         aliases: [{ projectKey: 'local:/Users/dev/app', alias: 'App' }],
         icons: { 'local:/Users/dev/app': 'symbol:Rocket' },
         mutedProjects: ['local:/Users/dev/app'],
+        directories: { 'local:/Users/dev/app': [{ path: '/Users/dev/docs', access: 'execute' }] },
         ownerStamp: { dataOwnerId: 'owner-1', ownerGeneration: 3 },
       };
       const calls: Array<{ channel: string; args: unknown[] }> = [];
@@ -4757,6 +4758,10 @@ describe('BrowserNaraRuntime & review regressions', () => {
         icons: { 'local:/Users/dev/app': 'symbol:Rocket' },
         mutedProjects: ['local:/Users/dev/app'],
       });
+
+      // Parsing leaves out access it does not know; the page has to see that it is there.
+      expect(catalog.settings?.directories).toEqual({});
+      expect(catalog.rawSettings).toEqual({ directories: snapshot.directories });
 
       expect(await rt.listRunnerDirectory('dev-1', '~')).toEqual({
         path: '/Users/dev',

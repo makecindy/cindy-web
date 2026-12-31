@@ -418,6 +418,8 @@ export interface RunnerProjectCatalog {
   directories: Array<{ path: string; lastUsedAt: number | null; exists: boolean }>;
   /** Names, icons and mutes by the device's own project key; null from a device without them. */
   settings: import('@cindy/maker-shared/project-alias-sync').HostProjectAliasesSnapshot | null;
+  /** The directories in those settings as the device sent them; `settings` drops what it cannot read. */
+  rawSettings?: { directories?: unknown };
 }
 
 /** One folder on a device, as shown while choosing where a project lives. */

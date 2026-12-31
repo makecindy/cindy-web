@@ -283,6 +283,56 @@
   background: var(--nara-hover);
 }
 
+ul.nara-project-directories {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nara-project-directories > li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 6px 8px 6px 14px;
+}
+
+.nara-project-directories > li + li {
+  border-top: 1px solid var(--nara-border);
+}
+
+.nara-project-directories > li > svg {
+  flex-shrink: 0;
+  color: var(--nara-fg-muted);
+}
+
+.nara-project-directory-path {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 0.78125rem;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .nara-project-directories .nara-icon-btn,
+  .nara-project-directories-add {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.nara-project-directories .nara-icon-btn[aria-disabled='true']:not([aria-busy='true']) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nara-project-directories-hint {
+  margin: 0 2px;
+  font-size: 0.75rem;
+  color: var(--nara-fg-muted);
+}
+
 .nara-project-thread-glyph {
   width: 16px;
   display: inline-flex;

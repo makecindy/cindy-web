@@ -63,6 +63,7 @@ import {
 import {
   PROJECT_ALIASES_GET_CHANNEL,
   PROJECT_SETTINGS_SET_CHANNEL,
+  type ProjectDirectory,
 } from '@cindy/maker-shared/project-alias-sync';
 import { SIDEBAR_GET_PROJECT_ORDER_CHANNEL } from '@cindy/maker-shared/project-order-sync';
 import { RICH_ANSWER_CALL_CHANNEL, type RichCallRequest } from '@cindy/maker-shared/rich-answer';
@@ -160,6 +161,7 @@ import { createDemoPluginsHost } from './demoPlugins';
 import { createDemoPluginOauthHost } from './demoPluginOauth';
 import { DEMO_USAGE_PROVIDERS, createDemoUsageInvoke } from './demoProviderUsage';
 import { buildDemoProviders } from './demoProviders';
+import { overlapsDirectory } from '../projects';
 import { applyDemoQueueMove, applyDemoTailRecovery, applyDemoUnsentMutation } from './demoQueue';
 import { removeDemoQueuedInput, setDemoQueueEditLock } from './demoQueueEdit';
 import { buildDemoSchedules } from './demoSchedules';
@@ -210,6 +212,8 @@ interface DemoDeviceProjects {
   aliases: Map<string, string>;
   icons: Map<string, string>;
   muted: Set<string>;
+  /** The directories each project gives its tasks besides its own. */
+  access: Map<string, ProjectDirectory[]>;
 }
 
 const DEMO_USER_ID = 'demo-user-01';
@@ -899,6 +903,19 @@ function createDemoController(
               : [],
         ),
         muted: new Set(),
+        access: new Map(
+          deviceId === 'runner-studio'
+            ? [
+                [
+                  '/workspace/cindy',
+                  [
+                    { path: '/workspace/design-system', access: 'read' },
+                    { path: '/workspace/notes', access: 'write' },
+                  ],
+                ],
+              ]
+            : [],
+        ),
       };
       projectsByDevice.set(deviceId, state);
     }
@@ -916,6 +933,7 @@ function createDemoController(
       aliases: [...state.aliases].map(([dir, alias]) => ({ projectKey: `local:${dir}`, alias })),
       icons: Object.fromEntries([...state.icons].map(([dir, icon]) => [`local:${dir}`, icon])),
       mutedProjects: [...state.muted].map((dir) => `local:${dir}`),
+      directories: Object.fromEntries([...state.access].map(([dir, list]) => [`local:${dir}`, list])),
       ...(createdProjectKey ? { createdProjectKey } : {}),
     };
   };
@@ -2726,7 +2744,7 @@ function createDemoController(
       case PROJECT_SETTINGS_SET_CHANNEL: {
         const req = (args[0] ?? {}) as {
           projectKey?: string;
-          value?: { name?: string; notificationsMuted?: boolean };
+          value?: { name?: string; notificationsMuted?: boolean; directories?: ProjectDirectory[] };
           create?: boolean;
         };
         const projectKey = String(req.projectKey ?? '');
@@ -2742,6 +2760,16 @@ function createDemoController(
           const name = req.value.name.trim();
           if (name) state.aliases.set(dir, name);
           else state.aliases.delete(dir);
+        }
+        if (req.value?.directories) {
+          const list = req.value.directories;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          const paths = [dir, ...list.map((entry) => entry.path)];
+          if (paths.some((a, i) => paths.some((b, j) => i !== j && overlapsDirectory(a, b, 'linux')))) {
+            throw demoError('[IPC_ERROR] [INVALID_PARAMS] Project directories must not overlap', { code: 'IPC_ERROR' });
+          }
+          state.access.set(dir, list);
+          pushRemote(deviceId, 'local-db:project-aliases:changed', {});
         }
         if (req.value?.notificationsMuted !== undefined) {
           if (req.value.notificationsMuted) state.muted.add(dir);
