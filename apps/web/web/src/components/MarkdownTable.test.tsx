@@ -241,7 +241,7 @@ describe('Tables in a reply', () => {
 
     it('copies back to the Markdown it was written as', () => {
       const table =
-        '| a<br>b | `<br>` |\n| --- | --- |\n| **c**<br>d | x \\<br> y |\n| <span title="<br>">x</span> | <!-- <br> --> |';
+        '| a<br>b | `<br>` |\n| --- | --- |\n| **c**<br>d | x \\<br> y |\n| <span title="<br>">x</span> | <!-- <br> --> |\n| <?a <br>?> | <![CDATA[<br>]]> |';
       draw(table);
       const range = document.createRange();
       range.selectNodeContents(container);
