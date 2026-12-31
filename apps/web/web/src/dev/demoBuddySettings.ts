@@ -105,6 +105,8 @@ const STRUCTURED_OPS = [
   'skills.read',
   'skills.save',
   'skills.setEnabled',
+  'channels.im.list',
+  'channels.im.listLanes',
 ] as const;
 
 function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
@@ -1222,6 +1224,26 @@ export function createDemoBuddySettings(
         }
         bot.memories.splice(idx, 1);
         return { effects: [], result: { ok: true, value: null } };
+      }
+      if (op === 'channels.im.list') {
+        const connections =
+          bot.id === 'bot-cindy'
+            ? [
+                { id: 'im-telegram', channel: 'telegram', identity: { username: '@cindy_studio_bot' } },
+                { id: 'im-feishu', channel: 'feishu', service: 'feishu', identity: { username: null } },
+              ].map((connection) => ({ ...connection, botId: bot.id, status: { kind: 'connected' } }))
+            : [];
+        return { effects: [], result: { ok: true, value: { connections } } };
+      }
+      if (op === 'channels.im.listLanes') {
+        const lanes =
+          args.id === 'im-telegram'
+            ? [
+                { sessionId: bot.canonicalSessionId, kind: 'owner-dm', chatId: '1', name: null, lastActivityAt: bot.lastReplyAt },
+                { sessionId: 'sess-buddy-cindy-launch-crew', kind: 'group', chatId: '-100', name: 'Launch crew', lastActivityAt: now - 3 * HOUR },
+              ]
+            : [];
+        return { effects: [], result: { ok: true, value: { connectionId: args.id, lanes } } };
       }
       if (op === 'capabilities.catalog') {
         return {

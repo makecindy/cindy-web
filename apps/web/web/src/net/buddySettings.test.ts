@@ -776,6 +776,7 @@ describe('buddySettings remote client', () => {
     expect(claraSnap.capabilities.canManageSkills).toBe(true);
     expect(claraSnap.capabilities.canLinkProjects).toBe(true);
     expect(claraSnap.capabilities.canSwitchAutomations).toBe(true);
+    expect(claraSnap.capabilities.canListChannels).toBe(true);
     await runBuddyLifecycle('runner-studio', 'bot-clara', { action: 'delete', keepLocalProject: true }, claraSnap, 'en', demoTransport);
 
     const dashSnap = await loadBuddySettings('runner-studio', 'bot-dash', 'en', demoTransport);

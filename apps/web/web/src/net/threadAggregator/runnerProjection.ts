@@ -5,6 +5,7 @@ import {
   type SessionErrorAttentionDeadline,
   type SessionInterruptionState,
 } from '@cindy/maker-shared/session-activity';
+import { getImSidebarSessionChannel } from '@cindy/maker-shared/session-list';
 import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
 import { forkOriginOf } from '../../forkOrigin';
 import { sideChatCreatedAtOf } from '../../sideChatHistory';
@@ -355,6 +356,10 @@ function buildUnifiedThread(
     patchedStatus,
     patchedFields,
   } = params.item;
+  const companionChannel =
+    companionRole === 'channel'
+      ? getImSidebarSessionChannel(row as Parameters<typeof getImSidebarSessionChannel>[0])
+      : null;
   const activeMeta = params.activeBySession.get(sid);
   const liveCount = ctx.liveInteractions.get(key)?.size ?? 0;
   const inFlight = ctx.inFlightThreadActivity.get(key);
@@ -612,6 +617,7 @@ function buildUnifiedThread(
     projectIcon: (compKey && params.parsedAliases.icons.get(compKey)) || null,
     companionId,
     ...(companionRole ? { companionRole } : {}),
+    ...(companionChannel ? { companionChannel } : {}),
     ...(createdBySession ? { createdBySession } : {}),
     isBuddyThread,
     agentKind: asNonBlankStringOrNull(row.agentKind),

@@ -2641,6 +2641,51 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
     ],
   });
 
+  for (const [id, channel, title, asked, answered, age] of [
+    ['launch-crew', 'telegram', 'Launch crew', 'Which release ships on Friday?', 'v2.4, once the last review is in.', 3 * HOUR],
+    ['wechat', 'wechat', 'WeChat · Alex', 'Remind me about the invoice.', 'Noted, tomorrow at 09:00.', 30 * HOUR],
+  ] as const) {
+    const sessionId = `sess-buddy-cindy-${id}`;
+    addRecord({
+      thread: {
+        id: `runner-studio::${sessionId}`,
+        sessionId,
+        executorId: 'runner-studio',
+        executorName: 'MacBook Pro · Studio',
+        executorOnline: !allOffline,
+        title,
+        preview: answered,
+        workingDir: '/workspace/Buddy Cindy',
+        projectDir: '/workspace/Buddy Cindy',
+        projectName: 'Buddy Cindy',
+        companionId: 'bot-cindy',
+        companionRole: 'channel',
+        companionChannel: channel,
+        source: 'bot',
+        isBuddyThread: true,
+        agentKind: 'claude-code',
+        model: 'claude-opus-5-5',
+        providerId: 'anthropic',
+        effort: 'medium',
+        fastMode: false,
+        status: 'active',
+        pinned: false,
+        running: false,
+        needsYou: false,
+        waitingOn: 'none',
+        pendingInteractionCount: 0,
+        createdAt: now - 4 * DAY,
+        updatedAt: now - age,
+      },
+      inTurn: false,
+      pendingInteractions: [],
+      messages: [
+        { id: `m-${id}-1`, role: 'user', content: asked, createdAt: now - age - 20_000 },
+        { id: `m-${id}-2`, role: 'assistant', content: answered, createdAt: now - age },
+      ],
+    });
+  }
+
   addRecord({
     thread: {
       id: 'runner-studio::sess-buddy-clara-main',

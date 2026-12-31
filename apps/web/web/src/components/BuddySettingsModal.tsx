@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   BookOpen,
   CalendarClock,
+  MessagesSquare,
   Brain,
   Check,
   Cpu,
@@ -68,7 +69,7 @@ import {
 } from '../net/buddyHome';
 import type { BuddySettingsSection } from '../router';
 import { parseThreadKey } from '../threadKey';
-import type { BuddyProfile, RunnerDevice } from '../types';
+import type { BuddyProfile, RunnerDevice, UnifiedThread } from '../types';
 import { useRunnerModelCatalog } from '../useRunnerModelCatalog';
 import {
   BOT_AVATAR_HUES,
@@ -80,6 +81,7 @@ import {
 import { BuddyHomeRow, BuddyMoveProgress } from './BuddyHomeRow';
 import { MEMORY_TYPE_LABEL_KEYS } from './memoryTypeLabels';
 import { BuddyAutomations } from './BuddyAutomations';
+import { BuddyChannels } from './BuddyChannels';
 import { BuddyProjects } from './BuddyProjects';
 import { BuddySkills } from './BuddySkills';
 import { ModelPicker } from './ModelPicker';
@@ -91,6 +93,7 @@ export interface BuddySettingsModalProps {
   section: BuddySettingsSection;
   deviceId?: string;
   runners: readonly RunnerDevice[];
+  threads: readonly UnifiedThread[];
   onSectionChange: (section: BuddySettingsSection) => void;
   onDeviceChange: (deviceId: string, replaceHistory?: boolean) => void;
   /** Refresh the buddy list, from these computers only when given. */
@@ -275,6 +278,7 @@ export function BuddySettingsModal({
   section,
   deviceId,
   runners,
+  threads,
   onSectionChange,
   onDeviceChange,
   onBuddyUpdated,
@@ -1336,6 +1340,11 @@ export function BuddySettingsModal({
         icon: <CalendarClock size={15} />,
       },
       {
+        id: 'channels',
+        label: t('buddy.settings.tab.channels'),
+        icon: <MessagesSquare size={15} />,
+      },
+      {
         id: 'permissions',
         label: t('buddy.settings.tab.permissions'),
         icon: <Shield size={15} />,
@@ -2108,6 +2117,25 @@ export function BuddySettingsModal({
                 </div>
               )
             )}
+
+            {section === 'channels' &&
+              (snapshot.capabilities.canListChannels ? (
+                <BuddyChannels
+                  key={targetKey}
+                  executorId={targetExecutorId}
+                  botId={targetBotId}
+                  threads={threads}
+                  online={targetOnline}
+                  describeError={describeError}
+                />
+              ) : (
+                <div className="nara-buddy-settings-state">
+                  <AlertCircle size={18} aria-hidden="true" />
+                  <div className="nara-buddy-settings-state-desc">
+                    {t('buddy.settings.sectionUnavailable')}
+                  </div>
+                </div>
+              ))}
 
             {section === 'permissions' && (
               snapshot.capabilities.permissionsReported === false ||

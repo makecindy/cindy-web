@@ -101,6 +101,40 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
     expect(r6.unhealthyRunners).toEqual([]);
   });
 
+  it('keeps the chat platform a buddy conversation comes from', async () => {
+    const controller: ThreadControllerPort = {
+      listDevices: vi.fn(async () => [makeRunner('dev-1', 'Mac Studio', true)]),
+      ensureLink: vi.fn(async () => undefined),
+      subscribe: vi.fn(async () => undefined),
+      invoke: vi.fn(async (_deviceId, channel) =>
+        channel === 'local-db:sessions:list'
+          ? [
+              {
+                id: 'sess-im',
+                title: 'Launch crew',
+                source: 'bot',
+                companion: { id: 'bot-a', role: 'channel', channel: 'telegram' },
+                updatedAt: 20_000,
+                createdAt: 20_000,
+              },
+              {
+                id: 'sess-wx',
+                title: 'Alex',
+                source: 'bot',
+                imChannel: 'wechat',
+                companion: { id: 'bot-a', role: 'channel' },
+                updatedAt: 10_000,
+                createdAt: 10_000,
+              },
+            ]
+          : [],
+      ),
+    };
+    const agg = new BrowserThreadAggregator(controller, () => 20_000);
+    const { threads } = await agg.syncAll({ status: 'active' });
+    expect(threads.map((thread) => thread.companionChannel)).toEqual(['telegram', 'wechat']);
+  });
+
   it('hydrates Buddy sessions returned by local-db:bots:list via local-db:sessions:get-many', async () => {
     const now = 20_000;
     const runners = [makeRunner('dev-1', 'Mac Studio', true)];

@@ -374,6 +374,11 @@
   }
 }
 
+/* Handles are shown as written, not in the head's capitals. */
+.nara-buddy-channel-account {
+  text-transform: none;
+}
+
 .nara-buddy-automation + .nara-buddy-automation {
   border-top: 1px solid var(--nara-border);
 }
