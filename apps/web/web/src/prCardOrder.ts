@@ -30,6 +30,12 @@ export function layOutPrCards(entries: readonly ThreadPrEntry[]): PrCardLayout {
   };
 }
 
+/** As many settled cards as were folded, from the end of the new order. */
+const lastSettled = (entries: readonly ThreadPrEntry[], count: number): string[] => {
+  const { folded } = splitSettledPrEntries(entries);
+  return folded.slice(Math.max(0, folded.length - count)).map((entry) => prStatusKey(entry.ref));
+};
+
 export function keepPrCardLayout(
   held: PrCardLayout,
   entries: readonly ThreadPrEntry[],
@@ -40,6 +46,7 @@ export function keepPrCardLayout(
     entries.filter((entry) => entry.ref.pinned).map((entry) => prStatusKey(entry.ref)),
   );
   const ranks = ranksOf(entries);
+  const folded = [...held.folded].filter((key) => present.has(key) && !pinned.has(key));
   const wasMoved = [...ranks].some(([key, rank]) => (held.ranks.get(key) ?? rank) !== rank);
   return {
     order: wasMoved
@@ -49,7 +56,7 @@ export function keepPrCardLayout(
           ...[...present].filter((key) => !known.has(key)),
         ],
     ranks,
-    folded: new Set([...held.folded].filter((key) => present.has(key) && !pinned.has(key))),
+    folded: new Set(wasMoved ? lastSettled(entries, folded.length) : folded),
     showsLead: wasMoved ? layOutPrCards(entries).showsLead : held.showsLead && entries.length > 1,
   };
 }
