@@ -9838,4 +9838,59 @@ describe('Orca Worker project capability re-read', () => {
       runtime.dispose();
     }
   });
+
+  it('reads a task again after the link is lost, instead of joining the old reads', async () => {
+    const runtime = new BrowserNaraRuntime();
+    try {
+      vi.spyOn(runtime.tabLeader, 'getState').mockReturnValue('leader');
+      const answers: Array<(raw: unknown) => void> = [];
+      const histories: Array<(raw: unknown) => void> = [];
+      vi.spyOn(runtime.controller, 'ensureLink').mockResolvedValue({} as never);
+      vi.spyOn(runtime.controller, 'subscribe').mockResolvedValue(undefined);
+      vi.spyOn(runtime.controller, 'invoke').mockImplementation(async (_deviceId, channel) => {
+        if (channel === 'maker:input:get-projection') {
+          return new Promise((resolve) => answers.push(resolve));
+        }
+        if (channel === 'local-db:messages:list') {
+          return new Promise((resolve) => histories.push(resolve));
+        }
+        return null;
+      });
+      const emit = (runtime.controller.state as unknown as { emit: (ev: unknown) => void }).emit.bind(
+        runtime.controller,
+      );
+      const first = runtime.getThreadInputProjection('dev-1::s-1');
+      const joined = runtime.getThreadInputProjection('dev-1::s-1');
+      const readHistory = (tab: string) => runtime.state.getThreadMessagesForCaller('dev-1::s-1', 80, tab);
+      const reads = [readHistory('tab-1'), readHistory('tab-2')];
+      await vi.waitFor(() => expect([answers.length, histories.length]).toEqual([1, 1]));
+
+      emit({ type: 'link-closed', data: { deviceId: 'dev-1' } });
+      const second = runtime.getThreadInputProjection('dev-1::s-1');
+      reads.push(readHistory('tab-3'));
+      await vi.waitFor(() => expect([answers.length, histories.length]).toEqual([2, 2]));
+      for (const answer of histories) answer([]);
+      await Promise.allSettled(reads);
+
+      const idle = { pendingQueue: [], queuePaused: false, error: null, errorRetryText: null };
+      answers[1]!({ ...idle, queuePaused: true });
+      expect((await second)?.queuePaused).toBe(true);
+      answers[0]!(idle);
+      expect(await Promise.all([first, joined])).toEqual([null, null]);
+      expect(runtime.liveThreads.getSnapshot('dev-1::s-1')?.inputProjection?.queuePaused).toBe(true);
+
+      // An older computer sends no sequence: a message queued during the read is newer than its answer.
+      const late = runtime.getThreadInputProjection('dev-1::s-1');
+      await vi.waitFor(() => expect(answers).toHaveLength(3));
+      runtime.liveThreads.applyInputProjection('dev-1::s-1', {
+        ...idle,
+        pendingQueue: [{ clientId: 'q1', text: 'next' }],
+      } as never);
+      answers[2]!(idle);
+      expect((await late)?.pendingQueue).toHaveLength(1);
+      expect(runtime.liveThreads.getSnapshot('dev-1::s-1')?.inputProjection?.pendingQueue).toHaveLength(1);
+    } finally {
+      runtime.dispose();
+    }
+  });
 });

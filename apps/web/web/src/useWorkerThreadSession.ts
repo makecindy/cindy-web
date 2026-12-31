@@ -46,6 +46,8 @@ import {
   reconcileStreamingWithMessages,
   type StreamingState,
 } from './streamingReconcile';
+import type { TailNoticeTarget, TurnTail } from './tailNotice';
+import { isThreadOnDevice } from './threadKey';
 import { nextActivityCompletionToken } from './threadMarkRead';
 import {
   createSharedThreadInputActions,
@@ -232,6 +234,7 @@ export interface UseWorkerThreadSessionResult {
   sessionUsage: ThreadSessionUsageSnapshot | null;
   awaitingTurnStart: boolean;
   loadingMessages: boolean;
+  turnTail: TurnTail | null;
   hasMoreOlder: boolean;
   loadingOlder: boolean;
   onLoadOlder: (opts?: { beforeApply?: () => void }) => Promise<{
@@ -259,7 +262,8 @@ export interface UseWorkerThreadSessionResult {
     confirmedRecoveryClientId: string | null,
     expectedTailRecoveryId?: string,
   ) => Promise<void>;
-  onClearInputError: (expectedTailRecoveryId?: string) => Promise<void>;
+  onClearInputError: (expectedTailRecoveryId?: string) => Promise<boolean>;
+  onDismissTailNotice: (target: TailNoticeTarget) => Promise<void>;
   onCancelAutoContinue: () => Promise<void>;
   onRemoveQueuedInput: (clientId: string) => Promise<void>;
   onMoveQueuedInput: (clientId: string, anchorId: string, direction: 'up' | 'down') => Promise<void>;
@@ -657,6 +661,7 @@ export function useWorkerThreadSession({
     async (targetId: string, opts?: { silent?: boolean; forceReplace?: boolean; reason?: string }) => {
       const seq = ++loadSeqRef.current;
       const revAtStart = store.liveRevision;
+      const startReadEpoch = store.readEpoch;
       const startedSettling = Boolean(store.getSnapshot().streaming.settling);
       const startStateRevs: Record<WorkerModelStateField, number> = {
         model: getWorkerModelStateRev(targetId, 'model'),
@@ -717,7 +722,7 @@ export function useWorkerThreadSession({
             nextMessages = merged.messages;
             store.patch({ messages: merged.messages, hasMoreOlder: merged.hasMoreOlder });
           }
-          store.markFreshHistory(targetId);
+          store.markFreshHistory(targetId, res, startReadEpoch);
           const latestLiveForUsage = api.peekThreadLiveState(targetId);
           const prevWorkerUsage =
             current.sessionUsage?.threadId === targetId ? current.sessionUsage.usage : undefined;
@@ -782,20 +787,21 @@ export function useWorkerThreadSession({
             return reconcileStreamingWithMessages(prev, nextMessages, true);
           });
         });
+        const readEpoch = store.readEpoch;
+        const inputAtStart = store.getSnapshot().inputProjection;
         void api
           .getThreadInputProjection(targetId)
           .then((proj) => {
-            if (store.getTargetThreadId() === targetId && store.liveRevision === revAtStart) {
-              if (proj) {
-                store.applyInputProjection(targetId, proj);
-              } else if (!store.getSnapshot().inputProjection) {
-                store.patch({ inputProjection: null });
-              }
-            }
+            // Without a sequence to compare, an input state that arrived meanwhile is the newer one.
+            const current = store.getSnapshot().inputProjection;
+            const arrived = proj && !proj.queueSnapshot && current && current !== inputAtStart;
+            store.applyReadInputProjection(targetId, arrived ? current : proj, readEpoch);
           })
           .catch(() => undefined);
       } catch {
-        undefined;
+        if (store.getTargetThreadId() === targetId && loadSeqRef.current === seq) {
+          store.patch({ turnTail: null });
+        }
       } finally {
         let remaining = 0;
         store.batch(() => {
@@ -855,6 +861,7 @@ export function useWorkerThreadSession({
       store.clearedAt = null;
       store.batch(() => {
         clearAwaitingTurnStart();
+        store.forgetTurnTail();
         store.patch({
           threadId: null,
           freshHistoryThreadId: null,
@@ -883,6 +890,7 @@ export function useWorkerThreadSession({
     store.clearedAt = extractSessionClearedAt(mem?.session);
     store.batch(() => {
       clearAwaitingTurnStart();
+      store.forgetTurnTail();
       store.patch({
         threadId,
         freshHistoryThreadId: null,
@@ -947,6 +955,7 @@ export function useWorkerThreadSession({
 
     let cancelled = false;
     prevSubscribedIdRef.current = threadId;
+    if (!workerAvailable) store.forgetTurnTail();
     if (workerAvailable) {
       void api
         .subscribeThread(threadId, prevId && prevId !== threadId ? prevId : null)
@@ -1200,6 +1209,22 @@ export function useWorkerThreadSession({
         return;
       }
 
+      if (event.type === 'link-closed' || event.type === 'link-accept') {
+        const deviceId = (event.data as { deviceId?: string } | undefined)?.deviceId;
+        if (store.followLink(event.type, deviceId)) void loadMessages(activeId, { silent: true });
+        return;
+      }
+
+      if (event.type === 'presence') {
+        const snap = event.data as { deviceId?: string; becameConnectable?: boolean } | undefined;
+        // The runtime dropped the reads that were under way when the computer became reachable.
+        if (snap?.becameConnectable && snap.deviceId && isThreadOnDevice(activeId, snap.deviceId)) {
+          store.forgetTurnTail();
+          void loadMessages(activeId, { silent: true });
+        }
+        return;
+      }
+
       if (event.type === 'thread-live-generation-cleared') {
         store.clearLiveGenerationFor(event.data.threadIds);
         return;
@@ -1402,6 +1427,7 @@ export function useWorkerThreadSession({
       createSharedThreadInputActions(
         () => store.getTargetThreadId(),
         store.applyInputProjection,
+        store.settleTailNotice,
       ),
     [store],
   );
@@ -1820,6 +1846,7 @@ export function useWorkerThreadSession({
         : null,
     awaitingTurnStart: snapshot.awaitingTurnStart,
     loadingMessages: snapshot.loadingMessages,
+    turnTail: snapshotMatchesThread && snapshot.inputProjectionRead ? snapshot.turnTail : null,
     hasMoreOlder: snapshot.hasMoreOlder,
     loadingOlder: snapshot.loadingOlder,
     onLoadOlder,
@@ -1833,6 +1860,7 @@ export function useWorkerThreadSession({
     onRetryInputError,
     onClearInputError: sharedInputActions.onClearInputError,
     onCancelAutoContinue: sharedInputActions.onCancelAutoContinue,
+    onDismissTailNotice: sharedInputActions.onDismissTailNotice,
     onRemoveQueuedInput: sharedInputActions.onRemoveQueuedInput,
     onMoveQueuedInput: sharedInputActions.onMoveQueuedInput,
     onMutateUnsentInput: sharedInputActions.onMutateUnsentInputSimple,

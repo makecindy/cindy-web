@@ -15,6 +15,17 @@ export function clearConfirmedSubscriptionsForDevice(runtime: BrowserRuntimeCont
       runtime.confirmedThreadSubscriptions.delete(key);
     }
   }
+  stopSharingThreadReads(runtime, prefix);
+}
+
+/** A read sent over the old link must not answer for the new one, in this tab or another. */
+export function stopSharingThreadReads(runtime: BrowserRuntimeContext, threadPrefix = ''): void {
+  for (const key of [...runtime.inFlightProjectionFetches.keys()]) {
+    if (key.startsWith(threadPrefix)) runtime.inFlightProjectionFetches.delete(key);
+  }
+  for (const key of [...runtime.inFlightThreadMessageReads.keys()]) {
+    if (key.includes(`:${threadPrefix}`)) runtime.inFlightThreadMessageReads.delete(key);
+  }
 }
 
 export function releaseAllLeaderConfigRetainers(runtime: BrowserRuntimeContext): void {

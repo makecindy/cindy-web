@@ -376,27 +376,38 @@ describe('user origin & turn summary parsers', () => {
     const generated = collectGeneratedFilesByTurn(messages, rows);
     expect(generated.get('a1')?.map((f) => f.path)).toEqual(['/workspace/report.md']);
 
-    const placedChanges = placeTurnChangeSets(rows, [
-      {
-        id: 'cs-1',
-        sessionId: 's1',
-        anchorClientId: 'u1',
-        provider: 'claude-code',
-        providerTurnId: null,
-        cwd: '/workspace',
-        state: 'complete',
-        workspaceState: 'applied',
-        isReversible: true,
-        incompleteReasons: [],
-        createdAt: 1,
-        completedAt: 2,
-        files: [{ id: 'report.md', path: 'report.md', oldPath: null, status: 'added', additions: 5, deletions: 0 }],
-        fileCount: 1,
-        additions: 5,
-        deletions: 0,
-      },
-    ]);
+    const changeSet = {
+      id: 'cs-1',
+      sessionId: 's1',
+      anchorClientId: 'u1',
+      provider: 'claude-code' as const,
+      providerTurnId: null,
+      cwd: '/workspace',
+      state: 'complete' as const,
+      workspaceState: 'applied' as const,
+      isReversible: true,
+      incompleteReasons: [],
+      createdAt: 1,
+      completedAt: 2,
+      files: [{ id: 'report.md', path: 'report.md', oldPath: null, status: 'added' as const, additions: 5, deletions: 0 }],
+      fileCount: 1,
+      additions: 5,
+      deletions: 0,
+    };
+    const placedChanges = placeTurnChangeSets(rows, [changeSet]);
     expect(placedChanges.get('a1')?.map((s) => s.id)).toEqual(['cs-1']);
+
+    const continued: RawMessage[] = [
+      ...messages,
+      { id: 'c1', clientId: 'c1', role: 'user', content: '[UI_ACTION_TRIGGER] continue' },
+      { id: 'a2', clientId: 'a2', role: 'assistant', content: 'Finished.' },
+    ];
+    const placedAfterContinue = placeTurnChangeSets(
+      buildTranscriptRows(buildTranscriptItems(continued), false),
+      [changeSet, { ...changeSet, id: 'cs-2', anchorClientId: 'c1' }],
+    );
+    expect(placedAfterContinue.get('a1')?.map((s) => s.id)).toEqual(['cs-1']);
+    expect(placedAfterContinue.get('a2')?.map((s) => s.id)).toEqual(['cs-2']);
   });
 
   it('parses session-card deep links for SessionHandoffCard', () => {

@@ -825,6 +825,14 @@ export const HOST_ENDPOINTS = {
     channel: 'maker:input:cancel-usage-limit-wait',
     parse: applyProjection,
   }),
+  dismissThreadError: threadEndpoint<[threadId: string, clientId: string], void, unknown>({
+    channel: 'local-db:messages:dismiss-error',
+    parse: () => undefined,
+  }),
+  ackThreadInterruption: threadEndpoint<[threadId: string], void, unknown>({
+    channel: 'local-db:sessions:ack-interrupted',
+    parse: () => undefined,
+  }),
   removeQueuedInput: threadEndpoint<
     [threadId: string, clientId: string],
     ThreadInputProjection | null,

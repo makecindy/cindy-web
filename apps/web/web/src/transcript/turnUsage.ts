@@ -197,19 +197,19 @@ export function applyTurnCostPatchToMessages(
   return changed ? next : null;
 }
 
+export function hasAttachments(content: Record<string, unknown> | null): boolean {
+  return [content?.attachments, content?.images, content?.files].some(
+    (list) => Array.isArray(list) && list.length > 0,
+  );
+}
+
 export function readSyntheticInputHandoffRecord(
   msg: RawMessage,
   parsed: unknown = parseContent(msg.content),
 ): InputHandoffEndRecord | null {
   if (msg.role !== 'user') return null;
   const obj = asRecord(parsed);
-  if (obj) {
-    const hasAttachments =
-      (Array.isArray(obj.attachments) && obj.attachments.length > 0) ||
-      (Array.isArray(obj.images) && obj.images.length > 0) ||
-      (Array.isArray(obj.files) && obj.files.length > 0);
-    if (hasAttachments) return null;
-  }
+  if (hasAttachments(obj)) return null;
   const candidate =
     typeof parsed === 'string'
       ? parsed

@@ -286,5 +286,5 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     }
   };
 
-  return { handleSubmit, handleAbort, queueText };
+  return { handleSubmit, handleAbort, queueText, canDeliverNow: () => canDeliverRef.current() };
 }

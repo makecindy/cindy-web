@@ -158,6 +158,14 @@ export type TranscriptItem =
       createdAtMs?: number;
       record: InputHandoffEndRecord;
     }
+  /** Starts a turn like a user message, but the app wrote it, so it renders nothing. */
+  | {
+      kind: 'hidden_prompt';
+      key: string;
+      clientId?: string;
+      createdAtMs?: number;
+      queuedBatchHeadClientId?: string;
+    }
   | {
       kind: 'system_card';
       key: string;
@@ -321,6 +329,14 @@ export type FlatEvent =
       clock?: TimestampClock;
     }
   | { kind: 'answer_reply'; key: string; timestampMs?: number; clock?: TimestampClock }
+  | {
+      kind: 'hidden_prompt';
+      key: string;
+      clientId?: string;
+      queuedBatchHeadClientId?: string;
+      timestampMs?: number;
+      clock?: TimestampClock;
+    }
   | {
       kind: 'ask_user';
       key: string;

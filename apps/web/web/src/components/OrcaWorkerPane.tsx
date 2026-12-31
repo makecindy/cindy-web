@@ -308,6 +308,7 @@ export function OrcaWorkerPane({
           sessionUsage={workerSession.sessionUsage}
           awaitingTurnStart={workerSession.awaitingTurnStart}
           loadingMessages={workerSession.loadingMessages}
+          turnTail={workerSession.turnTail}
           hasMoreOlder={workerSession.hasMoreOlder}
           loadingOlder={workerSession.loadingOlder}
           canLoadOlderRemote={controllerOnline && workerThread.executorOnline}
@@ -353,6 +354,7 @@ export function OrcaWorkerPane({
           onRetryInputError={workerSession.onRetryInputError}
           onClearInputError={workerSession.onClearInputError}
           onCancelAutoContinue={workerSession.onCancelAutoContinue}
+          onDismissTailNotice={workerSession.onDismissTailNotice}
           onRemoveQueuedInput={workerSession.onRemoveQueuedInput}
           onMoveQueuedInput={workerSession.onMoveQueuedInput}
           onMutateUnsentInput={workerSession.onMutateUnsentInput}

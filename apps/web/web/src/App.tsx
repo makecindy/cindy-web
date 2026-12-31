@@ -2553,6 +2553,7 @@ export function App() {
                             awaitingTurnStart={snap.awaitingTurnStart}
                             loadingMessages={snap.loadingMessages}
                             historyFresh={snap.freshHistoryThreadId === activeThread.id}
+                            turnTail={snap.inputProjectionRead ? snap.turnTail : null}
                             hasMoreOlder={snap.hasMoreOlder && !visibleHistory.reachedBoundary}
                             loadingOlder={snap.loadingOlder}
                             canLoadOlderRemote={
@@ -2643,6 +2644,7 @@ export function App() {
                             onRetryInputError={commands.handleRetryInputError}
                             onClearInputError={commands.handleClearInputError}
                             onCancelAutoContinue={commands.handleCancelAutoContinue}
+                            onDismissTailNotice={commands.handleDismissTailNotice}
                             onRemoveQueuedInput={commands.handleRemoveQueuedInput}
                             onMoveQueuedInput={commands.handleMoveQueuedInput}
                             onMutateUnsentInput={commands.handleMutateUnsentInput}

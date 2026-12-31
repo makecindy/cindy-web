@@ -1723,6 +1723,7 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
               : prev,
           );
           session.needsThreadResubscribeRef.current = true;
+          store.forgetTurnTail();
         } else {
           if (prevControllerStatus !== 'online') shared.setPresenceCheck(restartPresenceCheck);
           sync.heartbeatBackoffRef.current = createHeartbeatBackoffState();
@@ -1963,20 +1964,19 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
           sync.scheduleThreadsSync('event:presence:online');
           sync.scheduleSchedulesSync(false, snap.deviceId ?? null);
         }
-        if (
-          snap?.deviceId &&
-          snap.online &&
-          snap.remoteControlEnabled !== false &&
-          shared.controllerStatusRef.current === 'online'
-        ) {
-          const pendingSubId = session.pendingSubscribeThreadIdRef.current;
+        const viewedId = store.getTargetThreadId();
+        if (viewedId && snap?.deviceId && isThreadOnDevice(viewedId, snap.deviceId)) {
+          const connectable = Boolean(snap.online) && snap.remoteControlEnabled !== false;
+          if (!connectable || snap.becameConnectable) store.forgetTurnTail();
           if (
-            pendingSubId &&
-            pendingSubId === store.getTargetThreadId() &&
-            parseThreadKey(pendingSubId)?.executorId === snap.deviceId
+            connectable &&
+            shared.controllerStatusRef.current === 'online' &&
+            // The turn on screen may have ended with the computer's app.
+            (snap.becameConnectable ||
+              session.pendingSubscribeThreadIdRef.current === viewedId)
           ) {
-            void session.subscribeActiveThread(pendingSubId);
-            void session.loadMessagesForThread(pendingSubId, 'presence:subscribe', {
+            void session.subscribeActiveThread(viewedId);
+            void session.loadMessagesForThread(viewedId, 'presence:subscribe', {
               silent: true,
             });
           }
@@ -1984,8 +1984,18 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
         return;
       }
 
+      if (event.type === 'link-accept') {
+        const deviceId = (event.data as { deviceId?: string } | undefined)?.deviceId;
+        const viewedId = store.getTargetThreadId();
+        if (store.followLink('link-accept', deviceId) && viewedId) {
+          void session.loadMessagesForThread(viewedId, 'presence:subscribe', { silent: true });
+        }
+        return;
+      }
+
       if (event.type === 'link-closed') {
         const info = event.data as { deviceId?: string; payload?: { reason?: unknown } } | undefined;
+        store.followLink('link-closed', info?.deviceId);
         const closeReason =
           typeof info?.payload?.reason === 'string' && info.payload.reason.length > 0
             ? info.payload.reason

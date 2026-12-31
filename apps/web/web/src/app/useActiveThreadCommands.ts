@@ -83,6 +83,7 @@ export function useActiveThreadCommands({
       createSharedThreadInputActions(
         () => shared.activeThreadRef.current?.id ?? null,
         store.applyInputProjection,
+        store.settleTailNotice,
       ),
     [shared.activeThreadRef, store],
   );
@@ -605,6 +606,7 @@ export function useActiveThreadCommands({
     handleRetryInputError,
     handleClearInputError: sharedInputActions.onClearInputError,
     handleCancelAutoContinue: sharedInputActions.onCancelAutoContinue,
+    handleDismissTailNotice: sharedInputActions.onDismissTailNotice,
     handleRemoveQueuedInput: sharedInputActions.onRemoveQueuedInput,
     handleMoveQueuedInput: sharedInputActions.onMoveQueuedInput,
     handleMutateUnsentInput,

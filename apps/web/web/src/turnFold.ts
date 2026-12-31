@@ -47,6 +47,7 @@ export type TranscriptRow =
 export function isTurnBoundary(item: TranscriptItem): boolean {
   if (item.kind === 'fork_origin') return true;
   if (item.kind === 'user') return item.delivery !== 'steer';
+  if (item.kind === 'hidden_prompt') return true;
   return item.kind === 'system_card' && item.isUserTurnBoundary === true;
 }
 
@@ -122,7 +123,8 @@ export function buildTranscriptRows(items: readonly TranscriptItem[], inTurn: bo
     }
 
     const anchorKey = anchor?.key;
-    let boundaryMs = anchor?.kind === 'user' ? anchor.createdAtMs : undefined;
+    let boundaryMs =
+      anchor?.kind === 'user' || anchor?.kind === 'hidden_prompt' ? anchor.createdAtMs : undefined;
     let run: WorkFoldChild[] = [];
     let runOrdinal = 0;
     let foldBeforeAnswer: WorkFoldRow | null = null;

@@ -1406,3 +1406,104 @@ describe('ThreadSessionStore', () => {
     expect(sameStructuredValue(cyclicA, cyclicC)).toBe(false);
   });
 });
+
+describe('how the last turn ended', () => {
+  const session = {
+    status: 'active',
+    title: 'not kept',
+    activeTurnStartedAt: 100,
+    interruptedTurnStartedAt: 100,
+    lastTurnEndedAt: 50,
+  };
+  const patched = (patch: Record<string, unknown>, sessionId = 's-1') => ({
+    deviceId: 'dev-1',
+    channel: 'local-db:sessions:patched',
+    payload: { sessionId, patch },
+  });
+
+  function openStore(): ThreadSessionStore {
+    const store = new ThreadSessionStore();
+    store.setThreadId('dev-1::s-1');
+    return store;
+  }
+
+  it('keeps a change that arrived while the task was being read', () => {
+    const store = openStore();
+    store.beginHistoryLoad('dev-1::s-1');
+    store.applyRemotePush(patched({ lastTurnEndedAt: 200 }), makeCallbacks());
+    store.markFreshHistory('dev-1::s-1', { session, sessionKnown: true });
+    store.endHistoryLoad('dev-1::s-1');
+    expect(store.getSnapshot().turnTail?.session).toEqual({
+      status: 'active',
+      activeTurnStartedAt: 100,
+      interruptedTurnStartedAt: 100,
+      lastTurnEndedAt: 200,
+    });
+
+    store.beginHistoryLoad('dev-1::s-1');
+    store.markFreshHistory('dev-1::s-1', {
+      session: { ...session, lastTurnEndedAt: 300 },
+      sessionKnown: true,
+    });
+    expect(store.getSnapshot().turnTail?.session?.lastTurnEndedAt).toBe(300);
+  });
+
+  it('does not lay an older change over a newer read that overlaps it', () => {
+    const store = openStore();
+    store.beginHistoryLoad('dev-1::s-1');
+    store.applyRemotePush(patched({ interruptedTurnStartedAt: null }), makeCallbacks());
+    store.beginHistoryLoad('dev-1::s-1');
+    store.markFreshHistory('dev-1::s-1', { session });
+    expect(store.getSnapshot().turnTail?.session?.interruptedTurnStartedAt).toBe(100);
+  });
+
+  it('follows later changes and does not carry them to another task', () => {
+    const store = openStore();
+    store.markFreshHistory('dev-1::s-1', { session });
+    store.applyRemotePush(patched({ autoContinuePending: true }), makeCallbacks());
+    expect(store.getSnapshot().turnTail?.session?.autoContinuePending).toBe(true);
+
+    store.setThreadId('dev-1::s-2');
+    store.markFreshHistory('dev-1::s-2', { session });
+    expect(store.getSnapshot().turnTail).toMatchObject({ threadId: 'dev-1::s-2' });
+    expect(store.getSnapshot().turnTail?.session?.autoContinuePending).toBeUndefined();
+  });
+
+  it('does not trust a cached task record or a read without the pending questions', () => {
+    const store = openStore();
+    store.markFreshHistory('dev-1::s-1', { session, sessionKnown: false });
+    expect(store.getSnapshot().turnTail).toEqual({ threadId: 'dev-1::s-1', session: null });
+    store.applyRemotePush(patched({ autoContinuePending: true }), makeCallbacks());
+    expect(store.getSnapshot().turnTail?.session).toEqual({ autoContinuePending: true });
+    store.markFreshHistory('dev-1::s-1', { session, pendingInteractionsKnown: false });
+    expect(store.getSnapshot().turnTail).toBeNull();
+  });
+
+  it('marks a held error as ignored when another device ignores it', () => {
+    const store = openStore();
+    const row = {
+      id: 'e1',
+      clientId: 'e1',
+      role: 'error',
+      content: JSON.stringify({ message: 'failed', reason: 'upstream-server-error' }),
+    };
+    store.setMessages([row]);
+    store.applyRemotePush(
+      {
+        deviceId: 'dev-1',
+        channel: 'local-db:messages:created',
+        payload: {
+          sessionId: 's-1',
+          message: {
+            ...row,
+            content: JSON.stringify({ message: 'failed', reason: 'upstream-server-error', dismissed: true }),
+          },
+        },
+      },
+      makeCallbacks(),
+    );
+    expect(store.getSnapshot().messages).toEqual([
+      { ...row, content: { message: 'failed', reason: 'upstream-server-error', dismissed: true } },
+    ]);
+  });
+});

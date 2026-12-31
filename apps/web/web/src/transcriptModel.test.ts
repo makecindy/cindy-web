@@ -2910,6 +2910,16 @@ describe('transcriptModel (tool activity grouping)', () => {
       expect(postResumeStep?.toolUseId).toBe('reused-id');
       expect(postResumeStep?.outputText).toBeUndefined();
 
+      const crossContinue = buildTranscriptItems([
+        { id: 'tr-old', role: 'tool_result', toolUseId: 'reused-id', content: 'interrupted output' },
+        { id: 'c-1', role: 'user', content: '[UI_ACTION_TRIGGER] continue' },
+        { id: 'tu-new', role: 'tool_use', toolUseId: 'reused-id', content: { toolName: 'generate_image', input: {} } },
+      ]);
+      expect(crossContinue.map((item) => item.kind)).toEqual(['activity', 'hidden_prompt', 'activity']);
+      const continued = crossContinue[2]?.kind === 'activity' ? crossContinue[2].steps[0] : undefined;
+      expect(continued?.toolUseId).toBe('reused-id');
+      expect(continued?.outputText).toBeUndefined();
+
       const sameTurnReuse = buildTranscriptItems(
         [
           { id: 'u1', role: 'user', content: 'First turn' },

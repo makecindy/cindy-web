@@ -264,9 +264,21 @@ export async function getThreadInputProjection(runtime: BrowserRuntimeContext, t
       const parsed = runtime.requireThreadKey(threadId);
       const existing = runtime.inFlightProjectionFetches.get(threadId);
       if (existing) return existing;
-      const promise = runtime.controller
+      const { liveThreads } = runtime;
+      const version = liveThreads.getProjectionVersion(threadId);
+      const promise: Promise<ThreadInputProjection | null> = runtime.controller
         .invoke<unknown>(parsed.executorId, 'maker:input:get-projection', [parsed.sessionId])
-        .then((raw) => commitInputProjection(runtime, threadId, raw))
+        .then((raw) => {
+          // Dropped or replaced when the link was lost: the answer is out of date.
+          if (runtime.inFlightProjectionFetches.get(threadId) !== promise) return null;
+          const arrived =
+            liveThreads.getProjectionVersion(threadId) !== version
+              ? liveThreads.getSnapshot(threadId)?.inputProjection
+              : null;
+          // An older computer does not number its states: one that arrived meanwhile is the newer one.
+          if (arrived && !arrived.queueSnapshot) return arrived;
+          return commitInputProjection(runtime, threadId, raw);
+        })
         .catch(() => null)
         .finally(() => {
           if (runtime.inFlightProjectionFetches.get(threadId) === promise) {

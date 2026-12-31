@@ -81,7 +81,9 @@ export function unsentTimelineRow(entry: UnsentQueuedInput): UnsentTimelineRow {
 
 function turnStartMs(row: TimelineRow): number {
   if (row.kind !== 'item' || !isTurnBoundary(row.item)) return NaN;
-  return row.item.kind === 'user' || row.item.kind === 'system_card'
+  return row.item.kind === 'user' ||
+    row.item.kind === 'system_card' ||
+    row.item.kind === 'hidden_prompt'
     ? (row.item.createdAtMs ?? NaN)
     : NaN;
 }

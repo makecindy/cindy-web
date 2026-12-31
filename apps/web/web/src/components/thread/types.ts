@@ -19,6 +19,7 @@ import type { StatusTab, ThreadUrlAnchorContext } from '../../router';
 import type { ComposerSendMode, ShortcutBindings } from '../../shortcuts';
 import type { SlashCommandRange } from '../../slashCommands';
 import type { StreamingState } from '../../streamingReconcile';
+import type { TailNoticeTarget, TurnTail } from '../../tailNotice';
 import type { ThreadLiveTelemetrySource } from '../../threadSessionStore';
 import type { ThreadRightSidebarController } from '../ThreadRightSidebar';
 import type { ThreadFeatureTab, ThreadFeatureTabKind } from '../../threadTabs';
@@ -65,6 +66,7 @@ export interface ThreadViewProps {
   awaitingTurnStart?: boolean;
   loadingMessages: boolean;
   historyFresh?: boolean;
+  turnTail?: TurnTail | null;
   hasMoreOlder?: boolean;
   loadingOlder?: boolean;
   canLoadOlderRemote?: boolean;
@@ -128,8 +130,10 @@ export interface ThreadViewProps {
     confirmedRecoveryClientId: string | null,
     expectedTailRecoveryId?: string,
   ) => Promise<void>;
-  onClearInputError?: (expectedTailRecoveryId?: string) => Promise<void>;
+  /** Resolves to true when the error is gone. */
+  onClearInputError?: (expectedTailRecoveryId?: string) => Promise<boolean | void>;
   onCancelAutoContinue?: () => Promise<void>;
+  onDismissTailNotice?: (target: TailNoticeTarget) => Promise<void>;
   onRemoveQueuedInput?: (clientId: string) => Promise<void>;
   onMoveQueuedInput?: (
     clientId: string,
@@ -256,4 +260,13 @@ export function isCancelledByStop(err: unknown): boolean {
 
 export function formatErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/** For calls added in this version: a tab still running an older one may not know the method. */
+export function formatTabCallError(err: unknown, reloadOtherTabs: string): string {
+  const message = formatErrorMessage(err);
+  const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+  return code === 'UNKNOWN_RPC' || /Unknown cross-tab RPC method/i.test(message)
+    ? reloadOtherTabs
+    : message;
 }
