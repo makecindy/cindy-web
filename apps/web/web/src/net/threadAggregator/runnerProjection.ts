@@ -9,6 +9,7 @@ import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
 import { forkOriginOf } from '../../forkOrigin';
 import { sideChatCreatedAtOf } from '../../sideChatHistory';
 import { parseThreadTaskMove } from '../../taskMoveRecord';
+import { readExtraDirs } from '../../threadExtraDirs';
 import { getThreadRecencyTimestamp } from '../../threadFilters';
 import { makeThreadKey, parseOrcaRemoteLead } from '../../threadKey';
 import { isClearableUnreadActivity } from '../../threadMarkRead';
@@ -537,6 +538,7 @@ function buildUnifiedThread(
       : 'tags' in row
         ? normalizeTaskTags(row.tags)
         : (prev?.tags ?? []);
+  const effectiveExtraDirs = patchedFields?.extraDirs ?? readExtraDirs(row.extraDirs);
 
   const effectiveStatus: ThreadStatus =
     patchedStatus === 'archived' || patchedStatus === 'active'
@@ -661,6 +663,7 @@ function buildUnifiedThread(
       ? { autoContinuePending: effectiveAutoContinuePending }
       : {}),
     tags: effectiveTags,
+    ...(effectiveExtraDirs ? { extraDirs: effectiveExtraDirs } : {}),
     running,
     needsYou: effectiveNeedsYou,
     ...(effectiveHasError ? { hasError: true } : {}),

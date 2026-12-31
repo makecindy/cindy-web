@@ -175,6 +175,7 @@ import {
   TURN_CHANGE_APPLY_TIMEOUT_MS,
   WORKTREE_RESTORE_TIMEOUT_MS,
 } from './runtime/constants';
+import { removeThreadExtraDir } from './threadExtraDirs';
 import type { ThreadLiveSnapshot } from './threadLiveState';
 
 declare const ENDPOINT_SIGNATURE: unique symbol;
@@ -193,6 +194,7 @@ export type EndpointTimeoutKey =
   | 'turnChangeApplyRpc'
   | 'reviewStartRpc'
   | 'worktreeRestoreRpc'
+  | 'extraDirRpc'
   | 'botGroupSendRpc'
   | 'buddyHandOverRpc';
 
@@ -898,6 +900,10 @@ export const HOST_ENDPOINTS = {
       if (!Array.isArray(raw)) throw new Error('Unexpected pull request links response');
       return raw.filter(isSessionPrRef).filter((ref) => typeof ref.id === 'string' && ref.id !== '');
     },
+  }),
+  removeThreadExtraDir: proxyEndpoint<[threadId: string, dir: string], string[]>({
+    timeout: 'extraDirRpc',
+    local: removeThreadExtraDir,
   }),
   getWorktreeRestoreState: threadEndpoint<[threadId: string], WorktreeRestoreState, unknown>({
     channel: 'worktree:restore-status',

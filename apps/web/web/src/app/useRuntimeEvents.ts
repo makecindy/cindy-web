@@ -72,6 +72,7 @@ import {
   type HeartbeatBackoffState,
 } from '../syncDiagnostics';
 import { settledStoredCreations } from '../pendingCreationStore';
+import { readExtraDirs } from '../threadExtraDirs';
 import { isThreadOnDevice, parseThreadKey } from '../threadKey';
 import {
   hasBlockingPendingInteraction,
@@ -348,6 +349,7 @@ function applySessionMetadataPatchToThreads(
         ? { autoContinuePending: nextAutoContinuePending }
         : {}),
       ...('tags' in patch ? { tags: normalizeTaskTags(patch.tags) } : {}),
+      ...('extraDirs' in patch ? { extraDirs: readExtraDirs(patch.extraDirs) } : {}),
     };
   });
   return changed ? next : prev;
@@ -2152,6 +2154,7 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
             'snoozedUntil' in patch ||
             'userSendAt' in patch ||
             'tags' in patch ||
+            'extraDirs' in patch ||
             'orcaRole' in patch ||
             'orcaLeadSessionId' in patch ||
             'orcaRemoteLead' in patch ||

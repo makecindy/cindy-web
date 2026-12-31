@@ -350,6 +350,8 @@ export interface UnifiedThread {
   interruptedTurnStartedAt?: number | null;
   autoContinuePending?: boolean;
   tags?: TaskTag[];
+  /** Folders the agent may read besides the task's own; absent when its computer does not report them. */
+  extraDirs?: string[];
   running: boolean;
   needsYou: boolean;
   hasError?: boolean;

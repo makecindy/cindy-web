@@ -706,6 +706,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       preview: 'Auditing CSS custom properties across ThreadSidebar and ThreadView…',
       workingDir: '/workspace/cindy/.worktrees/nara-ui-polish',
       projectDir: '/workspace/cindy',
+      extraDirs: ['/workspace/design-system', '/workspace/runcindy-docs'],
       projectName: 'cindy',
       createdBySession: { sessionId: 'sess-buddy-cindy-main', botId: 'bot-cindy' },
       agentKind: 'claude-code',

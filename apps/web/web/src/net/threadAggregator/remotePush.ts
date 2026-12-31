@@ -2,6 +2,7 @@ import { normalizeTaskTags } from '@cindy/maker-shared';
 import { reconcileLegacySessionErrorDeadline } from '@cindy/maker-shared/session-activity';
 import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
 import { parseThreadTaskMove } from '../../taskMoveRecord';
+import { readExtraDirs } from '../../threadExtraDirs';
 import { isThreadOnDevice, parseOrcaRemoteLead } from '../../threadKey';
 import { nextActivityCompletionToken, nextUnreadAttention } from '../../threadMarkRead';
 import type { UnifiedThread } from '../../types';
@@ -630,6 +631,10 @@ function extractPushedLiveFields(
   if ('tags' in patch) {
     pushedFields.tags = normalizeTaskTags(patch.tags);
   }
+  const extraDirs = readExtraDirs(patch.extraDirs);
+  if (extraDirs) {
+    pushedFields.extraDirs = extraDirs;
+  }
   if ('orcaRole' in patch) {
     pushedFields.orcaRole = asTrimmedStringOrNull(patch.orcaRole);
   }
@@ -812,6 +817,12 @@ function applySessionFieldPatchToThread(
   }
   if ('tags' in patch) {
     thread.tags = normalizeTaskTags(patch.tags);
+    ctx.liveTouchedThreads.add(key);
+    changed = true;
+  }
+  const extraDirs = readExtraDirs(patch.extraDirs);
+  if (extraDirs && extraDirs.join('\n') !== thread.extraDirs?.join('\n')) {
+    thread.extraDirs = extraDirs;
     ctx.liveTouchedThreads.add(key);
     changed = true;
   }

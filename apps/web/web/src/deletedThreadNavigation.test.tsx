@@ -28,6 +28,7 @@ vi.mock('./api', () => ({
 }));
 
 import { synthesizeDeepLinkThread } from './app/lazyViews';
+import { usesExtraDirs } from './threadExtraDirs';
 import { useActiveThreadSession } from './app/useActiveThreadSession';
 import { useAppRouting, useRouteThreadReconciliation } from './app/useAppRouting';
 import { useRuntimeEvents } from './app/useRuntimeEvents';
@@ -397,6 +398,20 @@ describe('synthesizeDeepLinkThread', () => {
       status: 'archived',
       title: 'Archived Task',
     });
+  });
+
+  it('knows whether the extra folders of a linked task are the ones its agent gets', () => {
+    const open = (session: Record<string, unknown>) =>
+      synthesizeDeepLinkThread(
+        'dev-1::s1',
+        { id: 's1', workingDir: '/work/app', workspaceKind: 'project', extraDirs: ['/work/docs'], ...session },
+        [makeRunner('dev-1')],
+      )!;
+    expect(open({}).extraDirs).toEqual(['/work/docs']);
+    expect(usesExtraDirs(open({}))).toBe(true);
+    expect(usesExtraDirs(open({ workspaceKind: 'dialogue' }))).toBe(false);
+    expect(usesExtraDirs(open({ agentKind: 'acp', agentDeviceId: 'dev-2' }))).toBe(false);
+    expect(usesExtraDirs(open({ agentKind: 'acp', agentDeviceId: 'dev-1' }))).toBe(true);
   });
 });
 
