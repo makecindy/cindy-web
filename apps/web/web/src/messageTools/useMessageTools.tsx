@@ -272,12 +272,12 @@ export function useMessageTools(params: UseMessageToolsParams): {
     const thread = at.activeThread;
     const clientIds = [subject.clientId!, ...preview.batch.map((entry) => entry.clientId)];
     const attachments = readMessageAttachments(at.messages, clientIds);
-    const room = Math.max(0, MAX_ATTACHMENTS - attachments.onDevice.length);
     const uploads = await Promise.allSettled(
-      attachments.inline.slice(0, room).map((file) => api.uploadAttachment(thread.executorId, file)),
+      attachments.inline.map((file) => api.uploadAttachment(thread.executorId, file)),
     );
     const uploaded = uploads.flatMap((upload) => (upload.status === 'fulfilled' ? upload.value : []));
-    const kept = [...attachments.onDevice, ...uploaded].slice(0, MAX_ATTACHMENTS);
+    const returned = [...attachments.onDevice, ...uploaded];
+    const kept = returned.slice(0, MAX_ATTACHMENTS);
     const text = rewoundDraftText(subject.text, preview.batch);
     const returnDraft = () => {
       if (!text.trim() && kept.length === 0) return;
@@ -289,6 +289,18 @@ export function useMessageTools(params: UseMessageToolsParams): {
         attachments: kept.map((attachment) => ({ file: null, uploaded: attachment })),
         focusAfter: true,
       });
+      // Messages sent together can have more files than one message may take.
+      for (let from = MAX_ATTACHMENTS; from < returned.length; from += MAX_ATTACHMENTS) {
+        putOutboxEntry(at.outboxScope, thread.id, {
+          clientId: randomUuid(),
+          state: 'failed',
+          createdAt: Date.now(),
+          text: '',
+          attachments: returned.slice(from, from + MAX_ATTACHMENTS),
+          deviceId: thread.executorId,
+          reason: '',
+        });
+      }
     };
     let requested = false;
     try {
@@ -310,7 +322,9 @@ export function useMessageTools(params: UseMessageToolsParams): {
       throw error;
     }
     returnDraft();
-    if (attachments.problem) at.onToast?.(t('rewind.attachmentsDropped'));
+    if (attachments.problem === 'messageTools.attachmentsUnsupported') {
+      at.onToast?.(t('rewind.attachmentsDropped'));
+    }
   };
 
   return {

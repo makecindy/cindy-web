@@ -313,6 +313,29 @@ describe('rewinding', () => {
     expect(onToast).not.toHaveBeenCalled();
   });
 
+  it('keeps the files that do not fit into one message as an unsent one', async () => {
+    const files = (from: string, count: number) =>
+      Array.from({ length: count }, (_, index) => ({ name: `${from}${index}.md`, path: `/repo/${from}${index}.md` }));
+    uploadAttachment.mockResolvedValue({
+      id: 'oss/inline.png', name: 'inline.png', path: 'oss/inline.png', ext: '.png', size: 3, category: 'image', mimeType: 'image/png',
+    });
+    await rewind(
+      [
+        withFiles('u1', { text: 'old', files: files('a', 12) }),
+        withFiles('u2', {
+          text: 'more', files: files('b', 12), images: [{ url: `data:image/png;base64,${btoa('PNG')}` }],
+        }),
+      ],
+      [{ clientId: 'u1', content: 'old' }, { clientId: 'u2', content: 'more' }],
+    );
+    expect(applyDraft.mock.calls[0]![0].attachments).toHaveLength(20);
+    expect(outbox()).toMatchObject([{ state: 'failed', text: '' }]);
+    expect(outbox()[0]!.attachments.map(({ path }) => path)).toEqual([
+      '/repo/b8.md', '/repo/b9.md', '/repo/b10.md', '/repo/b11.md', 'oss/inline.png',
+    ]);
+    expect(onToast).not.toHaveBeenCalled();
+  });
+
   it('returns the message even when the computer does not confirm its removal', async () => {
     uploadAttachment.mockResolvedValue({ path: 'oss/inline.png' });
     commitRewind.mockRejectedValue(Object.assign(new Error('timed out'), { uncertainDelivery: true }));
