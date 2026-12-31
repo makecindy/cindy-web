@@ -26,6 +26,7 @@ import { Spinner } from './Spinner';
 import { formatLocalizedClock, useI18n } from '../i18n';
 import { DEVICE_LIST_EMPTY_KEYS, type ListReadState } from '../listReadState';
 import { canReadVitals, useDeviceVitals } from '../deviceVitals';
+import { useDeviceWake } from '../deviceWake';
 import { canOpenAgentNetSettings, resolveAgentNetPromptMode } from '../agentNetPrompt';
 import { deviceRemovedNoticeKey, isAgentNetDegradedIssue } from '../controllerIssueDiagnostic';
 import type { StatusTab } from '../router';
@@ -34,6 +35,7 @@ import { getActiveSyncErrorCount, type SyncDiagnosticsState } from '../syncDiagn
 import type { DiagnosticsReporterStatus } from '../diagnosticsReporter';
 import type { ControllerStatus, LogEntry, RunnerDevice } from '../types';
 import { DevicePowerMenu } from './DevicePowerMenu';
+import { DeviceWakeButton, DeviceWakeNotice } from './DeviceWake';
 import { DeviceUpdateNote } from './DeviceUpdate';
 import { DeviceActivity, DeviceVitalsMeters } from './DeviceVitals';
 import {
@@ -153,6 +155,7 @@ export function StatusView({
 }) {
   const { t, locale } = useI18n();
   const vitals = useDeviceVitals(runners, { active: tab === 'devices', withUpdate: true });
+  const wakes = useDeviceWake(runners, tab === 'devices');
   const formatClock = (ts: number | null) => formatLocalizedClock(ts, locale);
   const [logLevel, setLogLevel] = useState<LogLevelFilter>('all');
   const [pushFilter, setPushFilter] = useState('');
@@ -693,6 +696,7 @@ export function StatusView({
                           .filter(Boolean)
                           .join(' · ');
                         const cardStateClass = `is-${stateKind}`;
+                        const wake = wakes.get(r.deviceId);
 
                         return (
                           <article
@@ -757,6 +761,7 @@ export function StatusView({
                                 </div>
                               ) : !isEditing && (
                                 <div className="nara-device-card-actions">
+                                  {wake?.canWake && <DeviceWakeButton name={r.name} state={wake} />}
                                   {!r.online && (
                                     <button
                                       type="button"
@@ -893,6 +898,8 @@ export function StatusView({
                                 <DeviceVitalsMeters vitals={vitals.get(r.deviceId)} />
                               </div>
                             )}
+
+                            {!isEditing && !isConfirmingDelete && <DeviceWakeNotice name={r.name} state={wake} />}
 
                             {/* Tier 3: Visual status glyph + readable state + Latency telemetry */}
                             {isConfirmingDelete ? (
