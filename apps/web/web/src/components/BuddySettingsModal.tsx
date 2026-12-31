@@ -60,9 +60,8 @@ import {
 import { BUILTIN_CINDY_BUDDY_ID } from '../net/buddies';
 import {
   BUDDY_ARRIVAL_POLL_MS,
-  buddyMoveKey,
-  clearBuddyMove,
-  getBuddyMove,
+  findBuddyMove,
+  settleBuddyMove,
   subscribeBuddyMoves,
 } from '../net/buddyHome';
 import type { BuddySettingsSection } from '../router';
@@ -320,12 +319,13 @@ export function BuddySettingsModal({
       ) === 'online'
     : false;
 
-  // Once the buddy leaves, the target no longer resolves: fall back to the computer in the route.
-  const moveKey = buddyMoveKey(
-    targetExecutorId || deviceId || parseThreadKey(buddyId)?.executorId || '',
-    buddyId,
+  // Once the buddy leaves, the target no longer resolves: go by what the route says instead.
+  const routeMember = parseThreadKey(buddyId);
+  const moveHomeId = targetExecutorId || deviceId || routeMember?.executorId || '';
+  const moveBotId = targetBotId || routeMember?.sessionId || null;
+  const move = useSyncExternalStore(subscribeBuddyMoves, () =>
+    findBuddyMove(moveHomeId, moveBotId),
   );
-  const move = useSyncExternalStore(subscribeBuddyMoves, () => getBuddyMove(moveKey));
   const awaitingArrival = move?.phase === 'arriving' || move?.phase === 'unconfirmed';
   const buddyRunsOn = (executorId: string) =>
     Boolean(buddy) &&
@@ -341,20 +341,21 @@ export function BuddySettingsModal({
       : null;
   const movedBack = move?.phase === 'late' && !arrivedOn && stillHome;
   useEffect(() => {
+    if (!move) return;
     if (arrivedOn && buddy) {
-      clearBuddyMove(moveKey);
+      settleBuddyMove(move, true);
       onBuddyMoved(buddy, arrivedOn);
     } else if (movedBack) {
-      clearBuddyMove(moveKey);
+      settleBuddyMove(move, false);
     }
-  }, [arrivedOn, buddy, moveKey, movedBack, onBuddyMoved]);
+  }, [arrivedOn, buddy, move, movedBack, onBuddyMoved]);
   const onBuddyUpdatedRef = useRef(onBuddyUpdated);
   onBuddyUpdatedRef.current = onBuddyUpdated;
   useEffect(() => {
     if (!awaitingArrival) return;
     const timer = window.setInterval(() => onBuddyUpdatedRef.current(), BUDDY_ARRIVAL_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [awaitingArrival, moveKey]);
+  }, [awaitingArrival, moveHomeId, moveBotId]);
 
   const [snapshot, setSnapshot] = useState<BuddySettingsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -2121,7 +2122,6 @@ export function BuddySettingsModal({
 
                   <BuddyHomeRow
                     key={targetKey}
-                    moveKey={moveKey}
                     move={move}
                     homeDeviceId={targetExecutorId}
                     homeName={targetDeviceName}
@@ -2139,6 +2139,7 @@ export function BuddySettingsModal({
                       reported ||
                       t('buddy.settings.unknownDevice')
                     }
+                    builtin={buddy?.id === BUILTIN_CINDY_BUDDY_ID}
                     hasOtherCindy={(id) =>
                       buddy?.id === BUILTIN_CINDY_BUDDY_ID &&
                       targetMembers.some(

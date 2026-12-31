@@ -37,7 +37,7 @@ vi.mock('../api', async () => {
 
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
-import { BUDDY_ARRIVAL_POLL_MS, buddyMoveKey, clearBuddyMove } from '../net/buddyHome';
+import { BUDDY_ARRIVAL_POLL_MS, findBuddyMove, settleBuddyMove } from '../net/buddyHome';
 import {
   loadBuddySettings,
   runBuddyLifecycle,
@@ -179,7 +179,10 @@ describe('moving a buddy to another computer', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    for (const id of [HOME, 'buddy:cindy']) clearBuddyMove(buddyMoveKey('home', id));
+    for (const botId of ['bot-clara', 'cindy-default']) {
+      const move = findBuddyMove('home', botId);
+      if (move) settleBuddyMove(move, false);
+    }
     vi.useRealTimers();
   });
 
@@ -218,6 +221,10 @@ describe('moving a buddy to another computer', () => {
     await chooseLaptop();
     await click('Move to “Laptop”');
     await render({ buddy: null, ...route });
+    expect(container.textContent).toContain('Getting ready on “Laptop”');
+
+    // The same Cindy opened by the address of one computer's bot.
+    await render({ buddy: null, buddyId: HOME, deviceId: undefined });
     expect(container.textContent).toContain('Getting ready on “Laptop”');
 
     await render({ buddy: buddyOn('next', { id: 'buddy:cindy', name: 'Cindy' }), ...route });

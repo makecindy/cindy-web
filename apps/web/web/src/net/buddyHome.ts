@@ -30,6 +30,8 @@ export interface BuddyMove {
   target: { deviceId: string; name: string };
   /** Computers can each have a Cindy with the same id, so seeing one there proves nothing. */
   alreadyOnTarget: boolean;
+  /** The built-in Cindy, whose route may not say which bot it is. */
+  builtin: boolean;
   phase: 'moving' | 'waiting' | 'unconfirmed' | 'arriving' | 'late';
 }
 
@@ -110,10 +112,8 @@ export async function handOverBuddy(
 
 // A move can outlive the settings dialog (waiting for a reply takes minutes), so its
 // progress lives here: reopening the dialog shows it and cannot start a second one.
-// Keyed by the route the dialog was opened with, because the buddy itself leaves the
-// list between leaving one computer and showing up on the other.
-export const buddyMoveKey = (homeDeviceId: string, buddyId: string): string =>
-  `${homeDeviceId}@@${buddyId}`;
+const moveKey = (move: Pick<BuddyMove, 'homeDeviceId' | 'botId'>): string =>
+  `${move.homeDeviceId}::${move.botId}`;
 
 const moves = new Map<string, BuddyMove>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -133,27 +133,48 @@ export function subscribeBuddyMoves(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export const getBuddyMove = (key: string): BuddyMove | null => moves.get(key) ?? null;
+/**
+ * The move that took this buddy off `homeDeviceId`. While it is on its way no computer lists
+ * it, so without a bot id the only possible match is the built-in Cindy.
+ */
+export function findBuddyMove(homeDeviceId: string, botId: string | null): BuddyMove | null {
+  if (botId) return moves.get(moveKey({ homeDeviceId, botId })) ?? null;
+  for (const move of moves.values()) {
+    if (move.builtin && move.homeDeviceId === homeDeviceId) return move;
+  }
+  return null;
+}
 
-export const clearBuddyMove = (key: string): void => {
-  if (moves.has(key)) setMove(key, null);
-};
+const isSettling = (move: BuddyMove): boolean => move.phase !== 'moving' && move.phase !== 'waiting';
+
+/** A buddy that has moved on from a computer must have finished moving there. */
+function dropSuperseded(move: BuddyMove): void {
+  for (const [key, other] of [...moves]) {
+    if (
+      other.botId === move.botId &&
+      other.target.deviceId === move.homeDeviceId &&
+      isSettling(other)
+    ) {
+      setMove(key, null);
+    }
+  }
+}
+
+/** Forget a move whose outcome the buddy list now shows. */
+export function settleBuddyMove(move: BuddyMove, arrived: boolean): void {
+  if (moves.get(moveKey(move)) !== move) return;
+  setMove(moveKey(move), null);
+  if (arrived) dropSuperseded(move);
+}
 
 export async function startBuddyMove(
-  key: string,
   request: Omit<BuddyMove, 'phase'>,
   whenBusy?: BuddyBusyChoice,
   transport: Transport = api,
 ): Promise<BuddyHandOverOutcome | null> {
+  const key = moveKey(request);
   if (moves.has(key)) return null;
-  // Moving it on from a computer proves that an earlier move to that computer is over.
-  for (const [otherKey, other] of [...moves]) {
-    if (other.botId === request.botId && other.target.deviceId === request.homeDeviceId) {
-      setMove(otherKey, null);
-    }
-  }
-  const started: BuddyMove = { ...request, phase: whenBusy === 'wait' ? 'waiting' : 'moving' };
-  setMove(key, started);
+  setMove(key, { ...request, phase: whenBusy === 'wait' ? 'waiting' : 'moving' });
   const outcome = await handOverBuddy(
     request.homeDeviceId,
     request.botId,
@@ -161,10 +182,11 @@ export async function startBuddyMove(
     whenBusy,
     transport,
   );
-  if (moves.get(key) !== started) return outcome;
   if (outcome.kind === 'moved' || outcome.kind === 'unconfirmed') {
     const confirmed = outcome.kind === 'moved';
-    setMove(key, { ...request, phase: confirmed ? 'arriving' : 'unconfirmed' });
+    const settling: BuddyMove = { ...request, phase: confirmed ? 'arriving' : 'unconfirmed' };
+    setMove(key, settling);
+    if (confirmed) dropSuperseded(settling);
     timers.set(
       key,
       setTimeout(

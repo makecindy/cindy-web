@@ -73,7 +73,6 @@ export function BuddyMoveProgress({ move }: { move: BuddyMove }) {
 }
 
 export function BuddyHomeRow({
-  moveKey,
   move,
   homeDeviceId,
   homeName,
@@ -82,12 +81,12 @@ export function BuddyHomeRow({
   paused,
   disabled,
   deviceName,
+  builtin,
   hasOtherCindy,
   isListedOn,
   onMoved,
   onToast,
 }: {
-  moveKey: string;
   move: BuddyMove | null;
   homeDeviceId: string;
   homeName: string;
@@ -98,6 +97,7 @@ export function BuddyHomeRow({
   /** Unreachable, not active, or being restarted or deleted. */
   disabled: boolean;
   deviceName: (deviceId: string, reportedName: string) => string;
+  builtin: boolean;
   /** The built-in Cindy cannot settle on a computer that already runs a different one. */
   hasOtherCindy: (deviceId: string) => boolean;
   /** Whether a computer lists this same buddy right now. */
@@ -149,13 +149,13 @@ export function BuddyHomeRow({
     setError(null);
     close();
     const outcome = await startBuddyMove(
-      moveKey,
       {
         homeDeviceId,
         botId,
         name,
         target: { deviceId: target.deviceId, name: device },
         alreadyOnTarget: isListedOn(target.deviceId),
+        builtin,
       },
       whenBusy,
     );
