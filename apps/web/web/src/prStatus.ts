@@ -12,28 +12,29 @@ export interface ThreadPrEntry {
 
 export type OkPrStatus = Extract<PrStatusResult, { ok: true }>;
 
+export function isSessionPrRef(value: unknown): value is SessionPrRef {
+  const ref = value as Partial<SessionPrRef> | null;
+  return (
+    Boolean(ref) &&
+    typeof ref === 'object' &&
+    typeof ref!.owner === 'string' &&
+    ref!.owner !== '' &&
+    typeof ref!.repo === 'string' &&
+    ref!.repo !== '' &&
+    typeof ref!.prNumber === 'number' &&
+    Number.isSafeInteger(ref!.prNumber) &&
+    ref!.prNumber > 0 &&
+    (ref!.provider === undefined || ref!.provider === 'github' || ref!.provider === 'gitlab') &&
+    (ref!.host === undefined || typeof ref!.host === 'string')
+  );
+}
+
 export function selectSessionPrRefs(raw: unknown): SessionPrRef[] {
   if (!Array.isArray(raw)) return [];
   const refs: SessionPrRef[] = [];
   const seen = new Set<string>();
-  for (const value of raw as Partial<SessionPrRef>[]) {
-    if (
-      !value ||
-      typeof value !== 'object' ||
-      typeof value.owner !== 'string' ||
-      !value.owner ||
-      typeof value.repo !== 'string' ||
-      !value.repo ||
-      typeof value.prNumber !== 'number' ||
-      !Number.isSafeInteger(value.prNumber) ||
-      value.prNumber <= 0 ||
-      (value.provider !== undefined && value.provider !== 'github' && value.provider !== 'gitlab') ||
-      (value.host !== undefined && typeof value.host !== 'string') ||
-      value.removedAt
-    ) {
-      continue;
-    }
-    const ref = value as SessionPrRef;
+  for (const ref of raw) {
+    if (!isSessionPrRef(ref) || ref.removedAt) continue;
     const key = prStatusKey(ref);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -240,6 +241,7 @@ export function prActivityAt(entry: ThreadPrEntry): number {
 export function sortPrEntries(entries: readonly ThreadPrEntry[]): ThreadPrEntry[] {
   return [...entries].sort(
     (a, b) =>
+      Number(b.ref.pinned === true) - Number(a.ref.pinned === true) ||
       Number(isLivePrEntry(b)) - Number(isLivePrEntry(a)) ||
       prActivityAt(b) - prActivityAt(a) ||
       b.ref.prNumber - a.ref.prNumber,
@@ -317,9 +319,10 @@ export type PrReadChannel =
   | 'git-context:pr-refs:list-all'
   | 'git-context:pr-status'
   | 'git-context:mr-status'
-  | 'git-context:github-read';
+  | 'git-context:github-read'
+  | 'git-context:pr-refs:manage';
 
-export type PrReadKind = 'status' | 'details' | 'pr-status' | 'mr-status' | 'list-all';
+export type PrReadKind = 'status' | 'details' | 'pr-status' | 'mr-status' | 'list-all' | 'manage';
 
 export const PR_REFS_LIST_ALL_LIMIT = 2000;
 export const PR_REFS_LIST_ALL_COMPLETE_BYTES = 1024 * 1024 - 8192;
@@ -363,6 +366,7 @@ const PR_READ_CHANNELS = new Set<string>([
   'git-context:pr-status',
   'git-context:mr-status',
   'git-context:github-read',
+  'git-context:pr-refs:manage',
 ]);
 
 const IPC_ERROR_PREFIX_RE =

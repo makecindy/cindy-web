@@ -60,6 +60,7 @@ export interface ThreadRightSidebarProps {
   modelLabel: string | null;
   permissionLabel: string | null;
   prEntries: readonly ThreadPrEntry[];
+  canManagePrs?: boolean;
   usage?: ThreadSidebarUsageInput;
   files: readonly ThreadSidebarFile[];
   omittedFileCount?: number;
@@ -365,6 +366,7 @@ function SidebarBody({
   modelLabel,
   permissionLabel,
   prEntries,
+  canManagePrs,
   usage,
   files,
   omittedFileCount,
@@ -383,6 +385,7 @@ function SidebarBody({
   modelLabel: string | null;
   permissionLabel: string | null;
   prEntries: readonly ThreadPrEntry[];
+  canManagePrs?: boolean;
   usage?: ThreadSidebarUsageInput;
   files: readonly ThreadSidebarFile[];
   omittedFileCount: number;
@@ -409,8 +412,10 @@ function SidebarBody({
         />
       )}
       <ThreadPrSection
+        key={thread.id}
         threadId={thread.id}
         entries={prEntries}
+        canManage={canManagePrs}
         collapsed={collapsedSections.has('prs')}
         onToggle={() => onToggleSection('prs')}
       />
@@ -458,6 +463,7 @@ export function ThreadRightSidebar({
   modelLabel,
   permissionLabel,
   prEntries,
+  canManagePrs,
   usage,
   files,
   omittedFileCount = 0,
@@ -493,6 +499,8 @@ export function ThreadRightSidebar({
   }, []);
 
   useDismissableLayer({
+    // A field inside the drawer gets Escape first.
+    escapeCapture: false,
     enabled: isMobile && open && !modalOpen,
     refs: [drawerRef],
     onDismiss: onClose,
@@ -554,6 +562,7 @@ export function ThreadRightSidebar({
               modelLabel={modelLabel}
               permissionLabel={permissionLabel}
               prEntries={prEntries}
+              canManagePrs={canManagePrs}
               usage={usage}
               files={files}
               omittedFileCount={omittedFileCount}
@@ -608,6 +617,7 @@ export function ThreadRightSidebar({
         modelLabel={modelLabel}
         permissionLabel={permissionLabel}
         prEntries={prEntries}
+        canManagePrs={canManagePrs}
         usage={usage}
         files={files}
         omittedFileCount={omittedFileCount}

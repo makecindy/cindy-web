@@ -43,6 +43,7 @@ import {
   type PrIdentity,
   type PrStatusResult,
   type SessionPrRef,
+  type SessionPrRefAction,
   type TaskTag,
   type TaskTagRequest,
 } from '@cindy/maker-shared';
@@ -176,6 +177,7 @@ import {
   demoPrStatuses,
   isDemoPrSession,
 } from './demoPrStates';
+import { createDemoPrLinks } from './demoPrLinks';
 import { DEMO_COMMAND_IMAGES_SESSION_ID, demoCommandImage } from './demoCommandImages';
 import { createDemoAgents, DEMO_AGENTS_THREAD_ID, DEMO_WORKFLOW_TASK_ID } from './demoAgents';
 import {
@@ -981,6 +983,27 @@ function createDemoController(
   const prLiveStory = createDemoPrLiveStory((status) =>
     pushRemote('runner-studio', PR_STATUS_CHANGED_CHANNEL, status),
   );
+
+  const prLinks = createDemoPrLinks((code, message) => demoError(`[${code}] ${message}`, { code }));
+  const demoLinkedPrs = (deviceId: string, sessionId: string): SessionPrRef[] => {
+    const now = Date.now();
+    if (deviceId === 'runner-studio' && isDemoPrSession(sessionId)) return demoPrRefs(sessionId, now);
+    if (deviceId === 'runner-studio' && sessionId === DEMO_GHOST_CARDS_SESSION_ID) {
+      return [
+        {
+          id: `${DEMO_GHOST_CARDS_SESSION_ID}-pr-482`,
+          sessionId: DEMO_GHOST_CARDS_SESSION_ID,
+          owner: 'makecindy',
+          repo: 'cindy',
+          prNumber: 482,
+          url: 'https://github.com/makecindy/cindy/pull/482',
+          firstSeenAt: now - 2 * HOUR,
+          lastSeenAt: now - 5 * 60_000,
+        },
+      ];
+    }
+    return demoThreadPrEntries(sessionId, 0, now).map((entry) => entry.ref);
+  };
 
   const pluginOauthHost = createDemoPluginOauthHost({
     records,
@@ -2844,7 +2867,7 @@ function createDemoController(
         return { ok: true };
       }
       case 'git-context:pr-refs:list-all': {
-        if (deviceId !== 'runner-studio') return [];
+        if (deviceId !== 'runner-studio') return prLinks.across(deviceId, []);
         const now = Date.now();
         const workFoldKey = makeThreadKey(deviceId, DEMO_WORK_FOLD_SESSION_ID);
         const step = prReads.get(workFoldKey) ?? 0;
@@ -2852,48 +2875,40 @@ function createDemoController(
         const workFoldRefs = demoThreadPrEntries(DEMO_WORK_FOLD_SESSION_ID, step, now).map(
           (entry) => entry.ref,
         );
-        const ghostPrRef: SessionPrRef = {
-          id: `${DEMO_GHOST_CARDS_SESSION_ID}-pr-482`,
-          sessionId: DEMO_GHOST_CARDS_SESSION_ID,
-          owner: 'makecindy',
-          repo: 'cindy',
-          prNumber: 482,
-          url: 'https://github.com/makecindy/cindy/pull/482',
-          firstSeenAt: now - 2 * HOUR,
-          lastSeenAt: now - 5 * 60_000,
-        } as SessionPrRef;
-        return [...workFoldRefs, ghostPrRef, ...allDemoPrRefs(now)];
+        return prLinks.across(deviceId, [
+          ...workFoldRefs,
+          ...demoLinkedPrs(deviceId, DEMO_GHOST_CARDS_SESSION_ID),
+          ...allDemoPrRefs(now),
+        ]);
       }
       case 'git-context:pr-refs:list': {
         const sessionId = String(args[0] ?? '');
-        const now = Date.now();
-        if (deviceId === 'runner-studio' && isDemoPrSession(sessionId)) {
-          return demoPrRefs(sessionId, now);
-        }
-        if (deviceId === 'runner-studio' && sessionId === DEMO_GHOST_CARDS_SESSION_ID) {
-          return [
-            {
-              id: `${DEMO_GHOST_CARDS_SESSION_ID}-pr-482`,
-              sessionId: DEMO_GHOST_CARDS_SESSION_ID,
-              owner: 'makecindy',
-              repo: 'cindy',
-              prNumber: 482,
-              url: 'https://github.com/makecindy/cindy/pull/482',
-              firstSeenAt: now - 2 * HOUR,
-              lastSeenAt: now - 5 * 60_000,
-            } as SessionPrRef,
-          ];
-        }
         const key = makeThreadKey(deviceId, sessionId);
-        const step = prReads.get(key) ?? 0;
-        prReads.set(key, step + 1);
-        return demoThreadPrEntries(sessionId, step, now).map((entry) => entry.ref);
+        prReads.set(key, (prReads.get(key) ?? 0) + 1);
+        return prLinks.active(key, demoLinkedPrs(deviceId, sessionId));
+      }
+      case 'git-context:pr-refs:manage': {
+        if (scenario === 'legacy') {
+          throw demoError(`[CHANNEL_NOT_ALLOWED] channel '${channel}' not allowed remotely`, {
+            code: 'CHANNEL_NOT_ALLOWED',
+          });
+        }
+        const { sessionId, ...request } = args[0] as { sessionId: string } & SessionPrRefAction;
+        return prLinks.manage(
+          makeThreadKey(deviceId, sessionId),
+          demoLinkedPrs(deviceId, sessionId),
+          request,
+          () => pushRemote(deviceId, PR_REFS_CHANGED_CHANNEL, { sessionId }),
+        );
       }
       case 'git-context:pr-status': {
         const req = (args[0] ?? {}) as { sessionId: string; queries: PrIdentity[] };
         if (deviceId === 'runner-studio' && isDemoPrSession(req.sessionId)) {
           if (req.sessionId === DEMO_PR_LIVE_SESSION_ID) prLiveStory.start();
-          return demoPrStatuses(req.sessionId, req.queries, Date.now());
+          return [
+            ...demoPrStatuses(req.sessionId, req.queries, Date.now()),
+            ...prLinks.addedStatuses(makeThreadKey(deviceId, req.sessionId), req.queries),
+          ];
         }
         const baseStatuses: PrStatusResult[] =
           deviceId === 'runner-studio' && req.sessionId === DEMO_GHOST_CARDS_SESSION_ID
@@ -2905,18 +2920,25 @@ function createDemoController(
               )
                 .map((entry) => entry.status)
                 .filter((status): status is NonNullable<typeof status> => Boolean(status));
-        const allStatuses = baseStatuses.map(
-          (status) => prStatusOverrides.get(`${deviceId}\0${prStatusKey(status)}`) ?? status,
-        );
+        const allStatuses = [
+          ...baseStatuses.map(
+            (status) => prStatusOverrides.get(`${deviceId}\0${prStatusKey(status)}`) ?? status,
+          ),
+          ...prLinks.addedStatuses(makeThreadKey(deviceId, req.sessionId), req.queries),
+        ];
         if (!Array.isArray(req.queries) || req.queries.length === 0) return allStatuses;
         const allowed = new Set(req.queries.slice(0, 10).map((q) => prStatusKey(q)));
         return allStatuses.filter((status) => allowed.has(prStatusKey(status)));
       }
       case 'git-context:mr-status': {
         const req = (args[0] ?? {}) as { sessionId?: string; queries?: PrIdentity[] };
-        return deviceId === 'runner-studio' && req.sessionId
-          ? demoPrStatuses(req.sessionId, req.queries, Date.now())
-          : [];
+        if (!req.sessionId) return [];
+        return [
+          ...(deviceId === 'runner-studio'
+            ? demoPrStatuses(req.sessionId, req.queries, Date.now())
+            : []),
+          ...prLinks.addedStatuses(makeThreadKey(deviceId, req.sessionId), req.queries),
+        ];
       }
       case 'git-context:github-read': {
         await new Promise((resolve) => setTimeout(resolve, 700));

@@ -239,6 +239,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   gitReviewRemoteOp: 1,
   fileBrowserRemoteOp: 1,
   applyTurnChangeSet: 1,
+  manageThreadPrLinks: 1,
   getWorktreeRestoreState: 1,
   restoreThreadWorktree: 1,
   detectWorktreeRepo: 1,
