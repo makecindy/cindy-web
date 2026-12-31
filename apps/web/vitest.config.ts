@@ -199,7 +199,8 @@ function resolveCiMaxWorkers(): number | undefined {
   const ci = process.env.CI?.trim().toLowerCase();
   if (!ci || ci === 'false' || ci === '0') return undefined;
   if (isWatchRequested(process.argv.slice(2))) return undefined;
-  return os.availableParallelism() === 2 ? 2 : undefined;
+  const cpus = os.availableParallelism();
+  return cpus >= 2 && cpus <= 4 ? cpus : undefined;
 }
 
 export default defineConfig(async () => {
