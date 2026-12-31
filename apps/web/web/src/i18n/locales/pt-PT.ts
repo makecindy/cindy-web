@@ -492,6 +492,8 @@ const ptPT: MessageCatalog = {
   'thread.diagnosePrompt': 'Diagnostica este erro: encontra a causa e diz-me como o corrigir.\n\nTarefa: {sessionUrl}\nErro: {message}\nDetalhes:\n{details}\n\nSe descobrires que é um problema do próprio Cindy, avisa-me para eu poder decidir se devo abrir uma issue para a equipa do Cindy.',
   'thread.inputDismiss': 'Fechar',
   'thread.tail.ignore': 'Ignorar',
+  'thread.continueInNew': 'Continuar numa nova tarefa',
+  'thread.continueInNewNote': 'Esta tarefa mantém-se. A nova conserva o histórico da conversa, mas não o raciocínio encriptado do modelo. Reenvie aí a sua última mensagem.',
   'thread.tail.interrupted': 'A aplicação encerrou a meio da tarefa, pelo que esta foi interrompida.',
   'thread.tail.continue': 'Continuar tarefa',
   'thread.unsentLabel': 'Não enviado',

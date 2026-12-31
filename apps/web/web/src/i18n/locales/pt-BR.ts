@@ -492,6 +492,8 @@ const ptBR: MessageCatalog = {
   'thread.diagnosePrompt': 'Diagnostique este erro: encontre a causa e me diga como corrigi-lo.\n\nTarefa: {sessionUrl}\nErro: {message}\nDetalhes:\n{details}\n\nSe descobrir que é um problema do próprio Cindy, me avise para eu decidir se devo abrir uma issue com a equipe do Cindy.',
   'thread.inputDismiss': 'Fechar',
   'thread.tail.ignore': 'Ignorar',
+  'thread.continueInNew': 'Continuar em uma nova tarefa',
+  'thread.continueInNewNote': 'Esta tarefa é mantida. A nova conserva seu histórico de conversa, mas não o raciocínio criptografado do modelo. Reenvie sua última mensagem nela.',
   'thread.tail.interrupted': 'O aplicativo foi fechado durante a tarefa, que foi interrompida.',
   'thread.tail.continue': 'Continuar tarefa',
   'thread.unsentLabel': 'Não enviado',

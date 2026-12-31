@@ -492,6 +492,8 @@ const ja: MessageCatalog = {
   'thread.diagnosePrompt': 'このエラーを診断して、原因と解決方法を教えてください。\n\nエラーが起きたタスク：{sessionUrl}\nエラー表示：{message}\nエラー詳細：\n{details}\n\nCindy 自体の問題だと分かった場合は教えてください。Cindy チームに issue を提出するかどうかは私が選びます。',
   'thread.inputDismiss': '閉じる',
   'thread.tail.ignore': '無視',
+  'thread.continueInNew': '新しいタスクで続ける',
+  'thread.continueInNewNote': '元のタスクは残ります。新しいタスクにはチャット履歴を引き継ぎますが、モデルの暗号化された推論は引き継がれません。新しいタスクで直前のメッセージを再送してください。',
   'thread.tail.interrupted': 'タスクの実行中にアプリが終了したため、中断されました。',
   'thread.tail.continue': 'タスクを続ける',
   'thread.unsentLabel': '未送信',

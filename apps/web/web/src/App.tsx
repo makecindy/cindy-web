@@ -2676,6 +2676,7 @@ export function App() {
                             buddyId={workspaceNavSection === 'buddy' ? (activeBuddy?.id ?? null) : null}
                             forkingMessageClientId={actions.forkingMessageClientId}
                             onForkMessage={actions.handleOpenForkMessageModal}
+                            onContinueInNewTask={actions.handleContinueInNewTask}
                             onDeleteMessage={actions.handleOpenDeleteMessageModal}
                             onLoadMessageAroundClientId={actions.handleLoadMessageAroundClientId}
                             onPluginPageReady={handlePluginPageReady}

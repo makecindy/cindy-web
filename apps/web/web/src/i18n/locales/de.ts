@@ -492,6 +492,8 @@ const de: MessageCatalog = {
   'thread.diagnosePrompt': 'Bitte diagnostiziere diesen Fehler: Finde die Ursache und erkläre mir, wie ich ihn beheben kann.\n\nAufgabe: {sessionUrl}\nFehler: {message}\nDetails:\n{details}\n\nFalls das Problem bei Cindy selbst liegt, sag mir Bescheid, damit ich entscheiden kann, ob ich es dem Cindy-Team melde.',
   'thread.inputDismiss': 'Schließen',
   'thread.tail.ignore': 'Ignorieren',
+  'thread.continueInNew': 'In neuer Aufgabe fortfahren',
+  'thread.continueInNewNote': 'Diese Aufgabe bleibt erhalten. Die neue übernimmt deinen Chatverlauf, aber nicht die verschlüsselten Überlegungen des Modells. Sende dort deine letzte Nachricht erneut.',
   'thread.tail.interrupted': 'Die App wurde während der Aufgabe beendet. Die Aufgabe wurde dadurch unterbrochen.',
   'thread.tail.continue': 'Aufgabe fortsetzen',
   'thread.unsentLabel': 'Nicht gesendet',

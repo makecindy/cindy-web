@@ -37,6 +37,7 @@ import type { RawMessage, ThreadInputProjection } from './types';
 
 const SESSION_FIELDS = [
   'status',
+  'createdAt',
   'clearedAt',
   'activeTurnStartedAt',
   'lastTurnEndedAt',
@@ -80,6 +81,7 @@ export interface SavedErrorTail {
   text: string;
   reason: string | null;
   dismissed: boolean;
+  createdAt: number | null;
 }
 
 export function pickTurnTailFields(record: unknown): Record<string, unknown> | null {
@@ -135,6 +137,7 @@ export function findSavedErrorTail(messages: readonly RawMessage[]): SavedErrorT
       text,
       reason: readString(content?.reason),
       dismissed: content?.dismissed === true,
+      createdAt: parseMessageTimestamp(message.createdAt),
     };
   }
   return null;
@@ -246,6 +249,12 @@ function waitsForAnswer(tail: TurnTail, messages: readonly RawMessage[]): boolea
   );
 }
 
+/** A task made from another one starts with that one's messages, including the error that ended it. */
+function isInheritedError(tail: TurnTail, saved: SavedErrorTail): boolean {
+  const madeAt = parseMessageTimestamp(tail.session?.createdAt);
+  return madeAt !== null && saved.createdAt !== null && saved.createdAt < madeAt;
+}
+
 export function resolveTailNotice(
   tail: TurnTail,
   messages: readonly RawMessage[],
@@ -256,6 +265,7 @@ export function resolveTailNotice(
   if (saved) {
     // The transcript row of this error already offers another model.
     if (saved.dismissed || isTurnPermissionPolicyUnsupportedReason(saved.reason)) return null;
+    if (isInheritedError(tail, saved)) return null;
     const appExited = saved.reason === APP_EXIT_INTERRUPTED_REASON;
     if (appExited && waitsForAnswer(tail, messages)) return null;
     const target: TailNoticeTarget = { kind: 'error', threadId, clientId: saved.clientId };

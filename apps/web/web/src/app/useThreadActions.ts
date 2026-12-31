@@ -85,6 +85,7 @@ import type { ThreadSessionStore } from '../threadSessionStore';
 import { getThreadTabsState, openThreadFeatureTab } from '../threadTabs';
 import type {
   BuddyProfile,
+  ForkThreadResult,
   RunScheduleNowResult,
   RunnerDevice,
   ScheduleRunEntry,
@@ -1396,6 +1397,36 @@ export function useThreadActions({
     [handleThreadCreated, shared, showToast, t, threadDraftScope],
   );
 
+  const continuationsRef = useRef(new Map<string, Promise<ForkThreadResult>>());
+  const handleContinueInNewTask = useCallback(
+    async (thread: UnifiedThread, stillWanted: () => boolean) => {
+      const startAuthScope = shared.authScopeKeyRef.current;
+      const startAuthSessionGen = shared.authSessionGenRef.current;
+      // The computer would make one task per request it handles at the same time.
+      const key = `${startAuthSessionGen}\u0000${thread.id}\u0000${thread.userSendAt ?? ''}`;
+      let request = continuationsRef.current.get(key);
+      if (!request) {
+        request = api
+          .forkReadableHistory(thread.id)
+          .finally(() => continuationsRef.current.delete(key));
+        continuationsRef.current.set(key, request);
+      }
+      const result = await request;
+      if (
+        shared.authSessionGenRef.current !== startAuthSessionGen ||
+        shared.authScopeKeyRef.current !== startAuthScope ||
+        !shared.authRef.current?.authenticated
+      ) {
+        return;
+      }
+      showToast(t('messageActionBar.forkSuccess'));
+      if (stillWanted()) {
+        await handleThreadCreated(result, startAuthScope, startAuthSessionGen, stillWanted);
+      }
+    },
+    [handleThreadCreated, shared, showToast, t],
+  );
+
   const executeDeleteMessage = useCallback(
     async (thread: UnifiedThread, messageClientId: string) => {
       const res = await api.deleteMessage(thread.id, messageClientId);
@@ -2127,6 +2158,7 @@ export function useThreadActions({
     handleNavigateInternalLink,
     handleCopyShareInvite,
     handleOpenForkMessageModal,
+    handleContinueInNewTask,
     handleOpenDeleteMessageModal,
     handleLoadMessageAroundClientId,
     executeForkThread,

@@ -492,6 +492,8 @@ const ko: MessageCatalog = {
   'thread.diagnosePrompt': '이 오류를 진단해서 원인과 해결 방법을 알려 주세요.\n\n오류가 발생한 작업: {sessionUrl}\n오류 메시지: {message}\n오류 상세:\n{details}\n\nCindy 자체의 문제로 확인되면 알려 주세요. Cindy 팀에 이슈를 제출할지는 제가 선택할게요.',
   'thread.inputDismiss': '닫기',
   'thread.tail.ignore': '무시',
+  'thread.continueInNew': '새 작업에서 계속하기',
+  'thread.continueInNewNote': '기존 작업은 유지됩니다. 새 작업은 대화 기록을 이어받지만 모델의 암호화된 추론은 포함하지 않습니다. 새 작업에서 마지막 메시지를 다시 보내 주세요.',
   'thread.tail.interrupted': '작업 실행 도중 앱이 종료되어 중단되었습니다.',
   'thread.tail.continue': '작업 계속',
   'thread.unsentLabel': '전송 안 됨',

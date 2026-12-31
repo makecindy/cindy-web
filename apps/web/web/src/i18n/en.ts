@@ -490,6 +490,8 @@ export const en = {
   'thread.diagnosePrompt': 'Diagnose this error: find the cause and tell me how to fix it.\n\nSession: {sessionUrl}\nError: {message}\nDetails:\n{details}\n\nIf you find it\'s a problem with Cindy itself, let me know so I can choose whether to file an issue with the Cindy team.',
   'thread.inputDismiss': 'Dismiss',
   'thread.tail.ignore': 'Ignore',
+  'thread.continueInNew': 'Continue in a new session',
+  'thread.continueInNewNote': 'This session stays. The new one keeps your chat history but not the model’s encrypted reasoning. Send your last message again there.',
   'thread.tail.interrupted': 'The app exited mid-task, so the task was interrupted.',
   'thread.tail.continue': 'Continue task',
   'thread.unsentLabel': 'Not sent',

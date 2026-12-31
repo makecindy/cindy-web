@@ -492,6 +492,8 @@ const zhHantLzh: MessageCatalog = {
   'thread.diagnosePrompt': '請助我診此謬誤：尋其因，並告我解法。\n\n出錯差事：{sessionUrl}\n謬誤提示：{message}\n謬誤詳情：\n{details}\n\n若確係 Cindy 本身之疾，請告我，我或向 Cindy 團隊提交 issue。',
   'thread.inputDismiss': '闔',
   'thread.tail.ignore': '略之',
+  'thread.continueInNew': '於新差事續之',
+  'thread.continueInNewNote': '原差事仍存。新差事攜言談錄，然不含模型加密之推理。請於新差事重遣方才之訊。',
   'thread.tail.interrupted': '差事行至半途，應用退出，已遭中斷。',
   'thread.tail.continue': '續差事',
   'thread.unsentLabel': '未遣',

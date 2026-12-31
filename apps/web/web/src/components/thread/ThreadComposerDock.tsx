@@ -20,6 +20,7 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  Split,
   Square,
   TimerOff,
   X,
@@ -108,6 +109,7 @@ import type { QueueHoldControl } from './useQueueHold';
 import type { SessionControls } from './useSessionControls';
 import type { SafetyRefusalRecoveryState } from './useSafetyRefusalRecovery';
 import type { TailNoticeControl } from './useTailNotice';
+import type { ContinueInNewTaskControl } from './useContinueInNewTask';
 import type { useThreadDraftBridge } from './useThreadDraftBridge';
 import type { useThreadModelSwitchQueue } from './useThreadModelSwitchQueue';
 
@@ -168,6 +170,7 @@ export interface ThreadComposerDockProps {
   onClearInputError?: (expectedTailRecoveryId?: string) => Promise<void>;
   tailNotice: TailNoticeControl;
   restoredQuestionsBar?: ReactNode;
+  continueInNewTask: ContinueInNewTaskControl | null;
   sendError: string | null;
   setSendError: Dispatch<SetStateAction<string | null>>;
   taskMoveFence: ReturnType<typeof resolveTaskMoveFence>;
@@ -386,6 +389,7 @@ export function ThreadComposerDock({
   onClearInputError,
   tailNotice,
   restoredQuestionsBar,
+  continueInNewTask,
   sendError,
   setSendError,
   taskMoveFence,
@@ -559,6 +563,22 @@ export function ThreadComposerDock({
         <Sparkles size={13} />
       </button>
     ) : null;
+
+  const continueInNewTaskButton = continueInNewTask && (
+    <button
+      type="button"
+      className={`nara-input-error-pill${continueInNewTask.busy ? ' is-busy' : ''}`}
+      disabled={continueInNewTask.busy || safetyRefusal.retrying || tailNotice.busy !== null}
+      aria-busy={continueInNewTask.busy || undefined}
+      onClick={continueInNewTask.onStart}
+    >
+      <Split size={12} aria-hidden="true" />
+      <span>{t('thread.continueInNew')}</span>
+    </button>
+  );
+  const continueInNewTaskNote = continueInNewTask && (
+    <span className="nara-input-error-note">{t('thread.continueInNewNote')}</span>
+  );
 
   const isInputCompanionModelRefusal = isCompanionModelRefusal(inputProjection?.error);
   const isInputTurnPolicyUnsupported = isTurnPermissionPolicyUnsupportedReason(
@@ -751,7 +771,7 @@ export function ThreadComposerDock({
           <div
             className={`nara-msg-error nara-input-error-bar${
               autoContinueWait ? ' is-auto-continue' : ''
-            }${safetyRefusal.canSwitchModelAndRetry || showChooseAnotherModel ? ' has-pill-action' : ''}`}
+            }${safetyRefusal.canSwitchModelAndRetry || showChooseAnotherModel || continueInNewTask ? ' has-pill-action' : ''}`}
             role={autoContinueWait ? 'status' : 'alert'}
             data-auto-continue={autoContinueWait?.kind}
           >
@@ -760,7 +780,10 @@ export function ThreadComposerDock({
             ) : (
               <span className="nara-input-error-text">
                 <AlertCircle size={14} className="nara-input-error-icon" />
-                <span>{inputErrorText}</span>
+                <span>
+                  {inputErrorText}
+                  {continueInNewTaskNote}
+                </span>
               </span>
             )}
             <span className="nara-input-error-actions">
@@ -806,6 +829,7 @@ export function ThreadComposerDock({
                   <span>{t('thread.chooseAnotherModel')}</span>
                 </button>
               )}
+              {continueInNewTaskButton}
               {!safetyRefusal.needsModelSwitch &&
                 !isInputTurnPolicyUnsupported &&
                 Boolean(inputProjection.errorRetryText) &&
@@ -815,7 +839,10 @@ export function ThreadComposerDock({
                     type="button"
                     className={`nara-input-icon-btn${safetyRefusal.retrying ? ' is-retrying' : ''}`}
                     disabled={
-                      switchingModel || Boolean(optimisticModelSelection) || safetyRefusal.retrying
+                      switchingModel ||
+                      Boolean(optimisticModelSelection) ||
+                      safetyRefusal.retrying ||
+                      continueInNewTask?.busy
                     }
                     aria-busy={safetyRefusal.retrying || undefined}
                     title={t('thread.inputRetry')}
@@ -845,6 +872,7 @@ export function ThreadComposerDock({
                 <button
                   type="button"
                   className="nara-input-icon-btn"
+                  disabled={continueInNewTask?.busy}
                   title={t('thread.inputDismiss')}
                   aria-label={t('thread.inputDismiss')}
                   onClick={() => {
@@ -862,7 +890,10 @@ export function ThreadComposerDock({
           </div>
         )}
         {tailNotice.notice && (
-          <div className="nara-msg-error nara-input-error-bar" role="alert">
+          <div
+            className={`nara-msg-error nara-input-error-bar${continueInNewTask ? ' has-pill-action' : ''}`}
+            role="alert"
+          >
             <span className="nara-input-error-text">
               <AlertCircle size={14} className="nara-input-error-icon" />
               <span>
@@ -872,9 +903,11 @@ export function ThreadComposerDock({
                       reason: tailNotice.notice.error.reason,
                     })
                   : t('thread.tail.interrupted')}
+                {continueInNewTaskNote}
               </span>
             </span>
             <span className="nara-input-error-actions">
+              {continueInNewTaskButton}
               {tailNotice.notice.prompt && (
                 <button
                   type="button"
@@ -883,6 +916,7 @@ export function ThreadComposerDock({
                   }`}
                   disabled={
                     tailNotice.busy !== null ||
+                    continueInNewTask?.busy ||
                     !tailNotice.canContinue ||
                     Boolean(optimisticModelSelection)
                   }
@@ -911,7 +945,7 @@ export function ThreadComposerDock({
                 className={`nara-input-icon-btn${
                   tailNotice.busy === 'dismiss' ? ' is-retrying' : ''
                 }`}
-                disabled={tailNotice.busy !== null}
+                disabled={tailNotice.busy !== null || continueInNewTask?.busy}
                 aria-busy={tailNotice.busy === 'dismiss' || undefined}
                 title={t('thread.tail.ignore')}
                 aria-label={t('thread.tail.ignore')}

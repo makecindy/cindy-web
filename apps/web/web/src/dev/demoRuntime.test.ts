@@ -1063,4 +1063,22 @@ describe('demoRuntime', () => {
     expect(await notice(failed)).toBeNull();
     await expect(rt.dismissThreadError(failed, 'missing')).rejects.toThrow();
   });
+
+  it('copies an unreadable demo task once and leaves the original alone', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const source = 'runner-studio::sess-tail-unreadable';
+    const events: unknown[] = [];
+    rt.onEvent((event) => {
+      if (event.type === 'threads-changed') events.push(event.data);
+    });
+    const made = await rt.forkReadableHistory(source);
+    expect(made).toMatchObject({ executorId: 'runner-studio', threadId: `runner-studio::${made.sessionId}` });
+    expect(events).toContainEqual({ reason: 'fork', threadId: made.threadId });
+    // Pressing again after a lost answer finds the same task.
+    expect((await rt.forkReadableHistory(source)).threadId).toBe(made.threadId);
+    const copy = await rt.getThreadMessages(made.threadId);
+    expect(copy.messages).toHaveLength((await rt.getThreadMessages(source)).messages.length);
+    expect(resolveTailNotice(readTurnTail(made.threadId, copy)!, copy.messages as RawMessage[])).toBeNull();
+  });
 });

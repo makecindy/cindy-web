@@ -420,4 +420,198 @@ describe('ThreadView notice for a turn that did not finish', () => {
       clientId: 'e1',
     });
   });
+
+  describe('when the history cannot be read', () => {
+    const newTaskLabel = en['thread.continueInNew'];
+    const unreadable = 'Encrypted content could not be decrypted or parsed. code=invalid_encrypted_content';
+    const closedStream =
+      'stream disconnected before completion: stream closed before response.completed';
+    const refusal = (code: string, message: string, extra: Record<string, unknown> = {}) =>
+      Object.assign(new Error(message), { code, ...extra });
+    let onContinueInNewTask: ReturnType<typeof vi.fn>;
+    const pill = () =>
+      [...container.querySelectorAll('button')].find((b) => b.textContent === newTaskLabel) ?? null;
+    const start = () => act(async () => pill()!.click());
+    const failed = (props: Partial<ThreadViewProps> = {}, message = unreadable) =>
+      render(
+        {
+          messages: [user, errorRow({ message })],
+          onContinueInNewTask: onContinueInNewTask as unknown as ThreadViewProps['onContinueInNewTask'],
+          ...props,
+        },
+        false,
+      );
+    const live = (extra: Partial<ThreadInputProjection> = {}): Partial<ThreadViewProps> => ({
+      messages: [user],
+      inputProjection: { ...idle, error: closedStream, errorRetryText: 'go', ...extra },
+      onRetryInputError: async () => undefined,
+      onClearInputError: async () => true,
+    });
+
+    beforeEach(() => {
+      onContinueInNewTask = vi.fn(async () => undefined);
+    });
+
+    it('offers a new task once and holds the other actions until the computer answers', async () => {
+      let made = () => {};
+      onContinueInNewTask.mockReturnValueOnce(new Promise<void>((resolve) => (made = resolve)));
+      await failed();
+      expect(bars()[0]!.textContent).toContain(en['thread.continueInNewNote']);
+      await act(async () => {
+        pill()!.click();
+        pill()!.click();
+      });
+      expect(onContinueInNewTask).toHaveBeenCalledTimes(1);
+      expect(onContinueInNewTask.mock.calls[0]![0]).toMatchObject({ id: 'dev-1::s-1' });
+      expect(pill()!.disabled).toBe(true);
+      expect(button(ignoreLabel)!.disabled).toBe(true);
+      await act(async () => made());
+      expect(pill()!.disabled).toBe(false);
+    });
+
+    it('keeps Retry beside the offer for a live error', async () => {
+      onContinueInNewTask.mockReturnValueOnce(new Promise(() => {}));
+      await failed(live());
+      expect(button(en['thread.inputRetry'])!.disabled).toBe(false);
+      await start();
+      expect(button(en['thread.inputRetry'])!.disabled).toBe(true);
+      expect(onContinueInNewTask).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for a Retry that is still on its way', async () => {
+      await failed({ ...live(), onRetryInputError: () => new Promise<void>(() => {}) });
+      await act(async () => button(en['thread.inputRetry'])!.click());
+      expect(pill()!.disabled).toBe(true);
+    });
+
+    it.each<[string, Partial<ThreadViewProps>, string?]>([
+      ['another agent', { activeThread: makeThread({ agentKind: 'cc' }) }],
+      ['a task over SSH', { activeThread: makeThread({ remoteHostId: 'ssh-1' }) }],
+      ['an agent on another computer', { activeThread: makeThread({ agentDeviceId: 'dev-2' }) }],
+      ['a Worker', { activeThread: makeThread({ orcaRole: 'worker' }) }],
+      [
+        'a Worker of a Lead on another computer',
+        { activeThread: makeThread({ orcaRemoteLead: { leadDeviceId: 'dev-2', leadSessionId: 's-9' } }) },
+      ],
+      ['a buddy', { activeThread: makeThread({ isBuddyThread: true }) }],
+      ['an offline computer', { activeThread: makeThread({ executorOnline: false }), ...live() }],
+      ['a running task', { inTurn: true, ...live() }],
+      ['a task whose queue says it runs', live({ turnInProgress: true })],
+      ['a failed compaction told by its reason', live({ errorReason: 'remote-compact-encrypted-content' })],
+      ['a task about to retry by itself', live({ autoResumePending: true })],
+      [
+        'a task that continues by itself soon',
+        { activeThread: makeThread({ autoContinuePending: true }), ...live() },
+      ],
+      [
+        'a task whose saved record says it continues by itself',
+        { turnTail: { threadId: 'dev-1::s-1', session: { autoContinuePending: true } }, ...live() },
+      ],
+      [
+        'a task that moved to another computer',
+        {
+          activeThread: makeThread({ taskMove: { state: 'moved', deviceId: 'dev-2', sessionId: 's-9' } }),
+          ...live(),
+        },
+      ],
+      ['an error from before the connection dropped', { turnTail: null, ...live() }],
+      ['a view that cannot fork', { onContinueInNewTask: undefined }],
+      ['another error', {}, 'API Error: 503 Service Unavailable'],
+      ['a failed compaction', {}, 'Error running remote compact task: invalid_encrypted_content'],
+    ])('is not offered for %s', async (_name, props, message) => {
+      await failed(props, message);
+      expect(pill()).toBeNull();
+    });
+
+    it('is not offered to a guest in a shared task', async () => {
+      const executorId = sharedTaskHostPeer('task-1', 'dev-1');
+      await failed({ activeThread: makeThread({ id: `${executorId}::s-1`, executorId }), ...live() });
+      expect(pill()).toBeNull();
+    });
+
+    it('does not repeat the error of the original task in the new one', async () => {
+      const copy = tailOf('dev-1::s-1', false);
+      await failed({ turnTail: { ...copy, session: { ...copy.session, createdAt: STARTED + 60 } } });
+      expect(bars()).toHaveLength(0);
+      expect(container.textContent).toContain('invalid_encrypted_content');
+    });
+
+    it.each([
+      ['another task was opened', { activeThread: makeThread({ id: 'dev-1::s-2' }) }],
+      ['the task runs again', { inTurn: true }],
+      ['another message was sent', { activeThread: makeThread({ userSendAt: '2027-01-16T08:00:00Z' }) }],
+      [
+        'a later turn failed the same way',
+        { messages: [user, { ...errorRow({ message: unreadable }), id: 'm-e2', clientId: 'c-e2' }] },
+      ],
+    ])('does not want the new task opened after %s', async (_name, next) => {
+      let made = () => {};
+      onContinueInNewTask.mockReturnValueOnce(new Promise<void>((resolve) => (made = resolve)));
+      await failed();
+      await start();
+      const stillWanted = onContinueInNewTask.mock.calls[0]![1] as () => boolean;
+      expect(stillWanted()).toBe(true);
+      await failed(next);
+      expect(stillWanted()).toBe(false);
+      // The same error again, after a turn the new task would not have.
+      await failed();
+      expect(stillWanted()).toBe(false);
+      await act(async () => made());
+    });
+
+    it('reports a failure in passing once the task has moved on', async () => {
+      const onToast = vi.fn();
+      let fail = (_err: unknown) => {};
+      onContinueInNewTask.mockReturnValueOnce(new Promise<void>((_, reject) => (fail = reject)));
+      await failed({ onToast });
+      await start();
+      await failed({ inTurn: true, onToast });
+      await act(async () => fail(refusal('IPC_ERROR', '[INTERNAL] disk is full')));
+      expect(onToast).toHaveBeenCalledWith(expect.stringContaining('disk is full'), 'error');
+      expect(container.textContent).not.toContain('disk is full');
+    });
+
+    it('does not want the new task opened after the user left for another page', async () => {
+      onContinueInNewTask.mockReturnValueOnce(new Promise(() => {}));
+      await failed();
+      await start();
+      const stillWanted = onContinueInNewTask.mock.calls[0]![1] as () => boolean;
+      const href = window.location.href;
+      window.history.replaceState(null, '', '/settings');
+      expect(stillWanted()).toBe(false);
+      window.history.replaceState(null, '', href);
+    });
+
+    it.each([
+      [
+        'an older computer',
+        refusal('IPC_ERROR', '[CHANNEL_NOT_ALLOWED] maker:fork-strip-encrypted'),
+        en['pr.hint.unsupported'],
+      ],
+      [
+        'a lost answer',
+        refusal('INVOKE_TIMEOUT', 'invoke timed out', { inFlight: true }),
+        en['messageActionBar.forkErrors.outcomeUnknown'],
+      ],
+      [
+        'a refusal with a known reason',
+        refusal('IPC_ERROR', '[CODEX_FORK_STATE_UNAVAILABLE] rollout missing'),
+        en['messageActionBar.forkErrors.codexStateUnavailable'],
+      ],
+      [
+        'a tab with an older version',
+        refusal('UNKNOWN_RPC', 'Unknown cross-tab RPC method: forkReadableHistory'),
+        en['account.signOutReloadOtherTabs'],
+      ],
+      ['any other refusal', refusal('IPC_ERROR', '[INTERNAL] disk is full'), 'disk is full'],
+    ])('explains %s and can be pressed again', async (_name, err, text) => {
+      onContinueInNewTask.mockRejectedValueOnce(err);
+      await failed();
+      await start();
+      expect(container.textContent).toContain(text);
+      await start();
+      expect(onContinueInNewTask).toHaveBeenCalledTimes(2);
+      expect(container.textContent).not.toContain(text);
+    });
+  });
 });
