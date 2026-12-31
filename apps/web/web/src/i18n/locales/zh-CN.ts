@@ -286,6 +286,16 @@ const zhCN: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': '未命名任务',
+  'taskLinks.label': '链接的任务',
+  'taskLinks.message': '这条消息会一并发送',
+  'taskLinks.ready': '以链接发送',
+  'taskLinks.checking': '正在检查…',
+  'taskLinks.offline': '电脑离线，可能只发送链接',
+  'taskLinks.missing': '找不到，只发送链接',
+  'taskLinks.unreadable': '无法读取，只发送链接',
+  'taskLinks.outdated': '电脑需要更新，只发送链接',
+  'taskLinks.shared': '共享任务，只发送链接',
+  'taskLinks.limit': '最多附带 8 条消息，只发送链接',
   'thread.closeTab': '关闭 {title}',
   'thread.closeTabWithShortcut': '关闭 {title}（{shortcut}）',
   'thread.tab.portal': '门户',

@@ -63,6 +63,7 @@ import {
   type TaskMoveMemberState,
 } from '../runningTaskMove';
 import type { buildThreadScheduleIndex } from '../schedules';
+import { findTaskDevice } from '../taskLinks';
 import {
   archivesWithoutWorktreeNotice,
   buildThreadShareUrl,
@@ -1155,6 +1156,10 @@ export function useThreadActions({
     (threadId: string) => listedThreadById.get(threadId),
     [listedThreadById],
   );
+  const lookupSessionDevice = useCallback(
+    (sessionId: string, preferredDeviceId: string) => findTaskDevice(threads, sessionId, preferredDeviceId),
+    [threads],
+  );
 
   const [verifyingInternalLink, setVerifyingInternalLink] = useState(false);
   const internalLinkNavSeqRef = useRef(0);
@@ -2118,6 +2123,7 @@ export function useThreadActions({
     handleOpenThreadInNewTab,
     isKnownArchivedThread,
     lookupKnownThread,
+    lookupSessionDevice,
     handleNavigateInternalLink,
     handleCopyShareInvite,
     handleOpenForkMessageModal,

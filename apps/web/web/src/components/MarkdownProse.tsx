@@ -43,6 +43,7 @@ import {
   parseSessionDeepLink,
   remarkSessionLinks,
   sessionDeepLinkHref,
+  splitSessionLinks,
   type SessionCardDeepLink,
   type SessionDeepLink,
 } from '../messageLinks';
@@ -1295,7 +1296,7 @@ function exceedsUserMarkdownBudget(text: string): boolean {
 const BARE_URL_CHARS =
   '[^\\s<>\'"\\u3000-\\u3002\\u3008-\\u3011\\u3014-\\u301f\\u2018-\\u201f\\uff01-\\uff0f\\uff1a-\\uff20\\uff3b-\\uff40\\uff5b-\\uff65]';
 const BARE_URL_RE = new RegExp(`https?:\\/\\/${BARE_URL_CHARS}+`, 'g');
-const MD_LINK_CLOSE_RE = /^\]\((https?:\/\/[^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*)\)/;
+const MD_LINK_CLOSE_RE = /^\]\(((?:https?:\/\/|[a-z-]+:\/\/session\/)[^\s<>()]+(?:\([^\s<>()]*\)[^\s<>()]*)*)\)/;
 const MD_LOCAL_LINK_CLOSE_RE = /^\]\((?:<([^>\n]+)>|([^\s()]+(?:\([^\n()]*\)[^\s()]*)?))(?:\s+"[^"\n]*")?\)/;
 
 /** Check in O(distance since lastIndex) whether a URL at `start` is the destination of an inert `![alt](url)`. */
@@ -1317,9 +1318,23 @@ function isInertMarkdownImageUrl(
   return false;
 }
 
+function linkifySessionLinks(text: string, keyPrefix: string): ReactNode {
+  if (!text.includes('://session/')) return text;
+  return splitSessionLinks(text).map((part, index) =>
+    typeof part === 'string' ? (
+      part
+    ) : (
+      // Without a device in the link there is no telling whose task it is, and it stays text.
+      <TaskLink key={`${keyPrefix}-s${index}`} link={part.link} rawHref={part.url} deviceId="" bare plain={false}>
+        {part.url}
+      </TaskLink>
+    ),
+  );
+}
+
 export function linkifyBareUrls(text: string, keyPrefix: string): ReactNode {
   if (!text.includes('http://') && !text.includes('https://')) {
-    return text;
+    return linkifySessionLinks(text, keyPrefix);
   }
   const parts: ReactNode[] = [];
   let lastIndex = 0;
@@ -1337,7 +1352,7 @@ export function linkifyBareUrls(text: string, keyPrefix: string): ReactNode {
       continue;
     }
     if (start > lastIndex) {
-      parts.push(text.slice(lastIndex, start));
+      parts.push(linkifySessionLinks(text.slice(lastIndex, start), `${keyPrefix}-${lastIndex}`));
     }
     if (url) {
       parts.push(
@@ -1351,9 +1366,9 @@ export function linkifyBareUrls(text: string, keyPrefix: string): ReactNode {
     }
     lastIndex = start + raw.length;
   }
-  if (lastIndex === 0) return text;
+  if (lastIndex === 0) return linkifySessionLinks(text, keyPrefix);
   if (lastIndex < text.length) {
-    parts.push(text.slice(lastIndex));
+    parts.push(linkifySessionLinks(text.slice(lastIndex), `${keyPrefix}-${lastIndex}`));
   }
   return parts;
 }
@@ -1454,6 +1469,7 @@ function findExplicitLinkSpans(parts: readonly InlinePart[], acceptLocalLink: Lo
       part.kind === 'text' &&
       (part.text.includes('](http://') ||
         part.text.includes('](https://') ||
+        part.text.includes('://session/') ||
         (acceptLocalLink !== null && part.text.includes('](')))
     ) {
       hasCloseCandidate = true;
@@ -1484,7 +1500,11 @@ function findExplicitLinkSpans(parts: readonly InlinePart[], acceptLocalLink: Lo
       } else if (ch === ']' && openStack.length > 0) {
         const opener = openStack.pop()!;
         if (opener.isImage && (!acceptLocalLink || openStack.length > 0)) continue;
-        const webMatch = MD_LINK_CLOSE_RE.exec(part.text.slice(c));
+        const closeMatch = MD_LINK_CLOSE_RE.exec(part.text.slice(c));
+        const webMatch =
+          closeMatch && (/^https?:/.test(closeMatch[1]!) || parseSessionDeepLink(closeMatch[1]!)?.deviceId)
+            ? closeMatch
+            : null;
         const localMatch = !webMatch && acceptLocalLink ? MD_LOCAL_LINK_CLOSE_RE.exec(part.text.slice(c)) : null;
         const spaced =
           !webMatch && !localMatch && acceptLocalLink && part.text.startsWith('](', c)
@@ -1578,6 +1598,7 @@ function renderInlineChildren(parent: PMNode, keyPrefix: string, acceptLocalLink
     );
     const linkKey = `${keyPrefix}-l${keyCounter++}`;
     const label = labelParts.map((lp, idx) => renderInlinePart(lp, `${linkKey}-${idx}`, false));
+    const taskLink = span.local || span.image ? null : parseSessionDeepLink(span.url);
     out.push(
       span.image ? (
         <Fragment key={linkKey}>
@@ -1588,6 +1609,10 @@ function renderInlineChildren(parent: PMNode, keyPrefix: string, acceptLocalLink
         <QuestionMarkdownLink key={linkKey} href={span.url} closeText={span.closeText}>
           {label.length > 0 ? label : localDestinationLabel(span.url)}
         </QuestionMarkdownLink>
+      ) : taskLink ? (
+        <TaskLink key={linkKey} link={taskLink} rawHref={span.url} deviceId="" bare={false} plain={false}>
+          {label}
+        </TaskLink>
       ) : (
         <InlineNaraLink key={linkKey} href={span.url}>
           {label}

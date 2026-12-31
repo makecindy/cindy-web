@@ -1,5 +1,6 @@
 import type { BrowserRuntimeContext } from './context';
 import { expandPluginCommand } from './pluginCommands';
+import { attachTaskReferences } from './taskReferences';
 import {
   COMPACT_SESSION_INVOKE_TIMEOUT_MS,
   COMPACT_SESSION_RPC_TIMEOUT_MS,
@@ -60,6 +61,7 @@ import { collectQuestionReplies } from '../../questionReplies';
 import { parseContent } from '../../transcript/contentParsing';
 import { flattenAskUserMessage } from '../../transcript/flatten';
 import type { SlashCommandRange } from '../../slashCommands';
+import type { TaskReference } from '../../taskLinks';
 import type { PendingInteractionEntry, ThreadInputProjection } from '../../types';
 import { fetchLatestUserMessages, fetchRemoteRowAndRepliesAfter } from './threadHistory';
 
@@ -326,6 +328,7 @@ export async function sendMessage(
         slashCommandRanges?: readonly SlashCommandRange[];
         uiLanguage?: string | null;
         planMode?: boolean;
+        taskReferences?: readonly TaskReference[];
       },
 ): Promise<ThreadInputProjection | null> {
   const stopGenBeforeBarrier = runtime.threadStopGeneration?.get(threadId) ?? 0;
@@ -370,6 +373,7 @@ async function sendMessageLocal(
         slashCommandRanges?: readonly SlashCommandRange[];
         uiLanguage?: string | null;
         planMode?: boolean;
+        taskReferences?: readonly TaskReference[];
         displayText?: string;
         assertCurrent?: () => void;
       },
@@ -439,6 +443,10 @@ async function sendMessageLocal(
       assertNotStopped,
     );
   }
+  Object.assign(
+    queued,
+    await attachTaskReferences(runtime, parsed.executorId, opts?.taskReferences, assertNotStopped),
+  );
 
   if (mode === 'steer') {
     try {
@@ -1281,6 +1289,7 @@ export async function steerQueuedInput(
         slashCommandRanges?: readonly SlashCommandRange[];
         uiLanguage?: string | null;
         pluginDirective?: string;
+        taskReferences?: readonly TaskReference[];
       },
 ): Promise<{ steered: boolean; inputProjection: ThreadInputProjection | null }> {
   const located =
@@ -1312,6 +1321,11 @@ export async function steerQueuedInput(
           queued.workingDir,
           assertNotStopped,
         );
+    // The computer keeps what it already has; this fills in what it lost in a restart.
+    Object.assign(
+      queued,
+      await attachTaskReferences(runtime, parsed.executorId, item.taskReferences, assertNotStopped),
+    );
     const steered = await runtime.controller
       .invoke<boolean | undefined>(
         parsed.executorId,
@@ -1324,5 +1338,5 @@ export async function steerQueuedInput(
       });
     const inputProjection = await runtime.facade.getThreadInputProjection(threadId).catch(() => null);
     return { steered: steered !== false, inputProjection };
-  });
+  }, item.taskReferences?.length ? { timeoutMs: 80_000 } : undefined);
 }

@@ -21,6 +21,7 @@ import type { TabConnectionLeader } from '../tabLeader';
 import type { PendingThreadCreation } from '../../pendingThreadCreation';
 import type { SlashCommandRange } from '../../slashCommands';
 import { compareThreadsByRecency } from '../../threadFilters';
+import type { QueuedTaskReferences } from '../taskReferences';
 import type {
   AppStateResponse,
   RawMessage,
@@ -282,7 +283,7 @@ export function isTimeoutInvokeError(error: unknown): boolean {
   return /timed?\s*out|timeout/i.test(message);
 }
 
-export interface QueuedMessagePayload {
+export interface QueuedMessagePayload extends QueuedTaskReferences {
   durableDelivery: true;
   clientId: string;
   text: string;

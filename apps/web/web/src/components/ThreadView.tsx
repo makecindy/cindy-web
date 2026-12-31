@@ -91,6 +91,7 @@ import { useAtMentions } from '../useAtMentions';
 import { usePluginCommands } from '../usePluginCommands';
 import { useSessionResourceCards } from '../useSessionResourceCards';
 import { useSlashCommands } from '../useSlashCommands';
+import { useTaskLinks } from '../useTaskLinks';
 import { useThreadPrStatus } from '../useThreadPrStatus';
 import { useTurnChangeSets } from '../useTurnChangeSets';
 import { useAutoContinueWait } from './AutoContinueWaitLabel';
@@ -948,6 +949,10 @@ export function ThreadView({
       outboxEntries.filter((entry) => entry.state !== 'withdrawn').length === 1,
     onEditTask: onEditPendingCreation,
   });
+  const taskLinks = useTaskLinks(
+    useSyncExternalStore(draftBridge.subscribeDraft, () => draftBridge.getDraftSnapshot().links),
+    { deviceId: activeThread.executorId, online: activeThread.executorOnline },
+  );
   const submit = useThreadSubmit({
     outboxScope,
     activeThread,
@@ -961,6 +966,7 @@ export function ThreadView({
     attachments,
     pendingSend,
     plan: session.plan,
+    taskLinks,
     acceptsInput,
     creationPending,
     waitingCount: outboxEntries.filter((entry) => entry.state !== 'failed').length,
@@ -2658,6 +2664,7 @@ export function ThreadView({
           session={session}
           mentions={mentions}
           plugins={plugins}
+          taskLinks={taskLinks}
           queueHold={queueHold}
           planShortcut={
             shortcutBindings?.togglePlanMode

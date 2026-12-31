@@ -6,6 +6,8 @@ import { isImeComposing } from '../../ime';
 import type { ComposerSendMode } from '../../shortcuts';
 import type { UsePluginCommandsResult } from '../../usePluginCommands';
 import type { UseSlashCommandsResult } from '../../useSlashCommands';
+import type { TaskLinkItem } from '../../useTaskLinks';
+import { TaskLinkStrip } from '../TaskLinkStrip';
 import { ComposerAttachmentTray, type LightboxImageTarget } from '../ComposerAttachments';
 import {
   MarkdownComposer,
@@ -52,6 +54,7 @@ export function NewThreadModalBody({
   attachments,
   slash,
   plugins,
+  taskLinks,
   fileInputRef,
   composerRef,
   onClose,
@@ -79,6 +82,7 @@ export function NewThreadModalBody({
   attachments: ComposerAttachmentsController;
   slash: UseSlashCommandsResult;
   plugins: UsePluginCommandsResult;
+  taskLinks: readonly TaskLinkItem[];
   fileInputRef: RefObject<HTMLInputElement | null>;
   composerRef: RefObject<MarkdownComposerHandle | null>;
   onClose?: () => void;
@@ -160,6 +164,8 @@ export function NewThreadModalBody({
         }}
         onSubmit={onSubmit}
       />
+
+      <TaskLinkStrip items={taskLinks} />
 
       <ComposerAttachmentTray
         items={attachments.items}

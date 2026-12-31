@@ -26,6 +26,7 @@ import {
   listStorageKeys,
   registerAccountStorePrefix,
 } from './scopedStorage';
+import { readTaskReferences, type TaskReference } from './taskLinks';
 import type { ThreadInputProjection } from './types';
 import { unsentTimelineRow, type UnsentTimelineRow } from './unsentInputs';
 
@@ -59,6 +60,7 @@ export interface OutboxEntry {
   hostKept?: boolean;
   planMode?: boolean;
   planKept?: boolean;
+  taskReferences?: TaskReference[];
   approved?: boolean;
   group?: OutboxGroupSend;
 }
@@ -111,6 +113,7 @@ function readEntry(raw: unknown): OutboxEntry | null {
   });
   if (!raw.text.trim() && attachments.length === 0) return null;
   const group = readGroupSend(raw.group);
+  const taskReferences = readTaskReferences(raw.taskReferences);
   return {
     clientId: raw.clientId,
     state: raw.state === 'waiting' || raw.state === 'withdrawn' ? raw.state : 'failed',
@@ -126,6 +129,7 @@ function readEntry(raw: unknown): OutboxEntry | null {
     ...(raw.approved === true ? { approved: true } : {}),
     ...(typeof raw.planMode === 'boolean' ? { planMode: raw.planMode } : {}),
     ...(raw.planKept === true ? { planKept: true } : {}),
+    ...(taskReferences.length > 0 ? { taskReferences } : {}),
     ...(group ? { group } : {}),
   };
 }

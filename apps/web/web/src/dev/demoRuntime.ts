@@ -1449,6 +1449,9 @@ function createDemoController(
       synthetic
         ? '已从中断处继续。\n\n'
         : `已收到你的消息（mode: \`${mode}\`）：\n\n> ${queued.chatMessage.content}\n\n`,
+      ...(queued.trustedSessionReferenceContexts ?? []).map(
+        ({ title, messages }) => `随消息附带「${title ?? ''}」中的一条消息：${messages[0]?.content.slice(0, 80)}\n\n`,
+      ),
       '这是 **Demo 预览模式** 下的模拟流式回复，用来快速验证消息排版、滚动跟随与停止按钮状态。',
     ];
     activeTimers.set(threadId, [
@@ -2053,6 +2056,11 @@ function createDemoController(
         );
       case 'local-db:bots:list':
         return buddySettings.listRawBots(deviceId);
+      case 'maker:input:session-reference-capability':
+        if (deviceId === 'runner-office') {
+          throw demoError(`[CHANNEL_NOT_ALLOWED] ${channel}`, { code: 'IPC_ERROR' });
+        }
+        return { supported: true, version: 1 };
       case 'ghosts:composer-list': {
         const plugins = demoPluginsHost.listForComposer(deviceId);
         if (!plugins) throw demoError(`[CHANNEL_NOT_ALLOWED] ${channel}`, { code: 'CHANNEL_NOT_ALLOWED' });
@@ -2281,7 +2289,9 @@ function createDemoController(
         if (!rec) return [];
         const idx = rec.messages.findIndex((m) => m.clientId === targetId || m.id === targetId);
         if (idx < 0) return [];
-        return formatDemoMessages(rec).slice(Math.max(0, idx - radius), Math.min(rec.messages.length, idx + radius + 1));
+        return formatDemoMessages(rec)
+          .slice(Math.max(0, idx - radius), Math.min(rec.messages.length, idx + radius + 1))
+          .map((row) => ({ ...row, sessionId: rec.thread.sessionId }));
       }
       case 'local-db:messages:work-details': {
         const rec = recOf(args[0]);

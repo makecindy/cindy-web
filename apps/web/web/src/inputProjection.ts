@@ -26,6 +26,7 @@ import { messageSenderDisplay, readMessageSender } from '@cindy/maker-shared/mes
 import { extractMessageAutomationOrigin } from './schedules';
 import { readSharedAuthor } from './sharedAuthor';
 import type { SlashCommandRange } from './slashCommandTypes';
+import { readTaskReferences, textNamesReference } from './taskLinks';
 import type {
   QueuedInputItem,
   ThreadInputProjection,
@@ -125,8 +126,14 @@ export function normalizeQueuedInputItems(rawQueue: readonly unknown[]): QueuedI
       const answeredQuestion = isAsyncQuestionReplyClientId(clientId);
       const orcaOrigin = isOrcaQueueItem(item);
       const autoSent = !orcaOrigin && isAutoSentQueueItem(item);
+      const sender = readMessageSender(item.persistedContent, item);
+      const senderDisplay = sender ? messageSenderDisplay(sender, senderBody(item) ?? visible) : null;
+      const shownText = senderDisplay?.text ?? visible;
+      const taskRefs = Array.isArray(item.sessionRefs) ? item.sessionRefs : [];
+      // The ones that editing the text keeps, and that steering may read again.
+      const taskReferences = readTaskReferences(taskRefs).filter((ref) => textNamesReference(shownText, ref));
       const hasStructuredRefs =
-        (Array.isArray(item.sessionRefs) && item.sessionRefs.length > 0) ||
+        taskReferences.length !== taskRefs.length ||
         (Array.isArray(item.agentReferences) && item.agentReferences.length > 0) ||
         (Array.isArray(item.mentions) && item.mentions.length > 0);
       const rawFiles = Array.isArray(item.files) ? item.files : [];
@@ -183,16 +190,15 @@ export function normalizeQueuedInputItems(rawQueue: readonly unknown[]): QueuedI
         hasNonRoundTripAttachments;
       const nonSteerable = synthetic || answeredQuestion || autoSent;
       const sharedAuthor = readSharedAuthor(item);
-      const sender = readMessageSender(item.persistedContent, item);
-      const senderDisplay = sender ? messageSenderDisplay(sender, senderBody(item) ?? visible) : null;
       const automation = extractMessageAutomationOrigin(item);
       return {
         clientId,
-        text: synthetic ? '' : (senderDisplay?.text ?? visible),
+        text: synthetic ? '' : shownText,
         ...(pluginCommand && !synthetic ? { pluginDirective: pluginCommand.directive } : {}),
         ...(filesCount > 0 ? { filesCount } : {}),
         ...(files.length > 0 ? { files } : {}),
         ...(slashCommandRanges !== undefined ? { slashCommandRanges } : {}),
+        ...(taskReferences.length > 0 ? { taskReferences } : {}),
         ...(synthetic ? { synthetic: true } : {}),
         ...(nonEditable && !synthetic ? { nonEditable: true } : {}),
         ...(nonSteerable && !synthetic ? { nonSteerable: true } : {}),

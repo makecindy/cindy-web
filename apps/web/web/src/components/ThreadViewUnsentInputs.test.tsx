@@ -602,12 +602,17 @@ describe('ThreadView unsent inputs', () => {
     threadDraftSync.updateDraft('user-1', 'dev-1::s-1', { text: '', attachments: [], stashedDrafts: [] }, { immediatePersist: true });
     let finish!: () => void;
     const onMutateUnsentInput = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
-    renderView({ onMutateUnsentInput });
+    const taskReferences = [{ sessionId: 's-2', messageClientId: 'm-1', deviceId: 'dev-2' }];
+    const item = { clientId: 'u-1', text: 'lost follow-up', taskReferences };
+    renderView({
+      onMutateUnsentInput,
+      inputProjection: projection({ unsentInputs: [{ generation: 'gen-1', receivedAt: T0 + 2_000, item }] }),
+    });
     await flushMicrotasks();
     await choose('Edit');
     await flushMicrotasks();
     expect(composerText()).toBe('');
-    expect(listOutbox('user-1', 'dev-1::s-1').map((send) => send.text)).toEqual(['lost follow-up']);
+    expect(listOutbox('user-1', 'dev-1::s-1')).toMatchObject([{ text: 'lost follow-up', taskReferences }]);
     expect(container.querySelectorAll('[data-unsent-client-id="u-1"]')).toHaveLength(1);
     await act(async () => {
       finish();

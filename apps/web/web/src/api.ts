@@ -187,6 +187,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   startSessionReview: 1,
   scanAtResources: 1,
   listComposerPlugins: 1,
+  previewTaskLink: 1,
   resumeThreadQueue: 1,
   retryThreadInputError: 1,
   clearThreadInputError: 1,

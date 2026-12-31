@@ -12,6 +12,7 @@ import type { NewThreadDraftSubmission } from '../../pendingThreadCreation';
 import type { SharedPermissionMode } from '../../permissionMode';
 import type { CreateThreadResult, RunnerDevice } from '../../types';
 import type { ResolvedSlashSendPayload, UseSlashCommandsResult } from '../../useSlashCommands';
+import type { TaskLinksControl } from '../../useTaskLinks';
 import type { IdempotentSendController } from '../useIdempotentSend';
 import { writeModelSelectionToStorage, writeSavedExecutorId } from './prefs';
 import type {
@@ -43,6 +44,7 @@ export function createNewThreadSubmitHandler({
   attachments,
   pendingSend,
   slash,
+  taskLinks,
   isRetainedAttachmentExpired,
   launch,
   t,
@@ -69,6 +71,7 @@ export function createNewThreadSubmitHandler({
   attachments: ComposerAttachmentsController;
   pendingSend: IdempotentSendController;
   slash: UseSlashCommandsResult;
+  taskLinks: Pick<TaskLinksControl, 'prepare'>;
   isRetainedAttachmentExpired: RetainedAttachmentExpiryCheck;
   launch: Pick<ThreadLaunchOptions, 'fields' | 'reset' | 'worktree'>;
   t: TranslateFn;
@@ -184,7 +187,7 @@ export function createNewThreadSubmitHandler({
     }
     const submittedAccountScope = accountScope;
     const submittedExecutorId = executorId;
-    const rawTrimmedPrompt = prompt.trim();
+    const { text: rawTrimmedPrompt, taskReferences } = taskLinks.prepare(prompt.trim());
     if ((launch.worktree || !targetReachable) && !rawTrimmedPrompt && outgoing.length === 0) return;
     setSubmitting(true);
     setError(null);
@@ -276,6 +279,7 @@ export function createNewThreadSubmitHandler({
         ...(draftFiles.length > 0 ? { draftFiles } : {}),
         prompt: trimmedPrompt || undefined,
         ...(slashCommandRanges ? { slashCommandRanges } : {}),
+        ...(taskReferences ? { taskReferences } : {}),
         ...(trimmedPrompt || submitted.length > 0 ? { clientId } : {}),
         ...(submitted.length > 0 ? { attachments: submitted } : {}),
       });
@@ -292,7 +296,11 @@ export function createNewThreadSubmitHandler({
           trimmedPrompt,
           'send',
           readyAttachments,
-          { clientId, ...(slashCommandRanges ? { slashCommandRanges } : {}) },
+          {
+            clientId,
+            ...(slashCommandRanges ? { slashCommandRanges } : {}),
+            ...(taskReferences ? { taskReferences } : {}),
+          },
         );
         res = existingCreated;
       } else {
@@ -300,6 +308,7 @@ export function createNewThreadSubmitHandler({
           ...createConfig,
           prompt: trimmedPrompt || undefined,
           ...(slashCommandRanges ? { slashCommandRanges } : {}),
+          ...(taskReferences ? { taskReferences } : {}),
           ...(trimmedPrompt || readyAttachments.length > 0 ? { clientId } : {}),
           ...(readyAttachments.length > 0 ? { attachments: readyAttachments } : {}),
         });

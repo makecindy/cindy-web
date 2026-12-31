@@ -58,7 +58,7 @@ export const isCreationRunning = (
   Boolean(creation.optimisticMessage);
 
 export function withoutFirstMessage(payload: CreateThreadPayload): CreateThreadPayload {
-  const { prompt: _prompt, attachments: _files, slashCommandRanges: _ranges, clientId: _id, ...rest } =
+  const { prompt: _prompt, attachments: _files, slashCommandRanges: _ranges, clientId: _id, taskReferences: _refs, ...rest } =
     payload;
   return rest;
 }
@@ -71,6 +71,7 @@ export async function resendFirstMessage(
     clientId,
     ...(payload.slashCommandRanges ? { slashCommandRanges: payload.slashCommandRanges } : {}),
     ...(payload.planMode ? { planMode: true } : {}),
+    ...(payload.taskReferences ? { taskReferences: payload.taskReferences } : {}),
   });
   if (payload.planMode) await client.setThreadPlanMode(threadId, false).catch(() => undefined);
 }

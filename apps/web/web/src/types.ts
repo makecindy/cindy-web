@@ -645,6 +645,7 @@ export interface QueuedInputItem {
   filesCount?: number;
   files?: NaraSerializedAttachment[];
   slashCommandRanges?: Array<{ start: number; end: number }>;
+  taskReferences?: import('./taskLinks').TaskReference[];
   synthetic?: boolean;
   nonEditable?: boolean;
   nonSteerable?: boolean;
@@ -858,6 +859,7 @@ export interface CreateThreadPayload {
   prompt?: string;
   attachments?: readonly import('./attachments').NaraSerializedAttachment[];
   slashCommandRanges?: readonly { start: number; end: number }[];
+  taskReferences?: readonly import('./taskLinks').TaskReference[];
   clientId?: string;
 }
 

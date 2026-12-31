@@ -286,6 +286,16 @@ const ptPT: MessageCatalog = {
 
   // Thread View & Composer
   'thread.untitled': 'Tarefa sem título',
+  'taskLinks.label': 'Tarefas ligadas',
+  'taskLinks.message': 'A mensagem também é enviada',
+  'taskLinks.ready': 'Enviada como ligação',
+  'taskLinks.checking': 'A verificar…',
+  'taskLinks.offline': 'Computador offline, talvez só a ligação',
+  'taskLinks.missing': 'Não encontrado, só a ligação',
+  'taskLinks.unreadable': 'Não é possível ler, só a ligação',
+  'taskLinks.outdated': 'Computador por atualizar, só a ligação',
+  'taskLinks.shared': 'Tarefa partilhada, só a ligação',
+  'taskLinks.limit': 'Máximo de 8 mensagens, só a ligação',
   'thread.closeTab': 'Fechar {title}',
   'thread.closeTabWithShortcut': 'Fechar {title} ({shortcut})',
   'thread.tab.portal': 'Portal',

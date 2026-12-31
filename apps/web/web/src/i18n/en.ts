@@ -284,6 +284,16 @@ export const en = {
 
   // Thread View & Composer
   'thread.untitled': 'Untitled task',
+  'taskLinks.label': 'Linked tasks',
+  'taskLinks.message': 'Message goes along',
+  'taskLinks.ready': 'Sent as a link',
+  'taskLinks.checking': 'Checking…',
+  'taskLinks.offline': 'Computer offline, may stay just a link',
+  'taskLinks.missing': 'Not found, link only',
+  'taskLinks.unreadable': 'Cannot be read, link only',
+  'taskLinks.outdated': 'Computer needs an update, link only',
+  'taskLinks.shared': 'Shared task, link only',
+  'taskLinks.limit': 'Only 8 messages go along, link only',
   'thread.closeTab': 'Close {title}',
   'thread.closeTabWithShortcut': 'Close {title} ({shortcut})',
   'thread.tab.portal': 'Portal',
