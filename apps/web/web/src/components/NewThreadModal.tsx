@@ -32,6 +32,8 @@ import {
   type LightboxImageTarget,
 } from './ComposerAttachments';
 import { useVirtualKeyboardActive } from './MarkdownComposer';
+import { GoalDialog } from './composer/GoalDialog';
+import type { GoalDraft } from './thread/useThreadGoal';
 import { PluginCommandPalette } from './composer/AtMentionPalette';
 import { SlashCommandPalette } from './SlashCommandPalette';
 import { useFileDropZone } from './useFileDropZone';
@@ -40,6 +42,7 @@ import { useModalFocusScope } from './useModalFocusScope';
 import { useRecordRunnerModelNames } from './useRecordRunnerModelNames';
 import { NewThreadAttachButton, NewThreadModalBody } from './newThread/NewThreadModalBody';
 import { NewThreadModalFooter } from './newThread/NewThreadModalFooter';
+import { newThreadDraftStore } from '../newThreadDraftStore';
 import { isRunnerReachable, selectableRunners } from '../runnerSelection';
 import { createNewThreadPickerHandlers } from './newThread/pickerHandlers';
 import {
@@ -122,6 +125,33 @@ export function NewThreadModal({
   const [error, setError] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
   const [parkedProjectDraftCount, setParkedProjectDraftCount] = useState(0);
+  const [goalDraft, setGoalDraft] = useState<(GoalDraft & { executorId: string }) | null>(null);
+  const [goalRestoreNonce, setGoalRestoreNonce] = useState<number | null>(null);
+  if (open && restoreDraft && restoreDraft.nonce !== goalRestoreNonce) {
+    setGoalRestoreNonce(restoreDraft.nonce);
+    setGoalDraft(
+      restoreDraft.goal
+        ? {
+            objective: restoreDraft.prompt ?? '',
+            maxTurns: restoreDraft.goal.maxTurns,
+            executorId: restoreDraft.executorId,
+          }
+        : null,
+    );
+  } else if (!open && goalDraft) {
+    setGoalDraft(null);
+  }
+  // Behind the goal dialog, a draft synced from elsewhere can replace the text, computer, folder or model.
+  const goalLaunchRef = useRef('');
+  const goalSyncedOverRef = useRef<string | null>(null);
+  const writingGoal = goalDraft !== null;
+  useEffect(() => {
+    goalSyncedOverRef.current = null;
+    if (!writingGoal || !accountScope) return undefined;
+    return newThreadDraftStore.subscribe(accountScope, () => {
+      goalSyncedOverRef.current ??= goalLaunchRef.current;
+    });
+  }, [writingGoal, accountScope]);
 
   const snapshot = {
     executorId,
@@ -392,7 +422,7 @@ export function NewThreadModal({
     },
     undefined,
     {
-      enabled: modalOpen && !lightboxImage,
+      enabled: modalOpen && !lightboxImage && !goalDraft,
       initialFocus: 'none',
       restoreFocus: false,
       capture: false,
@@ -525,13 +555,32 @@ export function NewThreadModal({
   const hasSendableInput =
     Boolean(prompt.trim()) ||
     (deferrable ? attachments.count > 0 : attachments.readyAttachments.length > 0);
-  const canSubmit =
+  const targetSettled =
     Boolean(executorId) &&
-    (hasSendableInput || (!launch.worktree && targetReachable)) &&
     !(rosterPending && (rosterLoadError || loadingRoster)) &&
     !submitting &&
-    (deferrable ? attachments.sendable : !attachments.hasUploading && !attachments.hasFailed) &&
     Boolean(resolvedModel);
+  const canSubmit =
+    targetSettled &&
+    (hasSendableInput || (!launch.worktree && targetReachable)) &&
+    (deferrable ? attachments.sendable : !attachments.hasUploading && !attachments.hasFailed);
+  const goalBlocked =
+    attachments.count > 0
+      ? t('newThread.goalNoFiles')
+      : launch.worktree
+        ? t('newThread.goalNoWorktree')
+        : launch.planMode
+          ? t('newThread.goalNoPlan')
+          : null;
+
+  const goalLaunch = JSON.stringify([
+    prompt,
+    executorId,
+    workingDir,
+    effectivePermissionMode,
+    modelSelection,
+  ]);
+  goalLaunchRef.current = goalLaunch;
 
   const useModEnterShortcut = !plainEnterSends || isTouchOnly || !hasSendableInput;
   const activeSendShortcut = useModEnterShortcut ? sendShortcut : 'Enter';
@@ -591,6 +640,30 @@ export function NewThreadModal({
     onCreated,
     onSubmitDraft,
   });
+
+  const closeGoal = (objective: string) => {
+    setGoalDraft(null);
+    const synced = goalSyncedOverRef.current !== null && prompt.trim() !== goalDraft?.objective.trim();
+    const text = synced
+      ? [...new Set([objective, prompt.trim()])].filter(Boolean).join('\n\n')
+      : objective;
+    if (text === prompt.trim()) return;
+    applyExternalPrompt(text);
+    pickerHandlers.handlePromptChange(text);
+  };
+  const startGoal = async (draft: GoalDraft) => {
+    refs.lastSubmitAccepted = false;
+    if (goalBlocked) setError(goalBlocked);
+    else if (
+      goalDraft?.executorId !== executorId ||
+      (goalSyncedOverRef.current ?? goalLaunch) !== goalLaunch
+    ) {
+      setError(t('automationEditor.conflict'));
+    } else await handleSubmit(draft);
+    if (refs.lastSubmitAccepted) setGoalDraft(null);
+    else closeGoal(draft.objective);
+    return false;
+  };
 
   const card = (
     <div
@@ -696,21 +769,40 @@ export function NewThreadModal({
             />
           ) : undefined
         }
+        goalReady={targetSettled}
+        goalBlocked={goalBlocked}
+        onOpenGoal={
+          deferrable
+            ? () => {
+                if (goalBlocked) setError(goalBlocked);
+                else setGoalDraft({ objective: prompt.trim(), executorId });
+              }
+            : undefined
+        }
         contextKey={`${attachmentScopeKey}\0${open ? 'open' : 'closed'}\0${promptVersion}\0${executorId}\0${workingDir}\0${effectivePermissionMode}\0${JSON.stringify(modelSelection)}\0${attachments.items.map((item) => item.localId).join('|')}`}
         blurContextKey={`${attachmentScopeKey}\0${open ? 'open' : 'closed'}`}
         isComposing={() => Boolean(refs.composerRef.current?.isComposing())}
         shouldBlurEditableAfterPress={() => refs.lastSubmitAccepted && !refs.prompt.trim()}
-        onSubmit={handleSubmit}
+        onSubmit={() => handleSubmit()}
       />
     </div>
   );
   const lightbox = <ImageLightbox target={lightboxImage} onClose={() => setLightboxImage(null)} />;
+  const goalDialog = goalDraft && (
+    <GoalDialog
+      goal={null}
+      initial={goalDraft}
+      control={{ busy: !targetSettled, start: startGoal, update: startGoal }}
+      onClose={closeGoal}
+    />
+  );
 
   if (inline) {
     return (
       <>
         {createPortal(card, inlineHost)}
         {lightbox}
+        {goalDialog}
       </>
     );
   }
@@ -740,6 +832,7 @@ export function NewThreadModal({
       {card}
 
       {lightbox}
+      {goalDialog}
     </div>
   );
 }

@@ -178,6 +178,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   setThreadPlanMode: 1,
   getThreadGoal: 1,
   setThreadGoal: 1,
+  nameGoalTask: 1,
   updateThreadGoal: 1,
   pauseThreadGoal: 1,
   resumeThreadGoal: 1,

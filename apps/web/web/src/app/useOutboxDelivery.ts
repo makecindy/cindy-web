@@ -26,6 +26,7 @@ import {
 import { readStoredCreations } from '../pendingCreationStore';
 import type { PendingThreadCreation } from '../pendingThreadCreation';
 import { leadingSlashInvocation, resolveSlashMessageForSend } from '../slashCommands';
+import { startThreadGoalOnce, withdrawThreadGoal } from '../threadGoalStart';
 import { parseThreadKey } from '../threadKey';
 import type { UnifiedThread } from '../types';
 import type { createUnarchiveAfterSend } from '../unarchiveAfterSend';
@@ -133,14 +134,28 @@ export function useOutboxDelivery(params: OutboxDeliveryParams): void {
           const creation = creationOf();
           const thread = threadById.get(threadId);
           const revision = unarchiveAfterSend.revisionOf(threadId);
-          const resolved = await resolveCommand(
-            thread ?? creation?.optimisticThread,
-            entry.text,
-            Boolean(creation && !creation.sessionCreated),
-          );
-          if (!canReach() || !stillWanted()) throw outboxNotReady();
+          const resolved = entry.goal
+            ? { text: entry.text }
+            : await resolveCommand(
+                thread ?? creation?.optimisticThread,
+                entry.text,
+                Boolean(creation && !creation.sessionCreated),
+              );
+          const assertWanted = () => {
+            if (!canReach() || !stillWanted()) throw outboxNotReady();
+          };
+          assertWanted();
           if (creation) {
-            await createFromOutbox(threadId, entry, resolved);
+            await createFromOutbox(threadId, entry, resolved, assertWanted);
+            return;
+          }
+          if (entry.goal) {
+            await startThreadGoalOnce(
+              api,
+              threadId,
+              { objective: entry.text, limit: entry.goal, agentKind: thread?.agentKind },
+              assertWanted,
+            );
             return;
           }
           await api.sendMessage(
@@ -166,7 +181,10 @@ export function useOutboxDelivery(params: OutboxDeliveryParams): void {
             );
           }
         },
-        withdraw: (entry) => withdrawFromHost(threadId, entry.clientId),
+        withdraw: (entry) =>
+          entry.goal
+            ? withdrawThreadGoal(api, creationOf()?.createdThreadId ?? threadId, entry)
+            : withdrawFromHost(threadId, entry.clientId),
       };
     };
     const groupRoute = (scope: string, groupId: string): OutboxRoute =>

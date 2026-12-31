@@ -1762,6 +1762,173 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
     });
   });
 
+  describe('starting with a goal', () => {
+    const dialog = () => document.querySelector<HTMLElement>('.nara-goal-dialog');
+    const goalInput = () => dialog()!.querySelector<HTMLTextAreaElement>('textarea')!;
+    const write = (text: string) =>
+      act(() => {
+        const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+        setValue.call(goalInput(), text);
+        goalInput().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const openWith = async (prompt: string, props: Parameters<typeof renderModal>[0] = {}) => {
+      newThreadDraftStore.updateDraft('acct-dir-mem', { prompt });
+      renderModal({ open: false, ...props });
+      renderModal({ open: true, ...props });
+      await flushMicrotasks();
+      clickButton('.nara-goal-open');
+      await flushMicrotasks();
+    };
+
+    it('hands the goal, its limit and the chosen folder to the new task', async () => {
+      const onSubmitDraft = vi.fn();
+      await openWith('Make every test pass', { onSubmitDraft });
+      expect(goalInput().value).toBe('Make every test pass');
+      write('Make every test pass twice');
+      clickButton([...dialog()!.querySelectorAll<HTMLElement>('[role=radio]')].find((item) => item.textContent === '25')!);
+      clickButton(dialog()!.querySelector<HTMLElement>('.nara-btn-primary')!);
+      await flushMicrotasks();
+      expect(onSubmitDraft).toHaveBeenCalledOnce();
+      expect(onSubmitDraft.mock.calls[0]![0]).toMatchObject({
+        prompt: 'Make every test pass twice',
+        goal: { maxTurns: 25 },
+        executorId: 'dev-mac',
+      });
+      expect(dialog()).toBeNull();
+      expect(newThreadDraftStore.getDraft('acct-dir-mem').prompt).toBe('');
+    });
+
+    it('returns an unfinished goal to the composer and its draft', async () => {
+      const onSubmitDraft = vi.fn();
+      await openWith('Make', { onSubmitDraft });
+      write('Make every test pass');
+      clickButton(dialog()!.querySelector<HTMLElement>('button[aria-label="Close"]')!);
+      await flushMicrotasks();
+      expect(dialog()).toBeNull();
+      expect(container.querySelector('.ProseMirror')!.textContent).toBe('Make every test pass');
+      expect(newThreadDraftStore.getDraft('acct-dir-mem').prompt).toBe('Make every test pass');
+      expect(onSubmitDraft).not.toHaveBeenCalled();
+    });
+
+    it('opens a goal that is edited again with its limit', async () => {
+      renderModal({ open: false });
+      renderModal({
+        open: true,
+        restoreDraft: { nonce: 7, executorId: 'dev-mac', prompt: 'Ship it', goal: { maxTurns: 50 } },
+      });
+      await flushMicrotasks();
+      expect(goalInput().value).toBe('Ship it');
+      expect(dialog()!.querySelector('[aria-checked=true]')!.textContent).toBe('50');
+    });
+
+    it('starts a goal that is edited again for another folder than the composer had', async () => {
+      const onSubmitDraft = vi.fn();
+      renderModal({ onSubmitDraft, preferredExecutorId: 'dev-mac', preferredWorkingDir: '/workspace/repo-a' });
+      await flushMicrotasks();
+      renderModal({ onSubmitDraft, open: false });
+      renderModal({
+        onSubmitDraft,
+        restoreDraft: {
+          nonce: 8, executorId: 'dev-mac', workingDir: '/workspace/repo-b', prompt: 'Ship it', goal: { maxTurns: 50 },
+        },
+      });
+      await flushMicrotasks();
+      clickButton(dialog()!.querySelector<HTMLElement>('.nara-btn-primary')!);
+      await flushMicrotasks();
+      expect(onSubmitDraft.mock.calls.map(([draft]) => draft)).toMatchObject([
+        { prompt: 'Ship it', workingDir: '/workspace/repo-b', goal: { maxTurns: 50 } },
+      ]);
+    });
+
+    it('sends a link in a goal as a link only', async () => {
+      const onSubmitDraft = vi.fn();
+      vi.spyOn(api, 'previewTaskLink').mockResolvedValue({ title: 'Other', state: 'ready' });
+      await openWith('Continue cindy://session/s-9?message=m-1', { onSubmitDraft });
+      clickButton(dialog()!.querySelector<HTMLElement>('.nara-btn-primary')!);
+      await flushMicrotasks();
+      const [[draft]] = onSubmitDraft.mock.calls;
+      expect(draft.prompt).toContain('cindy://session/s-9?message=m-1&device=');
+      expect(draft).toHaveProperty('goal');
+      expect(draft.taskReferences).toBeUndefined();
+    });
+
+    it('says why a goal cannot start with attachments', async () => {
+      await openWith('Look at this');
+      clickButton(dialog()!.querySelector<HTMLElement>('button[aria-label="Close"]')!);
+      vi.spyOn(api, 'uploadAttachment').mockReturnValue(new Promise(() => undefined) as never);
+      const input = container.querySelector<HTMLInputElement>('input[type=file]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [new File(['x'], 'a.txt')] });
+      act(() => void input.dispatchEvent(new Event('change', { bubbles: true })));
+      await flushMicrotasks();
+      clickButton('.nara-goal-open');
+      expect(dialog()).toBeNull();
+      expect(container.textContent).toContain('A goal can’t include attachments.');
+    });
+
+    it('does not start a goal on another computer when the chosen one goes away', async () => {
+      const onSubmitDraft = vi.fn();
+      await openWith('Make every test pass', { onSubmitDraft });
+      renderModal({ onSubmitDraft, runners: runners.slice(1) });
+      await flushMicrotasks();
+      clickButton(dialog()!.querySelector<HTMLElement>('.nara-btn-primary')!);
+      await flushMicrotasks();
+      expect(onSubmitDraft).not.toHaveBeenCalled();
+      expect(container.querySelector('.ProseMirror')!.textContent).toBe('Make every test pass');
+    });
+
+    it('does not drop plan mode to start a goal', async () => {
+      metaByDevice.set('dev-mac', {
+        ...metaByDevice.get('dev-mac')!,
+        agentCapabilities: { 'claude-code': { planMode: true }, pi: { planMode: true } },
+      } as RunnerMetaResponse);
+      await openWith('Make every test pass');
+      clickButton(dialog()!.querySelector<HTMLElement>('button[aria-label="Close"]')!);
+      clickButton('.nara-plan-toggle');
+      clickButton('.nara-goal-open');
+      expect(dialog()).toBeNull();
+      expect(container.textContent).toContain('A goal runs without plan mode.');
+      clickButton('.nara-plan-toggle');
+      clickButton('.nara-goal-open');
+      expect(dialog()).not.toBeNull();
+    });
+
+    it.each([
+      ['computer', { executorId: 'dev-win' }, 'Make every test pass'],
+      ['text', { prompt: 'other' }, 'Make every test passother'],
+    ])('does not start a goal when another tab changed the %s behind the dialog', async (_label, change, text) => {
+      const onSubmitDraft = vi.fn();
+      const subscribe = vi.spyOn(newThreadDraftStore, 'subscribe');
+      await openWith('Make every test pass', { onSubmitDraft });
+      const synced = {
+        ...newThreadDraftStore.getDraft('acct-dir-mem'),
+        ...change,
+      };
+      act(() => subscribe.mock.calls.forEach(([, listener]) => listener(synced)));
+      await flushMicrotasks();
+      clickButton(dialog()!.querySelector<HTMLElement>('.nara-btn-primary')!);
+      await flushMicrotasks();
+      expect(onSubmitDraft).not.toHaveBeenCalled();
+      expect(dialog()).toBeNull();
+      expect(container.querySelector('.ProseMirror')!.textContent).toBe(text);
+      expect(container.textContent).toContain('Changed elsewhere. Your edits are kept.');
+    });
+
+    it('keeps attachments that arrive while the goal is being written', async () => {
+      const onSubmitDraft = vi.fn();
+      await openWith('Look at this', { onSubmitDraft });
+      vi.spyOn(api, 'uploadAttachment').mockReturnValue(new Promise(() => undefined) as never);
+      const input = container.querySelector<HTMLInputElement>('input[type=file]')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: [new File(['x'], 'a.txt')] });
+      act(() => void input.dispatchEvent(new Event('change', { bubbles: true })));
+      await flushMicrotasks();
+      clickButton(dialog()!.querySelector<HTMLElement>('.nara-btn-primary')!);
+      await flushMicrotasks();
+      expect(onSubmitDraft).not.toHaveBeenCalled();
+      expect(container.querySelector('.ProseMirror')!.textContent).toBe('Look at this');
+      expect(container.textContent).toContain('a.txt');
+    });
+  });
+
   it('keeps the branch choice and plan mode with the draft they were made for', async () => {
     vi.spyOn(api, 'detectWorktreeRepo').mockImplementation(async (_device, directory) => ({
       repoRoot: directory,

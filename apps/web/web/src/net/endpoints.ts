@@ -182,6 +182,7 @@ import {
   TURN_CHANGE_APPLY_TIMEOUT_MS,
   WORKTREE_RESTORE_TIMEOUT_MS,
 } from './runtime/constants';
+import { nameGoalTask } from './goalTaskTitle';
 import { removeThreadExtraDir } from './threadExtraDirs';
 import { editProjectDirectory } from './projectDirectories';
 import { previewTaskLink, type TaskLinkPreview } from './taskReferences';
@@ -726,6 +727,9 @@ export const HOST_ENDPOINTS = {
       },
     ],
     parse: toVoid,
+  }),
+  nameGoalTask: proxyEndpoint<[threadId: string, objective: string, agentKind: string | null], void>({
+    local: nameGoalTask,
   }),
   updateThreadGoal: threadEndpoint<
     [threadId: string, patch: { objective?: string; maxTurns?: number | null }],

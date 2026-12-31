@@ -1359,7 +1359,13 @@ function createDemoController(
     }
   };
 
-  const handleEnqueue = (deviceId: string, sessionId: string, queued: QueuedMessagePayload, mode: 'enqueue' | 'steer') => {
+  const handleEnqueue = (
+    deviceId: string,
+    sessionId: string,
+    queued: QueuedMessagePayload,
+    mode: 'enqueue' | 'steer',
+    agentMeta?: RawMessage['agentMeta'],
+  ) => {
     const threadId = makeThreadKey(deviceId, sessionId);
     const rec = records.get(threadId);
     if (!rec) return null;
@@ -1400,6 +1406,7 @@ function createDemoController(
       role: 'user',
       content: queued.persistedContent,
       createdAt: now,
+      ...(agentMeta ? { agentMeta } : {}),
     };
     rec.messages.push(userMsg);
     const restoredFromArchive = restoreArchivedDemoThreadOnSend(rec);
@@ -1860,6 +1867,23 @@ function createDemoController(
     empty: scenario === 'empty',
     recordOf: (deviceId, sessionId) =>
       typeof sessionId === 'string' ? records.get(makeThreadKey(deviceId, sessionId)) : undefined,
+    startGoal: (deviceId, sessionId, objective) => {
+      const threadId = makeThreadKey(deviceId, sessionId);
+      failDemoSendOnce(`goal:${sessionId}:${objective}`, objective);
+      const rec = records.get(threadId);
+      if (rec && freshSessions.delete(threadId)) rec.thread.title = objective.slice(0, 64);
+      handleEnqueue(
+        deviceId,
+        sessionId,
+        {
+          clientId: `goal-${nextSeq++}`,
+          persistedContent: objective,
+          chatMessage: { content: objective },
+        } as QueuedMessagePayload,
+        'enqueue',
+        { goalObjective: { updated: false } },
+      );
+    },
     push: pushRemote,
   });
 

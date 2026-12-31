@@ -1619,7 +1619,8 @@
   color: var(--nara-fg);
 }
 
-.nara-attach-btn:disabled {
+.nara-attach-btn:disabled,
+.nara-attach-btn[aria-disabled='true'] {
   opacity: 0.4;
   cursor: not-allowed;
 }

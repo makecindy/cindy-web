@@ -8,6 +8,7 @@ import { putOutboxEntry, stageLocalAttachment, turnsPlanOff, type OutboxEntry } 
 import { kickOutbox, outboxNotReady, registerOutboxRoute } from '../../outboxRunner';
 import { createPendingSend } from '../../pendingSends';
 import type { SlashCommandRange } from '../../slashCommands';
+import { startThreadGoalOnce, withdrawThreadGoal } from '../../threadGoalStart';
 import type { UnifiedThread } from '../../types';
 import type { TaskLinksControl } from '../../useTaskLinks';
 import type { useComposerAttachments } from '../ComposerAttachments';
@@ -180,9 +181,22 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
       ready: () => isCurrent() && canDeliverRef.current(),
       send: async (entry, stillWanted) => {
         if (!isCurrent()) throw outboxNotReady();
+        if (entry.goal) {
+          const { agentKind } = latestRef.current.activeThread;
+          await startThreadGoalOnce(
+            api,
+            threadId,
+            { objective: entry.text, limit: entry.goal, agentKind },
+            () => {
+              if (!isCurrent() || !canDeliverRef.current() || !stillWanted()) throw outboxNotReady();
+            },
+          );
+          return;
+        }
         await deliverRef.current(entry, stillWanted);
       },
       withdraw: async (entry) => {
+        if (entry.goal) return withdrawThreadGoal(api, threadId, entry);
         const withdraw = latestRef.current.onWithdrawQueuedInput;
         if (!withdraw) return false;
         try {

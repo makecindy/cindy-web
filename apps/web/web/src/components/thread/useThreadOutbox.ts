@@ -39,6 +39,7 @@ export function useThreadOutbox({
   activeThread,
   inputProjection,
   historyClientIds,
+  startedGoals,
   entries,
   storedPendingSends,
   isStreaming,
@@ -48,6 +49,7 @@ export function useThreadOutbox({
   activeThread: UnifiedThread;
   inputProjection: ThreadInputProjection | null;
   historyClientIds: ReadonlySet<string>;
+  startedGoals: ReadonlySet<string>;
   entries: readonly OutboxEntry[];
   storedPendingSends: readonly PendingSend[] | undefined;
   isStreaming: boolean;
@@ -96,7 +98,11 @@ export function useThreadOutbox({
   const pendingSends = useMemo<readonly PendingSend[]>(() => {
     const stored = storedPendingSends ?? [];
     const waiting = entries.filter(
-      (entry) => entry.state === 'waiting' && !delivered.has(entry.clientId),
+      (entry) =>
+        entry.state === 'waiting' &&
+        !delivered.has(entry.clientId) &&
+        // The computer stores a goal as its own message before it answers.
+        !(entry.goal && sending.has(entry.clientId) && startedGoals.has(entry.text)),
     );
     if (waiting.length === 0) return stored;
     const shown = new Map(stored.map((send) => [send.clientId, send]));
@@ -117,7 +123,7 @@ export function useThreadOutbox({
         return send ? [send.acked ? send : { ...send, entry, inFlight }] : [];
       }),
     ];
-  }, [storedPendingSends, entries, delivered, sending, isStreaming, outboxScope]);
+  }, [storedPendingSends, entries, delivered, startedGoals, sending, isStreaming, outboxScope]);
 
   return { failedRows, pendingSends };
 }
@@ -132,6 +138,7 @@ export function useThreadOutboxActions(params: {
   attachments: ReturnType<typeof useComposerAttachments>;
   editsWholeTask: boolean;
   onEditTask?: () => void;
+  onEditGoal: (entry: OutboxEntry) => void;
 }): OutboxActions {
   const paramsRef = useRef(params);
   paramsRef.current = params;
@@ -163,6 +170,10 @@ export function useThreadOutboxActions(params: {
         const threadId = activeThread.id;
         if (editsWholeTask && onEditTask) {
           onEditTask();
+          return;
+        }
+        if (entry.goal) {
+          paramsRef.current.onEditGoal(entry);
           return;
         }
         if (!queueEditor.composerReadyForEdit()) return;

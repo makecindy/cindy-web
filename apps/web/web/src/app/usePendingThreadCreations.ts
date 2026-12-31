@@ -135,6 +135,7 @@ export function usePendingCreationsState(shared: AppSharedState) {
           reason: '',
           ...(payload.taskReferences ? { taskReferences: [...payload.taskReferences] } : {}),
           ...(outcome.uncertain ? { uncertain: true } : {}),
+          ...(payload.goal ? { goal: payload.goal } : {}),
         },
         { first: true, files: draftFiles?.map(({ file, uploaded }) => ({ file, uploaded })) },
       );
@@ -596,25 +597,53 @@ export function usePendingThreadCreations({
       threadId: string,
       message: OutboxEntry,
       resolved: { text: string; slashCommandRanges?: SlashCommandRange[] },
+      assertWanted?: () => void,
     ): Promise<void> => {
       const startScope = shared.authScopeKeyRef.current;
       const shown = pendingCreationsRef.current[threadId];
       const creation = shown ?? readStoredCreations(startScope)[threadId];
       if (creation?.status !== 'waiting') throw outboxNotReady();
       if (!shown) updatePendingCreations((prev) => ({ ...prev, [threadId]: creation }));
-      const { clientId, attachments } = message;
+      const { clientId, attachments, goal } = message;
       const payload = {
         ...creation.payload,
         ...(resolved.text ? { prompt: resolved.text } : {}),
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(resolved.slashCommandRanges ? { slashCommandRanges: resolved.slashCommandRanges } : {}),
         ...(message.taskReferences ? { taskReferences: message.taskReferences } : {}),
+        ...(goal ? { goal } : {}),
         clientId,
       };
       let resolvedThreadId = creation.createdThreadId ?? threadId;
+      const noteCreated = (created: { threadId: string } | undefined) => {
+        if (!created || shared.authScopeKeyRef.current !== startScope) return;
+        updatePendingCreations((prev) =>
+          prev[threadId]
+            ? {
+                ...prev,
+                [threadId]: {
+                  ...prev[threadId],
+                  sessionCreated: true,
+                  ...(created.threadId !== threadId ? { createdThreadId: created.threadId } : {}),
+                },
+              }
+            : prev,
+        );
+      };
       try {
         if (creation.sessionCreated) {
-          await resendFirstMessage(api, { threadId: resolvedThreadId, clientId, payload });
+          await resendFirstMessage(api, { threadId: resolvedThreadId, clientId, payload }, assertWanted);
+        } else if (goal) {
+          if (!(await api.getThreadGoal(threadId)).supported) throw new Error(t('goal.errOutdated'));
+          assertWanted?.();
+          const createdThread = await api.createThread({
+            ...withoutFirstMessage(payload),
+            sessionId: creation.sessionId,
+          });
+          resolvedThreadId = createdThread.threadId || threadId;
+          // A reload from here on must not create the task again.
+          noteCreated({ threadId: resolvedThreadId });
+          await resendFirstMessage(api, { threadId: resolvedThreadId, clientId, payload }, assertWanted);
         } else {
           const res = await api.createThread({ ...payload, sessionId: creation.sessionId });
           resolvedThreadId = res.threadId || threadId;
@@ -623,21 +652,7 @@ export function usePendingThreadCreations({
           }
         }
       } catch (err) {
-        const created = (err as { createdThread?: { threadId: string } } | null)?.createdThread;
-        if (created && shared.authScopeKeyRef.current === startScope) {
-          updatePendingCreations((prev) =>
-            prev[threadId]
-              ? {
-                  ...prev,
-                  [threadId]: {
-                    ...prev[threadId],
-                    sessionCreated: true,
-                    ...(created.threadId !== threadId ? { createdThreadId: created.threadId } : {}),
-                  },
-                }
-              : prev,
-          );
-        }
+        noteCreated((err as { createdThread?: { threadId: string } } | null)?.createdThread);
         throw err;
       }
       if (shared.authScopeKeyRef.current !== startScope) return;
@@ -659,7 +674,7 @@ export function usePendingThreadCreations({
       });
       if (store.getTargetThreadId() === threadId && optimisticMessage) {
         store.batch(() => {
-          store.updateMessages((prev) => upsertPushedMessage(prev, optimisticMessage));
+          if (!goal) store.updateMessages((prev) => upsertPushedMessage(prev, optimisticMessage));
           store.patch({ inTurn: true });
         });
       }
@@ -745,7 +760,7 @@ export function usePendingThreadCreations({
 
       updatePendingCreations((prev) => ({ ...prev, [threadId]: entry }));
       const waits =
-        (!reachable || Boolean(draft.attachments?.some(isLocalAttachment))) &&
+        (!reachable || Boolean(draft.goal || draft.attachments?.some(isLocalAttachment))) &&
         waitWithFirstMessage(threadId, { uncertain: false, sessionCreated: false });
 
       const prevId = store.getTargetThreadId();
@@ -857,6 +872,7 @@ export function usePendingThreadCreations({
           permissionMode: entry.payload.permissionMode ?? null,
           worktree: entry.payload.worktree,
           planMode: entry.payload.planMode,
+          goal: entry.payload.goal ?? (unsent.length === 1 ? unsent[0]!.goal : undefined),
           attachments: attachments.length > 0 ? attachments : undefined,
           keepProtected:
             entry.uncertainTimeout ||

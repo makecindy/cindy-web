@@ -391,6 +391,16 @@
   outline-offset: 2px;
 }
 
+.nara-outbox-goal {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .nara-outbox-marker.is-failed {
   --nara-outbox-tone: var(--nara-red);
   background: var(--nara-red);

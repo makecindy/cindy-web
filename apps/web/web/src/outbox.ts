@@ -27,6 +27,7 @@ import {
   registerAccountStorePrefix,
 } from './scopedStorage';
 import { readTaskReferences, type TaskReference } from './taskLinks';
+import type { GoalLimit } from './sessionControl';
 import type { ThreadInputProjection } from './types';
 import { unsentTimelineRow, type UnsentTimelineRow } from './unsentInputs';
 
@@ -64,6 +65,7 @@ export interface OutboxEntry {
   approved?: boolean;
   /** Stored for a rewind that may still be running, perhaps in another tab. */
   rewinding?: boolean;
+  goal?: GoalLimit;
   group?: OutboxGroupSend;
 }
 
@@ -133,6 +135,16 @@ function readEntry(raw: unknown): OutboxEntry | null {
     ...(typeof raw.planMode === 'boolean' ? { planMode: raw.planMode } : {}),
     ...(raw.planKept === true ? { planKept: true } : {}),
     ...(taskReferences.length > 0 ? { taskReferences } : {}),
+    ...(isRecord(raw.goal)
+      ? {
+          goal: {
+            maxTurns: typeof raw.goal.maxTurns === 'number' ? raw.goal.maxTurns : null,
+            ...(Array.isArray(raw.goal.replaces)
+              ? { replaces: raw.goal.replaces.filter((text) => typeof text === 'string') }
+              : {}),
+          },
+        }
+      : {}),
     ...(group ? { group } : {}),
   };
 }
