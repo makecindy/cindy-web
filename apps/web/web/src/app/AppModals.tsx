@@ -23,6 +23,7 @@ import type {
   RunnerDevice,
   UnifiedThread,
 } from '../types';
+import type { useProjectImports } from '../useProjectImports';
 import type { useProjects } from '../useProjects';
 import {
   BuddySettingsModal,
@@ -97,6 +98,7 @@ export interface AppModalsProps {
   newProjectOpen: boolean;
   setNewProjectOpen: Dispatch<SetStateAction<boolean>>;
   projectsPage: ReturnType<typeof useProjects>;
+  projectImports: ReturnType<typeof useProjectImports>;
   selectedProjectId: string | null;
   onRejoinDevice: () => Promise<void>;
   onRenameRunner: (deviceId: string, name: string) => Promise<void>;
@@ -404,12 +406,18 @@ export function AppModals(props: AppModalsProps) {
         <NewProjectModal
           runners={runners}
           catalogs={props.projectsPage.catalogs}
+          imports={props.projectImports.imports}
           initialDeviceId={projectDeviceId(props.selectedProjectId ?? '')}
           onClose={() => props.setNewProjectOpen(false)}
           onCreated={(projectId, deviceId) => {
             props.setNewProjectOpen(false);
             props.projectsPage.reload(deviceId);
             navigate(projectId ? { kind: 'projects', projectId } : { kind: 'projects' });
+          }}
+          onCloning={(deviceId) => {
+            props.setNewProjectOpen(false);
+            props.projectImports.reload(deviceId);
+            navigate({ kind: 'projects' });
           }}
         />
       )}

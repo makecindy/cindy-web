@@ -65,8 +65,13 @@ import {
   PROJECT_ALIASES_GET_CHANNEL,
   PROJECT_AUTO_ICON_CHANNEL,
   PROJECT_ICON_IMAGE_CHANNEL,
+  PROJECT_IMPORTS_CANCEL_CHANNEL,
+  PROJECT_IMPORTS_CHANGED_CHANNEL,
+  PROJECT_IMPORTS_DISMISS_CHANNEL,
+  PROJECT_IMPORTS_LIST_CHANNEL,
   PROJECT_SETTINGS_SET_CHANNEL,
   isProjectImageDraft,
+  projectCreationFolderName,
   validProjectIcon,
   type ProjectDirectory,
 } from '@cindy/maker-shared/project-alias-sync';
@@ -192,6 +197,7 @@ import {
   isDemoPrSession,
 } from './demoPrStates';
 import { createDemoPrLinks } from './demoPrLinks';
+import { createDemoProjectImports, type DemoCloneRequest } from './demoProjectImports';
 import { DEMO_COMMAND_IMAGES_SESSION_ID, demoCommandImage } from './demoCommandImages';
 import { createDemoAgents, DEMO_AGENTS_THREAD_ID, DEMO_WORKFLOW_TASK_ID } from './demoAgents';
 import {
@@ -938,7 +944,8 @@ function createDemoController(
     return {
       platform: deviceId === 'runner-linux' ? 'linux' : 'darwin',
       settingsSupported: true,
-      settingsVersion: 11,
+      // One device is too old to clone a repository in the background.
+      settingsVersion: deviceId === 'runner-linux' ? 11 : 12,
       creationRoot: '/workspace',
       ownerStamp: { dataOwnerId: DEMO_USER_ID, ownerGeneration: 1 },
       aliases: [...state.aliases].map(([dir, alias]) => ({ projectKey: `local:${dir}`, alias })),
@@ -948,6 +955,23 @@ function createDemoController(
       ...(createdProjectKey ? { createdProjectKey } : {}),
     };
   };
+
+  const projectImports = createDemoProjectImports({
+    push: (deviceId, jobs) => pushRemote(deviceId, PROJECT_IMPORTS_CHANGED_CHANNEL, { jobs }),
+    reserve: (deviceId, path) => {
+      const { folders } = projectsOf(deviceId);
+      return !folders.has(path) && Boolean(folders.add(path));
+    },
+    release: (deviceId, path) => projectsOf(deviceId).folders.delete(path),
+    register: (deviceId, path, name) => {
+      const state = projectsOf(deviceId);
+      state.directories.unshift({ path, lastUsedAt: Date.now() });
+      if (basenameOf(path) !== name) state.aliases.set(path, name);
+      pushRemote(deviceId, 'local-db:project-aliases:changed', {});
+    },
+    refuse: (code, message) => demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+    loseAnswer: () => demoError('Request timed out', { code: 'INVOKE_TIMEOUT', inFlight: true }),
+  });
 
   const tagsOf = (executorId: string): TaskTag[] => {
     let list = tagsByRunner.get(executorId);
@@ -2797,8 +2821,22 @@ function createDemoController(
         state.icons.delete(dir);
         return { ok: true };
       }
-      case PROJECT_ALIASES_GET_CHANNEL:
-        return aliasesPayload(deviceId);
+      case PROJECT_ALIASES_GET_CHANNEL: {
+        const previewName = (args[0] as { previewName?: string } | undefined)?.previewName;
+        if (previewName === undefined) return aliasesPayload(deviceId);
+        const { folders } = projectsOf(deviceId);
+        const requestedPath = `/workspace/${projectCreationFolderName(previewName)}`;
+        let availablePath = requestedPath;
+        for (let suffix = 2; folders.has(availablePath); suffix += 1) availablePath = `${requestedPath}-${suffix}`;
+        const existingKind = folders.has(requestedPath) ? 'directory' : null;
+        return { ...aliasesPayload(deviceId), folderAvailability: { requestedPath, availablePath, existingKind } };
+      }
+      case PROJECT_IMPORTS_LIST_CHANNEL:
+        return projectImports.list(deviceId);
+      case PROJECT_IMPORTS_CANCEL_CHANNEL:
+        return projectImports.cancel(deviceId, (args[0] as { importId: string }).importId);
+      case PROJECT_IMPORTS_DISMISS_CHANNEL:
+        return projectImports.dismiss(deviceId, (args[0] as { importId: string }).importId);
       case PROJECT_AUTO_ICON_CHANNEL:
         await new Promise((resolve) => setTimeout(resolve, 600));
         return demoAutomaticProjectIcon(String((args[0] as { projectKey?: string }).projectKey));
@@ -2817,6 +2855,10 @@ function createDemoController(
           };
           create?: boolean;
         };
+        if ((args[0] as Partial<DemoCloneRequest>).repositoryUrl) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          return { ...aliasesPayload(deviceId), importJob: projectImports.start(deviceId, args[0] as DemoCloneRequest) };
+        }
         const projectKey = String(req.projectKey ?? '');
         const dir = projectKey.startsWith('local:') ? projectKey.slice(6) : projectKey;
         const state = projectsOf(deviceId);

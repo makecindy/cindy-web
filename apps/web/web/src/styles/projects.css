@@ -303,6 +303,107 @@
   height: 36px;
 }
 
+.nara-project-imports {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nara-project-import {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 10px;
+  border: 1px solid var(--nara-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.nara-project-import.is-failed {
+  border-color: color-mix(in srgb, var(--nara-red) 35%, transparent);
+}
+
+.nara-project-import-glyph {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  color: var(--nara-red);
+}
+
+.nara-project-import-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nara-project-import-status,
+.nara-project-import-detail {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--nara-fg-secondary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.nara-project-import.is-failed .nara-project-import-status {
+  color: var(--nara-red);
+}
+
+.nara-project-import-detail {
+  color: var(--nara-fg-muted);
+  font-family: var(--font-mono);
+}
+
+.nara-project-import-bar {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--nara-border);
+}
+
+.nara-project-import-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--nara-accent);
+  transition: width 240ms ease;
+}
+
+.nara-project-import-bar.is-unmeasured > span {
+  width: 30%;
+  animation: nara-project-import-slide 1.6s ease-in-out infinite;
+}
+
+@keyframes nara-project-import-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(334%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nara-project-import-bar > span {
+    transition: none;
+    animation: none !important;
+  }
+}
+
+@media (pointer: coarse) {
+  .nara-project-import .nara-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 .nara-projects-table {
   display: flex;
   flex-direction: column;
@@ -599,7 +700,21 @@ ul.nara-project-directories {
   gap: 10px;
 }
 
+/* The device list opens inside the dialog, which is short without the folder list. */
+.nara-new-project-modal .nara-action-modal-body:has(.nara-device-popover) {
+  min-height: min(380px, 60vh);
+}
+
+.nara-new-project-source {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
 .nara-new-project-bar {
+  /* On a phone the device list takes the width of this row. */
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -627,6 +742,7 @@ ul.nara-project-directories {
 }
 
 .nara-new-project-chosen {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;

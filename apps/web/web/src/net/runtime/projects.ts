@@ -662,9 +662,13 @@ export async function saveRunnerProject(runtime: BrowserRuntimeContext, deviceId
 export async function createRunnerDirectory(runtime: BrowserRuntimeContext, deviceId: string, path: string): Promise<string> {
   return runtime.runOrProxy('createRunnerDirectory', [deviceId, path], async () => {
     await runtime.controller.invoke(deviceId, 'fs:mkdir-p', [{ path }]);
-    const stat = await runtime.controller.invoke<Record<string, unknown>>(deviceId, 'fs:stat-path', [
-      { path, canonicalDirectory: true },
-    ]);
+    const stat = await runtime.controller
+      .invoke<Record<string, unknown>>(deviceId, 'fs:stat-path', [{ path, canonicalDirectory: true }])
+      .catch((err: unknown) => {
+        // The folder is there by now, so this must not look like a request that did nothing.
+        const error = err instanceof Error ? err : new Error(String(err));
+        throw Object.assign(error, { inFlight: true, deviceAnswered: false });
+      });
     return (typeof stat?.resolvedPath === 'string' && stat.resolvedPath) || path;
   });
 }

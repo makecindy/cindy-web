@@ -137,6 +137,7 @@ import { projectPluginPageThread, projectPluginPageThreads } from './pluginPageA
 import { formatPluginAuthScopeKey, syncPluginCleanupContext } from './plugins/pluginCleanupScope';
 import { createUnsentRetryTracker } from './unsentRetryTracker';
 import { useProjectOrders } from './useProjectOrders';
+import { useProjectImports } from './useProjectImports';
 import { useProjects } from './useProjects';
 import { connectProviderUsage, usageAccountScope, usageRunnersOf } from './useProviderUsage';
 import { AccountMenu } from './app/AccountMenu';
@@ -897,6 +898,12 @@ export function App() {
     },
   );
   const [retryBusy, setRetryBusy] = useState(false);
+  const projectImports = useProjectImports({
+    enabled: workspaceNavSection === 'projects',
+    scope: authScopeKey,
+    runners,
+    catalogs: projectsPage.catalogs,
+  });
   const [newProjectOpen, setNewProjectOpen] = useState(false);
 
   useEffect(() => {
@@ -2377,6 +2384,8 @@ export function App() {
                         )}
                         loading={projectsPage.loading}
                         canCreate={projectsPage.canCreate}
+                        imports={projectImports.imports}
+                        onImportActed={projectImports.reload}
                         isMobile={prefs.isMobile}
                         leadingControl={sidebarToggleControl}
                         onShowOverview={() => routing.navigate({ kind: 'projects' })}
@@ -2843,6 +2852,7 @@ export function App() {
                   installHintKind={installHintKind}
                   newProjectOpen={newProjectOpen}
                   setNewProjectOpen={setNewProjectOpen}
+                  projectImports={projectImports}
                   projectsPage={projectsPage}
                   selectedProjectId={selectedProjectId}
                   onRejoinDevice={handleRejoinDevice}
