@@ -456,6 +456,49 @@
   background: color-mix(in srgb, var(--nara-amber) 10%, transparent);
 }
 
+.nara-icard-avatar-preview {
+  width: 112px;
+  height: 112px;
+  border-radius: 999px;
+  object-fit: cover;
+}
+
+.nara-icard-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  max-width: 100%;
+  font-size: 0.8125rem;
+  color: var(--nara-blue);
+  overflow-wrap: anywhere;
+}
+
+.nara-icard-link svg {
+  flex-shrink: 0;
+}
+
+.nara-icard-trust {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--nara-border);
+  border-radius: 9px;
+  font-size: 0.78125rem;
+  line-height: 1.45;
+}
+
+.nara-icard-trust > div {
+  flex: 1 1 200px;
+  display: grid;
+  gap: 2px;
+}
+
+.nara-icard-trust span {
+  color: var(--nara-fg-muted);
+}
+
 .nara-icard-callout svg {
   flex-shrink: 0;
   margin-top: 2px;

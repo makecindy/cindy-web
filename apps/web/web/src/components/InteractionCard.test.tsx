@@ -253,6 +253,147 @@ describe('InteractionCard and transcript history cards', () => {
     );
   });
 
+  describe('permissions the computer confirms in its own way', () => {
+    const buttonNamed = (label: string) =>
+      [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+    const show = (request: PendingInteractionEntry['request']) => {
+      const onResolve = vi.fn<(requestId: string, decision: unknown) => Promise<void>>(async () => {});
+      renderNode(<InteractionCard entry={{ request }} onResolve={onResolve} />);
+      return onResolve;
+    };
+
+    const avatarRequest = (requestId: string, preview: unknown) => ({
+      kind: 'permission',
+      requestId,
+      toolName: 'cindy.group.avatar',
+      title: 'Change group picture',
+      input: { groupId: 'g1', preview },
+    });
+    const picture = 'data:image/jpeg;base64,AAAA';
+
+    it('approves a group picture only after it has been shown, and says which one was seen', async () => {
+      const onResolve = show(avatarRequest('avatar-1', picture));
+      expect(container.textContent).toContain('Change group picture');
+      expect(container.textContent).not.toContain('AAAA');
+      expect(buttonNamed('Allow')!.disabled).toBe(true);
+      act(() => {
+        container.querySelector('img')!.dispatchEvent(new Event('load'));
+      });
+      await act(async () => buttonNamed('Allow')!.click());
+      expect(onResolve).toHaveBeenCalledWith(
+        'avatar-1',
+        expect.objectContaining({
+          behavior: 'allow',
+          updatedInput: { groupAvatarPreview: 'avatar-1' },
+        }),
+      );
+    });
+
+    it('does not carry a seen picture over to the next request', () => {
+      show(avatarRequest('avatar-1', picture));
+      act(() => {
+        container.querySelector('img')!.dispatchEvent(new Event('load'));
+      });
+      show(avatarRequest('avatar-2', picture));
+      expect(buttonNamed('Allow')!.disabled).toBe(true);
+      act(() => {
+        container.querySelector('img')!.dispatchEvent(new Event('load'));
+      });
+      expect(buttonNamed('Allow')!.disabled).toBe(false);
+      // The same request, revised with another picture.
+      show(avatarRequest('avatar-2', 'data:image/jpeg;base64,BBBB'));
+      expect(buttonNamed('Allow')!.disabled).toBe(true);
+    });
+
+    it('lets a group picture without a preview only be denied', () => {
+      show(avatarRequest('avatar-3', 'https://example.com/a.jpg'));
+      expect(container.querySelector('img')).toBeNull();
+      expect(buttonNamed('Allow')!.disabled).toBe(true);
+      expect(buttonNamed('Deny')!.disabled).toBe(false);
+    });
+
+    it('never offers a broader approval that would skip the picture', () => {
+      show({ ...avatarRequest('avatar-4', picture), suggestions: [{ type: 'addRules', destination: 'session' }] });
+      expect(buttonNamed('Always allow')).toBeUndefined();
+    });
+
+    it('opens the page an MCP server asks for, then reports it done', async () => {
+      const onResolve = show({
+        kind: 'permission',
+        requestId: 'mcp-1',
+        toolName: 'mcp_url',
+        title: 'Linear',
+        input: { url: 'https://linear.app/oauth', serverName: 'Linear' },
+      });
+      expect(container.textContent).toContain('Complete the request from Linear');
+      const link = container.querySelector('a')!;
+      expect(link.href).toBe('https://linear.app/oauth');
+      expect(link.rel).toContain('noopener');
+      await act(async () => buttonNamed('Done')!.click());
+      expect(onResolve).toHaveBeenCalledWith('mcp-1', expect.objectContaining({ behavior: 'allow' }));
+    });
+
+    it('never links an MCP address that is not a web page', () => {
+      for (const url of ['javascript:alert(1)', 'https://', 'https://bad host/', undefined]) {
+        show({ kind: 'permission', requestId: `bad-${url}`, toolName: 'mcp_url', input: { url, serverName: 'Bad' } });
+        expect(container.querySelector('a')).toBeNull();
+        expect(buttonNamed('Done')!.disabled).toBe(true);
+        expect(buttonNamed('Cancel')!.disabled).toBe(false);
+      }
+    });
+
+    it('trusts a shared provider only after a second click', async () => {
+      const update = { type: 'providerShareCredentialTrustShare', destination: 'localSettings' };
+      const trustRequest = (owner: string, command = 'pnpm test') => ({
+        kind: 'permission',
+        requestId: 'trust-1',
+        toolName: 'bash',
+        input: { command },
+        metadata: { hostOwnedConfirmation: 'shared_provider_credential', sharedProviderOwnerName: owner },
+        suggestions: [update],
+      });
+      show(trustRequest('Leo'));
+      await act(async () => buttonNamed('Trust & allow')!.click());
+      // The same request, revised to another command or owner, starts over.
+      show(trustRequest('Leo', 'pnpm build'));
+      expect(buttonNamed('Tap again to trust & allow')).toBeUndefined();
+      await act(async () => buttonNamed('Trust & allow')!.click());
+      const onResolve = show(trustRequest('Mia'));
+      expect(container.textContent).toContain('Trust Mia');
+      await act(async () => buttonNamed('Trust & allow')!.click());
+      expect(onResolve).not.toHaveBeenCalled();
+      await act(async () => buttonNamed('Tap again to trust & allow')!.click());
+      expect(onResolve).toHaveBeenCalledWith(
+        'trust-1',
+        expect.objectContaining({ behavior: 'allow', permissionUpdates: [update] }),
+      );
+    });
+
+    it('offers to always allow a plugin only when the computer suggests it and its source is known', async () => {
+      const update = { type: 'pluginInstallAlwaysAllowForge', destination: 'localSettings' };
+      const install = (requestId: string, origin: string, suggestions: unknown[]) => ({
+        kind: 'permission',
+        requestId,
+        toolName: 'cindy.plugin.install',
+        input: { ghost_id: 'notes', operation: 'install', origin },
+        suggestions,
+      });
+      show(install('forge-1', 'forge', []));
+      expect(buttonNamed('Always allow')).toBeUndefined();
+      for (const origin of ['custom-market', 'market', 'local-file']) {
+        show(install(`other-${origin}`, origin, [update]));
+        expect(buttonNamed('Always allow')).toBeUndefined();
+      }
+      const onResolve = show(install('forge-3', 'forge', [update]));
+      expect(container.textContent).toContain('Always allow installing and updating');
+      await act(async () => buttonNamed('Always allow')!.click());
+      expect(onResolve).toHaveBeenCalledWith(
+        'forge-3',
+        expect.objectContaining({ behavior: 'allow', permissionUpdates: [update] }),
+      );
+    });
+  });
+
   it('renders plugin_setup steps and allows remote cancellation when cancel-only', async () => {
     const onResolve = vi.fn(async () => {});
     const entry: PendingInteractionEntry = {
