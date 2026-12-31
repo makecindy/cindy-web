@@ -497,6 +497,8 @@ describe('ThreadView notice for a turn that did not finish', () => {
       ['an offline computer', { activeThread: makeThread({ executorOnline: false }), ...live() }],
       ['a running task', { inTurn: true, ...live() }],
       ['a task whose queue says it runs', live({ turnInProgress: true })],
+      ['a task with messages that still wait', live({ pendingQueue: [{ clientId: 'q', text: 'next' }] as never })],
+      ['a task with messages that wait unseen', live({ hasHiddenQueuedInput: true })],
       ['a failed compaction told by its reason', live({ errorReason: 'remote-compact-encrypted-content' })],
       ['a task about to retry by itself', live({ autoResumePending: true })],
       [

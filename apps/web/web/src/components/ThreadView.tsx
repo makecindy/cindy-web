@@ -1214,7 +1214,9 @@ export function ThreadView({
       turnTail?.session?.autoContinuePending === true ||
       outboxEntries.length > 0 ||
       inputProjection?.turnInProgress === true ||
-      Boolean(inputProjection?.queueSnapshot?.dispatchClientId) ||
+      // The copy has the history only, so messages that still wait here would stay behind.
+      pendingQueueCount > 0 ||
+      Boolean(inputProjection?.hasHiddenQueuedInput || inputProjection?.queueSnapshot?.dispatchClientId) ||
       Boolean(inputProjection?.autoResumePending || inputProjection?.autoResumeRecovery),
     mountedRef,
     // Until the computer has been read again, the error on screen may be an old one.
