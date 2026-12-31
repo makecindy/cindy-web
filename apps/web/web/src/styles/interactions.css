@@ -1341,6 +1341,45 @@
   max-height: 55vh;
 }
 
+.nara-icard-plan-editor {
+  height: 240px;
+  max-height: 55vh;
+}
+
+.nara-icard-plan-editor.is-expanded {
+  height: 55vh;
+}
+
+.nara-icard-plan-versions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: var(--nara-fg-muted);
+}
+
+.nara-icard-plan-versions .nara-fp-segmented {
+  margin: 0;
+}
+
+.nara-icard-plan-versions .nara-fp-segment {
+  width: auto;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .nara-icard-icon-btn.is-plan-tool {
+    width: 34px;
+    height: 34px;
+  }
+
+  .nara-icard-plan-versions .nara-fp-segment {
+    height: 34px;
+  }
+}
+
 .nara-icard-file-list {
   display: flex;
   flex-direction: column;

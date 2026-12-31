@@ -177,10 +177,13 @@ describe('question answers the computer no longer waits for', () => {
     warn.mockRestore();
   });
 
-  it('reports a refused answer even when the question is no longer tracked here', async () => {
-    await expect(
-      runtime.resolveInteraction('dev-1', 'q-1', { kind: 'ask_user_question', answers: { 'q-1': 'CSV' } }),
-    ).rejects.toMatchObject({ code: INTERACTION_NOT_ACCEPTED_ERROR_CODE });
+  it.each([
+    { kind: 'ask_user_question', answers: { 'q-1': 'CSV' } },
+    { kind: 'plan_review', behavior: 'allow', editedPlan: 'Mine' },
+  ])('reports a refused $kind answer even when the request is no longer tracked here', async (decision) => {
+    await expect(runtime.resolveInteraction('dev-1', 'q-1', decision)).rejects.toMatchObject({
+      code: INTERACTION_NOT_ACCEPTED_ERROR_CODE,
+    });
   });
 
   it('reports other refused decisions only to callers that ask, also through another tab', async () => {

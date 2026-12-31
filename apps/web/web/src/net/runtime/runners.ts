@@ -682,8 +682,9 @@ async function listSlashCommandsLocal(runtime: BrowserRuntimeContext, params: Li
   };
 }
 
-function hasQuestionAnswers(decision: unknown): boolean {
+function carriesUserInput(decision: unknown): boolean {
   const record = asRecord(decision);
+  if (record?.kind === 'plan_review') return true;
   const answers = asRecord(record?.answers);
   return record?.kind === 'ask_user_question' && Boolean(answers && Object.keys(answers).length > 0);
 }
@@ -702,7 +703,7 @@ export async function resolveInteraction(
       'maker:resolve-interaction',
       [requestId, decision],
     );
-    if (receipt?.accepted === false && (opts?.requireAccepted || hasQuestionAnswers(decision))) {
+    if (receipt?.accepted === false && (opts?.requireAccepted || carriesUserInput(decision))) {
       throw createRuntimeError(translateRuntime('thread.interaction.submitFailed'), {
         code: INTERACTION_NOT_ACCEPTED_ERROR_CODE,
         uncertainDelivery: false,

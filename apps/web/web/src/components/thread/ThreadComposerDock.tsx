@@ -284,6 +284,9 @@ export function ThreadInteractionDock({
             onOpenSettingsLink,
             visible: chatSurfaceVisible,
           }}
+          pendingRequestIds={interactionEntries.flatMap(
+            (entry) => entry.request?.requestId ?? entry.requestId ?? [],
+          )}
           queueMeta={
             interactionEntries.length > 1
               ? {

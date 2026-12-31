@@ -1642,4 +1642,158 @@ describe('InteractionCard and transcript history cards', () => {
     expect(updated?.pendingInteractions).toHaveLength(1);
     expect(updated?.pendingInteractions[0]?.request?.revision).toBe(2);
   });
+
+  describe('editing a plan before approving it', () => {
+    const planEntry = (requestId: string, plan: string): PendingInteractionEntry => ({
+      request: { kind: 'plan_review', requestId, plan },
+    });
+    const button = (label: string) =>
+      [...container.querySelectorAll('button')].find(
+        (b) => b.getAttribute('aria-label') === label || b.textContent === label,
+      );
+    const click = async (label: string) => {
+      await act(async () => {
+        button(label)!.click();
+      });
+    };
+    const type = (text: string) =>
+      act(() => {
+        setNativeInputValue(container.querySelector('textarea')!, text);
+      });
+    const show = (entry: PendingInteractionEntry, onResolve = vi.fn(async () => {})) => {
+      renderNode(
+        <InteractionCard
+          key={entry.request!.requestId}
+          entry={entry}
+          threadId="t-plan"
+          pendingRequestIds={[entry.request!.requestId]}
+          onResolve={onResolve}
+        />,
+      );
+      return onResolve;
+    };
+
+    it('approves the edited text, keeps it across a failed send and a remount, and drops it once accepted', async () => {
+      const onResolve = vi.fn(async () => {});
+      onResolve.mockRejectedValueOnce(new Error('offline'));
+      const entry = planEntry('p1', '# Plan\nStep 1');
+      show(entry, onResolve);
+      await click('Edit plan');
+      expect(container.querySelector('textarea')?.value).toBe('# Plan\nStep 1');
+      type('# Plan\nStep 1\nStep 2');
+      // Feedback would not carry the edits, so it is not offered next to them.
+      expect(button('Request changes')).toBeUndefined();
+
+      await click('Approve');
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+      renderNode(<CollapsedInteractionBar entry={entry} threadId="t-plan" onExpand={() => {}} />);
+      expect(container.querySelector('.nara-icard-mini')?.getAttribute('data-composer-busy')).toBe('true');
+      show(entry, onResolve);
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toContain('Step 2');
+
+      await click('Approve');
+      expect(onResolve.mock.calls).toEqual(
+        Array(2).fill([
+          'p1',
+          { kind: 'plan_review', behavior: 'allow', editedPlan: '# Plan\nStep 1\nStep 2', reason: undefined },
+        ]),
+      );
+      expect(planReviewDraftStore.get('t-plan', 'p1')).toBeNull();
+    });
+
+    it('cannot approve a plan that was emptied, and discarding edits returns to the original', async () => {
+      const onResolve = show(planEntry('p1', 'Original'));
+      await click('Edit plan');
+      type('  ');
+      expect(button('Approve')!.disabled).toBe(true);
+      await click('Discard edits');
+      expect(container.querySelector('textarea')?.value).toBe('Original');
+      await click('Approve');
+      expect(onResolve).toHaveBeenCalledWith('p1', expect.objectContaining({ editedPlan: 'Original' }));
+    });
+
+    it('keeps both versions when the computer revises the plan during an edit', async () => {
+      const onResolve = show(planEntry('p1', 'Original'));
+      await click('Edit plan');
+      type('Mine');
+      show(planEntry('p1', 'Revised'), onResolve);
+      expect(container.querySelector('textarea')?.value).toBe('Mine');
+      expect(container.querySelector('[role="status"]')?.textContent).toBe('Plan updated');
+
+      await click('New version');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Revised');
+      expect(button('Edit plan')).toBeUndefined();
+      await click('Your edit');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Mine');
+      await click('New version');
+      show(planEntry('p1', 'Mine'), onResolve);
+      expect(button('Your edit')).toBeUndefined();
+      expect(button('Request changes')).toBeDefined();
+      show(planEntry('p1', 'Revised'), onResolve);
+      expect(button('Your edit')).toBeUndefined();
+      await click('Approve');
+      expect(onResolve).toHaveBeenCalledWith('p1', expect.objectContaining({ editedPlan: 'Revised' }));
+    });
+
+    it('carries an edit over to the plan that replaced it, showing the new plan first', async () => {
+      show(planEntry('p1', 'Original'));
+      await click('Edit plan');
+      type('Mine');
+      // Another device asked for changes: the request is gone and the agent sends a new one.
+      const onResolve = show(planEntry('p2', 'Original'));
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Original');
+      expect(button('Your edit')).toBeDefined();
+      expect(planReviewDraftStore.get('t-plan', 'p1')).toBeNull();
+
+      await click('Your edit');
+      await click('Approve');
+      expect(onResolve).toHaveBeenCalledWith('p2', expect.objectContaining({ editedPlan: 'Mine' }));
+      show(planEntry('p3', 'Unrelated'));
+      expect(button('Your edit')).toBeUndefined();
+    });
+
+    it('keeps the computer plan next to the feedback form when that plan changes back', async () => {
+      show(planEntry('p1', 'Original'));
+      await click('Edit plan');
+      type('Mine');
+      show(planEntry('p1', 'Revised'));
+      await click('New version');
+      await click('Request changes');
+      show(planEntry('p1', 'Original'));
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Original');
+      await click('Cancel');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Original');
+      expect(button('Your edit')).toBeDefined();
+    });
+
+    it('recovers an edit whose approval failed after a new plan arrived', async () => {
+      let refuse = () => {};
+      const onResolve = vi.fn(() => new Promise<void>((_, reject) => (refuse = () => reject(new Error('refused')))));
+      show(planEntry('p1', 'Original'), onResolve);
+      await click('Edit plan');
+      type('Mine');
+      await click('Approve');
+      show(planEntry('p2', 'Next plan'));
+      expect(button('Your edit')).toBeUndefined();
+      await act(async () => refuse());
+      renderNode(<div />);
+      show(planEntry('p2', 'Next plan'));
+      expect(button('Your edit')).toBeDefined();
+    });
+
+    it('does not carry over an edit whose approval is still on its way', async () => {
+      let accept = () => {};
+      const onResolve = vi.fn(() => new Promise<void>((resolve) => (accept = resolve)));
+      show(planEntry('p1', 'Original'), onResolve);
+      await click('Edit plan');
+      type('Mine');
+      await click('Approve');
+      show(planEntry('p2', 'Next plan'));
+      expect(button('Your edit')).toBeUndefined();
+      await act(async () => accept());
+      expect(planReviewDraftStore.get('t-plan', 'p1')).toBeNull();
+      show(planEntry('p3', 'Later plan'));
+      expect(button('Your edit')).toBeUndefined();
+    });
+  });
 });
