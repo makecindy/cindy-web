@@ -2136,7 +2136,7 @@ export function ThreadView({
         tailNotice.starting ||
         activeThread.autoContinuePending === true ||
         turnTail.session?.autoContinuePending === true,
-      error: Boolean(inputProjection?.error),
+      error: Boolean(inputProjection?.error || sendError),
       credentialWait: false,
       streaming: isStreaming || hasStreaming,
       running:

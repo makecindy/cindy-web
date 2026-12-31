@@ -266,6 +266,15 @@ describe('a failed automation run in its task', () => {
     expect(bars()[0]!.textContent).not.toContain('Nightly digest');
   });
 
+  it('leaves the word to an error of what the user just did', async () => {
+    const onAbort = async () => Promise.reject(new Error('could not stop'));
+    await render({ inTurn: true, onAbort });
+    await act(async () => container.querySelector<HTMLButtonElement>('.nara-stop-circle')!.click());
+    await render({ onAbort });
+    expect(container.textContent).toContain('could not stop');
+    expect(container.textContent).not.toContain('Nightly digest');
+  });
+
   it('is not hidden by an error that the user ignored before the run', async () => {
     await render({ messages: [user, errorRow(FIRED - 5_000, true)] });
     expect(bars()).toHaveLength(1);
