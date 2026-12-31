@@ -8,8 +8,6 @@ import {
   FolderSearch,
   MessageCircle,
   Plus,
-  Shield,
-  ShieldCheck,
   Users,
 } from 'lucide-react';
 import {
@@ -20,7 +18,6 @@ import {
   resolveOrcaWorkerRoleName,
   type OrcaRemoteWorkerDefault,
   type OrcaTeamWorker,
-  type OrcaWorkerPermissionMode,
 } from '@cindy/maker-shared/orca-team';
 import {
   effectiveSubscriptionAccountKeys,
@@ -43,6 +40,7 @@ import {
 } from '../orcaWorkerProject';
 import { ActionModal } from './ActionModal';
 import { FolderPathField, useFolderPathBrowser } from './FolderPathField';
+import { OrcaWorkerPermissionSelect, useOrcaWorkerPermission } from './OrcaWorkerPermission';
 import type {
   OrcaCreateWorkerOptions,
   OrcaEnableTeamOptions,
@@ -60,7 +58,6 @@ export type OrcaWorkerModalMode =
   | { kind: 'edit'; leadThreadId: string; worker: OrcaTeamWorker };
 
 type WorkerModalAgent = 'claude-code' | 'codex' | 'pi' | 'acp';
-type WorkerPermissionChoice = 'default' | OrcaWorkerPermissionMode;
 
 function defaultAgentForLead(leadThread: UnifiedThread): WorkerModalAgent {
   if (leadThread.agentKind === 'codex') return 'codex';
@@ -122,8 +119,6 @@ export function OrcaWorkerModal({
   const [task, setTask] = useState('');
   const [modelKeys, setModelKeys] = useState<Record<string, string>>({});
   const [remoteDefault, setRemoteDefault] = useState<OrcaRemoteWorkerDefault>();
-  // Default follows the runner's configured Worker permission preference (omitted on wire).
-  const [permissionChoice, setPermissionChoice] = useState<WorkerPermissionChoice>('default');
   const [executionDeviceId, setExecutionDeviceId] = useState<string>(leadThread.executorId);
   const [executionDevices, setExecutionDevices] = useState<OrcaExecutionDeviceOption[]>([]);
   const [submitting, setSubmitting] = useState(false);
@@ -142,6 +137,11 @@ export function OrcaWorkerModal({
   const previousStepRef = useRef(step);
 
   const leadUnreachable = !isRunnerReachable(runners, leadThread.executorId);
+  const permission = useOrcaWorkerPermission({
+    executorId: leadThread.executorId,
+    leadPermissionMode: leadThread.permissionMode,
+    enabled: !isEdit && !isSshLead && !leadUnreachable,
+  });
 
   useEffect(() => {
     if (isEdit || isSshLead) {
@@ -464,10 +464,10 @@ export function OrcaWorkerModal({
           ...(defaultProviderId && { providerId: defaultProviderId }),
         };
     const trimmedTask = task.trim() || undefined;
-    const explicitPermission =
-      permissionChoice === 'default' ? undefined : permissionChoice;
     if (
       executionUnreachable ||
+      permission.asking ||
+      permission.restoring ||
       unresolvedModel ||
       leadProjectMissing ||
       (projectLookupPending && !remoteExecId)
@@ -500,7 +500,7 @@ export function OrcaWorkerModal({
           label: derivedLabel,
           ...(trimmedTask ? { delegateTask: trimmedTask } : {}),
           ...modelFields,
-          ...(explicitPermission ? { workerPermissionMode: explicitPermission } : {}),
+          ...(permission.explicit ? { workerPermissionMode: permission.explicit } : {}),
           ...(remoteExecId ? { executionDeviceId: remoteExecId } : {}),
           ...dirFields,
         });
@@ -511,7 +511,8 @@ export function OrcaWorkerModal({
           agent: effectiveAgent,
           ...(trimmedTask ? { initialTask: trimmedTask } : {}),
           ...modelFields,
-          ...(explicitPermission ? { workerPermissionMode: explicitPermission } : {}),
+          ...(permission.explicit ? { workerPermissionMode: permission.explicit } : {}),
+          ...(permission.followsDefault ? { followsWorkerPermissionDefault: true as const } : {}),
           ...(remoteExecId ? { executionDeviceId: remoteExecId } : {}),
           ...dirFields,
         });
@@ -655,19 +656,6 @@ export function OrcaWorkerModal({
         ? t('orca.modal.submitStart')
         : t('orca.modal.submitCreate');
 
-  const cyclePermission = () => {
-    setPermissionChoice((prev) =>
-      prev === 'default' ? 'auto' : prev === 'auto' ? 'bypassPermissions' : 'default',
-    );
-  };
-
-  const permissionText =
-    permissionChoice === 'bypassPermissions'
-      ? t('orca.modal.permissionFull')
-      : permissionChoice === 'auto'
-        ? t('orca.modal.permissionAuto')
-        : t('orca.modal.permissionDefault');
-
   return (
     <ActionModal
       title={
@@ -682,14 +670,14 @@ export function OrcaWorkerModal({
       wrapBody={false}
       onClose={onClose}
       onEscape={() => {
-        if (submitting) return;
+        if (submitting || permission.restoring) return;
         if (step === 'folder') setStep('directory');
         else if (step === 'directory') setStep('main');
         else onClose();
       }}
       closeLabel={t('overlay.close')}
       closeTitle={t('overlay.close')}
-      closeDisabled={submitting}
+      closeDisabled={submitting || permission.restoring}
       closeOnBackdrop
       initialFocusRef={isEdit ? roleInputRef : taskInputRef}
     >
@@ -820,20 +808,11 @@ export function OrcaWorkerModal({
                   disabled={submitting}
                 />
                 <div className="nara-orca-task-toolbar">
-                  <button
-                    type="button"
-                    className={`nara-orca-perm-btn ${permissionChoice === 'bypassPermissions' ? 'full' : ''}`}
-                    onClick={cyclePermission}
+                  <OrcaWorkerPermissionSelect
+                    permission={permission}
                     disabled={submitting}
-                    title={t('orca.modal.permissionLabel')}
-                  >
-                    {permissionChoice === 'bypassPermissions' ? (
-                      <ShieldCheck size={13} />
-                    ) : (
-                      <Shield size={13} />
-                    )}
-                    <span>{permissionText}</span>
-                  </button>
+                    onError={setErrorMsg}
+                  />
 
                   <select
                     className="nara-orca-select"
@@ -970,7 +949,7 @@ export function OrcaWorkerModal({
                 type="button"
                 className="nara-btn-secondary"
                 onClick={onClose}
-                disabled={submitting}
+                disabled={submitting || permission.restoring}
               >
                 {t('common.cancel')}
               </button>
@@ -979,6 +958,8 @@ export function OrcaWorkerModal({
                 className="nara-btn-primary"
                 disabled={
                   submitting ||
+                  permission.asking ||
+                  permission.restoring ||
                   !effectiveRole ||
                   (!isEdit && executionUnreachable) ||
                 (!isEdit && projectLookupPending && !remoteExecId) ||
@@ -986,7 +967,7 @@ export function OrcaWorkerModal({
                   (!isEdit && needsRemoteAcpModel)
                 }
               >
-                {!isEdit && (submitting || (projectLookupPending && !remoteExecId)) ? (
+                {!isEdit && (submitting || permission.asking || (projectLookupPending && !remoteExecId)) ? (
                   <span className="nara-working-light" aria-hidden="true" />
                 ) : (
                   !submitting && <Check size={14} />

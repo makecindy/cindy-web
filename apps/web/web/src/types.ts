@@ -249,6 +249,7 @@ export interface OrcaCreateWorkerOptions {
   fast?: boolean | 'ultrafast';
   providerId?: string;
   workerPermissionMode?: 'auto' | 'bypassPermissions';
+  followsWorkerPermissionDefault?: true;
   executionDeviceId?: string;
   workingDir?: string;
   projectPath?: string;

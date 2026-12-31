@@ -16,6 +16,7 @@ import {
   COMPANION_CLOUD_TARGETS_CHANNEL,
   MACHINE_STATUS_CHANNEL,
   ORCA_EXECUTION_DEVICES_CHANNEL,
+  ORCA_WORKER_PERMISSION_PREFERENCE,
   PLUGIN_COLLECTION,
   PEER_APP_UPDATE_CHANNEL,
   PLUGIN_OAUTH_CHANNEL,
@@ -30,6 +31,7 @@ import {
   parseCompanionCloudRemoteActionResult,
   parseCompanionCloudRemoteTargets,
   parseMachineStatus,
+  parseOrcaWorkerPermissionPreference,
   parsePeerAppUpdateInstallAccepted,
   WOL_WAKE_CHANNEL,
   parsePeerAppUpdateStatus,
@@ -42,6 +44,7 @@ import {
   type MachineStatus,
   type PeerAppUpdateInstallAccepted,
   type ModelFavoriteMutation,
+  type OrcaWorkerPermissionPreference,
   type PeerAppUpdateStatus,
   type RemoteActionInvokeRequest,
   type RemoteActionInvokeResponse,
@@ -1684,6 +1687,28 @@ export const HOST_ENDPOINTS = {
     retryOnFailover: true,
     parse: (raw) => parseOrcaCollaborationSettings(raw),
     onError: () => parseOrcaCollaborationSettings(null),
+  }),
+  getOrcaWorkerPermission: deviceEndpoint<
+    [executorId: string],
+    OrcaWorkerPermissionPreference | null,
+    unknown
+  >({
+    channel: ORCA_WORKER_PERMISSION_PREFERENCE,
+    emptyDevice: () => null,
+    payload: () => [],
+    retryOnFailover: true,
+    parse: parseOrcaWorkerPermissionPreference,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  resetOrcaWorkerPermission: deviceEndpoint<
+    [executorId: string, confirmedFullAccess: boolean],
+    OrcaWorkerPermissionPreference | null,
+    unknown
+  >({
+    channel: ORCA_WORKER_PERMISSION_PREFERENCE,
+    payload: (confirmedFullAccess) => [{ kind: 'reset', confirmedFullAccess }],
+    parse: parseOrcaWorkerPermissionPreference,
+    invokeOptions: () => ({ noResultCache: true }),
   }),
   getOrcaCollabPolicy: deviceEndpoint<
     [executorId: string, workspaceKind: 'project' | 'dialogue', workingDir?: string | null],

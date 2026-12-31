@@ -10,6 +10,7 @@ import {
   MODEL_FAVORITES_CHANGED,
   MODEL_FAVORITES_GET,
   ORCA_EXECUTION_DEVICES_CHANNEL,
+  ORCA_WORKER_PERMISSION_PREFERENCE,
   PLUGIN_COLLECTION,
   PLUGIN_OAUTH_CHANNEL,
   PR_REFS_CHANGED_CHANNEL,
@@ -172,6 +173,7 @@ import type { ForkRequest } from '@cindy/maker-shared/fork-request';
 import { settleDemoRestoredQuestions } from './demoRestoredQuestions';
 import { failDemoSendOnce } from './demoSendFailure';
 import { createDemoForkRequests } from './demoFork';
+import { createDemoOrcaWorkerPrefs } from './demoOrcaWorkerPrefs';
 import { createDemoMcpManagement } from './demoMcpManagement';
 import { createDemoMcpAppsHost } from './demoMcpApps';
 import { createDemoDesktopVideo } from './demoDesktopVideo';
@@ -869,6 +871,8 @@ function createDemoController(
   } | null = null;
   const strippedForks = new Map<string, string>();
   const answerDemoFork = createDemoForkRequests();
+  const orcaWorkerPrefs = createDemoOrcaWorkerPrefs((code, message) =>
+    demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }));
   let nextSeq = 1;
 
   const favoritesByDevice = new Map<string, RemoteModelFavorite[]>();
@@ -1589,6 +1593,7 @@ function createDemoController(
       workingDir?: string;
       projectPath?: string;
       workerDialogue?: true;
+      workerPermissionMode?: 'auto' | 'bypassPermissions';
     },
     replaceExisting: boolean,
   ) => {
@@ -1641,6 +1646,11 @@ function createDemoController(
         providerId: options.providerId ?? leadRec.thread.providerId ?? null,
         effort: worker.effort,
         fastMode: options.fast ?? false,
+        permissionMode: orcaWorkerPrefs.created(
+          leadRec.thread.executorId,
+          options.workerPermissionMode,
+          leadRec.thread.permissionMode,
+        ),
         source: 'orca',
         orcaRole: isRemote ? null : 'worker',
         orcaLeadSessionId: isRemote ? null : leadRec.thread.sessionId,
@@ -3499,6 +3509,8 @@ function createDemoController(
             })),
         };
       }
+      case ORCA_WORKER_PERMISSION_PREFERENCE:
+        return orcaWorkerPrefs.permission(deviceId, args[0] as { kind?: string; confirmedFullAccess?: boolean } | undefined);
       case 'maker:session:enable-orca': {
         const leadSessionId = String(args[0] ?? '');
         const options = args[1] as OrcaEnableTeamOptions;

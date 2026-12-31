@@ -456,6 +456,7 @@
 
 .nara-orca-task-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -464,7 +465,9 @@
 }
 
 .nara-orca-perm-btn {
+  position: relative;
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 5px;
   height: 28px;
@@ -479,9 +482,36 @@
   white-space: nowrap;
 }
 
-.nara-orca-perm-btn:hover:not(:disabled) {
+.nara-orca-perm-btn:hover:not(:has(:disabled)) {
   background: var(--nara-hover);
   color: var(--nara-fg);
+}
+
+.nara-orca-perm-btn:focus-within {
+  border-color: var(--nara-border-strong);
+}
+
+.nara-orca-perm-btn > svg {
+  flex: none;
+}
+
+.nara-orca-perm-btn > span[aria-hidden] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nara-orca-perm-btn > select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: inherit;
+}
+
+@media (pointer: coarse) {
+  .nara-orca-perm-btn > select {
+    inset: -8px 0;
+  }
 }
 
 .nara-orca-perm-btn.full {
@@ -499,6 +529,11 @@
   color: var(--nara-fg);
   font-size: 0.75rem;
   outline: none;
+}
+
+.nara-orca-task-toolbar > .nara-orca-select {
+  flex: 1 1 110px;
+  min-width: 0;
 }
 
 .nara-orca-select.full {
