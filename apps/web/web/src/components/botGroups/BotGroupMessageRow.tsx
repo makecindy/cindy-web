@@ -44,6 +44,7 @@ import {
   MediaCategoryIcon,
   type LightboxImageTarget,
 } from '../DesktopMediaViews';
+import { useGalleryImage, withMessageGallery } from '../desktopMedia/imageGallery';
 import { BotGroupPlanCard } from './BotGroupPlanCard';
 import { BotGroupSelectionQuoteBlock } from './BotGroupSelectionQuotes';
 import { BotGroupThreadPreview, groupAuthor } from './BotGroupThreadPreview';
@@ -124,6 +125,7 @@ function GroupImageAttachment({
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(isDirect ? rawUrl : null);
   const [failed, setFailed] = useState(false);
   const leaseRef = useRef<(() => void) | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setFailed(false);
@@ -172,7 +174,19 @@ function GroupImageAttachment({
     };
   }, [rawUrl, isDirect, executorId, hostOnline]);
 
-  if (!resolvedUrl || failed || attachment.state === 'unavailable') {
+  const shown = resolvedUrl && !failed && attachment.state !== 'unavailable';
+  const galleryTarget: LightboxImageTarget | null = shown
+    ? {
+        url: isDirect ? resolvedUrl : rawUrl,
+        previewUrl: resolvedUrl,
+        name: attachment.name,
+        executorId: executorId ?? undefined,
+        executorOnline: hostOnline,
+      }
+    : null;
+  useGalleryImage(buttonRef, galleryTarget);
+
+  if (!shown || !galleryTarget) {
     return (
       <span className="nara-bg-attach-chip">
         <FileText size={13} aria-hidden="true" />
@@ -183,17 +197,10 @@ function GroupImageAttachment({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       className="nara-bg-attach-image-btn"
-      onClick={() =>
-        onOpenLightbox({
-          url: isDirect ? resolvedUrl : rawUrl,
-          previewUrl: resolvedUrl,
-          name: attachment.name,
-          executorId: executorId ?? undefined,
-          executorOnline: hostOnline,
-        })
-      }
+      onClick={() => onOpenLightbox(withMessageGallery(buttonRef.current, galleryTarget))}
       title={attachment.name}
     >
       <img

@@ -280,3 +280,33 @@ it('keeps ChangesPane memory isolated across sessions and clears it on account r
   await act(async () => clearAccountCaches());
   expect(commitsTab().getAttribute('aria-selected')).toBe('false');
 });
+
+it('opens an image file along with the other images of its folder, from the tree and from a search', async () => {
+  const onOpenFile = vi.fn();
+  mocks.fileBrowserRemoteOp.mockImplementation(async (_device: string, request: { op?: string }) =>
+    JSON.stringify(request).includes('listAllFiles')
+      ? { files: ['art/b10.png', 'art/b2.png', 'art/notes.md', 'art/sub/c.png', 'art/a.jpg'], truncated: false }
+      : [
+          { name: 'old', relPath: 'old', type: 'directory' },
+          { name: 'b10.png', relPath: 'b10.png', type: 'file' },
+          { name: 'b2.png', relPath: 'b2.png', type: 'file' },
+          { name: 'notes.md', relPath: 'notes.md', type: 'file' },
+        ],
+  );
+  await show(<FilesPane {...common} workingDir="/pics" renderPreview={() => null} onOpenFile={onOpenFile} />);
+  const names = () => onOpenFile.mock.lastCall!.map((arg: unknown) =>
+    Array.isArray(arg) ? arg.map((file) => file.fileName) : (arg as { fileName: string }).fileName);
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-tree-path="b10.png"]')!.click());
+  expect(names()).toEqual(['b10.png', ['b2.png', 'b10.png']]);
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-tree-path="notes.md"]')!.click());
+  expect(names()).toEqual(['notes.md']);
+
+  const input = host.querySelector<HTMLInputElement>('.nara-files-field input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'b2');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(host.querySelector('.nara-ws-hit[title="art/b2.png"]')).not.toBeNull());
+  await act(async () => host.querySelector<HTMLButtonElement>('.nara-ws-hit[title="art/b2.png"]')!.click());
+  expect(names()).toEqual(['b2.png', ['a.jpg', 'b2.png', 'b10.png']]);
+});

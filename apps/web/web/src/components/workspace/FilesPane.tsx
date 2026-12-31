@@ -129,7 +129,8 @@ export interface FilesPaneProps {
   online: boolean;
   running: boolean;
   mediaContext: DesktopMediaContext;
-  onOpenFile: (target: FilePreviewTarget) => void;
+  /** `images` are the image files of the same folder when `target` is one of them. */
+  onOpenFile: (target: FilePreviewTarget, images?: readonly FilePreviewTarget[]) => void;
   renderPreview: (tab: ThreadFeatureTab) => ReactNode;
   /** Absent while the task takes no input. */
   onAddToMessage?: (resource: AtResource) => void;
@@ -150,8 +151,19 @@ interface TreeContext {
   expanded: ReadonlySet<string>;
   selected: string | null;
   onToggle: (relPath: string) => void;
-  onOpen: (relPath: string) => void;
+  onOpen: (relPath: string, folder: readonly string[]) => void;
   menu: FileMenu;
+}
+
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+/** The files of the same folder that `keep` accepts, in the order the tree shows them. */
+function filesBeside(relPath: string, files: readonly string[], keep: (path: string) => boolean): string[] {
+  const folderOf = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+  const folder = folderOf(relPath);
+  return files
+    .filter((path) => folderOf(path) === folder && keep(path))
+    .sort(byName.compare);
 }
 
 function describeError(error: unknown): 'workspace.unsupported' | 'workspace.files.tooLarge' | 'workspace.files.failed' {
@@ -189,12 +201,18 @@ function TreeLevel({ relPath, depth, tree }: { relPath: string; depth: number; t
   if (listing.data.length === 0) {
     return <div className="nara-tree-empty">{t('workspace.files.empty')}</div>;
   }
+  const files = listing.data.filter((entry) => !entry.directory).map((entry) => entry.relPath);
   return listing.data.map((entry) => (
-    <TreeRow key={entry.relPath} entry={entry} depth={depth} tree={tree} />
+    <TreeRow key={entry.relPath} entry={entry} folder={files} depth={depth} tree={tree} />
   ));
 }
 
-function TreeRow({ entry, depth, tree }: { entry: FileEntry; depth: number; tree: TreeContext }) {
+function TreeRow({ entry, folder, depth, tree }: {
+  entry: FileEntry;
+  folder: readonly string[];
+  depth: number;
+  tree: TreeContext;
+}) {
   const open = entry.directory && tree.expanded.has(entry.relPath);
   const selected = tree.selected === entry.relPath;
   return (
@@ -214,7 +232,7 @@ function TreeRow({ entry, depth, tree }: { entry: FileEntry; depth: number; tree
           data-tree-path={entry.relPath}
           title={entry.relPath}
           tabIndex={-1}
-          onClick={() => (entry.directory ? tree.onToggle(entry.relPath) : tree.onOpen(entry.relPath))}
+          onClick={() => (entry.directory ? tree.onToggle(entry.relPath) : tree.onOpen(entry.relPath, folder))}
         >
           {entry.directory ? (
             <ChevronRight
@@ -461,7 +479,7 @@ export function FilesPane({
     return target && line !== null && target.kind === 'text' ? { ...target, line } : target;
   };
 
-  const openPath = (relPath: string, line: number | null = null) => {
+  const openPath = (relPath: string, line: number | null = null, folder: () => readonly string[] = () => []) => {
     const target = targetFor(relPath, line);
     if (!target) return;
     const nextMemory = writeMemory(memoryKey);
@@ -481,7 +499,12 @@ export function FilesPane({
             };
       return { ...base, selected: relPath, selectedLine: line };
     });
-    if (!wide || target.kind === 'image') onOpenFile(target);
+    if (target.kind === 'image') {
+      onOpenFile(target, folder().flatMap((path) => {
+        const image = targetFor(path, null);
+        return image?.kind === 'image' ? [image] : [];
+      }));
+    } else if (!wide) onOpenFile(target);
   };
 
   const toggleDirectory = (relPath: string) => {
@@ -523,7 +546,7 @@ export function FilesPane({
     expanded,
     selected,
     onToggle: toggleDirectory,
-    onOpen: (relPath) => openPath(relPath),
+    onOpen: (relPath, folder) => openPath(relPath, null, () => folder),
     menu: fileMenu,
   };
 
@@ -545,7 +568,8 @@ export function FilesPane({
             type="button"
             className={`nara-ws-hit${selected === relPath ? ' is-selected' : ''}`}
             title={relPath}
-            onClick={() => openPath(relPath)}
+            onClick={() => openPath(relPath, null, () =>
+              filesBeside(relPath, index.data?.files ?? [], (path) => targetFor(path, null)?.kind === 'image'))}
           >
             <span className="nara-tree-glyph" aria-hidden="true">
               <FileGlyph fileName={relPath} size={14} />

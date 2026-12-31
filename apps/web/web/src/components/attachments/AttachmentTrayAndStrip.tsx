@@ -34,6 +34,7 @@ import {
   useRemoteDesktopImage,
   type LightboxImageTarget,
 } from '../DesktopMediaViews';
+import { useGalleryImage, withMessageGallery } from '../desktopMedia/imageGallery';
 import { prefersReducedMotion } from '../../frameClock';
 import type { ComposerAttachmentItem } from './types';
 
@@ -81,11 +82,12 @@ export function ComposerAttachmentTray({
                   if (isError) {
                     onRetry(item.localId);
                   } else if (onPreviewImage && item.previewUrl) {
-                    onPreviewImage({
-                      url: item.previewUrl,
-                      name: item.name,
-                      isLocalPreview: true,
-                    });
+                    const gallery = items.flatMap((other) =>
+                      other.category === 'image' && other.previewUrl
+                        ? [{ url: other.previewUrl, name: other.name, isLocalPreview: true }]
+                        : [],
+                    );
+                    onPreviewImage({ ...gallery.find((image) => image.url === item.previewUrl)!, gallery });
                   }
                 }}
                 aria-label={isError ? t('composer.attachRetry') : item.name}
@@ -260,6 +262,24 @@ function RemoteImageThumb({
     hostRef,
   });
 
+  const url = fullSourceUrl ?? resolvedUrl;
+  const galleryTarget: LightboxImageTarget | null = url
+    ? {
+        url,
+        previewUrl: (!failed && resolvedUrl) || undefined,
+        name: image.name,
+        executorId,
+        executorOnline,
+        sha256: image.sha256,
+        isLocalPreview: isDirectOrLocal,
+      }
+    : null;
+  // One that waits for a click is not reached by paging either.
+  useGalleryImage(hostRef, autoPreview ? galleryTarget : null);
+  const openImage = () => {
+    if (galleryTarget) onOpen(withMessageGallery(hostRef.current, galleryTarget));
+  };
+
   if (!sentCached && target.kind === 'desktop-image' && !target.autoPreview) {
     return (
       <span ref={hostRef} className="nara-msg-image-slot is-placeholder">
@@ -267,16 +287,7 @@ function RemoteImageThumb({
           type="button"
           className="nara-msg-attach-chip is-downloadable"
           disabled={!executorOnline}
-          onClick={() =>
-            onOpen({
-              url: target.fetchUrl,
-              name: image.name,
-              executorId,
-              executorOnline,
-              sha256: image.sha256,
-              isLocalPreview: false,
-            })
-          }
+          onClick={openImage}
           title={
             executorOnline ? image.name : `${image.name} — ${t('composer.attachOffline')}`
           }
@@ -307,16 +318,7 @@ function RemoteImageThumb({
           <button
             type="button"
             className="nara-msg-attach-chip is-fallback is-downloadable"
-            onClick={() =>
-              onOpen({
-                url: fullSourceUrl,
-                name: image.name,
-                executorId,
-                executorOnline,
-                sha256: image.sha256,
-                isLocalPreview: isDirectOrLocal,
-              })
-            }
+            onClick={openImage}
             title={image.name}
             aria-label={image.name}
           >
@@ -366,17 +368,7 @@ function RemoteImageThumb({
         type="button"
         className={`nara-msg-image-btn ${resolvedUrl ? '' : 'is-loading'} ${pending ? 'is-pending' : ''} ${loaded ? 'is-ready' : ''} ${recalledSize ? 'is-recalled' : ''} ${geometry.fit === 'natural' ? 'is-natural' : ''} ${geometry.anchor === 'top' ? 'is-top' : ''}`}
         disabled={!resolvedUrl && !executorOnline}
-        onClick={() =>
-          onOpen({
-            url: fullSourceUrl ?? resolvedUrl ?? '',
-            previewUrl: resolvedUrl ?? undefined,
-            name: image.name,
-            executorId,
-            executorOnline,
-            sha256: image.sha256,
-            isLocalPreview: isDirectOrLocal,
-          })
-        }
+        onClick={openImage}
         title={image.name}
         aria-label={image.name}
       >

@@ -654,6 +654,8 @@ const zhCN: MessageCatalog = {
   'composer.imageDownload': '下载图片',
   'composer.imageOpenOriginal': '打开原图',
   'composer.imageStrip': '图片',
+  'composer.imagePrevious': '上一张',
+  'composer.imageNext': '下一张',
   'composer.attachDownload': '下载 {name}',
   'composer.attachDownloading': '下载中…',
   'composer.attachDownloadFailed': '下载失败，点击重试',

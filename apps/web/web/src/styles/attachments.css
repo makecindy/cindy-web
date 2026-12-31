@@ -1205,6 +1205,14 @@ a.nara-internal-link.is-custom-label,
   text-overflow: ellipsis;
 }
 
+.nara-lightbox-position {
+  flex-shrink: 0;
+  margin-inline-end: auto;
+  font-size: 0.8125rem;
+  color: rgba(255, 255, 255, 0.6);
+  font-variant-numeric: tabular-nums;
+}
+
 .nara-lightbox-actions {
   display: inline-flex;
   align-items: center;
@@ -1241,6 +1249,7 @@ a.nara-internal-link.is-custom-label,
 }
 
 .nara-lightbox-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -1255,6 +1264,69 @@ a.nara-internal-link.is-custom-label,
   border-radius: 10px;
   object-fit: contain;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  transition: translate 0.16s ease;
+}
+
+.nara-lightbox-stage.is-swipable {
+  touch-action: pan-y pinch-zoom;
+}
+
+.nara-lightbox-page {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgba(12, 12, 12, 0.55);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s ease;
+}
+
+.nara-lightbox-page.is-previous {
+  left: 14px;
+}
+
+.nara-lightbox-page.is-next {
+  right: 14px;
+}
+
+.nara-lightbox-page:hover:not(:disabled) {
+  background: rgba(60, 60, 60, 0.75);
+}
+
+.nara-lightbox-page:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+@media (max-width: 767px) {
+  .nara-lightbox-page {
+    top: auto;
+    bottom: calc(6px + env(safe-area-inset-bottom, 0px));
+    translate: none;
+    width: 44px;
+    height: 44px;
+  }
+
+  .nara-lightbox-page.is-previous {
+    left: calc(50% - 56px);
+  }
+
+  .nara-lightbox-page.is-next {
+    right: calc(50% - 56px);
+  }
+
+  .nara-lightbox-stage.is-paged {
+    padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .nara-lightbox-stage.is-paged .nara-lightbox-img {
+    max-height: 100%;
+  }
 }
 
 .nara-lightbox-status {
