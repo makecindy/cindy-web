@@ -12,7 +12,12 @@ import {
   parseMarkdownToDoc,
   serializeDocToMarkdown,
 } from './markdownComposerSchema';
-import { filterComposerPlugins, parseComposerPlugins, type ComposerPlugin } from './pluginCommands';
+import {
+  filterComposerPlugins,
+  leadDraftWithPlugin,
+  parseComposerPlugins,
+  type ComposerPlugin,
+} from './pluginCommands';
 import { usePluginCommands, type UsePluginCommandsResult } from './usePluginCommands';
 
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -31,6 +36,32 @@ const stateAtEnd = (markdown: string) => {
   const doc = parseMarkdownToDoc(markdown, schema);
   return EditorState.create({ doc, selection: TextSelection.atEnd(doc) });
 };
+
+describe('starting a draft with a plugin', () => {
+  const lead = (draft: string) => leadDraftWithPlugin(ROSTER[0]!, ROSTER, 'unused')(draft);
+
+  it.each([
+    ['', '$draw '],
+    ['a cat', '$draw a cat'],
+    ['$draw a cat', '$draw a cat'],
+    ['$mail the team', '$draw the team'],
+    ['$HOME is wrong', '$draw $HOME is wrong'],
+    ['> a cat', '$draw\n\n> a cat'],
+    ['1. a cat\n2. a dog', '$draw\n\n1. a cat\n2. a dog'],
+  ])('turns %j into %j', (draft, expected) => expect(lead(draft)).toBe(expected));
+
+  it('says which of two plugins with the same command is meant', () => {
+    const roster = [plugin('art', 'Art', 'draw', null), plugin('art', 'Art', 'draw', 'team')] as ComposerPlugin[];
+    expect(leadDraftWithPlugin(roster[1]!, roster, '')('')).toBe('$draw/team ');
+  });
+
+  it('adds the words for a plugin without a command only once', () => {
+    const change = leadDraftWithPlugin(null, ROSTER, 'Use Art to ');
+    expect(change('draw a cat')).toBe('Use Art to draw a cat');
+    expect(change(change('draw a cat'))).toBe('Use Art to draw a cat');
+    expect(change('- a cat')).toBe('Use Art to \n\n- a cat');
+  });
+});
 
 describe('typing a plugin command', () => {
   it('offers plugins for a sign that starts a word, but not for a lone sign after text', () => {

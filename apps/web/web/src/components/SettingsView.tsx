@@ -57,7 +57,8 @@ import { formatPluginAuthScopeKey, syncPluginCleanupContext } from '../plugins/p
 import type { InstallHintKind, NotificationCapability, ThemeMode } from '../pwa';
 import type { PluginPageRouteSurface, SettingsSection } from '../router';
 import type { DeviceManage } from '../mcpSettings';
-import type { AuthState, RunnerDevice } from '../types';
+import type { DraftChange } from '../pluginCommands';
+import type { AuthState, RunnerDevice, UnifiedThread } from '../types';
 import {
   SHORTCUT_CATEGORIES,
   SHORTCUT_DEFINITIONS,
@@ -118,6 +119,8 @@ export function SettingsView({
   onSelectPlugin,
   onClearPluginSelection,
   onOpenPluginSurface,
+  onNewTaskWithPlugin,
+  onUsePluginInTask,
   onToast,
   theme,
   palette,
@@ -161,6 +164,8 @@ export function SettingsView({
   onSelectPlugin: (runnerId: string, pluginId: string) => void;
   onClearPluginSelection: () => void;
   onOpenPluginSurface: (runnerId: string, pluginId: string, surface: PluginPageRouteSurface) => void;
+  onNewTaskWithPlugin: (runnerId: string, change: DraftChange) => void;
+  onUsePluginInTask: (thread: UnifiedThread, change: DraftChange) => void;
   onToast?: (message: string, kind?: 'info' | 'error') => void;
   theme: ThemeMode;
   palette: ColorPaletteId;
@@ -832,6 +837,8 @@ export function SettingsView({
             onSelectPlugin={onSelectPlugin}
             onClearSelection={onClearPluginSelection}
             onOpenPluginSurface={onOpenPluginSurface}
+            onNewTask={onNewTaskWithPlugin}
+            onUseInTask={onUsePluginInTask}
             onToast={onToast}
           />
         )}

@@ -86,6 +86,21 @@ describe('ThreadDraftSyncStore', () => {
   // Coverage gap: `ThreadDraftSyncStore` is a new module with no prior test coverage.
   // Minimal failing input: two stores on the same channel updating `cn:u1` / `dev-1::s1`.
   // Tier: unit
+  it('shows an edit made outside the composer in a composer that is open on that draft', () => {
+    const store = new ThreadDraftSyncStore({ tabId: 'win-a', channelName: 'draft_test_edit' });
+    const seen: string[] = [];
+    store.subscribe('cn:u1', 'dev-1::s1', (draft) => seen.push(draft.text));
+    store.updateDraft('cn:u1', 'dev-1::s1', { text: 'my pull requests', attachments: [sampleAttachment] });
+    expect(seen).toEqual([]);
+    store.editDraftText('cn:u1', 'dev-1::s1', (text) => `$github ${text}`);
+    expect(seen).toEqual(['$github my pull requests']);
+    expect(store.getDraft('cn:u1', 'dev-1::s1')).toMatchObject({
+      text: '$github my pull requests',
+      attachments: [{ path: sampleAttachment.path }],
+    });
+    store.dispose();
+  });
+
   it('syncs draft text, ready attachments, and clear-on-send across windows in real time and persists to localStorage', () => {
     let now = 10_000;
     const winA = new ThreadDraftSyncStore({

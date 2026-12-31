@@ -45,7 +45,8 @@ import type { WebPluginAuthIdentity } from './net/pluginOauthClient';
 import { resetBuddyMoves } from './net/buddyHome';
 import { useDismissableLayer } from './components/useDismissableLayer';
 import { deviceRemovedNoticeKey, isAgentNetDegradedIssue } from './controllerIssueDiagnostic';
-import { buildErrorDiagnosisPrompt, type ErrorDiagnosisSource } from './errorDiagnosisPrompt';
+import { addToDraft, buildErrorDiagnosisPrompt, type ErrorDiagnosisSource } from './errorDiagnosisPrompt';
+import type { DraftChange } from './pluginCommands';
 import { diagnosticsReporter, type DiagnosticsReporterStatus } from './diagnosticsReporter';
 import {
   ExecutorPresenceContext,
@@ -1455,10 +1456,10 @@ export function App() {
     (
       executorId: string | null = null,
       workingDir: string | null = null,
-      prompt: string | null = null,
+      prompt: DraftChange | null = null,
     ) => {
       if (executorId === null && workingDir === null && focusHomeComposer()) return;
-      pendingState.setNewThreadPrompt(prompt);
+      pendingState.setNewThreadPrompt(() => prompt);
       pendingState.setNewThreadExecutorId(executorId);
       pendingState.setNewThreadWorkingDir(workingDir);
       pendingState.setNewThreadOpen(true);
@@ -1474,7 +1475,9 @@ export function App() {
 
   const handleDiagnoseError = useCallback(
     (executorId: string, sessionId: string, error: ErrorDiagnosisSource) =>
-      openNewThread(executorId, '', buildErrorDiagnosisPrompt(t, executorId, sessionId, error)),
+      openNewThread(executorId, '', (draft) =>
+        addToDraft(draft, buildErrorDiagnosisPrompt(t, executorId, sessionId, error)),
+      ),
     [openNewThread, t],
   );
 
@@ -2811,6 +2814,7 @@ export function App() {
                   sync={sync}
                   auth={auth}
                   authScopeKey={authScopeKey}
+                  threadDraftScope={threadDraftScope}
                   activeThread={activeThread}
                   activeThreadBusyOrError={Boolean(
                     activeThread &&
@@ -2851,6 +2855,7 @@ export function App() {
                     mounted: homeComposerMounted,
                     focusRequest: homeComposerFocus,
                   }}
+                  onOpenNewThread={openNewThread}
                   onCloseNewThread={closeNewThread}
                   commandPaletteOpen={commandPaletteOpen}
                   paletteActiveThread={paletteActiveThread}

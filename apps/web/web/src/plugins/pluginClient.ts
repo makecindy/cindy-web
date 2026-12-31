@@ -4,6 +4,7 @@ import {
   PLUGIN_PAGE_PRIMITIVE,
   REMOTE_RESOURCE_PROTOCOL_VERSION,
   isPluginPageSurface,
+  parsePluginUsageSummary,
   resolveRemoteText,
   type PluginPageAsset,
   type PluginPageDocument,
@@ -14,6 +15,7 @@ import {
   type RemoteResourceClientDescriptor,
 } from '@cindy/device-link';
 import { api } from '../api';
+import { parseComposerPlugins, type ComposerPlugin } from '../pluginCommands';
 import { base64ToUint8Array, uint8ArrayToBase64 } from '../net/browserCrypto';
 
 export type NaraPluginPageSurface = PluginPageSurface | 'taskView';
@@ -47,6 +49,8 @@ export interface NaraInstalledPlugin {
   builtin: boolean;
   revision: string;
   sourceConflict: boolean;
+  /** Set when the plugin is enabled and has a `$` command. */
+  composer: ComposerPlugin | null;
 }
 
 export interface RunnerPluginCatalogState {
@@ -185,6 +189,7 @@ interface ParsedSnapshotGhost {
   iconDataUrl: string | null;
   hasSettingsHtml: boolean;
   builtin: boolean;
+  composer: ComposerPlugin | null;
 }
 
 interface ParsedManagementSnapshot {
@@ -227,6 +232,7 @@ function parseManagementSnapshot(raw: unknown): ParsedManagementSnapshot | null 
       iconDataUrl,
       hasSettingsHtml,
       builtin: rec.builtin === true,
+      composer: parseComposerPlugins([rec])[0] ?? null,
     });
   }
   return {
@@ -410,6 +416,7 @@ export async function listRunnerPlugins(
       builtin: ghost?.builtin ?? false,
       revision: item?.revision ?? '',
       sourceConflict,
+      composer: ghost?.composer ?? null,
     });
   }
 
@@ -427,6 +434,31 @@ export async function listRunnerPlugins(
     ...(snapshotTransientError ? { snapshotTransientError: true } : {}),
     plugins,
   };
+}
+
+/** An older computer does not tell, which counts as usable. Null when it could not be asked. */
+export async function isPluginUsableInTasks(
+  deviceId: string,
+  pluginId: string,
+  opts?: { locale?: string; port?: Pick<PluginApiPort, 'remoteResourceGet'> },
+): Promise<boolean | null> {
+  let resource;
+  try {
+    resource = await (opts?.port ?? api).remoteResourceGet(deviceId, {
+      client: createPluginClientDescriptor(opts?.locale),
+      ref: { collectionId: PLUGIN_COLLECTION, kind: 'plugin', id: pluginId },
+    });
+  } catch (error) {
+    if (pluginErrorCode(error) === 'NOT_FOUND') return false;
+    return isRemotePluginsUnsupportedError(error) ? true : null;
+  }
+  if (!resource) return false;
+  const reported = asRecord(resource.blocks?.find((block) => block.id === 'capabilities')?.data)?.usage;
+  if (reported === undefined) return true;
+  const usage = parsePluginUsageSummary(reported);
+  return Boolean(
+    usage?.taskUsable && !usage.retired && !usage.approvalRequired && usage.runtimeIssue !== 'fused',
+  );
 }
 
 export async function invokePluginAction<T = unknown>(

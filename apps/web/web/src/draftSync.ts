@@ -248,6 +248,14 @@ export class ThreadDraftSyncStore {
     return this.applyLocalUpdate(scope, threadId, patch, opts, false);
   }
 
+  /** For a change made outside the composer, which may be open on this very draft. */
+  editDraftText(scope: string, threadId: string, change: (text: string) => string): void {
+    if (!scope || !threadId) return;
+    const text = change(this.getDraft(scope, threadId).text);
+    const next = this.updateDraft(scope, threadId, { text }, { immediatePersist: true });
+    emitToKeyedListeners(this.listeners, makeCompositeKey(scope, threadId), next, cloneThreadDraft);
+  }
+
   private applyLocalUpdate(
     scope: string,
     threadId: string,

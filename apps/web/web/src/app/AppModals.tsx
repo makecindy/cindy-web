@@ -48,6 +48,8 @@ import { TaskOpsModals } from '../components/taskOps/TaskOpsModals';
 import { taskSelection } from '../taskOps/taskSelection';
 import { formatTaskTitle } from '../taskOps/taskTitle';
 import type { BulkTaskActions } from './useBulkTaskActions';
+import { threadDraftSync } from '../draftSync';
+import type { DraftChange } from '../pluginCommands';
 import type { AppSharedState } from './types';
 import type { useAppLifecycle } from './useAppLifecycle';
 import type { useAppNotifications } from './useAppNotifications';
@@ -76,6 +78,7 @@ export interface AppModalsProps {
   sync: ReturnType<typeof useThreadsAndSchedulesSync>;
   auth: AuthState;
   authScopeKey: string;
+  threadDraftScope: string;
   activeThread: UnifiedThread | null;
   activeThreadBusyOrError?: boolean;
   buddies: BuddyProfile[];
@@ -100,6 +103,7 @@ export interface AppModalsProps {
   onBuddyDeleted: (buddyId: string, deviceId: string, botId: string) => void;
   onForceSync: () => void;
   homeComposer: { host: HTMLElement | null; mounted: boolean; focusRequest: number };
+  onOpenNewThread: (executorId: string, workingDir: string, change: DraftChange) => void;
   onCloseNewThread: () => void;
   commandPaletteOpen: boolean;
   paletteActiveThread: UnifiedThread | null;
@@ -354,6 +358,11 @@ export function AppModals(props: AppModalsProps) {
           onOpenPluginSurface={(runnerId, pluginId, surface) =>
             navigate({ kind: 'plugin-page', runnerId, pluginId, surface })
           }
+          onNewTaskWithPlugin={(runnerId, change) => props.onOpenNewThread(runnerId, '', change)}
+          onUsePluginInTask={(thread, change) => {
+            threadDraftSync.editDraftText(props.threadDraftScope, thread.id, change);
+            props.onPaletteOpenThread(thread);
+          }}
           onToast={showToast}
           theme={prefs.theme}
           palette={prefs.palette}

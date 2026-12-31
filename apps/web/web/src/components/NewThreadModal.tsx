@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { Paperclip } from 'lucide-react';
 import { api } from '../api';
-import { addToDraft } from '../errorDiagnosisPrompt';
 import { useI18n } from '../i18n';
 import {
   buildModelPickerCatalog,
@@ -439,6 +438,7 @@ export function NewThreadModal({
     attachmentScopeKey,
     awaitingTargetExecutor,
     preferredExecutorId,
+    keepPreferredExecutor: Boolean(addedPrompt),
     restoreDraft,
     attachments,
     resetDropZone: dropZone.reset,
@@ -451,7 +451,7 @@ export function NewThreadModal({
 
   useEffect(() => {
     if (!addedPrompt || !isProjectLaunch) return;
-    applyExternalPrompt(addToDraft(refs.prompt, addedPrompt));
+    applyExternalPrompt(addedPrompt(refs.prompt));
     onConsumeAddedPrompt?.();
   }, [addedPrompt, isProjectLaunch, applyExternalPrompt, onConsumeAddedPrompt, refs]);
 

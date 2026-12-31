@@ -233,6 +233,20 @@
   color: var(--nara-fg-muted);
 }
 
+.nara-plugin-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--nara-border);
+}
+
+@media (pointer: coarse) {
+  .nara-plugin-task-actions .nara-btn-secondary {
+    min-height: 40px;
+  }
+}
+
 .nara-plugin-state-action {
   padding: 14px;
   display: flex;

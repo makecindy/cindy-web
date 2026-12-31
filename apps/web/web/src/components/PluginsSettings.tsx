@@ -26,8 +26,10 @@ import {
   type RunnerPluginCatalogState,
 } from '../plugins/pluginClient';
 import type { PluginPageRouteSurface } from '../router';
-import type { AuthState, RunnerDevice } from '../types';
+import type { DraftChange } from '../pluginCommands';
+import type { AuthState, RunnerDevice, UnifiedThread } from '../types';
 import { PluginSettingsPane } from './PluginSettingsPane';
+import { PluginTaskActions } from './PluginTaskActions';
 
 function PluginAvatar({ plugin, size = 28 }: { plugin: NaraInstalledPlugin; size?: number }) {
   if (plugin.iconDataUrl) {
@@ -111,6 +113,7 @@ function mergeSilentCatalogRefresh(
       iconDataUrl: plugin.iconDataUrl ?? (preserveSnapshot ? prev.iconDataUrl : null),
       approval: preserveSnapshot ? prev.approval : plugin.approval,
       approvalToken: preserveSnapshot ? prev.approvalToken : plugin.approvalToken,
+      composer: preserveSnapshot && plugin.enabled ? prev.composer : plugin.composer,
       hasSettingsHtml,
       hasSettingsPage: supportsSettingsWebview && hasSettingsHtml && plugin.enabled,
       hasMobileSettingsPage,
@@ -145,6 +148,8 @@ export function PluginsSettings({
   onSelectPlugin,
   onClearSelection,
   onOpenPluginSurface,
+  onNewTask,
+  onUseInTask,
   onToast,
 }: {
   runners: readonly RunnerDevice[];
@@ -154,6 +159,8 @@ export function PluginsSettings({
   onSelectPlugin: (runnerId: string, pluginId: string) => void;
   onClearSelection: () => void;
   onOpenPluginSurface: (runnerId: string, pluginId: string, surface: PluginPageRouteSurface) => void;
+  onNewTask: (runnerId: string, change: DraftChange) => void;
+  onUseInTask: (thread: UnifiedThread, change: DraftChange) => void;
   onToast?: (message: string, kind?: 'info' | 'error') => void;
 }) {
   const { t, locale } = useI18n();
@@ -590,6 +597,17 @@ export function PluginsSettings({
                       </div>
                     )}
                   </div>
+                )}
+
+                {plugin.enabled && !showApprovalBadge && catalog && (
+                  <PluginTaskActions
+                    key={toggleKey}
+                    deviceId={selectedRunnerId}
+                    plugin={plugin}
+                    catalog={catalog}
+                    onNewTask={(change) => onNewTask(selectedRunnerId, change)}
+                    onUseInTask={onUseInTask}
+                  />
                 )}
 
                 {!plugin.enabled ? (
