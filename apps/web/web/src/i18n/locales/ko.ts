@@ -195,6 +195,7 @@ const ko: MessageCatalog = {
   'buddy.home.moved': '{name}이(가) 이제 “{device}”에서 실행됩니다',
   'buddy.home.preparing': '“{device}”에서 준비하는 중…',
   'buddy.home.resumeFirst': '{name}을(를) 재개한 뒤 다른 컴퓨터로 옮겨 주세요',
+  'buddy.home.saveFirst': '변경 사항을 저장한 뒤 {name}을(를) 다른 컴퓨터로 옮겨 주세요',
   'buddy.home.err.busy': '{name}이(가) 아직 답장 중입니다. 답장이 끝난 뒤 옮겨 주세요',
   'buddy.home.err.conflict': '{name}의 주 컴퓨터가 이미 바뀌어 이번에는 옮기지 않았습니다',
   'buddy.home.err.offline': '연결할 수 없습니다. {name}의 주 컴퓨터는 바뀌지 않았습니다',

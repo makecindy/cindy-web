@@ -145,6 +145,14 @@ export function findBuddyMove(homeDeviceId: string, botId: string | null): Buddy
   return null;
 }
 
+let accountEpoch = 0;
+
+/** Moves belong to the signed-in account: drop them, and ignore answers still to come. */
+export function resetBuddyMoves(): void {
+  accountEpoch += 1;
+  for (const key of [...moves.keys()]) setMove(key, null);
+}
+
 const isSettling = (move: BuddyMove): boolean => move.phase !== 'moving' && move.phase !== 'waiting';
 
 /** A buddy that has moved on from a computer must have finished moving there. */
@@ -174,6 +182,7 @@ export async function startBuddyMove(
 ): Promise<BuddyHandOverOutcome | null> {
   const key = moveKey(request);
   if (moves.has(key)) return null;
+  const epoch = accountEpoch;
   setMove(key, { ...request, phase: whenBusy === 'wait' ? 'waiting' : 'moving' });
   const outcome = await handOverBuddy(
     request.homeDeviceId,
@@ -182,6 +191,7 @@ export async function startBuddyMove(
     whenBusy,
     transport,
   );
+  if (epoch !== accountEpoch) return null;
   if (outcome.kind === 'moved' || outcome.kind === 'unconfirmed') {
     const confirmed = outcome.kind === 'moved';
     const settling: BuddyMove = { ...request, phase: confirmed ? 'arriving' : 'unconfirmed' };

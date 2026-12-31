@@ -195,6 +195,7 @@ const zhHantLzh: MessageCatalog = {
   'buddy.home.moved': '{name} 已移至「{device}」行事',
   'buddy.home.preparing': '方於「{device}」上籌備…',
   'buddy.home.resumeFirst': '先復 {name}，再移至他機',
+  'buddy.home.saveFirst': '先存所改，再移 {name} 至他機',
   'buddy.home.err.busy': '{name} 方在回覆，待此輪畢再換機',
   'buddy.home.err.conflict': '{name} 之主機已變，此番未換',
   'buddy.home.err.offline': '連線不通，{name} 之主機未變',

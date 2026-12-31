@@ -195,6 +195,7 @@ const fr: MessageCatalog = {
   'buddy.home.moved': '{name} s\'exécute désormais sur « {device} »',
   'buddy.home.preparing': 'Préparation sur « {device} »…',
   'buddy.home.resumeFirst': 'Réactivez {name} avant de le déplacer vers un autre ordinateur',
+  'buddy.home.saveFirst': 'Enregistrez vos modifications avant de déplacer {name} vers un autre ordinateur',
   'buddy.home.err.busy': '{name} est encore en train de rédiger une réponse. Déplacez-le une fois la réponse terminée',
   'buddy.home.err.conflict': 'L\'ordinateur principal de {name} a déjà changé, il n\'a donc pas été déplacé',
   'buddy.home.err.offline': 'Connexion impossible. L\'ordinateur principal de {name} n\'a pas changé',

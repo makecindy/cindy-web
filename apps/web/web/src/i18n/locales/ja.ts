@@ -195,6 +195,7 @@ const ja: MessageCatalog = {
   'buddy.home.moved': '{name} は「{device}」で実行されるようになりました',
   'buddy.home.preparing': '「{device}」で準備しています…',
   'buddy.home.resumeFirst': '{name} を再開してから別のパソコンに移動してください',
+  'buddy.home.saveFirst': '変更を保存してから {name} を別のパソコンに移動してください',
   'buddy.home.err.busy': '{name} はまだ返信中です。返信が終わってから移動してください',
   'buddy.home.err.conflict': '{name} のメインのパソコンはすでに変更されているため、移しませんでした',
   'buddy.home.err.offline': '接続できません。{name} のメインのパソコンは変わっていません',

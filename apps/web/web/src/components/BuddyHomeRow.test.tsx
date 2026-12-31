@@ -249,6 +249,52 @@ describe('moving a buddy to another computer', () => {
     expect(container.textContent).toContain('Already has its own Cindy');
   });
 
+  it('follows the Cindy picked on another computer than the one in the address', async () => {
+    const cindy = buddyOn('home', {
+      id: 'buddy:cindy',
+      memberKeys: [
+        { executorId: 'home', botId: 'cindy-default' },
+        { executorId: 'other', botId: 'other-cindy' },
+      ],
+    });
+    const route = { buddyId: 'other::other-cindy', deviceId: 'home' };
+    await render({ buddy: cindy, ...route });
+    await chooseLaptop();
+    await click('Move to “Laptop”');
+    await render({
+      buddy: {
+        ...cindy,
+        memberKeys: [
+          { executorId: 'next', botId: 'cindy-default' },
+          { executorId: 'other', botId: 'other-cindy' },
+        ],
+      },
+      ...route,
+    });
+    expect(onBuddyMoved).toHaveBeenCalledWith(expect.anything(), 'next');
+  });
+
+  it('keeps edits from getting lost on the way', async () => {
+    await render({ section: 'profile' });
+    const input = container.querySelector<HTMLInputElement>('input[type="text"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Clara 2');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await render();
+    expect(container.textContent).toContain('Save your changes before moving Clara');
+    expect(button('Change')?.disabled).toBe(true);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await render();
+    await chooseLaptop();
+    await click('Move to “Laptop”');
+    await render({ section: 'profile' });
+    expect(container.querySelector('input[type="text"]')).toBeNull();
+    expect(container.textContent).toContain('Getting ready on “Laptop”');
+  });
+
   it('withdraws the confirmation when a different Cindy turns up there', async () => {
     const cindy = buddyOn('home', { id: 'buddy:cindy' });
     const route = { buddyId: 'buddy:cindy', deviceId: 'home' };

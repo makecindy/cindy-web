@@ -195,6 +195,7 @@ const zhTW: MessageCatalog = {
   'buddy.home.moved': '{name} 已換到「{device}」執行',
   'buddy.home.preparing': '正在「{device}」上準備…',
   'buddy.home.resumeFirst': '先恢復 {name}，再換到另一台電腦',
+  'buddy.home.saveFirst': '先儲存變更，再把 {name} 換到另一台電腦',
   'buddy.home.err.busy': '{name} 還在回覆，等這一輪結束再換電腦',
   'buddy.home.err.conflict': '{name} 的主力電腦已經變了，這次沒有更換',
   'buddy.home.err.offline': '連線不上，{name} 的主力電腦沒有變',

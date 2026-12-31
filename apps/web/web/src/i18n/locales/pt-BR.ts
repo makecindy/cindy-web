@@ -195,6 +195,7 @@ const ptBR: MessageCatalog = {
   'buddy.home.moved': '{name} agora funciona em “{device}”',
   'buddy.home.preparing': 'Preparando em “{device}”…',
   'buddy.home.resumeFirst': 'Retome {name} antes de transferir para outro computador',
+  'buddy.home.saveFirst': 'Salve suas alterações antes de transferir {name} para outro computador',
   'buddy.home.err.busy': '{name} ainda está preparando uma resposta. Mova após o término da resposta',
   'buddy.home.err.conflict': 'O computador principal de {name} já mudou, por isso a transferência não foi feita',
   'buddy.home.err.offline': 'Não foi possível conectar. O computador principal de {name} não mudou',

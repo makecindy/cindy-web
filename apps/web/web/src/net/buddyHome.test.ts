@@ -5,6 +5,7 @@ import {
   findBuddyMove,
   handOverBuddy,
   loadBuddyHomeTargets,
+  resetBuddyMoves,
   settleBuddyMove,
   startBuddyMove,
   subscribeBuddyMoves,
@@ -168,6 +169,14 @@ describe('startBuddyMove', () => {
     await startBuddyMove(back, undefined, transport());
     expect(current()).toBeNull();
     expect(current('b')?.phase).toBe('arriving');
+  });
+
+  it('says nothing about a move that finishes after the account changed', async () => {
+    const moving = startBuddyMove(request, undefined, transport());
+    resetBuddyMoves();
+    expect(current()).toBeNull();
+    expect(await moving).toBeNull();
+    expect(current()).toBeNull();
   });
 
   it('finds Cindy on its way without a bot id, and no other buddy', async () => {

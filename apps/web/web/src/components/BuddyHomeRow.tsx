@@ -78,7 +78,7 @@ export function BuddyHomeRow({
   homeName,
   botId,
   name,
-  paused,
+  note,
   disabled,
   deviceName,
   builtin,
@@ -92,9 +92,9 @@ export function BuddyHomeRow({
   homeName: string;
   botId: string;
   name: string;
-  /** Has to be resumed before it can move. */
-  paused: boolean;
-  /** Unreachable, not active, or being restarted or deleted. */
+  /** What has to happen before it can move. */
+  note: string | null;
+  /** Unreachable, not active, or still being changed. */
   disabled: boolean;
   deviceName: (deviceId: string, reportedName: string) => string;
   builtin: boolean;
@@ -324,7 +324,7 @@ export function BuddyHomeRow({
       <div className="nara-shortcut-info">
         <span className="nara-shortcut-label">{t('buddy.home.label')}</span>
         <span className="nara-shortcut-desc">
-          {paused ? t('buddy.home.resumeFirst', { name }) : homeName}
+          {move ? homeName : (note ?? homeName)}
         </span>
       </div>
       {!move && view.kind !== 'confirm' && view.kind !== 'busy' && (

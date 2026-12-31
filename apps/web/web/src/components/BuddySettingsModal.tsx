@@ -323,7 +323,8 @@ export function BuddySettingsModal({
   // Once the buddy leaves, the target no longer resolves: go by what the route says instead.
   const routeMember = parseThreadKey(buddyId);
   const moveHomeId = targetExecutorId || deviceId || routeMember?.executorId || '';
-  const moveBotId = targetBotId || routeMember?.sessionId || null;
+  const moveBotId =
+    targetBotId || (routeMember?.executorId === moveHomeId ? routeMember.sessionId : null);
   const move = useSyncExternalStore(subscribeBuddyMoves, () =>
     findBuddyMove(moveHomeId, moveBotId),
   );
@@ -1318,6 +1319,15 @@ export function BuddySettingsModal({
     [t, memoriesLoaded, memories.length],
   );
 
+  const unsavedChanges =
+    profileDirty ||
+    modelDirty ||
+    memoryDirty ||
+    permissionsDirty ||
+    Boolean(
+      activeMemory &&
+        (trimmedMemoryTitle !== activeMemory.title || draftMemoryBody !== activeMemory.body),
+    );
   const lifecycleLocked = !targetOnline || Boolean(move);
   const activeNavItem = navItems.find((item) => item.id === section) ?? navItems[0]!;
   const modalTitle = previewBuddy?.name || t('buddy.settings.title');
@@ -1392,7 +1402,8 @@ export function BuddySettingsModal({
   ) : undefined;
 
   const renderUnavailableBody = () => {
-    if (move && (target.kind !== 'resolved' || !snapshot)) {
+    // Following the buddy reloads the form, so nothing may be edited on the way.
+    if (move && (section !== 'lifecycle' || target.kind !== 'resolved' || !snapshot)) {
       return (
         <div className="nara-buddy-settings-state">
           <BuddyMoveProgress move={move} />
@@ -2132,12 +2143,19 @@ export function BuddySettingsModal({
                     homeName={targetDeviceName}
                     botId={targetBotId}
                     name={snapshot.profile.name}
-                    paused={snapshot.profile.status === 'paused'}
+                    note={
+                      snapshot.profile.status === 'paused'
+                        ? t('buddy.home.resumeFirst', { name: snapshot.profile.name })
+                        : unsavedChanges
+                          ? t('buddy.home.saveFirst', { name: snapshot.profile.name })
+                          : null
+                    }
                     disabled={
                       !targetOnline ||
                       // Some computers do not report a status for a healthy buddy.
                       (snapshot.profile.status ?? 'active') !== 'active' ||
-                      Boolean(savingSection?.startsWith('lifecycle:'))
+                      unsavedChanges ||
+                      savingSection !== null
                     }
                     deviceName={(id, reported) =>
                       runners.find((runner) => runner.deviceId === id)?.name ||

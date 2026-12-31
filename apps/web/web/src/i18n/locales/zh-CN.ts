@@ -195,6 +195,7 @@ const zhCN: MessageCatalog = {
   'buddy.home.moved': '{name} 已换到「{device}」运行',
   'buddy.home.preparing': '正在「{device}」上准备…',
   'buddy.home.resumeFirst': '先恢复 {name}，再换到另一台电脑',
+  'buddy.home.saveFirst': '先保存改动，再把 {name} 换到另一台电脑',
   'buddy.home.err.busy': '{name} 还在回复，等这一轮结束再换电脑',
   'buddy.home.err.conflict': '{name} 的主力电脑已经变了，这次没有更换',
   'buddy.home.err.offline': '连接不上，{name} 的主力电脑没有变',

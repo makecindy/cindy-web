@@ -193,6 +193,7 @@ export const en = {
   'buddy.home.moved': '{name} now runs on “{device}”',
   'buddy.home.preparing': 'Getting ready on “{device}”…',
   'buddy.home.resumeFirst': 'Resume {name} before moving it to another computer',
+  'buddy.home.saveFirst': 'Save your changes before moving {name} to another computer',
   'buddy.home.err.busy': '{name} is still working on a reply. Move it after the reply finishes',
   'buddy.home.err.conflict': '{name}’s main computer has already changed, so it wasn’t moved',
   'buddy.home.err.offline': 'Couldn’t connect. {name}’s main computer hasn’t changed',
