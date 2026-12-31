@@ -77,8 +77,8 @@ export function BuddyHomeRow({
   homeName,
   botId,
   name,
-  active,
-  online,
+  paused,
+  disabled,
   deviceName,
   hasOtherCindy,
   onMoved,
@@ -90,9 +90,10 @@ export function BuddyHomeRow({
   homeName: string;
   botId: string;
   name: string;
-  /** A paused buddy has to be resumed before it can move. */
-  active: boolean;
-  online: boolean;
+  /** Has to be resumed before it can move. */
+  paused: boolean;
+  /** Unreachable, not active, or being restarted or deleted. */
+  disabled: boolean;
   deviceName: (deviceId: string, reportedName: string) => string;
   /** The built-in Cindy cannot settle on a computer that already runs a different one. */
   hasOtherCindy: (deviceId: string) => boolean;
@@ -242,7 +243,7 @@ export function BuddyHomeRow({
             <button
               type="button"
               className="nara-btn-primary nara-buddy-settings-inline-btn"
-              disabled={!online}
+              disabled={disabled}
               onClick={() => void run(target)}
             >
               {t('buddy.home.move', { device })}
@@ -264,7 +265,7 @@ export function BuddyHomeRow({
             <button
               type="button"
               className="nara-btn-primary nara-buddy-settings-inline-btn"
-              disabled={!online}
+              disabled={disabled}
               onClick={() => void run(target, 'wait')}
             >
               {t('buddy.home.busyWait')}
@@ -272,7 +273,7 @@ export function BuddyHomeRow({
             <button
               type="button"
               className="nara-btn-danger nara-buddy-settings-inline-btn"
-              disabled={!online}
+              disabled={disabled}
               onClick={() => void run(target, 'stop')}
             >
               {t('buddy.home.busyStop')}
@@ -306,14 +307,14 @@ export function BuddyHomeRow({
       <div className="nara-shortcut-info">
         <span className="nara-shortcut-label">{t('buddy.home.label')}</span>
         <span className="nara-shortcut-desc">
-          {active ? homeName : t('buddy.home.resumeFirst', { name })}
+          {paused ? t('buddy.home.resumeFirst', { name }) : homeName}
         </span>
       </div>
       {!move && step.kind !== 'confirm' && step.kind !== 'busy' && (
         <button
           type="button"
           className="nara-btn-secondary nara-buddy-settings-btn"
-          disabled={!online || !active}
+          disabled={disabled}
           aria-expanded={step.kind !== 'closed'}
           onClick={step.kind === 'closed' ? open : close}
         >

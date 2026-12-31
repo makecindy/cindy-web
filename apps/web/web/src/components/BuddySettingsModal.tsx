@@ -2122,8 +2122,13 @@ export function BuddySettingsModal({
                     homeName={targetDeviceName}
                     botId={targetBotId}
                     name={snapshot.profile.name}
-                    active={snapshot.profile.status === 'active'}
-                    online={targetOnline}
+                    paused={snapshot.profile.status === 'paused'}
+                    disabled={
+                      !targetOnline ||
+                      // Some computers do not report a status for a healthy buddy.
+                      (snapshot.profile.status ?? 'active') !== 'active' ||
+                      Boolean(savingSection?.startsWith('lifecycle:'))
+                    }
                     deviceName={(id, reported) =>
                       runners.find((runner) => runner.deviceId === id)?.name ||
                       reported ||

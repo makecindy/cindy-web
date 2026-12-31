@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../net/buddySettings', async () => ({
   ...(await vi.importActual<typeof import('../net/buddySettings')>('../net/buddySettings')),
   loadBuddySettings: vi.fn(),
+  runBuddyLifecycle: vi.fn(),
 }));
 
 vi.mock('../useRunnerModelCatalog', () => ({
@@ -37,7 +38,11 @@ vi.mock('../api', async () => {
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
 import { BUDDY_ARRIVAL_POLL_MS, buddyMoveKey, clearBuddyMove } from '../net/buddyHome';
-import { loadBuddySettings, type BuddySettingsSnapshot } from '../net/buddySettings';
+import {
+  loadBuddySettings,
+  runBuddyLifecycle,
+  type BuddySettingsSnapshot,
+} from '../net/buddySettings';
 import type { BuddyProfile, RunnerDevice } from '../types';
 import { BuddySettingsModal, type BuddySettingsModalProps } from './BuddySettingsModal';
 
@@ -77,7 +82,7 @@ const buddyOn = (executorId: string, overrides: Partial<BuddyProfile> = {}): Bud
   ...overrides,
 });
 
-const snapshot = (status: 'active' | 'paused' = 'active'): BuddySettingsSnapshot => ({
+const snapshot = (status: 'active' | 'paused' | null = 'active'): BuddySettingsSnapshot => ({
   profile: {
     id: 'bot-clara',
     name: 'Clara',
@@ -104,7 +109,7 @@ const snapshot = (status: 'active' | 'paused' = 'active'): BuddySettingsSnapshot
     canManageMemories: true,
     canEditPermissions: true,
     canRestart: true,
-    canResume: false,
+    canResume: status === 'paused',
     canDelete: true,
     canKeepLocalProjectOnDelete: true,
     ops: new Set(),
@@ -254,6 +259,23 @@ describe('moving a buddy to another computer', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('Update Cindy');
     expect(onBuddyMoved).not.toHaveBeenCalled();
     expect(button('Change')?.disabled).toBe(false);
+  });
+
+  it('offers the move when the computer does not report a status', async () => {
+    vi.mocked(loadBuddySettings).mockResolvedValue(snapshot(null));
+    await render();
+    expect(container.textContent).not.toContain('Resume Clara');
+    expect(button('Change')?.disabled).toBe(false);
+  });
+
+  it('cannot start while a restart or delete is still running', async () => {
+    vi.mocked(runBuddyLifecycle).mockReturnValue(new Promise(() => {}));
+    await render();
+    await chooseLaptop();
+    await click('Delete buddy');
+    await click('Delete permanently');
+    expect(runBuddyLifecycle).toHaveBeenCalledTimes(1);
+    expect(button('Move to “Laptop”')?.disabled).toBe(true);
   });
 
   it('explains when the main computer is too old, and needs a paused buddy resumed first', async () => {
