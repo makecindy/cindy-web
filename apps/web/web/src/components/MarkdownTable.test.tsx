@@ -245,7 +245,10 @@ describe('Tables in a reply', () => {
       draw(table);
       const range = document.createRange();
       range.selectNodeContents(container);
-      expect(readSelectionContent(range, container).markdown).toBe(table);
+      const copied = readSelectionContent(range, container);
+      expect(copied.markdown).toBe(table);
+      expect(copied.text).toContain('a\nb\t<br>');
+      expect(copied.html).toContain('a<br>b');
     });
   });
 

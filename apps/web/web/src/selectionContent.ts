@@ -96,6 +96,8 @@ function keepsLineBreaks(el: Element | null): boolean {
 
 function copyWithin(node: Node, range: Range, doc: Document): Node | null {
   if (isText(node)) {
+    // The renderer puts a bare newline after every line break; it is not content.
+    if (node.data === '\n' && node.previousSibling?.nodeName === 'BR' && !keepsLineBreaks(node.parentElement)) return null;
     const start = node === range.startContainer ? range.startOffset : 0;
     const end = node === range.endContainer ? range.endOffset : node.data.length;
     if (end <= start) return null;
@@ -356,8 +358,6 @@ function escapeMarkdownUrlForTable(url: string, inTableCell: boolean): string {
 
 function inlineMarkdown(node: Node, escapeLinkText = false, inTableCell = false): string {
   if (isText(node)) {
-    // The renderer puts a bare newline after every line break.
-    if (inTableCell && node.data.trim() === '' && node.previousSibling?.nodeName === 'BR') return '';
     if (escapeLinkText) return escapeMarkdownLinkText(node.data, inTableCell);
     return inTableCell ? escapeTableTextPipes(node.data) : node.data;
   }
