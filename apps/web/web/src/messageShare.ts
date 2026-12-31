@@ -6,7 +6,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { assistantPlainText } from './components/assistantText';
 import { MARKDOWN_SYNTAX_PLUGINS } from './markdownStreamBlocks';
-import { isRelayFoldOpen, type RelayFoldRow } from './relayFold';
+import type { RelayFoldRow } from './relayFold';
 import type { TranscriptItem } from './transcriptModel';
 import type { TranscriptRow } from './turnFold';
 import type { TimelineRow } from './unsentInputs';
@@ -24,27 +24,23 @@ export function isShareable(item: TranscriptItem): item is ShareableItem {
 
 /**
  * The messages of a conversation that can be selected, by row key and in reading order: the ones
- * sent and finished. Steps, thinking and cards are not messages. `shown` is false in a closed fold.
+ * sent and finished. Steps, thinking and cards are not messages.
  */
 export function collectShareableItems(
   rows: readonly (TimelineRow | RelayFoldRow)[],
-  openKeys: ReadonlySet<string>,
   growingIndex: number,
-): Map<string, { item: ShareableItem; shown: boolean }> {
-  const found = new Map<string, { item: ShareableItem; shown: boolean }>();
-  const add = (item: TranscriptItem, index: number, shown: boolean) => {
-    if (index !== growingIndex && isShareable(item)) found.set(item.key, { item, shown });
+): Map<string, ShareableItem> {
+  const found = new Map<string, ShareableItem>();
+  const add = (item: TranscriptItem, index: number) => {
+    if (index !== growingIndex && isShareable(item)) found.set(item.key, item);
   };
-  const visit = (row: TranscriptRow, shown: boolean) => {
-    if (row.kind === 'item') return add(row.item, row.index, shown);
-    const tail = openKeys.has(row.key) ? 0 : row.children.length - row.openTail;
-    row.children.forEach((child, at) => add(child.item, child.index, shown && at >= tail));
+  const visit = (row: TranscriptRow) => {
+    if (row.kind === 'item') return add(row.item, row.index);
+    row.children.forEach((child) => add(child.item, child.index));
   };
   for (const row of rows) {
-    if (row.kind === 'relay') {
-      const tail = isRelayFoldOpen(row, openKeys) ? 0 : row.rounds.length - row.openTail;
-      row.rounds.forEach((round, at) => round.forEach((each) => visit(each, at >= tail)));
-    } else if (row.kind !== 'unsent') visit(row, true);
+    if (row.kind === 'relay') row.rounds.flat().forEach(visit);
+    else if (row.kind !== 'unsent') visit(row);
   }
   return found;
 }

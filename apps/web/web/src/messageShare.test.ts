@@ -25,9 +25,8 @@ const steps = (key: string): TranscriptItem => ({
   running: false,
   steps: [{ id: key, verb: 'Ran', target: 'cat .env', category: 'command', outputText: 'secret' } as never],
 });
-const keys = (items: TranscriptItem[], open: string[] = [], growing = -1) =>
-  [...collectShareableItems(foldRelayRounds(buildTranscriptRows(items, false), false), new Set(open), growing)]
-    .map(([key, { shown }]) => (shown ? key : `(${key})`));
+const keys = (items: TranscriptItem[], growing = -1) =>
+  [...collectShareableItems(foldRelayRounds(buildTranscriptRows(items, false), false), growing).keys()];
 const format = (...texts: string[]) =>
   formatShareMarkdown(
     'T',
@@ -50,17 +49,15 @@ describe('collectShareableItems', () => {
           user('u2'),
           reply('growing'),
         ],
-        [],
         7,
       ),
     ).toEqual(['u1', 'a1', 'hook-text', 'u2']);
     expect(keys([user('u1'), reply('live', { isLive: true }), reply('failed', { failedAttempt: true }), user('msg-3', { clientId: undefined }), user('msg-4')])).toEqual(['u1', 'msg-4']);
   });
 
-  it('tells what a closed fold hides', () => {
+  it('includes what a closed fold hides', () => {
     const items = [user('u1'), reply('note'), steps('s1'), reply('note2'), steps('s2'), reply('a1')];
-    expect(keys(items)).toEqual(['u1', '(note)', '(note2)', 'a1']);
-    expect(keys(items, ['work-u1-0'])).toEqual(['u1', 'note', 'note2', 'a1']);
+    expect(keys(items)).toEqual(['u1', 'note', 'note2', 'a1']);
   });
 });
 

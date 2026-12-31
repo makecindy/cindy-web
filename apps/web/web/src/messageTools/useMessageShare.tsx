@@ -66,7 +66,6 @@ export function useMessageShare({
   selection: { selection, setSelection },
   shown,
   rows,
-  openKeys,
   growingIndex,
   title,
   assistantName,
@@ -79,7 +78,6 @@ export function useMessageShare({
   selection: ReturnType<typeof useMessageSelection>;
   shown: boolean;
   rows: readonly (TimelineRow | RelayFoldRow)[];
-  openKeys: ReadonlySet<string>;
   growingIndex: number;
   title: string;
   assistantName: string;
@@ -93,12 +91,8 @@ export function useMessageShare({
   const viewerAccountId = useContext(ViewerAccountContext);
   const active = selection !== null;
   const items = useMemo(
-    () => (active ? collectShareableItems(rows, openKeys, growingIndex) : null),
-    [active, rows, openKeys, growingIndex],
-  );
-  const shownKeys = useMemo(
-    () => (items ? [...items].flatMap(([key, { shown: inView }]) => (inView ? [key] : [])) : []),
-    [items],
+    () => (active ? collectShareableItems(rows, growingIndex) : null),
+    [active, rows, growingIndex],
   );
   // A selected message stays selected when its fold closes. One that was rewound or deleted is
   // neither counted nor copied.
@@ -106,6 +100,12 @@ export function useMessageShare({
     () => (selection && items ? [...items].filter(([key]) => selection.keys.has(key)) : []),
     [selection, items],
   );
+
+  // Read after every update, because a fold decides itself which messages it keeps in view.
+  const [allInView, setAllInView] = useState(false);
+  useEffect(() => {
+    if (selection) setAllInView(keysInView(scrollRef.current).every((key) => selection.keys.has(key)));
+  });
 
   const stop = useCallback(() => setSelection(null), [setSelection]);
   useEscapeToStop(active && shown, stop);
@@ -167,7 +167,7 @@ export function useMessageShare({
   const markdown = () =>
     formatShareMarkdown(
       title,
-      selected.map(([, { item }]) => shareSection(item, speakerOf(item))),
+      selected.map(([, item]) => shareSection(item, speakerOf(item))),
       (names) => t('messageShare.attachments', { names }),
     );
   const copy = async () => {
@@ -182,7 +182,7 @@ export function useMessageShare({
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
     stop();
   };
-  const all = selected.length > 0 && shownKeys.every((key) => selection.keys.has(key));
+  const all = selected.length > 0 && allInView;
   const allLabel = t(all ? 'taskBulk.none' : 'taskBulk.all');
   const actions = [
     { label: t('selection.copyMarkdown'), Icon: Copy, run: () => void copy() },

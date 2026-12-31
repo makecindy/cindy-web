@@ -214,6 +214,24 @@ describe('selecting messages', () => {
     expect(copied).toHaveBeenCalledWith('# Plan\n\n## CI\n\ntext r1\n\n## Cindy\n\ntext ok2\n');
   });
 
+  it('selects a report that stays open to be read along with the rest in view', async () => {
+    const report = (n: number): RawMessage[] => [
+      { ...say('user', `r${n}`, n * 10), agentMeta: { origin: { kind: 'session', senderSessionTitle: 'CI' } } } as RawMessage,
+      say('assistant', `ok${n}`, n * 10 + 1),
+    ];
+    const upTo = (n: number) => [...MESSAGES, ...Array.from({ length: n }, (_, i) => report(i + 1)).flat()];
+    await show({ messages: upTo(2) });
+    await startWith('ok2');
+    await click(row('r1').querySelector('[aria-expanded]')!);
+    await show({ messages: upTo(4) });
+    expect(row('r1').closest('[inert]')).toBeNull();
+    expect(row('r2').closest('[inert]')).not.toBeNull();
+    for (const id of ['u1', 'a1', 'u2', 'a2', 'r3', 'ok3', 'r4', 'ok4']) await click(row(id).querySelector('.nara-msg-pick')!);
+    await click(button('Select all'));
+    expect(selected()).toEqual(expect.arrayContaining(['r1', 'ok1']));
+    expect(button('Clear selection')).not.toBeNull();
+  });
+
   it('keeps what was selected while the copy ran', async () => {
     let finish!: () => void;
     copied.mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(undefined))));

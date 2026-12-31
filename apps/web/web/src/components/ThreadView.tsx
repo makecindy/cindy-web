@@ -2281,7 +2281,6 @@ export function ThreadView({
     selection: messageSelection,
     shown: chatSurfaceVisible,
     rows: displayRows,
-    openKeys: expandedWorkKeys,
     growingIndex: helpers.transcriptActionMeta.growingAssistantIndex,
     title: headerTitle ?? formatThreadDisplayTitle(activeThread.title, t),
     assistantName: buddyName ?? t('app.title'),
