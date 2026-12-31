@@ -368,6 +368,27 @@ describe('useBranchSync', () => {
     expect(launch.busy).toBe('branchSync.fetching');
   });
 
+  it('lets a worktree be used when the answer to a switch stays away', async () => {
+    mocks.detect.mockResolvedValue({ repoRoot: `/silent-${repo}`, currentBranch: 'main', canSwitch: true });
+    mocks.folder.mockResolvedValue({ current: 'main', detached: false, files: [], stashes: [] });
+    mocks.change.mockRejectedValue(lost());
+    await act(async () => root.render(<LaunchProbe />));
+    await wait(200);
+    await act(async () => launch.checkout!.pick('dev'));
+    expect(launch.checkout!.holdsChoice).toBe(true);
+    await wait(20_000);
+    expect(launch.checkout!.holdsChoice).toBe(false);
+    expect(launch.checkout!.ready).toBe(false);
+    expect(launch.busy).toBe('checkout.working');
+    await act(async () => launch.selectBranch('main'));
+    expect(launch.busy).toBeNull();
+    const done = { current: 'dev', detached: false, files: [], stashes: [] };
+    mocks.change.mockResolvedValue({ pending: false, status: done, receipt: { id: 'r', to: 'dev' } });
+    await wait(3_000);
+    expect(launch.folderBranch).toBe('dev');
+    expect(launch.worktree?.sourceBranch).toBe('main');
+  });
+
   it('keeps a worktree chosen while it was unknown how a switch went', async () => {
     mocks.detect.mockResolvedValue({
       repoRoot: `/kept-${repo}`,

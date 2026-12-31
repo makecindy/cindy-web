@@ -177,6 +177,21 @@ describe('useFolderCheckout', () => {
     expect(sent()).toHaveLength(1);
   });
 
+  it('offers the worktree in the dialog when the answer stays away', async () => {
+    mocks.read.mockResolvedValue(status({ files: ['a.ts'] }));
+    mocks.change.mockRejectedValue(lost());
+    await show();
+    await run(() => checkout.pick('dev'));
+    await run(() => checkout.confirm('stash'));
+    const confirm = () => document.querySelector<HTMLButtonElement>('.nara-btn-primary')!;
+    expect(document.querySelector('fieldset')!.disabled).toBe(true);
+    await wait(20_000);
+    expect(confirm().disabled).toBe(true);
+    await run(() => document.querySelector<HTMLInputElement>('input[value="worktree"]')!.click());
+    expect(confirm().disabled).toBe(false);
+    expect(sent()).toHaveLength(1);
+  });
+
   it('says to check the folder when the computer no longer knows the switch', async () => {
     mocks.change
       .mockRejectedValueOnce(lost())

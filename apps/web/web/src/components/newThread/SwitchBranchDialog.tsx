@@ -23,7 +23,7 @@ export function SwitchBranchDialog({
 }) {
   const { t, tp } = useI18n();
   const id = useId();
-  const { busy, problem } = checkout;
+  const { busy, holdsChoice, problem } = checkout;
   const { files, carryAllowed } = status;
   const [choice, setChoice] = useState<Choice>(carryAllowed ? 'carry' : 'stash');
   // The computer may have looked again and found that the changes no longer fit.
@@ -61,13 +61,13 @@ export function SwitchBranchDialog({
         <button
           type="button"
           className="nara-btn-primary"
-          disabled={busy || (choice !== 'worktree' && !checkout.ready)}
-          aria-busy={busy}
+          disabled={holdsChoice || (choice !== 'worktree' && !checkout.ready)}
+          aria-busy={busy && choice !== 'worktree'}
           onClick={() =>
             choice === 'worktree' ? onUseWorktree(branch) : checkout.confirm(choice)
           }
         >
-          {busy && <Spinner size={13} />}
+          {busy && choice !== 'worktree' && <Spinner size={13} />}
           {t(choice === 'worktree' ? 'checkout.worktree' : 'checkout.confirm')}
         </button>
       }
@@ -88,7 +88,7 @@ export function SwitchBranchDialog({
           </li>
         )}
       </ul>
-      <fieldset className="nara-switch-branch-options" disabled={busy}>
+      <fieldset className="nara-switch-branch-options" disabled={holdsChoice}>
         <legend>{t('checkout.question')}</legend>
         {options.map(({ value, label, hint, disabled }) => (
           <label key={value} className={disabled ? 'is-disabled' : undefined}>

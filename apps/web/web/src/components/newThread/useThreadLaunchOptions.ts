@@ -293,7 +293,7 @@ export function useThreadLaunchOptions({
     checkout: repo?.canSwitch ? { ...checkout, ready: checkout.ready && !sync.pulling } : null,
     busy: sync.pulling
       ? 'branchSync.fetching'
-      : checkout.busy
+      : checkout.holdsChoice || (checkout.busy && !worktree)
         ? 'checkout.working'
         : checkout.unsettled && !worktree
           ? 'checkout.unconfirmed'

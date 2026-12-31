@@ -122,7 +122,7 @@ export function BranchPicker({
   );
 
   const pick = (branch: string | null) => {
-    if (checkout?.busy) return;
+    if (checkout?.holdsChoice) return;
     selectBranch(branch);
     close();
   };
@@ -226,7 +226,7 @@ export function BranchPicker({
                 type="button"
                 role="option"
                 aria-selected={!worktree}
-                disabled={checkout?.busy}
+                disabled={checkout?.holdsChoice}
                 className={`nara-popover-row nara-branch-row${worktree ? '' : ' is-selected'}`}
                 onClick={() => pick(null)}
               >
@@ -271,7 +271,7 @@ export function BranchPicker({
                         type="button"
                         role="option"
                         aria-selected={selected}
-                        disabled={checkout?.busy}
+                        disabled={checkout?.holdsChoice}
                         className={`nara-popover-row nara-branch-row${selected ? ' is-selected' : ''}`}
                         onClick={() => pick(branch)}
                       >

@@ -256,6 +256,8 @@ export const folderKeyOf = (accountScope: string, deviceId: string, baseRepo: st
 export interface FolderCheckout extends FolderState {
   /** How a change ended is unknown, so what the folder is on is too. */
   unsettled: boolean;
+  /** Nothing else can be chosen yet. It ends when the answer stays away, though that is still awaited. */
+  holdsChoice: boolean;
   /** A change of the folder can be started now. */
   ready: boolean;
   refresh: () => void;
@@ -329,6 +331,7 @@ export function useFolderCheckout({
   return {
     ...state,
     unsettled: running.has(key),
+    holdsChoice: state.busy && state.problem !== UNCONFIRMED,
     ready,
     refresh,
     clearOutcome,
