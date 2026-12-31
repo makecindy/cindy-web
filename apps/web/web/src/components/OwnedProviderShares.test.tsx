@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
-import type { CreatedShareLink, OwnedShare, ShareChange } from '../providerShare';
+import type { CreatedShareLink, OwnedShare, ShareChange, ShareMember, ShareRequest } from '../providerShare';
 import { OwnedProviderShares } from './OwnedProviderShares';
 
 const mocks = vi.hoisted(() => ({
@@ -34,10 +34,13 @@ const provider = (id: string, name: string, fields: object = {}) => ({
   agents: [],
   ...fields,
 });
+const MIA: ShareMember = { memberId: 'm1', name: 'Mia', paused: false, waiting: false, running: 0 };
+const NOAH: ShareRequest = { requestId: 'r1', name: 'Noah', code: '4821' };
 const claude = (fields: Partial<OwnedShare> = {}): OwnedShare => ({
   shareId: 's1',
   provider: 'Claude',
-  people: 0,
+  members: [],
+  requests: [],
   links: [{ linkId: ID, createdAtMs: Date.now(), expiresAtMs: Date.now() + 5 * 60 * 60_000 }],
   ...fields,
 });
@@ -108,7 +111,7 @@ describe('OwnedProviderShares', () => {
     await createFor('Claude');
     // The computer may need a moment to list it.
     expect(container.querySelector('input')).not.toBeNull();
-    mocks.owned.mockResolvedValue([claude({ people: 1, links: [] })]);
+    mocks.owned.mockResolvedValue([claude({ members: [MIA], links: [] })]);
     await act(async () => void (await vi.advanceTimersByTimeAsync(15_000)));
     expect(container.querySelector('input')).toBeNull();
     expect(text()).toContain('Shared with 1 person');
@@ -185,7 +188,7 @@ describe('OwnedProviderShares', () => {
   });
 
   it('makes no links where they could not be revoked', async () => {
-    mocks.owned.mockResolvedValue([claude({ people: 1, links: null })]);
+    mocks.owned.mockResolvedValue([claude({ members: [MIA], links: null })]);
     await show();
     expect(text()).toContain('Shared with 1 person');
     expect(text()).toContain('Update Cindy on Studio');
@@ -245,6 +248,104 @@ describe('OwnedProviderShares', () => {
     await click('Revoke');
     expect(alert()).toContain(shown);
     expect(button('Revoke')).toBeDefined();
+  });
+
+  describe('a request', () => {
+    beforeEach(() => void mocks.owned.mockResolvedValue([claude({ requests: [NOAH], links: [] })]));
+
+    it('names the person, provider, computer and code, and is approved only by its button', async () => {
+      await show();
+      const request = container.querySelector('[aria-label="Noah"]')!.textContent;
+      expect(request).toContain('Noah Requested Access to Claude');
+      expect(request).toContain('Noah can use Claude on Studio');
+      expect(request).toContain('4821');
+      expect(mocks.change).not.toHaveBeenCalled();
+
+      mocks.owned.mockResolvedValue([claude({ members: [{ ...MIA, name: 'Noah' }], links: [] })]);
+      await click('Approve Sharing');
+      expect(mocks.change.mock.calls).toEqual([['studio', { action: 'approve', requestId: 'r1' }]]);
+      expect(button('Approve Sharing')).toBeUndefined();
+      expect(text()).toContain('Shared with 1 person');
+    });
+
+    it('is noticed to be handled elsewhere within seconds', async () => {
+      vi.useFakeTimers();
+      await show();
+      mocks.owned.mockResolvedValue([]);
+      await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+      expect(text()).not.toContain('Noah');
+    });
+
+    it('without a name can only be declined', async () => {
+      mocks.owned.mockResolvedValue([claude({ requests: [{ ...NOAH, name: null }], links: [] })]);
+      await show();
+      expect(button('Approve Sharing')!.disabled).toBe(true);
+      expect(button('Decline Request')!.disabled).toBe(false);
+    });
+
+    it('is declined', async () => {
+      await show();
+      mocks.owned.mockResolvedValue([]);
+      await click('Decline Request');
+      expect(mocks.change.mock.calls).toEqual([['studio', { action: 'reject', requestId: 'r1' }]]);
+      expect(text()).not.toContain('Noah');
+    });
+
+    it('is not approved again when the answer got lost', async () => {
+      vi.useFakeTimers();
+      mocks.change.mockRejectedValue(lost());
+      await show();
+      await click('Approve Sharing');
+      expect(alert()).toContain('Studio gave no clear answer');
+      await act(async () => void (await vi.advanceTimersByTimeAsync(60_000)));
+      expect(mocks.change).toHaveBeenCalledTimes(1);
+    });
+
+    it('goes away quietly when it was handled elsewhere', async () => {
+      mocks.change.mockRejectedValue(refused('[NOT_FOUND] The share request is no longer on this computer'));
+      await show();
+      mocks.owned.mockResolvedValue([]);
+      await click('Approve Sharing');
+      expect(alert()).toBe('');
+      expect(text()).not.toContain('Noah');
+    });
+  });
+
+  describe('a member', () => {
+    beforeEach(() => void mocks.owned.mockResolvedValue([claude({ members: [MIA], links: [] })]));
+
+    it('is paused and resumed', async () => {
+      await show();
+      await click('Shared with 1 person');
+      mocks.owned.mockResolvedValue([claude({ members: [{ ...MIA, paused: true }], links: [] })]);
+      await click('Pause');
+      expect(text()).toContain('Paused');
+      await click('Resume');
+      expect(mocks.change.mock.calls.map(([, change]) => change)).toEqual([
+        { action: 'set-member', memberId: 'm1', status: 'pause' },
+        { action: 'set-member', memberId: 'm1', status: 'resume' },
+      ]);
+    });
+
+    it('that is gone already does not come back as paused', async () => {
+      await show();
+      await click('Shared with 1 person');
+      mocks.change.mockRejectedValue(refused('[NOT_FOUND] The share request or member is no longer on this computer'));
+      mocks.owned.mockRejectedValue(refused('[UNAVAILABLE] provider groups are not ready yet'));
+      await click('Pause');
+      expect(text()).not.toContain('Mia');
+    });
+
+    it('is removed only after the consequences were shown', async () => {
+      await show();
+      await click('Shared with 1 person');
+      await click('Remove');
+      expect(text()).toContain('Mia will immediately lose access to Claude');
+      expect(mocks.change).not.toHaveBeenCalled();
+      mocks.owned.mockResolvedValue([]);
+      await click('Remove');
+      expect(mocks.change.mock.calls).toEqual([['studio', { action: 'set-member', memberId: 'm1', status: 'remove' }]]);
+    });
   });
 
   it('asks for an update, or stays away where there is nothing to share', async () => {

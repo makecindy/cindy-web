@@ -114,13 +114,82 @@
   min-width: 0;
 }
 
+.nara-share-provider p.nara-share-title {
+  margin-bottom: 2px;
+}
+
+.nara-share-request {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 4px 4px 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--nara-border);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.nara-share-code {
+  font-family: var(--font-mono);
+  font-size: 0.9375rem;
+  letter-spacing: 0.12em;
+  color: var(--nara-fg);
+}
+
+.nara-share-people {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+}
+
+.nara-share-people:focus-visible {
+  outline: 2px solid var(--nara-ring);
+  border-radius: 6px;
+}
+
+.nara-share-people svg {
+  transition: transform 0.16s ease;
+}
+
+.nara-share-people[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.nara-share-provider .nara-share-line p {
+  overflow-wrap: anywhere;
+}
+
+.nara-share-person {
+  color: var(--nara-fg);
+}
+
+.nara-share-busy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nara-share-people svg {
+    transition: none;
+  }
+}
+
 @media (pointer: coarse) {
+  .nara-share-people {
+    min-height: 40px;
+  }
+
   .nara-share .nara-btn-primary,
   .nara-share .nara-btn-secondary {
     min-height: 40px;
   }
 
-  .nara-share .nara-icon-btn {
+  .nara-share .nara-icon-btn,
+  .nara-share-busy {
     min-width: 40px;
     min-height: 40px;
   }

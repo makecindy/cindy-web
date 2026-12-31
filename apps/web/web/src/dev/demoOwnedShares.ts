@@ -8,7 +8,15 @@ interface DemoShare {
   shareId: string;
   providerId: string;
   providerLabel: string;
-  members: { memberId: string; displayName: string; avatarUrl: null; status: 'active' | 'paused'; runningTasks: number }[];
+  members: {
+    memberId: string;
+    displayName: string;
+    avatarUrl: null;
+    status: 'active' | 'paused';
+    runningTasks: number;
+    pendingAcceptance?: true;
+    ownerPaused?: boolean;
+  }[];
   requests: { requestId: string; displayName: string; avatarUrl: null; pairingCode: string; createdAt: string }[];
   links: { linkId: string; createdAt: string; expiresAt: string }[];
 }
@@ -36,17 +44,26 @@ const member = (memberId: string, displayName: string, runningTasks = 0) => ({
   runningTasks,
 });
 
+const request = (requestId: string, displayName: string, pairingCode: string) => ({
+  requestId,
+  displayName,
+  avatarUrl: null,
+  pairingCode,
+  createdAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+});
+
 function studioShares(): DemoShare[] {
   return [
     {
       ...share('anthropic', 'Claude'),
-      members: [member('m1', 'Mia Chen', 2), member('m2', 'Alexander Montgomery-Fitzgerald')],
+      members: [member('m1', 'Mia Chen', 2), { ...member('m2', 'Alexander Montgomery-Fitzgerald'), pendingAcceptance: true }],
+      requests: [request('r1', 'Noah Park', '4821'), request('r2', 'Lena Fischer', '0937')],
       links: [link(1, 5 * HOUR + 12 * 60_000)],
     },
   ];
 }
 
-/** Sharing OpenAI loses the answer although the link was made. */
+/** Sharing OpenAI loses the answer although the link was made, and so does deciding on Lena. */
 export function createDemoOwnedShares(deps: {
   refuse: (code: string, message: string) => Error;
   loseAnswer: () => Error;
@@ -82,6 +99,35 @@ export function createDemoOwnedShares(deps: {
         const target = shares.find((item) => item.links.some((entry) => entry.linkId === command.linkId));
         if (!target) throw deps.refuse('NOT_FOUND', 'The share link is no longer on this computer');
         target.links = target.links.filter((entry) => entry.linkId !== command.linkId);
+        return reply({ ok: true });
+      }
+      case 'approve':
+      case 'reject': {
+        const target = shares.find((item) => item.requests.some((entry) => entry.requestId === command.requestId));
+        const found = target?.requests.find((entry) => entry.requestId === command.requestId);
+        if (!target || !found) throw deps.refuse('NOT_FOUND', 'The share request is no longer on this computer');
+        target.requests = target.requests.filter((entry) => entry !== found);
+        if (command.action === 'approve') target.members.push(member(`m-${found.requestId}`, found.displayName));
+        if (found.requestId === 'r2') throw deps.loseAnswer();
+        return reply({ ok: true });
+      }
+      case 'set-member': {
+        const target = shares.find((item) => item.members.some((entry) => entry.memberId === command.memberId));
+        if (!target) throw deps.refuse('NOT_FOUND', 'The share member is no longer on this computer');
+        if (command.status === 'remove') {
+          target.members = target.members.filter((entry) => entry.memberId !== command.memberId);
+        } else {
+          target.members = target.members.map((entry) =>
+            entry.memberId === command.memberId
+              ? {
+                  ...entry,
+                  status: command.status === 'pause' ? 'paused' : 'active',
+                  ownerPaused: command.status === 'pause',
+                  runningTasks: 0,
+                }
+              : entry,
+          );
+        }
         return reply({ ok: true });
       }
       default:
