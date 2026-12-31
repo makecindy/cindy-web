@@ -69,6 +69,51 @@
   justify-content: flex-end;
 }
 
+.nara-share-owner {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--nara-border);
+  font-size: 0.78125rem;
+  line-height: 1.5;
+  color: var(--nara-fg-secondary);
+}
+
+.nara-share-owner:focus {
+  outline: none;
+}
+
+.nara-share-owner-head {
+  min-height: 44px;
+  padding: 0 10px 0 14px;
+}
+
+.nara-share-owner-head > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nara-share-note {
+  margin: 0;
+  padding: 0 14px 11px;
+}
+
+.nara-share-provider {
+  padding: 0 10px 11px 37px;
+}
+
+.nara-share-provider .nara-share-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nara-share-provider p {
+  margin: 0;
+  min-width: 0;
+}
+
 @media (pointer: coarse) {
   .nara-share .nara-btn-primary,
   .nara-share .nara-btn-secondary {

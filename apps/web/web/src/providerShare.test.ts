@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { parseShareReceiveReply, shareFailure } from './providerShare';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseCreatedShareLink, parseOwnedShares, parseShareReceiveReply, shareFailure } from './providerShare';
 
 const refused = (message: string) =>
   Object.assign(new Error(message), { code: 'IPC_ERROR', deviceAnswered: true });
@@ -37,6 +37,52 @@ describe('parseShareReceiveReply', () => {
     for (const raw of [null, 'approved', {}, { status: 'ok' }]) {
       expect(parseShareReceiveReply(raw)).toEqual({ status: 'unknown' });
     }
+  });
+});
+
+describe('what a computer shares', () => {
+  const ID = 'a'.repeat(64);
+  const HOUR = 60 * 60_000;
+  // The computer's clock is an hour behind.
+  const respondedAt = Date.parse('2026-12-31T09:00:00Z');
+  const share = (fields: object) => ({
+    result: {
+      ready: true,
+      shares: [{ shareId: 's1', providerId: 'anthropic', providerLabel: 'Claude', members: [], requests: [], ...fields }],
+    },
+    respondedAt,
+  });
+
+  beforeEach(() => void vi.useFakeTimers({ now: respondedAt + HOUR }));
+  afterEach(() => void vi.useRealTimers());
+
+  it('counts the time a link has left from the clock of the computer', () => {
+    const links = [{ linkId: ID, createdAt: '2026-12-30T11:00:00Z', expiresAt: '2026-12-31T11:00:00Z' }];
+    expect(parseOwnedShares(share({ links, members: [{}, {}] }))).toEqual([
+      { shareId: 's1', provider: 'Claude', people: 2, links: [{ linkId: ID, createdAtMs: Date.now() - 22 * HOUR, expiresAtMs: Date.now() + 2 * HOUR }] },
+    ]);
+  });
+
+  it('knows links that are not listed from none', () => {
+    expect(parseOwnedShares(share({}))?.[0]?.links).toBeNull();
+    expect(parseOwnedShares(share({ links: [] }))?.[0]?.links).toEqual([]);
+  });
+
+  it('reads nothing rather than hide a link it does not understand', () => {
+    expect(parseOwnedShares(share({ links: [{ linkId: 'new-format', expiresAt: '2026-12-31T11:00:00Z' }] }))).toBeNull();
+    expect(parseOwnedShares(share({ links: {} }))).toBeNull();
+    expect(parseOwnedShares({ result: { ready: false, shares: [] }, respondedAt })).toBeNull();
+  });
+
+  it('takes a new link only with the id that can revoke it', () => {
+    const made = { link: 'https://share.example/provider-share/join#' + 'a'.repeat(43), expiresAt: '2026-12-31T11:00:00Z' };
+    expect(parseCreatedShareLink({ result: { ...made, linkId: ID }, respondedAt })).toEqual({
+      link: made.link,
+      linkId: ID,
+      expiresAtMs: Date.now() + 2 * HOUR,
+    });
+    expect(parseCreatedShareLink({ result: made, respondedAt })).toBe('update');
+    expect(parseCreatedShareLink({ result: { ...made, link: 'https://share.example/x', linkId: ID }, respondedAt })).toBeNull();
   });
 });
 

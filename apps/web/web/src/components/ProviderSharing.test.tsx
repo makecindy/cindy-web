@@ -12,7 +12,11 @@ const mocks = vi.hoisted(() => ({
   catalogs: vi.fn(async (_deviceId: string) => null),
 }));
 vi.mock('../api', () => ({
-  api: { receiveProviderShare: mocks.receive, getRunnerRemoteCatalogs: mocks.catalogs },
+  api: {
+    receiveProviderShare: mocks.receive,
+    getRunnerRemoteCatalogs: mocks.catalogs,
+    getOwnedProviderShares: async () => [],
+  },
 }));
 
 const LINK = `https://share.example/provider-share/join#${'a'.repeat(43)}`;

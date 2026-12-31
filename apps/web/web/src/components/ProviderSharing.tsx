@@ -10,6 +10,7 @@ import {
   type ShareReceiveOutcome,
 } from '../providerShareReceiver';
 import { useDocumentVisible } from '../useDocumentVisible';
+import { OwnedProviderShares } from './OwnedProviderShares';
 import { Spinner } from './Spinner';
 
 const OUTCOME_TEXT: Readonly<Record<ShareReceiveOutcome, MessageKey>> = {
@@ -249,6 +250,9 @@ export function ProviderSharing({
           </div>
         )}
       </div>
+      {computers.map((item) => (
+        <OwnedProviderShares key={item.deviceId} accountScope={accountScope} computer={item} />
+      ))}
     </section>
   );
 }

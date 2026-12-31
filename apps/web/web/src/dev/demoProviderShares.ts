@@ -1,5 +1,6 @@
 import { parseProviderShareLink } from '@cindy/device-link';
 import { asRecord } from '../record';
+import { createDemoOwnedShares } from './demoOwnedShares';
 
 const ANSWER_MS = 700;
 const DECISION_MS = 12_000;
@@ -19,15 +20,17 @@ export function createDemoProviderShares(deps: {
   refuse: (code: string, message: string) => Error;
   loseAnswer: () => Error;
 }) {
+  const owned = createDemoOwnedShares(deps);
   const accepted = new Set<string>();
   const requests = new Map<string, { invitation: string; decidedAtMs: number }>();
 
   return async (deviceId: string, args: readonly unknown[]): Promise<unknown> => {
     const request = asRecord(args[0]);
-    if (request?.action !== 'receive-share') throw deps.refuse('INVALID_PARAMS', 'unknown provider group action');
     if (deps.outdated(deviceId)) {
       throw deps.refuse('PERMISSION_DENIED', 'Share links are not accepted through provider group requests');
     }
+    if (request?.action === 'manage-share') return owned.manage(deviceId, request.command);
+    if (request?.action !== 'receive-share') throw deps.refuse('INVALID_PARAMS', 'unknown provider group action');
     await new Promise((resolve) => setTimeout(resolve, ANSWER_MS));
 
     for (const { invitation, decidedAtMs } of requests.values()) {
@@ -43,6 +46,7 @@ export function createDemoProviderShares(deps: {
     const invitation = parseProviderShareLink(String(request.link))?.invitation;
     if (!invitation || invitation.startsWith('i')) return { status: 'invalid' };
     if (invitation.startsWith('s')) return { status: 'self' };
+    if (invitation.startsWith('d')) return { status: owned.works(invitation) ? 'self' : 'invalid' };
     if (accepted.has(invitation)) return { status: 'member' };
     if ([...requests.values()].some((sent) => sent.invitation === invitation)) return { status: 'invalid' };
     if (request.operation === 'preview') return OFFERS[invitation.startsWith('p') ? 1 : 0];
