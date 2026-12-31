@@ -218,6 +218,32 @@
   flex-shrink: 0;
 }
 
+.nara-bg-settings-alert {
+  position: sticky;
+  top: 0;
+  z-index: var(--nara-z-sticky);
+}
+
+.nara-bg-settings-name {
+  flex: 0 1 300px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nara-bg-settings-name .nara-input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+}
+
+.nara-bg-settings-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--nara-fg-secondary);
+  font-size: 0.84375rem;
+}
+
 .nara-bg-members-trigger {
   width: auto;
   padding: 0 8px;
@@ -1710,6 +1736,20 @@ button.nara-bg-task-head::after {
 }
 
 @media (max-width: 767px) {
+  .nara-settings-row.nara-bg-settings-inline {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .nara-bg-settings-name {
+    flex: none;
+  }
+
+  .nara-bg-settings-name .nara-input {
+    height: 38px;
+    font-size: 1rem;
+  }
+
   .nara-bg-column {
     padding: 12px 12px 20px;
   }

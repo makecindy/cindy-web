@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { Users } from 'lucide-react';
+import { Settings, Users } from 'lucide-react';
 import type {
   BotGroupMemberView,
   BotGroupRemoteChatData,
@@ -26,6 +26,7 @@ export function BotGroupHeader({
   isMobile,
   leadingControl,
   onMentionMember,
+  onOpenSettings,
 }: {
   group: BotGroupRemoteChatData | null;
   fallbackTitle: string;
@@ -38,6 +39,7 @@ export function BotGroupHeader({
   isMobile: boolean;
   leadingControl?: ReactNode;
   onMentionMember?: (member: BotGroupMemberView) => void;
+  onOpenSettings?: () => void;
 }) {
   const { t, tp } = useI18n();
   const [membersOpen, setMembersOpen] = useState(false);
@@ -165,6 +167,18 @@ export function BotGroupHeader({
     </div>
   ) : null;
 
+  const settingsButton = onOpenSettings && group && group.conversationKind !== 'direct' && (
+    <button
+      type="button"
+      className={isMobile ? 'nara-mobile-icon-btn' : 'nara-icon-btn'}
+      onClick={onOpenSettings}
+      aria-label={t('botGroup.settings.title')}
+      title={t('botGroup.settings.title')}
+    >
+      <Settings size={isMobile ? 16 : 15} />
+    </button>
+  );
+
   if (isMobile) {
     return (
       <header className="nara-mobile-topbar nara-bg-mobile-header">
@@ -201,6 +215,7 @@ export function BotGroupHeader({
           >
             <Users size={16} />
           </button>
+          {settingsButton}
           {popoverNode}
         </div>
       </header>
@@ -249,6 +264,7 @@ export function BotGroupHeader({
           <Users size={15} />
           <span className="nara-bg-members-trigger-count">{members.length}</span>
         </button>
+        {settingsButton}
         {popoverNode}
       </div>
     </header>

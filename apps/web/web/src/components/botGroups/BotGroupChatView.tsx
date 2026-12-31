@@ -97,6 +97,7 @@ import { BotGroupLiveStrip } from './BotGroupLiveStrip';
 import { BotGroupMessageRow } from './BotGroupMessageRow';
 import { botGroupNoticeText } from './botGroupNoticeText';
 import { BotGroupPlanFollowUpRow } from './BotGroupPlanCard';
+import { BotGroupSettings } from './BotGroupSettings';
 import { BotGroupRenameTopicDialog } from './BotGroupTopic';
 import {
   dismissBotGroupUnread,
@@ -202,6 +203,9 @@ export function BotGroupChatView({
   runners,
   sendMode,
   allowMarkRead = true,
+  settingsOpen = false,
+  onOpenSettings,
+  onCloseSettings,
   isMobile,
   leadingControl,
   onDetailLoaded,
@@ -219,6 +223,9 @@ export function BotGroupChatView({
   runners: readonly RunnerDevice[];
   sendMode: ComposerSendMode;
   allowMarkRead?: boolean;
+  settingsOpen?: boolean;
+  onOpenSettings?: () => void;
+  onCloseSettings?: () => void;
   isMobile: boolean;
   leadingControl?: ReactNode;
   onDetailLoaded?: (
@@ -236,6 +243,7 @@ export function BotGroupChatView({
   const {
     group,
     verified,
+    writable,
     hostReadAt,
     activeDeviceId,
     hostOnline,
@@ -263,6 +271,8 @@ export function BotGroupChatView({
     removePlanStep,
     setTopicLocked,
     renameTopic,
+    updateSettings,
+    setNotificationMode,
   } = useBotGroupChat({
     authenticated,
     accountScope,
@@ -1491,6 +1501,7 @@ export function BotGroupChatView({
         isMobile={isMobile}
         leadingControl={leadingControl}
         onMentionMember={handleMentionMember}
+        onOpenSettings={onOpenSettings}
       />
 
       <div className="nara-thread-body-wrap">
@@ -1733,6 +1744,23 @@ export function BotGroupChatView({
             clearActionError();
             setRenameTarget(null);
           }}
+        />
+      )}
+
+      {settingsOpen && onCloseSettings && (
+        <BotGroupSettings
+          key={`${accountScope ?? ''}:${groupId}`}
+          group={group}
+          fallbackName={fallbackTitle}
+          writable={writable}
+          hostOnline={hostOnline}
+          loading={loading}
+          busy={busyAction !== null}
+          loadErrorKey={errorKey}
+          actionErrorKey={actionErrorKey}
+          onUpdate={updateSettings}
+          onNotificationMode={setNotificationMode}
+          onClose={onCloseSettings}
         />
       )}
 

@@ -242,7 +242,11 @@ function isValidInternalNaraPathSegments(segments: readonly string[]): boolean {
       return false;
     }
     if (segments[1] === 'groups') {
-      return segments.length === 3 && Boolean(segments[2]);
+      return (
+        Boolean(segments[2]) &&
+        (segments.length === 3 ||
+          (segments.length === 4 && segments[3]!.toLowerCase() === 'settings'))
+      );
     }
     if (segments.length === 3) return true;
     if (segments.length === 6 && segments[3] === 'threads') return true;
@@ -408,6 +412,7 @@ export type NaraRoute =
       groupId: string;
       deviceId?: string;
     }
+  | { kind: 'bot-group-settings'; groupId: string }
   | {
       kind: 'threads';
       statusMode: 'active' | 'archived';
@@ -449,7 +454,7 @@ export type WorkspaceRoute = Extract<
 >;
 export type OverlayRoute = Extract<
   NaraRoute,
-  { kind: 'status' | 'settings' | 'usage' | 'buddy-settings' | 'buddy-direct' }
+  { kind: 'status' | 'settings' | 'usage' | 'buddy-settings' | 'buddy-direct' | 'bot-group-settings' }
 >;
 
 export function isOverlayRoute(route: NaraRoute): route is OverlayRoute {
@@ -458,7 +463,8 @@ export function isOverlayRoute(route: NaraRoute): route is OverlayRoute {
     route.kind === 'settings' ||
     route.kind === 'usage' ||
     route.kind === 'buddy-settings' ||
-    route.kind === 'buddy-direct'
+    route.kind === 'buddy-direct' ||
+    route.kind === 'bot-group-settings'
   );
 }
 
@@ -484,6 +490,11 @@ export function resolveBackgroundWorkspaceRoute(
   statusMode: 'active' | 'archived' = 'active',
 ): WorkspaceRoute {
   if (isWorkspaceRoute(route)) return route;
+  if (route.kind === 'bot-group-settings') {
+    return lastWorkspace?.kind === 'bot-group' && lastWorkspace.groupId === route.groupId
+      ? lastWorkspace
+      : { kind: 'bot-group', groupId: route.groupId };
+  }
   if (lastWorkspace) return lastWorkspace;
   if (route.kind === 'buddy-settings') {
     return { kind: 'buddy', buddyId: route.buddyId };
@@ -627,6 +638,9 @@ export function parseNaraUrl(pathname: string, search = ''): NaraRoute {
       return { kind: 'buddy', buddyId: BUILTIN_CINDY_BUDDY_ID };
     }
     if (rest[0] === 'groups' && rest[1]) {
+      if (rest[2]?.toLowerCase() === 'settings') {
+        return { kind: 'bot-group-settings', groupId: rest[1] };
+      }
       return {
         kind: 'bot-group',
         groupId: rest[1],
@@ -842,6 +856,10 @@ export function formatNaraUrl(route: NaraRoute, currentSearch = ''): string {
       pathname = `/buddies/groups/${encodeSeg(route.groupId)}`;
       break;
     }
+    case 'bot-group-settings': {
+      pathname = `/buddies/groups/${encodeSeg(route.groupId)}/settings`;
+      break;
+    }
     case 'threads': {
       if (route.threadId) {
         const parsed = parseThreadKey(route.threadId);
@@ -948,6 +966,8 @@ export function routesEqual(a: NaraRoute, b: NaraRoute): boolean {
         a.botId === b.botId &&
         a.directId === b.directId
       );
+    case 'bot-group-settings':
+      return b.kind === 'bot-group-settings' && a.groupId === b.groupId;
     case 'bot-group':
       return (
         b.kind === 'bot-group' &&

@@ -2387,6 +2387,11 @@ export function App() {
                         allowMarkRead={
                           !routing.isOverlayOpen && !(prefs.isMobile && prefs.mobileDrawerOpen)
                         }
+                        settingsOpen={routing.route.kind === 'bot-group-settings'}
+                        onOpenSettings={() =>
+                          routing.navigate({ kind: 'bot-group-settings', groupId: activeBotGroupId })
+                        }
+                        onCloseSettings={routing.closeOverlayPanel}
                         isMobile={prefs.isMobile}
                         leadingControl={sidebarToggleControl}
                         onDetailLoaded={botGroupsState.recordGroupDetail}
