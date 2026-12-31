@@ -104,32 +104,58 @@ export function createDemoPluginOauthHost(deps: {
   const findInteraction = (
     deviceId: string,
     requestId: string,
-  ): { rec: DemoThreadRecord; index: number; req: InteractionRequest } | null => {
+  ): { req: InteractionRequest; save: (nextReq: InteractionRequest) => void } | null => {
     for (const rec of deps.records.values()) {
       if (rec.thread.executorId !== deviceId) continue;
+      const { sessionId } = rec.thread;
       const index = rec.pendingInteractions.findIndex(
         (entry) => (entry.request?.requestId ?? entry.requestId) === requestId,
       );
       if (index >= 0) {
         const entry = rec.pendingInteractions[index]!;
-        const req = (entry.request ?? entry) as InteractionRequest;
-        return { rec, index, req };
+        return {
+          req: (entry.request ?? entry) as InteractionRequest,
+          save: (request) => {
+            rec.pendingInteractions[index] = { request };
+            rec.thread.updatedAt = Date.now();
+            deps.pushRemote(deviceId, 'maker:interaction-request', { sessionId, request });
+          },
+        };
+      }
+      for (const [row, message] of rec.messages.entries()) {
+        const card = asObj(message.agentMeta?.botAuthorization);
+        const req = asObj(card.snapshot) as unknown as InteractionRequest;
+        if (req.requestId !== requestId) continue;
+        return {
+          req,
+          save: (nextReq) => {
+            // One connected method settles the whole request, like the computer does.
+            const settled = (nextReq.steps ?? []).some((step) => asObj(step).phase === 'satisfied');
+            const snapshot = settled
+              ? {
+                  ...nextReq,
+                  terminal: true,
+                  steps: nextReq.steps!.map((step) => ({
+                    ...asObj(step),
+                    phase: 'satisfied',
+                    action: undefined,
+                  })),
+                }
+              : nextReq;
+            const nextMessage = {
+              ...rec.messages[row]!,
+              agentMeta: { ...message.agentMeta, botAuthorization: { ...card, snapshot } },
+            };
+            rec.messages[row] = nextMessage;
+            deps.pushRemote(deviceId, 'local-db:messages:created', {
+              sessionId,
+              message: nextMessage,
+            });
+          },
+        };
       }
     }
     return null;
-  };
-
-  const updateInteraction = (
-    rec: DemoThreadRecord,
-    index: number,
-    nextReq: InteractionRequest,
-  ) => {
-    rec.pendingInteractions[index] = { request: nextReq };
-    rec.thread.updatedAt = Date.now();
-    deps.pushRemote(rec.thread.executorId, 'maker:interaction-request', {
-      sessionId: rec.thread.sessionId,
-      request: nextReq,
-    });
   };
 
   const buildOffer = (tx: DemoOauthTx): unknown => {
@@ -218,7 +244,7 @@ export function createDemoPluginOauthHost(deps: {
   const applyCallback = (tx: DemoOauthTx) => {
     const found = findInteraction(tx.deviceId, tx.requestId);
     if (!found) return;
-    const { rec, index, req } = found;
+    const { req, save } = found;
     if (tx.kind === 'input') {
       const nextRevision = (req.revision ?? 0) + 1;
       const nextReq: InteractionRequest = req.picture
@@ -229,7 +255,7 @@ export function createDemoPluginOauthHost(deps: {
             phase: 'finishing',
             finishingUntil: Date.now() + 8_000,
           };
-      updateInteraction(rec, index, nextReq);
+      save(nextReq);
       tx.phase = 'succeeded';
       return;
     }
@@ -244,7 +270,7 @@ export function createDemoPluginOauthHost(deps: {
           : rawStep;
       });
       const nextRevision = (req.revision ?? 0) + 1;
-      updateInteraction(rec, index, {
+      save({
         ...req,
         revision: nextRevision,
         steps: nextSteps,
@@ -256,7 +282,7 @@ export function createDemoPluginOauthHost(deps: {
   const completeOauthStep = (tx: DemoOauthTx) => {
     const found = findInteraction(tx.deviceId, tx.requestId);
     if (!found) return;
-    const { rec, index, req } = found;
+    const { req, save } = found;
     if (req.kind !== 'plugin_setup' || !Array.isArray(req.steps)) return;
     const nextSteps = req.steps.map((rawStep) => {
       const step = asObj(rawStep);
@@ -264,7 +290,7 @@ export function createDemoPluginOauthHost(deps: {
         ? { ...step, phase: 'satisfied' as const }
         : rawStep;
     });
-    updateInteraction(rec, index, {
+    save({
       ...req,
       revision: (req.revision ?? 0) + 1,
       steps: nextSteps,
@@ -357,6 +383,27 @@ export function createDemoPluginOauthHost(deps: {
   };
 
   return {
+    cancelAuthorization(deviceId: string, requestId: string, raw: unknown): boolean {
+      const decision = asObj(raw);
+      if (decision.kind !== 'plugin_setup' || decision.action !== 'cancel') return false;
+      const found = findInteraction(deviceId, requestId);
+      if (!found || found.req.terminal === true) return false;
+      if (decision.expectedRevision !== found.req.revision) {
+        found.save(found.req);
+        return true;
+      }
+      found.save({
+        ...found.req,
+        revision: (found.req.revision ?? 0) + 1,
+        terminal: true,
+        steps: (found.req.steps ?? []).map((step) => ({
+          ...asObj(step),
+          phase: 'cancelled',
+          action: undefined,
+        })),
+      } as InteractionRequest);
+      return true;
+    },
     handle(deviceId: string, raw: unknown): unknown {
       const msg = asObj(raw);
       if (msg.op === 'identity') {

@@ -11,6 +11,7 @@ import type {
   NaraRuntime,
   NaraRuntimeEvent,
   QuestionSupplement,
+  ResolveInteractionOptions,
   ScheduleDeleteTarget,
   SendMessageOptions,
 } from './net/runtimeContract';
@@ -99,8 +100,13 @@ const apiOverrides = {
   markScheduleRunsRead: wrapOk((scheduleKey: string) =>
     activeRuntime.markScheduleRunsRead(scheduleKey),
   ),
-  resolveInteraction: wrapOk((executorId: string, requestId: string, decision: unknown) =>
-    activeRuntime.resolveInteraction(executorId, requestId, decision),
+  resolveInteraction: wrapOk(
+    (
+      executorId: string,
+      requestId: string,
+      decision: unknown,
+      opts?: ResolveInteractionOptions,
+    ) => activeRuntime.resolveInteraction(executorId, requestId, decision, opts),
   ),
   listThreads: (
     status: 'active' | 'archived' = 'active',

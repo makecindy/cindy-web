@@ -349,6 +349,11 @@ export type MarkThreadUnreadResult =
   | { marked: true; completionToken?: string }
   | { marked: false; unsupported?: true };
 
+export interface ResolveInteractionOptions {
+  /** Reject when the computer answers that it did not accept the decision. */
+  requireAccepted?: boolean;
+}
+
 export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remoteDesktopRequest'> {
   remoteDesktopRequest<T = unknown>(deviceId: string, request: RemoteDesktopRequest): Promise<T>;
   bootstrap(): Promise<AppStateResponse>;
@@ -531,7 +536,12 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   readProviderUsage(deviceId: string, signal?: AbortSignal): Promise<ProviderUsageDeviceRead>;
   readUsageOverview(deviceId: string, signal?: AbortSignal): Promise<UsageOverview | null>;
   listSlashCommands(params: ListSlashCommandsParams): Promise<ListSlashCommandsResult>;
-  resolveInteraction(executorId: string, requestId: string, decision: unknown): Promise<void>;
+  resolveInteraction(
+    executorId: string,
+    requestId: string,
+    decision: unknown,
+    opts?: ResolveInteractionOptions,
+  ): Promise<void>;
   switchThreadModel(
     threadId: string,
     payload: SwitchThreadModelPayload,

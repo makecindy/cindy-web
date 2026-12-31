@@ -260,6 +260,21 @@
   margin: 4px 0;
 }
 
+:root .nara-syscard-row .nara-icard {
+  max-height: none;
+  background: var(--nara-card);
+  border-color: var(--nara-border);
+  box-shadow: none;
+  animation: none;
+}
+
+@media (pointer: coarse) {
+  .nara-syscard-row :is(.nara-icard-btn, .nara-icard-quiet-link, .nara-icard-icon-btn) {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
+
 .nara-syscard {
   display: flex;
   flex-direction: column;

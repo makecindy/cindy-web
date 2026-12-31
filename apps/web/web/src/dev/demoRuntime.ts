@@ -2449,7 +2449,7 @@ function createDemoController(
           pushRemote(deviceId, 'maker:interaction-dismissed', { sessionId: rec.thread.sessionId, requestId });
           return { ok: true, accepted: true };
         }
-        return { ok: true, accepted: false };
+        return { ok: true, accepted: pluginOauthHost.cancelAuthorization(deviceId, requestId, decision) };
       }
       case 'notification:clear-session-attention': {
         const rec = recOf(args[0]);
