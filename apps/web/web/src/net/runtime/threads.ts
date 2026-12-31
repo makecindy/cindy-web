@@ -27,6 +27,7 @@ import {
 import type { ThreadLiveSnapshot } from '../threadLiveState';
 import type { BrowserThreadAggregator } from '../threads';
 import { makeThreadKey, parseThreadKey } from '../../threadKey';
+import { expandPluginCommand } from './pluginCommands';
 import { endPlanModeAfterFirstMessage } from './sessionReset';
 import { createWorktreeThread } from './worktreeThreads';
 import { randomUuid } from '../browserCrypto';
@@ -621,6 +622,9 @@ async function createThreadLocal(runtime: BrowserRuntimeContext, payload: Create
       assertNotStopped,
     });
   }
+  const outgoingPrompt = await expandPluginCommand(runtime, executorId, firstPrompt, workingDir, () => {
+    if (requestedThreadId) assertNotStopped(requestedThreadId);
+  });
   const createPayload: Record<string, unknown> = {
     ...(requestedSessionId ? { id: requestedSessionId } : {}),
     agentKind,
@@ -676,6 +680,7 @@ async function createThreadLocal(runtime: BrowserRuntimeContext, payload: Create
       uiLanguage: payload.uiLanguage ?? readRuntimeLocale(),
       ...(payload.planMode ? { planMode: true } : {}),
     });
+    queued.text = outgoingPrompt;
     const invokeOpts = {
       ...(attachments.length > 0 ? { timeoutMs: attachmentInvokeTimeoutMs(attachments) } : {}),
       beforeDispatch: () => assertNotStopped(createdThread.threadId, createdThread),

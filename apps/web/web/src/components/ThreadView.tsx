@@ -85,6 +85,7 @@ import { placeUnsentRows, unsentTimelineRow, visibleUnsentInputs } from '../unse
 import { atResourceText } from '../atMentionEditor';
 import type { AtResource } from '../sessionControl';
 import { useAtMentions } from '../useAtMentions';
+import { usePluginCommands } from '../usePluginCommands';
 import { useSessionResourceCards } from '../useSessionResourceCards';
 import { useSlashCommands } from '../useSlashCommands';
 import { useThreadPrStatus } from '../useThreadPrStatus';
@@ -747,6 +748,13 @@ export function ThreadView({
     workingDir: activeThread.workingDir,
     composerRef,
   });
+  const plugins = usePluginCommands({
+    enabled: !covered && acceptsInput && !creationPending && isChatTabActive,
+    accountScope,
+    executorId: activeThread.executorId,
+    workingDir: activeThread.workingDir,
+    composerRef,
+  });
   const queueHold = useQueueHold({
     threadId: activeThread.id,
     projection: inputProjection,
@@ -984,11 +992,17 @@ export function ThreadView({
     threadId: activeThread.id,
     itemsRef: transcriptItemsRef,
     draftRef: draftBridge.draftRef,
-    blocked: slash.open || mentions.open,
+    blocked: slash.open || mentions.open || plugins.open,
     composerRef,
   });
   const handleComposerKeyDown = (event: KeyboardEvent): boolean => {
-    if (slash.onKeyDownIntercept(event) || mentions.onKeyDownIntercept(event)) return true;
+    if (
+      slash.onKeyDownIntercept(event) ||
+      mentions.onKeyDownIntercept(event) ||
+      plugins.onKeyDownIntercept(event)
+    ) {
+      return true;
+    }
     return recallPrompt(event);
   };
 
@@ -2496,6 +2510,7 @@ export function ThreadView({
           onComposerKeyDown={handleComposerKeyDown}
           session={session}
           mentions={mentions}
+          plugins={plugins}
           queueHold={queueHold}
           planShortcut={
             shortcutBindings?.togglePlanMode

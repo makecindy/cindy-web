@@ -1318,8 +1318,8 @@ function createDemoController(
     if (freshSessions.delete(threadId)) {
       const displayPrompt =
         text && queued.chatMessage.slashCommandRanges?.length
-          ? projectSlashCommandsInText(text, queued.chatMessage.slashCommandRanges)
-          : text;
+          ? projectSlashCommandsInText(queued.chatMessage.content, queued.chatMessage.slashCommandRanges)
+          : queued.chatMessage.content;
       const fallbackTitle = displayPrompt || files[0]?.name || 'New demo thread';
       rec.thread.title = fallbackTitle.slice(0, 64);
       rec.thread.preview = fallbackTitle.slice(0, 140);
@@ -1351,7 +1351,7 @@ function createDemoController(
     };
     rec.messages.push(userMsg);
     const restoredFromArchive = restoreArchivedDemoThreadOnSend(rec);
-    rec.thread.preview = (text || files.map((file) => file.name).join(', ')).slice(0, 140);
+    rec.thread.preview = (queued.chatMessage.content || files.map((file) => file.name).join(', ')).slice(0, 140);
     rec.thread.updatedAt = now;
     rec.thread.running = true;
     rec.thread.unreadAttention = false;
@@ -1399,7 +1399,7 @@ function createDemoController(
     }
     const persistId = `demo-reply-${nextSeq++}`;
     const replyChunks = [
-      `已收到你的消息（mode: \`${mode}\`）：\n\n> ${text}\n\n`,
+      `已收到你的消息（mode: \`${mode}\`）：\n\n> ${queued.chatMessage.content}\n\n`,
       '这是 **Demo 预览模式** 下的模拟流式回复，用来快速验证消息排版、滚动跟随与停止按钮状态。',
     ];
     activeTimers.set(threadId, [
@@ -1991,6 +1991,11 @@ function createDemoController(
         );
       case 'local-db:bots:list':
         return buddySettings.listRawBots(deviceId);
+      case 'ghosts:composer-list': {
+        const plugins = demoPluginsHost.listForComposer(deviceId);
+        if (!plugins) throw demoError(`[CHANNEL_NOT_ALLOWED] ${channel}`, { code: 'CHANNEL_NOT_ALLOWED' });
+        return plugins;
+      }
       case REMOTE_RESOURCE_MANIFEST_CHANNEL: {
         const buddyManifest = buddySettings.handleManifest(deviceId);
         return {

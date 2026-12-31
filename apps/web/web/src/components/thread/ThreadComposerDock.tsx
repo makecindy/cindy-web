@@ -57,6 +57,7 @@ import type {
 import { useActionSlotGuard } from '../../useActionSlotGuard';
 import { useTouchSafePress } from '../../useTouchSafePress';
 import type { UseAtMentionsResult } from '../../useAtMentions';
+import type { UsePluginCommandsResult } from '../../usePluginCommands';
 import type { useSlashCommands } from '../../useSlashCommands';
 import { AutoContinueWaitText, type useAutoContinueWait } from '../AutoContinueWaitLabel';
 import {
@@ -64,7 +65,7 @@ import {
   type LightboxImageTarget,
   type useComposerAttachments,
 } from '../ComposerAttachments';
-import { AtMentionPalette } from '../composer/AtMentionPalette';
+import { AtMentionPalette, PluginCommandPalette } from '../composer/AtMentionPalette';
 import { GoalBar } from '../composer/GoalBar';
 import { PlanModeToggle } from '../composer/PlanModeToggle';
 import { SessionDialogs } from '../composer/SessionDialogs';
@@ -188,6 +189,7 @@ export interface ThreadComposerDockProps {
   onComposerKeyDown: (event: KeyboardEvent) => boolean;
   session: SessionControls;
   mentions: UseAtMentionsResult;
+  plugins: UsePluginCommandsResult;
   queueHold: QueueHoldControl;
   planShortcut: string | null;
   onAbort: () => Promise<void>;
@@ -381,6 +383,7 @@ export function ThreadComposerDock({
   onComposerKeyDown,
   session,
   mentions,
+  plugins,
   queueHold,
   planShortcut,
   onAbort,
@@ -445,6 +448,7 @@ export function ThreadComposerDock({
     handleSelectModel: onSelectModel,
   } = modelQueue;
   const { locale, t, tp } = useI18n();
+  const menu = [slash, mentions, plugins].find((entry) => entry.open);
   const acceptsPress = useActionSlotGuard();
   const sendContextKey = `${activeThread.id}\0${draftVersion}\0${session.plan.enabled ? 'plan' : 'normal'}\0${attachments.items.map((item) => item.localId).join('|')}`;
   const sendPress = useTouchSafePress(
@@ -950,6 +954,7 @@ export function ThreadComposerDock({
             modelPickerOpen ||
             slash.open ||
             mentions.open ||
+            plugins.open ||
             switchingModel ||
             switchingPermission
               ? 'is-engaged'
@@ -985,6 +990,9 @@ export function ThreadComposerDock({
           )}
           {!slash.open && (mentions.open || mentions.noMatch) && (
             <AtMentionPalette mentions={mentions} composerContainerRef={composerBoxRef} />
+          )}
+          {!slash.open && plugins.open && (
+            <PluginCommandPalette plugins={plugins} composerContainerRef={composerBoxRef} />
           )}
           {isDragOver && (
             <div className="nara-composer-drop-overlay is-card" aria-hidden="true">
@@ -1027,14 +1035,15 @@ export function ThreadComposerDock({
               disabled={!canCompose}
               sendMode={sendMode}
               hasAttachments={attachments.count > 0 && attachments.sendable}
-              ariaExpanded={slash.open || mentions.open}
-              ariaControls={
-                slash.open ? slash.listboxId : mentions.open ? mentions.listboxId : undefined
-              }
-              ariaActiveDescendant={slash.activeOptionId ?? mentions.activeOptionId}
+              ariaExpanded={Boolean(menu)}
+              ariaControls={menu?.listboxId}
+              ariaActiveDescendant={menu?.activeOptionId}
               slashCommands={slash.availableCommands}
               onSlashTriggerChange={slash.onTriggerChange}
-              onAtTriggerChange={mentions.onTriggerChange}
+              onAtTriggerChange={(trigger) => {
+                mentions.onTriggerChange(trigger);
+                plugins.onTriggerChange(trigger);
+              }}
               onKeyDownIntercept={onComposerKeyDown}
               onChange={onDraftChange}
               onCompositionStart={onDraftCompositionStart}

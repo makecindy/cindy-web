@@ -20,6 +20,7 @@ import {
 import { readNetworkRecoveryWait, readUsageLimitWait } from './autoContinueWait';
 import { readPendingAutoResume } from './autoResume';
 import { readAutoResumeRecovery } from './modelRetry';
+import { splitPluginCommand } from './pluginCommands';
 import { asRecord } from './record';
 import { messageSenderDisplay, readMessageSender } from '@cindy/maker-shared/message-sender';
 import { extractMessageAutomationOrigin } from './schedules';
@@ -113,7 +114,9 @@ export function normalizeQueuedInputItems(rawQueue: readonly unknown[]): QueuedI
       if (!item) return null;
       const clientId = typeof item.clientId === 'string' ? item.clientId.trim() : '';
       if (!clientId) return null;
-      const visible = queueItemVisibleText(item as Parameters<typeof queueItemVisibleText>[0]).trim();
+      const full = queueItemVisibleText(item as Parameters<typeof queueItemVisibleText>[0]).trim();
+      const pluginCommand = splitPluginCommand(full);
+      const visible = pluginCommand?.body ?? full;
       const synthetic =
         item.autoResume === true ||
         item.isSyntheticTrigger === true ||
@@ -186,6 +189,7 @@ export function normalizeQueuedInputItems(rawQueue: readonly unknown[]): QueuedI
       return {
         clientId,
         text: synthetic ? '' : (senderDisplay?.text ?? visible),
+        ...(pluginCommand && !synthetic ? { pluginDirective: pluginCommand.directive } : {}),
         ...(filesCount > 0 ? { filesCount } : {}),
         ...(files.length > 0 ? { files } : {}),
         ...(slashCommandRanges !== undefined ? { slashCommandRanges } : {}),

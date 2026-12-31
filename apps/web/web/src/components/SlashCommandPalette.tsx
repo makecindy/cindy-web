@@ -21,6 +21,7 @@ import { BadgeCheck } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { Spinner } from './Spinner';
 import { useDismissableLayer } from './useDismissableLayer';
+import { usePaletteLayout } from './usePaletteLayout';
 import {
   builtInSkillDescriptionKey,
   isCindyOfficialSlashCommand,
@@ -35,7 +36,6 @@ const TOOLTIP_W = 280;
 const TOOLTIP_GAP = 8;
 const VIEWPORT_PAD = 8;
 const TOOLTIP_FALLBACK_H = 100;
-const PANEL_GAP = 8;
 const ROW_HEIGHT = 36;
 const PANEL_PADDING_Y = 6;
 const VIRTUAL_OVERSCAN = 6;
@@ -87,10 +87,7 @@ export function SlashCommandPalette({
   const prevFocusedIndexRef = useRef(-1);
 
   const [panelScroll, setPanelScroll] = useState(0);
-  const [panelLayout, setPanelLayout] = useState<{
-    openDownward: boolean;
-    maxHeight: number;
-  }>({ openDownward: false, maxHeight });
+  const panelLayout = usePaletteLayout(rootRef, composerContainerRef, maxHeight, commands.length);
   const [tooltipMeasure, setTooltipMeasure] = useState<TooltipMeasure>({
     key: null,
     height: TOOLTIP_FALLBACK_H,
@@ -152,42 +149,6 @@ export function SlashCommandPalette({
     }
     setPanelScroll((prev) => (prev === nextScroll ? prev : nextScroll));
   }, [focusedIndex, commands.length, panelLayout.maxHeight]);
-
-  // Compute panel vertical direction (prefer upward like Desktop; flip downward if near top of viewport).
-  useLayoutEffect(() => {
-    const computePanelLayout = () => {
-      const anchor = composerContainerRef?.current ?? rootRef.current?.parentElement;
-      if (!anchor) return;
-      const rect = anchor.getBoundingClientRect();
-      const vv = window.visualViewport;
-      const isZoomed = typeof vv?.scale === 'number' && vv.scale > 1.01;
-      const visibleTop = vv && !isZoomed ? Math.max(0, vv.offsetTop) : 0;
-      const visibleBottom =
-        vv && !isZoomed ? visibleTop + vv.height : window.innerHeight;
-      const spaceAbove = Math.max(0, rect.top - visibleTop - PANEL_GAP - VIEWPORT_PAD);
-      const spaceBelow = Math.max(0, visibleBottom - rect.bottom - PANEL_GAP - VIEWPORT_PAD);
-      const openDownward = spaceAbove < 180 && spaceBelow > spaceAbove;
-      const available = openDownward ? spaceBelow : spaceAbove;
-      const nextMaxHeight = Math.max(120, Math.min(maxHeight, Math.floor(available || maxHeight)));
-      setPanelLayout((prev) =>
-        prev.openDownward === openDownward && prev.maxHeight === nextMaxHeight
-          ? prev
-          : { openDownward, maxHeight: nextMaxHeight },
-      );
-    };
-    computePanelLayout();
-    const vv = window.visualViewport;
-    window.addEventListener('resize', computePanelLayout);
-    window.addEventListener('scroll', computePanelLayout, true);
-    vv?.addEventListener('resize', computePanelLayout);
-    vv?.addEventListener('scroll', computePanelLayout);
-    return () => {
-      window.removeEventListener('resize', computePanelLayout);
-      window.removeEventListener('scroll', computePanelLayout, true);
-      vv?.removeEventListener('resize', computePanelLayout);
-      vv?.removeEventListener('scroll', computePanelLayout);
-    };
-  }, [composerContainerRef, maxHeight, commands.length]);
 
   const focusedCmd = commands[focusedIndex];
   const focusedDescKey = focusedCmd ? builtInSkillDescriptionKey(focusedCmd) : undefined;

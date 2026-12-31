@@ -59,6 +59,7 @@ interface DemoPluginRecord {
   id: string;
   manifestId: string;
   name: string;
+  command?: string;
   version: string;
   description: string;
   author: string;
@@ -544,6 +545,7 @@ export function createDemoPluginsHost(opts?: {
           id: 'cindy-github',
           manifestId: 'cindy-github',
           name: 'GitHub',
+          command: 'github',
           version: '2.4.0',
           description: 'Pull requests, checks, and repository automation.',
           author: 'Cindy',
@@ -568,6 +570,7 @@ export function createDemoPluginsHost(opts?: {
           id: 'cindy-feishu',
           manifestId: 'cindy-feishu',
           name: 'Feishu',
+          command: 'feishu',
           version: '1.8.2',
           description: 'Bridge group chats, docs, and bot commands.',
           author: 'Cindy',
@@ -586,6 +589,7 @@ export function createDemoPluginsHost(opts?: {
           id: 'cindy-linear',
           manifestId: 'cindy-linear',
           name: 'Linear',
+          command: 'linear',
           version: '1.2.0',
           description: 'Track issues and sync sprint status.',
           author: 'Cindy',
@@ -607,6 +611,7 @@ export function createDemoPluginsHost(opts?: {
           id: 'cindy-deploy',
           manifestId: 'cindy-deploy',
           name: 'Deploy CLI',
+          command: 'deploy',
           version: '0.9.4',
           description: 'Headless staging rollout hooks.',
           author: 'Cindy',
@@ -680,6 +685,14 @@ export function createDemoPluginsHost(opts?: {
       ? [{ id: 'management:snapshot', label: 'Snapshot' }]
       : [{ id: 'management:snapshot', label: 'Snapshot' }],
   });
+
+  const listForComposer = (deviceId: string) =>
+    pluginsByDevice.get(deviceId)?.map(({ manifestId, name, command, description, enabled, iconDataUrl }) => ({
+      manifest: { id: manifestId, name, command, tools: [{ name: 'run', description }] },
+      enabled,
+      namespace: null,
+      iconDataUrl,
+    }));
 
   const handleList = (deviceId: string): RemoteCollectionListResponse => ({
     collectionId: PLUGIN_COLLECTION,
@@ -1272,6 +1285,7 @@ export function createDemoPluginsHost(opts?: {
 
   return {
     pluginCollectionDescriptor,
+    listForComposer,
     handleList,
     handleGet,
     handleInvoke,

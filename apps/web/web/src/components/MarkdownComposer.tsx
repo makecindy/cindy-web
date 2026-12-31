@@ -14,12 +14,14 @@ import {
   serializeDocToMarkdown,
   serializeSliceToMarkdown,
 } from '../markdownComposerSchema';
+import type { ComposerPlugin } from '../pluginCommands';
 import { quoteMarkdown } from '../selectionContent';
 import { DEFAULT_COMPOSER_SEND_MODE, type ComposerSendMode } from '../shortcuts';
 import {
   NO_AT_TRIGGER,
   atTriggersEqual,
   detectAtTrigger,
+  placePluginCommand,
   type AtTriggerState,
 } from '../atMentionEditor';
 import { isSlashCommandUnavailable, type NaraSlashCommand } from '../slashCommands';
@@ -123,6 +125,11 @@ export interface MarkdownComposerHandle {
     command: NaraSlashCommand,
   ) => boolean;
   replaceRun: (run: { from: number; query: string }, text: string) => boolean;
+  placePluginCommand: (
+    run: { from: number; query: string },
+    plugin: ComposerPlugin,
+    roster: readonly ComposerPlugin[],
+  ) => boolean;
   replaceText: (markdown: string) => string | null;
   isCaretAtEdge: (direction: 'up' | 'down') => boolean;
   isComposing: () => boolean;
@@ -1113,6 +1120,20 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
             .command(({ tr }) => {
               if (text) tr.replaceWith(run.from, to, editor.schema.text(text));
               else tr.delete(run.from, to);
+              return true;
+            })
+            .run();
+        },
+        placePluginCommand(run, plugin, roster) {
+          if (!hasMountedView(editor) || disabledRef.current || isExternalSyncBlocked(editor)) {
+            return false;
+          }
+          if (run.from + 1 + run.query.length > editor.state.doc.content.size) return false;
+          return editor
+            .chain()
+            .focus()
+            .command(({ tr }) => {
+              placePluginCommand(tr, run, plugin, roster);
               return true;
             })
             .run();

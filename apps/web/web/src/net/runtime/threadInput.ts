@@ -1,4 +1,5 @@
 import type { BrowserRuntimeContext } from './context';
+import { expandPluginCommand } from './pluginCommands';
 import {
   COMPACT_SESSION_INVOKE_TIMEOUT_MS,
   COMPACT_SESSION_RPC_TIMEOUT_MS,
@@ -406,6 +407,16 @@ async function sendMessageLocal(
     }
     assertNotStopped();
     runtime.pendingTimedOutSteers.delete(steerKey);
+  }
+
+  if (opts?.displayText === undefined) {
+    queued.text = await expandPluginCommand(
+      runtime,
+      parsed.executorId,
+      trimmed,
+      queued.workingDir,
+      assertNotStopped,
+    );
   }
 
   if (mode === 'steer') {
@@ -1109,6 +1120,7 @@ export async function steerQueuedInput(
         files?: readonly NaraSerializedAttachment[];
         slashCommandRanges?: readonly SlashCommandRange[];
         uiLanguage?: string | null;
+        pluginDirective?: string;
       },
 ): Promise<{ steered: boolean; inputProjection: ThreadInputProjection | null }> {
   const located =
@@ -1131,6 +1143,15 @@ export async function steerQueuedInput(
       uiLanguage: located.uiLanguage ?? readRuntimeLocale(),
       ...ctx,
     });
+    queued.text = item.pluginDirective
+      ? `${queued.text}\n\n${item.pluginDirective}`
+      : await expandPluginCommand(
+          runtime,
+          parsed.executorId,
+          queued.text,
+          queued.workingDir,
+          assertNotStopped,
+        );
     const steered = await runtime.controller
       .invoke<boolean | undefined>(
         parsed.executorId,

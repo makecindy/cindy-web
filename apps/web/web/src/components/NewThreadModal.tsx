@@ -23,6 +23,7 @@ import {
   formatShortcutForAria,
 } from '../shortcuts';
 import type { RunnerMetaResponse, RunnerProjectAliasesSnapshot } from '../types';
+import { usePluginCommands } from '../usePluginCommands';
 import { useSlashCommands } from '../useSlashCommands';
 import {
   ImageLightbox,
@@ -30,6 +31,7 @@ import {
   type LightboxImageTarget,
 } from './ComposerAttachments';
 import { useVirtualKeyboardActive } from './MarkdownComposer';
+import { PluginCommandPalette } from './composer/AtMentionPalette';
 import { SlashCommandPalette } from './SlashCommandPalette';
 import { useFileDropZone } from './useFileDropZone';
 import { useIdempotentSend } from './useIdempotentSend';
@@ -336,12 +338,17 @@ export function NewThreadModal({
     refs,
   });
 
+  const targetReady =
+    open && Boolean(executorId) && !awaitingTargetExecutor && !awaitingTargetWorkingDir;
+  const plugins = usePluginCommands({
+    enabled: targetReady,
+    accountScope,
+    executorId,
+    workingDir,
+    composerRef: refs.composerRef,
+  });
   const slash = useSlashCommands({
-    enabled:
-      open &&
-      Boolean(executorId) &&
-      !awaitingTargetExecutor &&
-      !awaitingTargetWorkingDir,
+    enabled: targetReady,
     accountScope,
     executorId,
     agentKind: resolvedModel?.harness.id ?? 'claude-code',
@@ -372,6 +379,8 @@ export function NewThreadModal({
         setLightboxImage(null);
       } else if (slash.open) {
         slash.onClosePalette();
+      } else if (plugins.open) {
+        plugins.onClose();
       } else if (openPicker) {
         setOpenPicker(null);
       } else {
@@ -590,6 +599,9 @@ export function NewThreadModal({
           maxHeight={300}
         />
       )}
+      {!slash.open && plugins.open && (
+        <PluginCommandPalette plugins={plugins} composerContainerRef={refs.composerCardRef} />
+      )}
       {isDragOver && (
         <div className="nara-composer-drop-overlay is-card" aria-hidden="true">
           <Paperclip size={16} />
@@ -610,6 +622,7 @@ export function NewThreadModal({
         activeSendShortcut={activeSendShortcut}
         attachments={attachments}
         slash={slash}
+        plugins={plugins}
         fileInputRef={refs.fileInputRef}
         composerRef={refs.composerRef}
         onClose={inline ? undefined : dismiss}
