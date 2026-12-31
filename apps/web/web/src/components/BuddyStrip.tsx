@@ -24,6 +24,7 @@ import {
 } from '../net/buddyTasks';
 import type { BuddyProfile, UnifiedThread } from '../types';
 import { useMinuteClock } from '../useMinuteClock';
+import { useMouseDragScroll } from '../useMouseDragScroll';
 import { BuddyAvatar } from './BuddyAvatar';
 import { OutboxCountsContext, sumUnsent, useUnsentLabel } from './OutboxMark';
 import { groupConversationId } from '../outbox';
@@ -151,12 +152,13 @@ export function BuddyStrip({
   const [focus, setFocus] = useState(false);
   const [scrolling, setScrolling] = useState(false);
   const timer = useRef<number>(0);
+  const { dragging, ...dragScroll } = useMouseDragScroll();
   const [menu, setMenu] = useState<{ id: string; point: Point; trigger: HTMLButtonElement } | null>(
     null,
   );
   const menuRef = useRef<HTMLDivElement>(null);
   const [stop, setStop] = useState('');
-  const frozen = isMobile ? !!drawerOpen : hover || focus || scrolling || !!menu;
+  const frozen = isMobile ? !!drawerOpen : hover || focus || scrolling || dragging || !!menu;
   const order = useRef<string[]>([]);
   const positions = useRef(new Map<string, number>());
   const selected = activeGroupId ? 'group:' + activeGroupId : 'buddy:' + activeBuddyId;
@@ -412,6 +414,8 @@ export function BuddyStrip({
         data-owns-horizontal-swipe=""
         role="toolbar"
         aria-label={t('nav.buddies')}
+        {...dragScroll}
+        onDragStart={(e) => e.preventDefault()}
         onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
         onPointerLeave={() => setHover(false)}
         onScroll={() => {
