@@ -414,12 +414,14 @@ export function AppModals(props: AppModalsProps) {
           threads={threads}
           preferredExecutorId={pendingState.newThreadExecutorId}
           preferredWorkingDir={pendingState.newThreadWorkingDir}
+          addedPrompt={pendingState.newThreadPrompt}
           restoreDraft={pendingState.newThreadRestoreDraft}
           sendShortcut={prefs.displayShortcuts.sendMessage}
           sendMode={prefs.sendMode}
           defaultPermissionMode={prefs.defaultPermissionMode}
           onRefreshRunners={sync.handleRefreshRunners}
           onDraftBusyChange={lifecycle.handleNewThreadDraftBusyChange}
+          onConsumeAddedPrompt={() => pendingState.setNewThreadPrompt(null)}
           onConsumeRestoreDraft={() => pendingState.setNewThreadRestoreDraft(null)}
           onClose={props.onCloseNewThread}
           onCreated={(res) => void pendingActions.handleThreadCreated(res)}

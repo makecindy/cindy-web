@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { Paperclip } from 'lucide-react';
 import { api } from '../api';
+import { addToDraft } from '../errorDiagnosisPrompt';
 import { useI18n } from '../i18n';
 import {
   buildModelPickerCatalog,
@@ -76,12 +77,14 @@ export function NewThreadModal({
   threads = [],
   preferredExecutorId,
   preferredWorkingDir,
+  addedPrompt,
   restoreDraft,
   sendShortcut,
   sendMode = DEFAULT_COMPOSER_SEND_MODE,
   defaultPermissionMode = DEFAULT_PERMISSION_MODE,
   onRefreshRunners,
   onDraftBusyChange,
+  onConsumeAddedPrompt,
   onConsumeRestoreDraft,
   onClose,
   onCreated,
@@ -445,6 +448,12 @@ export function NewThreadModal({
     refs,
     setters,
   });
+
+  useEffect(() => {
+    if (!addedPrompt || !isProjectLaunch) return;
+    applyExternalPrompt(addToDraft(refs.prompt, addedPrompt));
+    onConsumeAddedPrompt?.();
+  }, [addedPrompt, isProjectLaunch, applyExternalPrompt, onConsumeAddedPrompt, refs]);
 
   useEffect(() => {
     if (inline && focusRequest > 0) refs.composerRef.current?.focus('end');

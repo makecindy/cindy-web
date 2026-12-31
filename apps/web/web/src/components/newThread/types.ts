@@ -124,12 +124,14 @@ export interface NewThreadModalProps {
   threads?: readonly UnifiedThread[];
   preferredExecutorId?: string | null;
   preferredWorkingDir?: string | null;
+  addedPrompt?: string | null;
   restoreDraft?: NewThreadDraftRestore | null;
   sendShortcut: string;
   sendMode?: ComposerSendMode;
   defaultPermissionMode?: DefaultPermissionMode;
   onRefreshRunners?: () => void;
   onDraftBusyChange?: (busy: boolean) => void;
+  onConsumeAddedPrompt?: () => void;
   onConsumeRestoreDraft?: () => void;
   onClose: () => void;
   onCreated?: (result: CreatedThreadResult) => void;

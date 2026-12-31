@@ -9,6 +9,7 @@ import {
   type AutoResumeCardInfo,
 } from '../../autoResume';
 import { isTurnPermissionPolicyUnsupportedReason, localizeCodedError } from '../../codedError';
+import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
 import { resolveFilePreviewTarget, type FilePreviewTarget } from '../../filePreview';
 import {
   filterGhostCardActivitySteps,
@@ -58,6 +59,7 @@ import { Spinner } from '../Spinner';
 import { StartedTaskLinks } from '../StartedTaskLinks';
 import { SystemCardRow } from '../SystemCardRow';
 import type { WorkReveal } from '../TurnFold';
+import { DiagnoseErrorButton } from './DiagnoseErrorButton';
 import { ForkOriginRow } from './ForkOriginRow';
 import { TaskMoveDividerRow } from './TaskMoveDividerRow';
 
@@ -146,6 +148,7 @@ export interface TranscriptItemRowProps {
   ) => Promise<ThreadWorkDetailsResult>;
   workDetailsInvalidationRev?: number;
   onChooseAnotherModel?: () => void;
+  onDiagnoseError?: (error: ErrorDiagnosisSource) => void;
   switchingModel?: boolean;
 }
 
@@ -197,6 +200,7 @@ function areTranscriptItemRowPropsEqual(
         prev.onEnableOrcaTeam !== next.onEnableOrcaTeam)) ||
     ((prev.item.kind === 'error' || next.item.kind === 'error') &&
       (prev.onChooseAnotherModel !== next.onChooseAnotherModel ||
+        prev.onDiagnoseError !== next.onDiagnoseError ||
         prev.switchingModel !== next.switchingModel)) ||
     prev.onLoadWorkDetails !== next.onLoadWorkDetails ||
     prev.workDetailsInvalidationRev !== next.workDetailsInvalidationRev
@@ -721,6 +725,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   onLoadWorkDetails,
   workDetailsInvalidationRev,
   onChooseAnotherModel,
+  onDiagnoseError,
   switchingModel = false,
 }: TranscriptItemRowProps) {
   const { locale, t } = useI18n();
@@ -1063,7 +1068,10 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   }
   if (item.kind === 'error') {
     const text = localizeCodedError(item.text, t, { locale, reason: item.reason });
-    if (!isTurnPermissionPolicyUnsupportedReason(item.reason) || !onChooseAnotherModel) {
+    const chooseAnotherModel = isTurnPermissionPolicyUnsupportedReason(item.reason)
+      ? onChooseAnotherModel
+      : undefined;
+    if (!chooseAnotherModel && !onDiagnoseError) {
       return (
         <div className="nara-msg-error" data-transcript-key={item.key}>
           {text}
@@ -1072,20 +1080,29 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
     }
     return (
       <div
-        className="nara-msg-error nara-transcript-error-bar has-pill-action"
+        className={`nara-msg-error nara-transcript-error-bar${chooseAnotherModel ? ' has-pill-action' : ''}`}
         data-transcript-key={item.key}
       >
         <span className="nara-input-error-text">{text}</span>
         <span className="nara-input-error-actions">
-          <button
-            type="button"
-            className={`nara-input-error-pill${switchingModel ? ' is-busy' : ''}`}
-            disabled={switchingModel}
-            onClick={onChooseAnotherModel}
-          >
-            <ArrowRightLeft size={12} aria-hidden="true" />
-            <span>{t('thread.chooseAnotherModel')}</span>
-          </button>
+          {chooseAnotherModel && (
+            <button
+              type="button"
+              className={`nara-input-error-pill${switchingModel ? ' is-busy' : ''}`}
+              disabled={switchingModel}
+              onClick={chooseAnotherModel}
+            >
+              <ArrowRightLeft size={12} aria-hidden="true" />
+              <span>{t('thread.chooseAnotherModel')}</span>
+            </button>
+          )}
+          {onDiagnoseError && (
+            <DiagnoseErrorButton
+              onClick={() =>
+                onDiagnoseError({ message: text, details: item.text, reason: item.reason })
+              }
+            />
+          )}
         </span>
       </div>
     );

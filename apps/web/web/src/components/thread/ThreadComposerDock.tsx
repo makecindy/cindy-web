@@ -33,6 +33,7 @@ import {
   localizeCodedError,
 } from '../../codedError';
 import type { ComposerActionButtonState } from '../../composerState';
+import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
 import { useI18n } from '../../i18n';
 import type { LiveGeneration } from '../../liveGeneration';
 import type { ModelRetryProgress } from '../../modelRetry';
@@ -92,6 +93,7 @@ import {
   useTurnPolicyFailedRoute,
   type ErrorModelRecoveryRequirement,
 } from './errorModelRecovery';
+import { DiagnoseErrorButton } from './DiagnoseErrorButton';
 import { ThreadQueuedInputsStrip, type QueueMoveController } from './ThreadQueueStrip';
 import { formatErrorMessage } from './types';
 import type { useQueuedItemEditor } from './useQueuedItemEditor';
@@ -136,6 +138,7 @@ export interface ThreadComposerDockProps {
   inputProjection: ThreadInputProjection | null;
   autoContinueWait: ReturnType<typeof useAutoContinueWait>;
   inputErrorText: string;
+  onDiagnoseError?: (error: ErrorDiagnosisSource) => void;
   safetyRefusal: Pick<
     SafetyRefusalRecoveryState,
     | 'needsModelSwitch'
@@ -344,6 +347,7 @@ export function ThreadComposerDock({
   inputProjection,
   autoContinueWait,
   inputErrorText,
+  onDiagnoseError,
   safetyRefusal,
   onCancelAutoContinue,
   onRetryInputError,
@@ -789,6 +793,17 @@ export function ThreadComposerDock({
                     <RotateCcw size={13} />
                   </button>
                 )}
+              {!autoContinueWait && onDiagnoseError && (
+                <DiagnoseErrorButton
+                  onClick={() =>
+                    onDiagnoseError({
+                      message: inputErrorText,
+                      details: inputProjection.error ?? '',
+                      reason: inputProjection.errorReason,
+                    })
+                  }
+                />
+              )}
               {onClearInputError && activeThread.executorOnline && (
                 <button
                   type="button"

@@ -10,6 +10,7 @@ import {
   useGhostCardDisplayRecords,
 } from '../../ghostCards/ghostCardRegistry';
 import { localizeCodedError } from '../../codedError';
+import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
 import type { ThreadWorkDetailRef, ThreadWorkDetailsResult } from '../../net/runtimeContract';
 import { useI18n } from '../../i18n';
 import type { TurnChangeSetSummary } from '../../net/gitReview';
@@ -104,6 +105,7 @@ export interface ThreadTranscriptPaneProps {
   providerGuidance?: string;
   waitingLabel?: string | null;
   onChooseAnotherModelForTailError?: () => void;
+  onDiagnoseError?: (error: ErrorDiagnosisSource) => void;
   modelQueue: Pick<
     ReturnType<typeof useThreadModelSwitchQueue>,
     'switchingModel' | 'switchingPermission' | 'threadRunnerMeta'
@@ -269,6 +271,7 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
   providerGuidance,
   waitingLabel = null,
   onChooseAnotherModelForTailError,
+  onDiagnoseError,
   modelQueue,
   queueEditor,
   outbox,
@@ -441,6 +444,7 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
             ? onChooseAnotherModelForTailError
             : undefined
         }
+        onDiagnoseError={item.kind === 'error' ? onDiagnoseError : undefined}
         switchingModel={item.kind === 'error' ? switchingModel : undefined}
       />
     );

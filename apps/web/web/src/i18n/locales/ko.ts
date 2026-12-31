@@ -467,6 +467,8 @@ const ko: MessageCatalog = {
   'thread.inputRetry': '다시 시도',
   'thread.switchModelAndRetry': '모델 변경 후 재시도',
   'thread.chooseAnotherModel': '다른 모델 선택',
+  'thread.diagnoseError': '새 작업에서 이 오류 진단',
+  'thread.diagnosePrompt': '이 오류를 진단해서 원인과 해결 방법을 알려 주세요.\n\n오류가 발생한 작업: {sessionUrl}\n오류 메시지: {message}\n오류 상세:\n{details}\n\nCindy 자체의 문제로 확인되면 알려 주세요. Cindy 팀에 이슈를 제출할지는 제가 선택할게요.',
   'thread.inputDismiss': '닫기',
   'thread.unsentLabel': '전송 안 됨',
   'thread.unsentResend': '다시 보내기',

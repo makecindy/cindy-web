@@ -45,6 +45,7 @@ import type { WebPluginAuthIdentity } from './net/pluginOauthClient';
 import { resetBuddyMoves } from './net/buddyHome';
 import { useDismissableLayer } from './components/useDismissableLayer';
 import { deviceRemovedNoticeKey, isAgentNetDegradedIssue } from './controllerIssueDiagnostic';
+import { buildErrorDiagnosisPrompt, type ErrorDiagnosisSource } from './errorDiagnosisPrompt';
 import { diagnosticsReporter, type DiagnosticsReporterStatus } from './diagnosticsReporter';
 import {
   ExecutorPresenceContext,
@@ -1449,8 +1450,13 @@ export function App() {
   ]);
 
   const openNewThread = useCallback(
-    (executorId: string | null = null, workingDir: string | null = null) => {
+    (
+      executorId: string | null = null,
+      workingDir: string | null = null,
+      prompt: string | null = null,
+    ) => {
       if (executorId === null && workingDir === null && focusHomeComposer()) return;
+      pendingState.setNewThreadPrompt(prompt);
       pendingState.setNewThreadExecutorId(executorId);
       pendingState.setNewThreadWorkingDir(workingDir);
       pendingState.setNewThreadOpen(true);
@@ -1459,18 +1465,27 @@ export function App() {
       focusHomeComposer,
       pendingState.setNewThreadExecutorId,
       pendingState.setNewThreadOpen,
+      pendingState.setNewThreadPrompt,
       pendingState.setNewThreadWorkingDir,
     ],
+  );
+
+  const handleDiagnoseError = useCallback(
+    (executorId: string, sessionId: string, error: ErrorDiagnosisSource) =>
+      openNewThread(executorId, '', buildErrorDiagnosisPrompt(t, executorId, sessionId, error)),
+    [openNewThread, t],
   );
 
   const closeNewThread = useCallback(() => {
     pendingState.setNewThreadOpen(false);
     pendingState.setNewThreadExecutorId(null);
     pendingState.setNewThreadWorkingDir(null);
+    pendingState.setNewThreadPrompt(null);
     pendingState.setNewThreadRestoreDraft(null);
   }, [
     pendingState.setNewThreadExecutorId,
     pendingState.setNewThreadOpen,
+    pendingState.setNewThreadPrompt,
     pendingState.setNewThreadRestoreDraft,
     pendingState.setNewThreadWorkingDir,
   ]);
@@ -2646,6 +2661,7 @@ export function App() {
                             onOpenAutomation={actions.handleOpenAutomation}
                             onOpenAutomationById={actions.handleOpenAutomationById}
                             onOpenMessageSender={actions.handleOpenMessageSender}
+                            onDiagnoseError={handleDiagnoseError}
                             resolveMessageSenderHome={actions.resolveSenderHome}
                             onScheduleHydrated={actions.handleScheduleHydrated}
                             buddyId={workspaceNavSection === 'buddy' ? (activeBuddy?.id ?? null) : null}
@@ -2694,6 +2710,7 @@ export function App() {
                               )
                             }
                             onOpenMessageSender={actions.handleOpenMessageSender}
+                            onDiagnoseError={handleDiagnoseError}
                             onOpenEditWorker={(worker) =>
                               orca.setOrcaModalMode({
                                 kind: 'edit',

@@ -135,7 +135,7 @@ kbd.nara-ctx-meta {
   .nara-tab-close,
   .nara-msg-action-btn,
   .nara-queue-menu-trigger,
-  .nara-goal-actions .nara-input-icon-btn,
+  :is(.nara-goal-actions, .nara-input-error-actions) .nara-input-icon-btn,
   .nara-dock .nara-attach-btn,
   .nara-bulk-bar .nara-icon-btn,
   .nara-mobile-topbar .nara-mobile-icon-btn,
@@ -148,7 +148,7 @@ kbd.nara-ctx-meta {
   .nara-tab-close::before,
   .nara-msg-action-btn::before,
   .nara-queue-menu-trigger::before,
-  .nara-goal-actions .nara-input-icon-btn::before,
+  :is(.nara-goal-actions, .nara-input-error-actions) .nara-input-icon-btn::before,
   .nara-dock .nara-attach-btn::before,
   .nara-bulk-bar .nara-icon-btn::before,
   .nara-mobile-topbar .nara-mobile-icon-btn::before,
@@ -198,6 +198,14 @@ kbd.nara-ctx-meta {
 
   .nara-goal-actions .nara-input-icon-btn {
     --nara-hit: -4px -6px;
+  }
+
+  .nara-input-error-actions {
+    gap: 14px;
+  }
+
+  .nara-input-error-actions .nara-input-icon-btn {
+    --nara-hit: -10px -7px;
   }
 
   .nara-dock-controls {
