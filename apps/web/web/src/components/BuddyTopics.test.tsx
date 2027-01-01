@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../api';
+import { buddyReadReports } from '../buddyReadReports';
 import { I18nProvider } from '../i18n';
 import { BuddyLookupContext } from '../messageLinks';
 import { parseBuddyTopicHome, parseBuddyTopics, parseOpenedBuddyTopic } from '../net/buddyTopics';
@@ -13,6 +14,7 @@ import type { TranscriptItem } from '../transcriptModel';
 import type { BuddyProfile, RawMessage, UnifiedThread } from '../types';
 import { BuddyTopicLine, BuddyTopicRoot } from './BuddyTopics';
 import { BuddyTopicsContext } from './buddyTopicsContext';
+import { BuddyTopicMenu } from './thread/BuddyTopicMenu';
 import { MessageActionBar } from './MessageActionBar';
 import { NaraLinkNavigationProvider } from './NaraLink';
 import { useBuddyTopics, useTopicRowKeys, type BuddyTopics } from './thread/useBuddyTopics';
@@ -88,6 +90,7 @@ function Harness({
   const rowKeys = useTopicRowKeys(topics, items);
   return (
     <BuddyTopicsContext.Provider value={{ ...topics, rowKeys }}>
+      <BuddyTopicMenu topics={topics} executorId="dev" />
       {topics.root && (
         <BuddyTopicRoot root={topics.root} />
       )}
@@ -301,10 +304,107 @@ describe('topics of a buddy chat', () => {
   });
 });
 
+describe('the topics of a buddy', () => {
+  const topic = (id: string, unreadCount: unknown, lastMessageAt: number, status = 'active') => ({
+    id,
+    role: 'thread',
+    status,
+    threadRoot: { rootSessionId: 'chat', rootClientId: `m-${id}` },
+    unreadCount,
+    lastMessagePreview: `Last of ${id}`,
+    lastMessageAt,
+  });
+  const answer = (...sessions: unknown[]) =>
+    home.mockImplementation(async () => parseBuddyTopicHome({ ...profile, sessions }, 'bot'));
+  const trigger = () => container.querySelector<HTMLButtonElement>('.nara-buddy-topics-btn');
+  const rows = () => [...document.querySelectorAll<HTMLAnchorElement>('.nara-buddy-topics-row')];
+
+  it('lists unread ones first, follows new replies and leads to each', async () => {
+    const session = vi
+      .spyOn(api, 'getThreadSession')
+      .mockImplementation(async (id) =>
+        id === 'dev::old-unread'
+          ? { status: 'found', session: { title: 'Release plan' } }
+          : { status: 'unknown' },
+      );
+    answer(topic('newest', 0, 3_000), topic('old-unread', 2, 1_000), topic('gone', 5, 9_000, 'archived'));
+    await render();
+    expect(trigger()?.getAttribute('aria-label')).toBe('Threads, 2 new replies');
+    expect(session).not.toHaveBeenCalled();
+
+    await act(async () => trigger()!.click());
+    expect(rows().map((row) => row.querySelector('strong')?.textContent)).toEqual([
+      'Release plan',
+      'Thread',
+    ]);
+    expect(rows()[0]!.textContent).toContain('Last of old-unread');
+    expect(rows()[0]!.getAttribute('href')).toBe('/buddies/dev/bot/threads/dev/old-unread');
+
+    await act(async () => trigger()!.click());
+    await act(async () => trigger()!.click());
+    // A title that is known is not read again, one that could not be read is.
+    expect(session.mock.calls.map(([id]) => id)).toEqual([
+      'dev::old-unread',
+      'dev::newest',
+      'dev::newest',
+    ]);
+
+    answer(topic('newest', 1, 4_000), topic('old-unread', 0, 1_000));
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(rows()[0]!.textContent).toContain('Last of newest');
+    await act(async () => rows()[0]!.click());
+    expect(navigate.mock.calls[0]![0].href).toBe('/buddies/dev/bot/threads/dev/newest');
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('closes with its last topic', async () => {
+    vi.spyOn(api, 'getThreadSession').mockResolvedValue({ status: 'unknown' });
+    answer(topic('topic-1', 0, 1_000));
+    await render();
+    await act(async () => trigger()!.click());
+    answer();
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(trigger()).toBeNull();
+    answer(topic('topic-2', 0, 2_000));
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(trigger()).not.toBeNull();
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('takes a topic that was read here as read before the computer says so', async () => {
+    const position = vi.spyOn(buddyReadReports, 'position').mockReturnValue(1_000);
+    answer(topic('topic-1', 1, 1_000), topic('topic-2', 1, 2_000));
+    await render();
+    expect(trigger()?.textContent).toBe('1');
+    expect(position).toHaveBeenCalledWith(
+      expect.objectContaining({ botId: 'bot', topicSessionId: 'topic-1' }),
+    );
+  });
+
+  it('shows nothing without topics or inside one', async () => {
+    answer(profile.sessions[0]);
+    await render();
+    expect(trigger()).toBeNull();
+    home.mockImplementation(async () => parseBuddyTopicHome(profile, 'bot'));
+    await render({ thread: topicThread });
+    expect(trigger()).toBeNull();
+  });
+});
+
 describe('answers of the computer', () => {
   it('refuses those of another buddy and leaves out rows of another chat', () => {
     expect(() => parseBuddyTopicHome({ ...profile, id: 'bot-2' }, 'bot')).toThrow();
-    expect([...parseBuddyTopicHome(profile, 'bot')!.roots.keys()]).toEqual(['topic-1']);
+    expect(parseBuddyTopicHome(profile, 'bot')!.topics).toEqual([
+      {
+        sessionId: 'topic-1',
+        rootSessionId: 'chat',
+        rootClientId: 'm-1',
+        active: false,
+        unreadCount: 3,
+        preview: '',
+        lastMessageAt: 1_000,
+      },
+    ]);
     expect(() => parseBuddyTopics(null, 'chat')).toThrow();
     expect(
       parseBuddyTopics([{ ...listed, rootSessionId: 'other' }, { ...listed, replyCount: 'x' }, 1], 'chat'),

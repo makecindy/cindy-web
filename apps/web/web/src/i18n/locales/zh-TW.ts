@@ -3164,6 +3164,8 @@ const zhTW: MessageCatalog = {
   'botGroup.thread.unavailable': '原回覆無法使用',
   'botGroup.thread.loading': '載入中',
   'buddyTopic.start': '建立話題',
+  'buddyTopic.list': '話題',
+  'buddyTopic.title': '話題',
   'buddyTopic.open': '查看話題',
   'buddyTopic.openFailed': '無法開啟話題，請重試。',
   'buddyTopic.rootUnavailable': '原訊息已刪除或無法查看，暫時不能回覆。',

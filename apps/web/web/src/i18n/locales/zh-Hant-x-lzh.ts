@@ -3164,6 +3164,8 @@ const zhHantLzh: MessageCatalog = {
   'botGroup.thread.unavailable': '原回覆不可覽',
   'botGroup.thread.loading': '載入中',
   'buddyTopic.start': '立話題',
+  'buddyTopic.list': '話題',
+  'buddyTopic.title': '話題',
   'buddyTopic.open': '觀話題',
   'buddyTopic.openFailed': '話題不能開啟，請再試。',
   'buddyTopic.rootUnavailable': '原訊已刪或不可觀，暫不能作覆。',

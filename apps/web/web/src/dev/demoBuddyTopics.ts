@@ -67,6 +67,18 @@ export function createDemoBuddyTopics(
       return root && record.thread.executorId === deviceId ? [{ record, root }] : [];
     });
 
+  const activityOf = ({ thread, messages }: DemoThreadRecord) => {
+    const last = messages.at(-1);
+    const seen = reads.get(thread.sessionId) ?? 0;
+    return {
+      unreadCount: messages.filter(
+        (row) => row.role === 'assistant' && Number(row.createdAt) > seen,
+      ).length,
+      lastMessagePreview: typeof last?.content === 'string' ? last.content : null,
+      lastMessageAt: last ? Number(last.createdAt) : null,
+    };
+  };
+
   return {
     /** What `local-db:bots:get` adds to the profile. */
     profile: (deviceId: string, botId: string) => ({
@@ -78,6 +90,7 @@ export function createDemoBuddyTopics(
           role: 'thread',
           status: record.thread.status,
           threadRoot: root,
+          ...activityOf(record),
         })),
     }),
     list: (deviceId: string, input: unknown) => {

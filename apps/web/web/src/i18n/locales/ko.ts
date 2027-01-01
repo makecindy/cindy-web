@@ -3167,6 +3167,8 @@ const ko: MessageCatalog = {
   'botGroup.thread.unavailable': '원래 답글을 볼 수 없음',
   'botGroup.thread.loading': '불러오는 중',
   'buddyTopic.start': '스레드 만들기',
+  'buddyTopic.list': '스레드',
+  'buddyTopic.title': '스레드',
   'buddyTopic.open': '스레드 보기',
   'buddyTopic.openFailed': '스레드를 열 수 없습니다. 다시 시도해 주세요.',
   'buddyTopic.rootUnavailable': '원본 메시지가 삭제되었거나 볼 수 없습니다. 답글을 보낼 수 없습니다.',

@@ -3167,6 +3167,8 @@ const de: MessageCatalog = {
   'botGroup.thread.unavailable': 'Ursprüngliche Antwort nicht verfügbar',
   'botGroup.thread.loading': 'Wird geladen',
   'buddyTopic.start': 'Thread starten',
+  'buddyTopic.list': 'Threads',
+  'buddyTopic.title': 'Thread',
   'buddyTopic.open': 'Thread ansehen',
   'buddyTopic.openFailed': 'Dieser Thread konnte nicht geöffnet werden. Versuch es erneut.',
   'buddyTopic.rootUnavailable': 'Die ursprüngliche Nachricht wurde gelöscht oder ist nicht verfügbar. Antworten sind deaktiviert.',

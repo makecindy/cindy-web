@@ -3167,6 +3167,8 @@ export const en = {
   'botGroup.thread.unavailable': 'Original reply unavailable',
   'botGroup.thread.loading': 'Loading',
   'buddyTopic.start': 'Start thread',
+  'buddyTopic.list': 'Threads',
+  'buddyTopic.title': 'Thread',
   'buddyTopic.open': 'View thread',
   'buddyTopic.openFailed': 'Could not open this thread. Try again.',
   'buddyTopic.rootUnavailable': 'The original message was deleted or is unavailable. Replies are disabled.',

@@ -2,13 +2,14 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'r
 import { isScopedPeer } from '@cindy/device-link';
 import { chatReplyQuoteExcerpt } from '@cindy/maker-shared/chat-reply-quote';
 import { api } from '../../api';
+import { buddyReadReports } from '../../buddyReadReports';
 import { useI18n } from '../../i18n';
 import { BuddyLookupContext } from '../../messageLinks';
 import { makeBuddyKey } from '../../net/buddies';
 import { isBuddyPersonalThread } from '../../net/buddyTasks';
 import type {
+  BuddyTopic,
   BuddyTopicHome,
-  BuddyTopicRootRef,
   BuddyTopicSummary,
 } from '../../net/buddyTopics';
 import { isUnsupportedChannelError } from '../../net/channelErrors';
@@ -31,7 +32,7 @@ interface BuddyTopicMessage {
 /** The message with this id, or null when the computer no longer has it. */
 async function readTopicMessage(
   executorId: string,
-  { rootSessionId, rootClientId }: Pick<BuddyTopicRootRef, 'rootSessionId' | 'rootClientId'>,
+  { rootSessionId, rootClientId }: Pick<BuddyTopic, 'rootSessionId' | 'rootClientId'>,
 ): Promise<BuddyTopicMessage | null> {
   const rows = await api.getMessagesAroundClientId(
     makeThreadKey(executorId, rootSessionId),
@@ -68,6 +69,8 @@ export function useTopicRowKeys(
 export interface BuddyTopics {
   /** The topics of this chat by the message they are about. */
   byMessage: ReadonlyMap<string, BuddyTopicSummary>;
+  /** The topics of the buddy whose chat this is, unread ones first. */
+  list: readonly BuddyTopic[];
   hrefOf: (sessionId: string) => string;
   /** Opens a topic about a message that has none yet. */
   start?: (clientId: string) => void;
@@ -121,6 +124,16 @@ const pageAddress = (): string => {
   return pathname + search + hash;
 };
 
+/** Read here just now, which the computer has not told yet. */
+const isSeen = (executorId: string, botId: string, topic: BuddyTopic): boolean =>
+  topic.lastMessageAt !== null &&
+  buddyReadReports.position({ executorId, botId, topicSessionId: topic.sessionId }) >=
+    topic.lastMessageAt;
+
+const byUnreadThenNewest = (a: BuddyTopic, b: BuddyTopic): number =>
+  Number(b.unreadCount > 0) - Number(a.unreadCount > 0) ||
+  (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0);
+
 const NO_TOPICS: ReadonlyMap<string, BuddyTopicSummary> = new Map();
 
 /** Topics are conversations of their own that branch off from a message of a buddy chat. */
@@ -162,21 +175,19 @@ export function useBuddyTopics({
   const current = known?.address === address ? known : undefined;
   const home = current?.home;
   const isMainChat = home?.canonicalSessionId === sessionId && companionRole !== 'history';
-  const ref = home?.roots.get(sessionId);
+  const ref = home?.topics.find((topic) => topic.sessionId === sessionId);
   const learn = (next: Partial<KnownTopics>) =>
     setKnown((prev) => {
       const base = prev?.address === address ? prev : { address };
       const merged = { ...base, ...next };
-      return JSON.stringify(merged) === JSON.stringify(base) && merged.home === base.home
-        ? prev
-        : merged;
+      return JSON.stringify(merged) === JSON.stringify(base) ? prev : merged;
     });
 
-  // Without an answer the chat works as before. A chat that is replaced by a newer one changes role.
-  useRefresh(online && address && `${address} ${companionRole}`, async (isCurrent) => {
+  // Without an answer the chat works as before.
+  useRefresh(online && visible && address, async (isCurrent) => {
     const next = await api.readBuddyTopicHome(executorId, botId!);
     if (isCurrent()) learn({ home: next });
-    return 'done';
+    return next?.canonicalSessionId === sessionId ? undefined : 'done';
   });
   useRefresh(online && visible && isMainChat && address, async (isCurrent) => {
     const topics = await api.listBuddyTopics(executorId, botId!, sessionId);
@@ -222,11 +233,18 @@ export function useBuddyTopics({
   const startingId = starting?.address === address ? starting.clientId : undefined;
   const message = current?.message;
   const topics = isMainChat ? current?.topics : undefined;
+  const all = isMainChat ? home?.topics : undefined;
   return useMemo(
     () => ({
       byMessage: topics
         ? new Map(topics.map((topic) => [topic.rootClientId, topic]))
         : NO_TOPICS,
+      list: all
+        ? all
+            .filter((topic) => topic.active)
+            .map((topic) => (isSeen(executorId, botId!, topic) ? { ...topic, unreadCount: 0 } : topic))
+            .sort(byUnreadThenNewest)
+        : [],
       hrefOf,
       startingId,
       ...(topics && online && acceptsInput && !startingId
@@ -248,6 +266,6 @@ export function useBuddyTopics({
           }
         : {}),
     }),
-    [topics, hrefOf, startingId, online, acceptsInput, start, ref, keepsReads, message, buddyName, executorId, botId, threadId, sessionId],
+    [topics, all, hrefOf, startingId, online, acceptsInput, start, ref, keepsReads, message, buddyName, executorId, botId, threadId, sessionId],
   );
 }

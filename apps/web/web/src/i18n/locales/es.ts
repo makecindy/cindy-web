@@ -3167,6 +3167,8 @@ const es: MessageCatalog = {
   'botGroup.thread.unavailable': 'Respuesta original no disponible',
   'botGroup.thread.loading': 'Cargando',
   'buddyTopic.start': 'Iniciar hilo',
+  'buddyTopic.list': 'Hilos',
+  'buddyTopic.title': 'Hilo',
   'buddyTopic.open': 'Ver hilo',
   'buddyTopic.openFailed': 'No se pudo abrir este hilo. Inténtalo de nuevo.',
   'buddyTopic.rootUnavailable': 'El mensaje original fue eliminado o no está disponible. Las respuestas están deshabilitadas.',
