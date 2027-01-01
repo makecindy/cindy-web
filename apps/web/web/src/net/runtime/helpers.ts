@@ -122,12 +122,12 @@ export type BrowserAuthPort = Pick<
   BrowserAuth,
   | 'clearAccountDeletionReceipt'
   | 'clearLocalSession'
+  | 'completeAuthCallback'
   | 'confirmAccountDeletion'
   | 'discoverSso'
   | 'getAccessToken'
   | 'getAccountDeletionAvailability'
   | 'getAccountDeletionStatus'
-  | 'getPendingLogin'
   | 'getProviders'
   | 'getPublicEndpoints'
   | 'getRefreshRetryAfterMs'

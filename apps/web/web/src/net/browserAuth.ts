@@ -23,6 +23,13 @@ import {
 import { toBase64Url } from '@cindy/agent-net/portable';
 import { SingleFlight } from '../asyncPrimitives';
 import { randomBytes, randomUuid, sha256Base64Url } from './browserCrypto';
+import {
+  buildWebAuthCallbackUrl,
+  getCurrentWebAuthReturnTo,
+  sanitizeWebAuthReturnTo,
+  saveWebAuthTransaction,
+  type CompleteWebAuthCallbackInput,
+} from './webAuthCallback';
 import { translateRuntime } from '../i18n/runtimeBridge';
 import '../modelNameCache';
 import { REGION_PUBLIC_ENDPOINTS } from '../regionEndpoints';
@@ -85,7 +92,6 @@ export interface PendingCodeChallenge {
 
 interface PendingAuthInternal {
   view: PendingSsoLogin;
-  abort: AbortController;
   updatedAt: number;
   loginTicket?: string;
   verificationTicket?: string;
@@ -256,6 +262,7 @@ export class BrowserAuth {
   private restoredAccountId: string | null = null;
   private readonly refreshFlight = new SingleFlight<string, string | null>();
   private sessionGeneration = 0;
+  private loginAttemptGen = 0;
   /** The stored token of the account in use, once the one that replaced it could not be stored. */
   private usedUpToken: string | null = null;
   /** The same for a saved account: what should have replaced its token `replaces`. */
@@ -278,7 +285,7 @@ export class BrowserAuth {
       baseUrl,
       region,
       deviceId: this.deviceId,
-      clientType: 'desktop',
+      clientType: 'web',
       locale: locale ?? (region === 'cn' ? 'zh-CN' : 'en-US'),
       timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
       fetch: createBrowserAuthFetch(),
@@ -328,7 +335,7 @@ export class BrowserAuth {
     }
     if (this.region !== target) {
       this.sessionGeneration += 1;
-      for (const pending of this.pendingLogins.values()) pending.abort.abort();
+      this.loginAttemptGen += 1;
       this.pendingLogins.clear();
       this.region = target;
       this.accessToken = null;
@@ -348,7 +355,7 @@ export class BrowserAuth {
       return this.getState();
     }
     this.sessionGeneration += 1;
-    for (const pending of this.pendingLogins.values()) pending.abort.abort();
+    this.loginAttemptGen += 1;
     this.pendingLogins.clear();
     this.region = next;
     if (opts?.skipSessionRestore) {
@@ -593,10 +600,28 @@ export class BrowserAuth {
   }
 
   async verifyLoginCode(kind: 'email' | 'phone', identifier: string, code: string): Promise<PendingSsoLogin> {
+    const startRegion = this.region;
+    const startSessionGen = this.sessionGeneration;
+    const attemptGen = ++this.loginAttemptGen;
     const outcome = await this.client.verifyCode(kind, identifier.trim(), code.trim());
-    for (const old of this.pendingLogins.values()) old.abort.abort();
-    this.pendingLogins.clear();
     const loginId = randomUuid();
+    if (
+      this.region !== startRegion ||
+      this.sessionGeneration !== startSessionGen ||
+      this.loginAttemptGen !== attemptGen
+    ) {
+      return {
+        loginId,
+        org: identifier.trim(),
+        orgName: translateRuntime(kind === 'email' ? 'login.provider.email' : 'login.provider.phone'),
+        connectionId: kind,
+        connectionName: kind,
+        authorizeUrl: '',
+        status: 'error',
+        error: translateRuntime('login.errSessionExpired'),
+      };
+    }
+    this.pendingLogins.clear();
     const entry: PendingAuthInternal = {
       view: {
         loginId,
@@ -605,9 +630,8 @@ export class BrowserAuth {
         connectionId: kind,
         connectionName: kind,
         authorizeUrl: '',
-        status: 'polling',
+        status: 'error',
       },
-      abort: new AbortController(),
       updatedAt: Date.now(),
     };
     this.pendingLogins.set(loginId, entry);
@@ -615,28 +639,31 @@ export class BrowserAuth {
     return { ...entry.view };
   }
 
-  async startSocialLogin(provider: SocialProvider): Promise<PendingSsoLogin> {
-    for (const old of this.pendingLogins.values()) old.abort.abort();
+  async startSocialLogin(
+    provider: SocialProvider,
+    opts?: { returnTo?: string },
+  ): Promise<PendingSsoLogin> {
+    this.loginAttemptGen += 1;
     this.pendingLogins.clear();
 
     const verifier = toBase64Url(randomBytes(32));
     const challenge = sha256Base64Url(verifier);
-    const pollSecret = toBase64Url(randomBytes(32));
-    const clientState = sha256Base64Url(pollSecret);
+    const clientState = toBase64Url(randomBytes(32));
+    const redirectUri = buildWebAuthCallbackUrl();
 
     const publicEndpoints = REGION_PUBLIC_ENDPOINTS[this.region];
     const directClient = new CindyAuthClient({
       baseUrl: publicEndpoints.authApiBaseUrl,
       region: this.region,
       deviceId: this.deviceId,
-      clientType: 'desktop',
+      clientType: 'web',
       locale: this.region === 'cn' ? 'zh-CN' : 'en-US',
       fetch: createBrowserAuthFetch(),
     });
     const authorizeUrl = directClient.buildAuthorizeUrl({
       kind: 'social',
       providerOrConnectionId: provider,
-      redirectUri: publicEndpoints.authDesktopCallbackUrl,
+      redirectUri,
       codeChallenge: challenge,
       state: clientState,
     });
@@ -647,25 +674,35 @@ export class BrowserAuth {
       wechat: translateRuntime('login.provider.wechat'),
     };
 
-    const loginId = randomUuid();
-    const abort = new AbortController();
-    const entry: PendingAuthInternal = {
-      view: {
-        loginId,
-        org: provider,
-        orgName: providerLabel[provider],
-        connectionId: provider,
-        connectionName: providerLabel[provider],
-        authorizeUrl,
-        status: 'polling',
-      },
-      abort,
-      updatedAt: Date.now(),
-    };
-    this.pendingLogins.set(loginId, entry);
+    const returnTo =
+      opts?.returnTo !== undefined
+        ? sanitizeWebAuthReturnTo(opts.returnTo)
+        : getCurrentWebAuthReturnTo();
+    saveWebAuthTransaction({
+      version: 1,
+      state: clientState,
+      codeVerifier: verifier,
+      region: this.region,
+      deviceId: this.deviceId,
+      kind: 'social',
+      org: provider,
+      orgName: providerLabel[provider],
+      connectionId: provider,
+      connectionName: providerLabel[provider],
+      returnTo,
+      createdAt: Date.now(),
+    });
 
-    void this.pollAuthorizationLoop(entry, pollSecret, verifier);
-    return { ...entry.view };
+    const loginId = randomUuid();
+    return {
+      loginId,
+      org: provider,
+      orgName: providerLabel[provider],
+      connectionId: provider,
+      connectionName: providerLabel[provider],
+      authorizeUrl,
+      status: 'redirecting',
+    };
   }
 
   async discoverSso(org: string): Promise<SsoOrgDiscovery> {
@@ -696,6 +733,7 @@ export class BrowserAuth {
     org: string;
     connectionId?: string;
     discovery?: SsoDiscovery;
+    returnTo?: string;
   }): Promise<PendingSsoLogin> {
     const trimmed = input.org.trim();
     if (!trimmed) throw new Error(translateRuntime('login.errEnterOrg'));
@@ -716,116 +754,110 @@ export class BrowserAuth {
       );
     }
 
-    for (const old of this.pendingLogins.values()) old.abort.abort();
+    this.loginAttemptGen += 1;
     this.pendingLogins.clear();
 
     const verifier = toBase64Url(randomBytes(32));
     const challenge = sha256Base64Url(verifier);
-    const pollSecret = toBase64Url(randomBytes(32));
-    const clientState = sha256Base64Url(pollSecret);
+    const clientState = toBase64Url(randomBytes(32));
+    const redirectUri = buildWebAuthCallbackUrl();
 
     // The authorize URL must open directly on the official auth-server origin (not `/proxy/...`)
-    // so IdP cookies and SSO redirects work naturally in the user's browser tab.
+    // so IdP cookies, browserBinding, and SSO redirects work naturally in the user's browser tab.
     const publicEndpoints = REGION_PUBLIC_ENDPOINTS[this.region];
     const directClient = new CindyAuthClient({
       baseUrl: publicEndpoints.authApiBaseUrl,
       region: this.region,
       deviceId: this.deviceId,
-      clientType: 'desktop',
+      clientType: 'web',
       locale: this.region === 'cn' ? 'zh-CN' : 'en-US',
       fetch: createBrowserAuthFetch(),
     });
     const authorizeUrl = directClient.buildAuthorizeUrl({
       kind: 'sso',
       providerOrConnectionId: connection.connectionId,
-      redirectUri: publicEndpoints.authDesktopCallbackUrl,
+      redirectUri,
       codeChallenge: challenge,
       state: clientState,
     });
 
+    const returnTo =
+      input.returnTo !== undefined
+        ? sanitizeWebAuthReturnTo(input.returnTo)
+        : getCurrentWebAuthReturnTo();
+    saveWebAuthTransaction({
+      version: 1,
+      state: clientState,
+      codeVerifier: verifier,
+      region: this.region,
+      deviceId: this.deviceId,
+      kind: 'sso',
+      org: trimmed,
+      orgName: discovery.orgName,
+      connectionId: connection.connectionId,
+      connectionName: connection.connectionName,
+      returnTo,
+      createdAt: Date.now(),
+    });
+
     const loginId = randomUuid();
-    const abort = new AbortController();
+    return {
+      loginId,
+      org: trimmed,
+      orgName: discovery.orgName,
+      connectionId: connection.connectionId,
+      connectionName: connection.connectionName,
+      authorizeUrl,
+      status: 'redirecting',
+    };
+  }
+
+  async completeAuthCallback(input: CompleteWebAuthCallbackInput): Promise<PendingSsoLogin> {
+    if (input.expectedDeviceId && input.expectedDeviceId !== this.deviceId) {
+      throw Object.assign(new Error(translateRuntime('login.errCallbackStateMismatch')), {
+        code: 'CALLBACK_STATE_MISMATCH',
+      });
+    }
+    if (this.region !== input.region) {
+      await this.setRegion(input.region, { skipSessionRestore: true });
+    }
+    this.pendingLogins.clear();
+    const startRegion = this.region;
+    const startSessionGen = this.sessionGeneration;
+    const attemptGen = ++this.loginAttemptGen;
+    const outcome = await this.client.exchangeAuthorizationCode(input.code, input.codeVerifier);
+    const loginId = randomUuid();
+    if (
+      this.region !== startRegion ||
+      this.sessionGeneration !== startSessionGen ||
+      this.loginAttemptGen !== attemptGen
+    ) {
+      return {
+        loginId,
+        org: input.org ?? '',
+        orgName: input.orgName ?? '',
+        connectionId: input.connectionId ?? '',
+        connectionName: input.connectionName ?? '',
+        authorizeUrl: '',
+        status: 'error',
+        error: translateRuntime('login.errSessionExpired'),
+      };
+    }
     const entry: PendingAuthInternal = {
       view: {
         loginId,
-        org: input.org.trim(),
-        orgName: discovery.orgName,
-        connectionId: connection.connectionId,
-        connectionName: connection.connectionName,
-        authorizeUrl,
-        status: 'polling',
+        org: input.org ?? '',
+        orgName: input.orgName ?? '',
+        connectionId: input.connectionId ?? '',
+        connectionName: input.connectionName ?? '',
+        authorizeUrl: '',
+        status: 'error',
       },
-      abort,
       updatedAt: Date.now(),
     };
     this.pendingLogins.set(loginId, entry);
-
-    void this.pollAuthorizationLoop(entry, pollSecret, verifier);
+    this.applyLoginOutcome(entry, outcome);
     return { ...entry.view };
-  }
-
-  private async pollAuthorizationLoop(
-    entry: PendingAuthInternal,
-    pollSecret: string,
-    verifier: string,
-  ): Promise<void> {
-    const startedAt = Date.now();
-    let consecutiveFailures = 0;
-    const { signal } = entry.abort;
-
-    while (!signal.aborted) {
-      if (Date.now() - startedAt >= BROWSER_AUTH_TIMEOUT_MS) {
-        entry.view.status = 'error';
-        entry.view.error = translateRuntime('login.errSsoTimeout');
-        return;
-      }
-      try {
-        const poll = await this.client.pollDesktopAuthorization(pollSecret, { signal });
-        consecutiveFailures = 0;
-        if (signal.aborted) return;
-        if (poll.status === 'ok') {
-          const outcome = await this.client.exchangeAuthorizationCode(poll.code, verifier);
-          if (!signal.aborted) this.applyLoginOutcome(entry, outcome);
-          return;
-        }
-        if (poll.status === 'error') {
-          entry.view.status = 'error';
-          entry.view.error = translateRuntime('login.errSsoFailed', { error: poll.error });
-          return;
-        }
-        if (poll.status === 'expired') {
-          entry.view.status = 'error';
-          entry.view.error = translateRuntime('login.errAuthExpired');
-          return;
-        }
-      } catch (error) {
-        if (signal.aborted) return;
-        consecutiveFailures += 1;
-        if (consecutiveFailures >= 8) {
-          entry.view.status = 'error';
-          entry.view.error = error instanceof Error ? error.message : String(error);
-          return;
-        }
-      }
-
-      const delayMs = Date.now() - startedAt >= 30_000 ? 2_000 : 1_000;
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, delayMs);
-        signal.addEventListener(
-          'abort',
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          { once: true },
-        );
-      });
-    }
-  }
-
-  getPendingLogin(loginId: string): PendingSsoLogin | null {
-    const entry = this.pendingLogins.get(loginId);
-    return entry ? { ...entry.view } : null;
   }
 
   hasRefreshInFlight(): boolean {
@@ -859,7 +891,6 @@ export class BrowserAuth {
         continue;
       }
       if (now - entry.updatedAt >= BROWSER_AUTH_TIMEOUT_MS) {
-        entry.abort.abort();
         this.pendingLogins.delete(loginId);
         continue;
       }
@@ -873,7 +904,22 @@ export class BrowserAuth {
     if (!entry || !entry.loginTicket) {
       throw new Error(translateRuntime('login.errSessionExpired'));
     }
+    const startRegion = this.region;
+    const startSessionGen = this.sessionGeneration;
+    const attemptGen = this.loginAttemptGen;
     const outcome = await this.client.selectAccount(entry.loginTicket, accountId);
+    if (
+      this.region !== startRegion ||
+      this.sessionGeneration !== startSessionGen ||
+      this.loginAttemptGen !== attemptGen ||
+      this.pendingLogins.get(loginId) !== entry
+    ) {
+      return {
+        ...entry.view,
+        status: 'error',
+        error: translateRuntime('login.errSessionExpired'),
+      };
+    }
     this.applyLoginOutcome(entry, outcome);
     return { ...entry.view };
   }
@@ -892,7 +938,22 @@ export class BrowserAuth {
     if (!entry || !entry.verificationTicket) {
       throw new Error(translateRuntime('login.errVerifyExpired'));
     }
+    const startRegion = this.region;
+    const startSessionGen = this.sessionGeneration;
+    const attemptGen = this.loginAttemptGen;
     const outcome = await this.client.verifySsoVerification(entry.verificationTicket, code.trim());
+    if (
+      this.region !== startRegion ||
+      this.sessionGeneration !== startSessionGen ||
+      this.loginAttemptGen !== attemptGen ||
+      this.pendingLogins.get(loginId) !== entry
+    ) {
+      return {
+        ...entry.view,
+        status: 'error',
+        error: translateRuntime('login.errSessionExpired'),
+      };
+    }
     this.applyLoginOutcome(entry, outcome);
     return { ...entry.view };
   }
@@ -906,9 +967,11 @@ export class BrowserAuth {
       entry.accountDeletionRestored = true;
     }
     if (outcome.status === 'ok') {
-      for (const [id, other] of this.pendingLogins.entries()) {
+      this.sessionGeneration += 1;
+      this.loginAttemptGen += 1;
+      this.refreshFlight.clear();
+      for (const id of [...this.pendingLogins.keys()]) {
         if (id !== entry.view.loginId) {
-          other.abort.abort();
           this.pendingLogins.delete(id);
         }
       }
@@ -1076,8 +1139,8 @@ export class BrowserAuth {
    */
   clearLocalSession(): boolean {
     this.sessionGeneration += 1;
+    this.loginAttemptGen += 1;
     this.refreshFlight.clear();
-    for (const pending of this.pendingLogins.values()) pending.abort.abort();
     this.pendingLogins.clear();
     const wasAuthed = Boolean(this.accessToken || this.refreshToken || this.membership);
     this.accessToken = null;
@@ -1194,7 +1257,7 @@ export class BrowserAuth {
       localStorage.setItem(STORAGE_REGION, target.region);
 
       this.sessionGeneration += 1;
-      for (const pending of this.pendingLogins.values()) pending.abort.abort();
+      this.loginAttemptGen += 1;
       this.pendingLogins.clear();
       this.region = target.region;
       this.client = this.buildClient(target.region);
@@ -1297,8 +1360,8 @@ export class BrowserAuth {
 
   async logout(): Promise<void> {
     this.sessionGeneration += 1;
+    this.loginAttemptGen += 1;
     this.refreshFlight.clear();
-    for (const pending of this.pendingLogins.values()) pending.abort.abort();
     this.pendingLogins.clear();
     const token = this.accessToken;
     this.accessToken = null;

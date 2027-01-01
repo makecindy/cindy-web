@@ -155,7 +155,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   verifyCode: 1,
   discoverSso: 1,
   startSso: 1,
-  getSsoStatus: 1,
+  completeAuthCallback: 1,
   verifySsoCode: 1,
   getLastScopePrefs: 1,
   getLastExecutorComposerPrefs: 1,

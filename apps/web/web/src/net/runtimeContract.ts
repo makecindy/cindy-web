@@ -2,6 +2,7 @@ import type {
   AccountDeletionChallenge,
   AccountDeletionStatus,
   AuthRegion,
+  SocialProvider,
 } from '@cindy/auth-client';
 import type {
   FilePeerVideoCompat,
@@ -50,6 +51,7 @@ import type {
   OrcaEnableTeamOptions,
   OrcaTeamMutationResult,
   OrcaWorkerProjectSupport,
+  PendingSsoLogin,
   RawMessage,
   RunnerDevice,
   RunnerMetaResponse,
@@ -60,6 +62,7 @@ import type {
   SaveRunnerProjectInput,
   ScheduleRunEntry,
   SchedulesResponse,
+  SsoDiscovery,
   SwitchThreadModelPayload,
   SwitchThreadModelResult,
   ThreadInputProjection,
@@ -69,6 +72,7 @@ import type {
   ThreadsResponse,
   UnifiedSchedule,
 } from '../types';
+import type { CompleteWebAuthCallbackInput } from './webAuthCallback';
 import type { ConfigDomain, DeviceConfigSnapshot } from './deviceConfigStore';
 import type { EndpointClient, HostEndpointMap } from './endpoints';
 import type {
@@ -390,6 +394,13 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   bootstrap(): Promise<AppStateResponse>;
   getStateSnapshot(): AppStateResponse;
   setRegion(region: AuthRegion, opts?: { skipSessionRestore?: boolean }): Promise<AppStateResponse>;
+  startSocial(provider: SocialProvider): Promise<PendingSsoLogin>;
+  startSso(
+    org: string,
+    connectionId?: string,
+    discovery?: SsoDiscovery,
+  ): Promise<PendingSsoLogin>;
+  completeAuthCallback(input: CompleteWebAuthCallbackInput): Promise<PendingSsoLogin>;
   /** Signs out every account of this browser, with `samePerson` only those of the person in use. */
   logout(opts?: { samePerson?: boolean }): Promise<void>;
   listSavedAccounts(): SavedAccountView[];

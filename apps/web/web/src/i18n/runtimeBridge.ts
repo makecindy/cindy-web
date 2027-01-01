@@ -36,6 +36,8 @@ const FALLBACK_RUNTIME_MESSAGES: Partial<Record<MessageKey, string>> = {
   'login.errSsoTimeout': 'Authorization timed out. Try again.',
   'login.errSsoFailed': 'Authorization failed: {error}',
   'login.errAuthExpired': 'Authorization expired. Start signing in again.',
+  'login.errCallbackStateMismatch': 'Sign-in could not be verified. Start signing in again.',
+  'login.errStorageUnavailable': 'Browser storage is unavailable. Allow storage and try again.',
   'login.errSessionExpired': 'Sign-in session expired. Sign in again.',
   'login.errVerifyExpired': 'Verification session expired. Sign in again.',
   'login.errUnsupportedOutcome': 'Unsupported sign-in status: {status}',

@@ -524,10 +524,24 @@ function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
       connections: [{ connectionId: 'demo-oidc', connectionName: 'Demo OIDC', protocol: 'oidc' as const }],
     }),
     startSsoLogin: async ({ org }) => signIn(org, org || 'Demo Org'),
-    getPendingLogin: (loginId) => okLogin(loginId),
-    selectAccount: async (loginId) => okLogin(loginId),
+    completeAuthCallback: async (input) => {
+      if (input.region !== region) {
+        region = input.region;
+        notify();
+      }
+      return signIn(input.org || 'demo', input.orgName || 'Demo');
+    },
+    selectAccount: async (loginId) => {
+      authenticated = true;
+      notify();
+      return okLogin(loginId);
+    },
     requestSsoVerificationCode: async () => undefined,
-    verifySsoCode: async (loginId) => okLogin(loginId),
+    verifySsoCode: async (loginId) => {
+      authenticated = true;
+      notify();
+      return okLogin(loginId);
+    },
     logout: async () => {
       authenticated = false;
       notify();

@@ -822,6 +822,13 @@ describe('Nara URL router', () => {
       kind: 'buddy',
       buddyId: BUILTIN_CINDY_BUDDY_ID,
     });
+    expect(parseNaraUrl('/auth/callback', '?code=abc&state=xyz')).toEqual({
+      kind: 'auth-callback',
+    });
+    expect(formatNaraUrl({ kind: 'auth-callback' })).toBe('/auth/callback');
+    expect(routesEqual({ kind: 'auth-callback' }, { kind: 'auth-callback' })).toBe(true);
+    expect(routesEqual({ kind: 'auth-callback' }, { kind: 'root' })).toBe(false);
+    expect(resolveInternalNaraLink('/auth/callback?code=abc&state=xyz', base)).toBeNull();
   });
 
   it('resolves stale offline buddy routes to the active online host sharing botId and canonicalSessionId', () => {

@@ -491,7 +491,7 @@ export function useRouteThreadReconciliation({
 
   useEffect(() => {
     if (!authenticated) return;
-    if (route.kind === 'root') {
+    if (route.kind === 'root' || route.kind === 'auth-callback') {
       const savedRoute = api.getLastScopePrefs()?.lastViewedRoute;
       if (savedRoute?.kind === 'threads' && savedRoute.threadId) {
         const targetStatus = savedRoute.statusMode === 'archived' ? 'archived' : 'active';

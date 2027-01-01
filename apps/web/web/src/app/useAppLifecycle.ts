@@ -57,6 +57,7 @@ export function hasUnsentFormOrModal(): boolean {
   if (document.querySelector('[data-plugin-sandbox-active="true"]')) return true;
   // Reloading would end its shell.
   if (document.querySelector('[data-terminal-active="true"]')) return true;
+  if (document.querySelector('[data-auth-callback-active="true"]')) return true;
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return true;
   for (const el of document.querySelectorAll<HTMLTextAreaElement>('textarea')) {
     if (el.value.trim().length > 0) return true;
@@ -187,6 +188,8 @@ export function useAppLifecycle({
   );
   const activeAnnouncementRef = useRef(activeAnnouncement);
   activeAnnouncementRef.current = activeAnnouncement;
+  const authenticatedRef = useRef(authenticated);
+  authenticatedRef.current = authenticated;
   const newThreadDraftBusyRef = useRef(false);
 
   useEffect(() => {
@@ -226,6 +229,7 @@ export function useAppLifecycle({
         const snap = store.getSnapshot();
         return (
           !authRef.current?.authenticated ||
+          !authenticatedRef.current ||
           !syncStatusKnownRef.current ||
           isRecordingShortcutRef.current ||
           newThreadOpenRef.current ||

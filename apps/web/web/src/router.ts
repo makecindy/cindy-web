@@ -6,6 +6,7 @@
  * all land on the exact screen and conversation.
  */
 import { backLayers } from './app/backLayers';
+import { AUTH_CALLBACK_PATH, isAuthCallbackPath } from './net/webAuthCallback';
 import { makeThreadKey, parseThreadKey } from './threadKey';
 import {
   BUILTIN_CINDY_BUDDY_ID,
@@ -401,6 +402,7 @@ export type BotGroupSettingsSection = (typeof BOT_GROUP_SETTINGS_SECTIONS)[numbe
 
 export type NaraRoute =
   | { kind: 'root' }
+  | { kind: 'auth-callback' }
   | {
       kind: 'buddy';
       buddyId: string;
@@ -619,6 +621,10 @@ export function parseNaraUrl(pathname: string, search = ''): NaraRoute {
     return { kind: 'root' };
   }
 
+  if (isAuthCallbackPath(pathname)) {
+    return { kind: 'auth-callback' };
+  }
+
   const head = segments[0]!.toLowerCase();
 
   if (head === 'buddies' || head === 'buddy') {
@@ -833,6 +839,9 @@ export function formatNaraUrl(route: NaraRoute, currentSearch = ''): string {
     case 'root':
       pathname = '/';
       break;
+    case 'auth-callback':
+      pathname = AUTH_CALLBACK_PATH;
+      break;
     case 'buddy': {
       const base = formatBuddyBasePath(route.buddyId);
       if (route.threadId) {
@@ -960,6 +969,7 @@ export function routesEqual(a: NaraRoute, b: NaraRoute): boolean {
   if (a.kind !== b.kind) return false;
   switch (a.kind) {
     case 'root':
+    case 'auth-callback':
       return true;
     case 'buddy':
       return (
