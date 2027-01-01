@@ -361,7 +361,7 @@ export function BuddyVoice({ deviceId, botId }: { deviceId: string; botId: strin
   const view = settings && buddyView(settings);
   const isSpeech = view?.mode === 'speech';
   const speechVoices = useSpeechVoices(deviceId, isSpeech ? view.speech.model : undefined);
-  if (!settings || !view || !(isSpeech ? view.speech.model : view.realtime.model)) return null;
+  if (!settings || !view || !(view.canRealtime || view.speech.model)) return null;
   const title = t('settings.tab.voice');
   const common = t('settings.voice.common');
   const voices = isSpeech ? speechVoices : (view.realtime.model?.systemVoices ?? []);
@@ -384,7 +384,7 @@ export function BuddyVoice({ deviceId, botId }: { deviceId: string; botId: strin
         {view.canRealtime && <option value="realtime">{t('settings.voice.realtime')}</option>}
         <option value="speech">{t('settings.voice.speech')}</option>
       </Choice>
-      {(isSpeech || view.realtime.voices.length > 0) && (
+      {(isSpeech ? view.speech.model : view.realtime.model && view.realtime.voices.length > 0) && (
         <Choice
           group={title}
           label={t('settings.voice.voice')}

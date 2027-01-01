@@ -119,6 +119,21 @@ it('gives a buddy a voice of its own, and hides where there is none to give', as
   expect(container.textContent).toBe('');
 });
 
+it('lets a buddy leave a mode that has no model on its computer', async () => {
+  const demo = computers.a!;
+  computers.a = async (request) => ({
+    ...((await demo(request)) as object),
+    speechModels: [],
+    resolvedSpeechDefault: null,
+    globalSpeechSelection: null,
+  });
+  await render(<BuddyVoice deviceId="a" botId="bot" />);
+  await choose('Voice: Mode', 'speech');
+  expect(field('Voice: Voice')).toBeNull();
+  await choose('Voice: Mode', 'default');
+  expect(field('Voice: Voice').options[0]!.textContent).toBe('Follow global · Marin');
+});
+
 it('has its own section in the settings', async () => {
   HTMLElement.prototype.scrollTo ??= () => {};
   const onSectionChange = vi.fn();
