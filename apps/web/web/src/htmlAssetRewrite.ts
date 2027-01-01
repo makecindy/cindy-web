@@ -7,7 +7,12 @@
  * their own budgets, sync/async loading, and security policies without drifting
  * on low-level HTML/CSS syntax handling.
  */
-import { decodeHtmlEntities, escapeHtmlAttr, isHtmlWhitespaceCode } from './htmlPrimitives';
+import {
+  decodeHtmlEntities,
+  escapeHtmlAttr,
+  isHtmlWhitespaceCode,
+  isValidEntityCodePoint,
+} from './htmlPrimitives';
 
 export interface ParsedHtmlAttr {
   name: string;
@@ -196,8 +201,108 @@ export function rewriteSrcset(
   return changed ? { value: parts.join(', '), changed: true } : { value: srcset, changed: false };
 }
 
+function isHexDigitCode(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 70) ||
+    (code >= 97 && code <= 102)
+  );
+}
+
+/**
+ * Decodes CSS escape sequences per CSS Syntax Level 3 §4.3.7 (1–6 hex digits
+ * plus optional single trailing whitespace, non-newline literal escapes, and
+ * optional line continuations in quoted strings). When
+ * `trimTrailingUnescapedWhitespace` is set for unquoted `url(...)` values,
+ * trailing unescaped CSS whitespace is stripped without clobbering escaped
+ * spaces such as `\ ` or `\20 `.
+ */
+function decodeCssEscapes(
+  text: string,
+  options: { allowLineContinuation?: boolean; trimTrailingUnescapedWhitespace?: boolean } = {},
+): string {
+  const { allowLineContinuation = false, trimTrailingUnescapedWhitespace = false } = options;
+  if (!text.includes('\\')) {
+    if (!trimTrailingUnescapedWhitespace) return text;
+    let end = text.length;
+    while (end > 0 && isHtmlWhitespaceCode(text.charCodeAt(end - 1))) end -= 1;
+    return end === text.length ? text : text.slice(0, end);
+  }
+  const len = text.length;
+  let out = '';
+  let trimmedLen = 0;
+  let i = 0;
+  while (i < len) {
+    const ch = text[i]!;
+    if (ch === '\\') {
+      if (i + 1 >= len) {
+        out += '\ufffd';
+        trimmedLen = out.length;
+        i += 1;
+        continue;
+      }
+      const nextCode = text.charCodeAt(i + 1);
+      if (nextCode === 10 || nextCode === 12 || nextCode === 13) {
+        if (allowLineContinuation) {
+          i += nextCode === 13 && text.charCodeAt(i + 2) === 10 ? 3 : 2;
+          continue;
+        }
+        out += ch;
+        trimmedLen = out.length;
+        i += 1;
+        continue;
+      }
+      if (isHexDigitCode(nextCode)) {
+        let j = i + 1;
+        const maxHexEnd = Math.min(len, i + 7);
+        while (j < maxHexEnd && isHexDigitCode(text.charCodeAt(j))) {
+          j += 1;
+        }
+        const code = Number.parseInt(text.slice(i + 1, j), 16);
+        if (j < len) {
+          const wsCode = text.charCodeAt(j);
+          if (wsCode === 13 && text.charCodeAt(j + 1) === 10) {
+            j += 2;
+          } else if (isHtmlWhitespaceCode(wsCode)) {
+            j += 1;
+          }
+        }
+        out += isValidEntityCodePoint(code) ? String.fromCodePoint(code) : '\ufffd';
+        trimmedLen = out.length;
+        i = j;
+        continue;
+      }
+      const cp = text.codePointAt(i + 1)!;
+      out += String.fromCodePoint(cp);
+      trimmedLen = out.length;
+      i += 1 + (cp > 0xffff ? 2 : 1);
+      continue;
+    }
+    out += ch;
+    if (!trimTrailingUnescapedWhitespace || !isHtmlWhitespaceCode(ch.charCodeAt(0))) {
+      trimmedLen = out.length;
+    }
+    i += 1;
+  }
+  return trimTrailingUnescapedWhitespace ? out.slice(0, trimmedLen) : out;
+}
+
 function decodeCssString(raw: string): string {
-  return raw.slice(1, -1).replace(/\\(.)/g, '$1');
+  return decodeCssEscapes(raw.slice(1, -1), { allowLineContinuation: true });
+}
+
+/**
+ * Escapes a string value for embedding inside a double-quoted CSS string
+ * literal per CSSOM §2.1 (`"`, `\`, NUL, and ASCII control characters
+ * including newlines).
+ */
+export function escapeCssString(value: string): string {
+  if (!/[\\"\u0000-\u001f\u007f]/.test(value)) return value;
+  return value.replace(/[\\"\u0000-\u001f\u007f]/g, (ch) => {
+    if (ch === '\\' || ch === '"') return `\\${ch}`;
+    if (ch === '\0') return '\ufffd';
+    return `\\${ch.charCodeAt(0).toString(16)} `;
+  });
 }
 
 function scanCssQuotedString(text: string, start: number): { end: number; closed: boolean } {
@@ -210,7 +315,7 @@ function scanCssQuotedString(text: string, start: number): { end: number; closed
       return { end: i + 1, closed: true };
     }
     if (ch === '\\') {
-      i += 2;
+      i += text[i + 1] === '\r' && text[i + 2] === '\n' ? 3 : 2;
     } else {
       i += 1;
     }
@@ -530,7 +635,9 @@ function parseCssUrlCall(
   }
   if (close >= len) return null;
   return {
-    rawRef: cssText.slice(pos, close).trim().replace(/\\([^\n\r\f])/g, '$1'),
+    rawRef: decodeCssEscapes(cssText.slice(pos, close), {
+      trimTrailingUnescapedWhitespace: true,
+    }),
     end: close + 1,
   };
 }

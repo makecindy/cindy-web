@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
+  escapeCssString,
   parseCssImportModifiers,
   parseHtmlTagAttributes,
   rewriteCssReferences,
@@ -289,6 +290,38 @@ describe('htmlAssetRewrite', () => {
       prefix: String.raw`@supports (background-image: url(foo\(1\).png)) {` + '\n',
       suffix: '\n}',
     });
+
+    // CSS escape decoding per CSS Syntax Level 3 §4.3.7 across unquoted URLs and quoted strings:
+    // hex escapes (with optional single trailing whitespace, 6-digit cap, invalid code points -> U+FFFD),
+    // escaped backslashes, escaped trailing spaces vs unescaped trailing whitespace, and CRLF continuations.
+    const cssEscapeSamples = [
+      String.raw`a{background:url(image\31.png)}`,
+      String.raw`b{background:url(image\31 .png)}`,
+      String.raw`c{background:url(image\0000311.png)}`,
+      String.raw`d{background:url(image\\31.png)}`,
+      String.raw`e{background:url(foo\  )}`,
+      String.raw`f{background:url(image\20 )}`,
+      String.raw`g{background:url(bad\0-\d800-\110000.png)}`,
+      `h{background:url("q\\31 \\\r\n.png")}`,
+    ].join('\n');
+    const decodedEscapedUrls: string[] = [];
+    scanCssReferences(cssEscapeSamples, {
+      onUrl: ({ rawRef }) => {
+        decodedEscapedUrls.push(rawRef);
+      },
+    });
+    expect(decodedEscapedUrls).toEqual([
+      'image1.png',
+      'image1.png',
+      'image11.png',
+      String.raw`image\31.png`,
+      'foo ',
+      'image ',
+      'bad\ufffd-\ufffd-\ufffd.png',
+      'q1.png',
+    ]);
+    expect(escapeCssString('#safe-id')).toBe('#safe-id');
+    expect(escapeCssString('#a"b\\c\nd\0e')).toBe('#a\\"b\\\\c\\a d\ufffde');
 
     // `rewriteSrcset` preserves original spacing when no candidate URL changes.
     expect(rewriteSrcset('https://example.com/a.png   2x', () => null)).toEqual({

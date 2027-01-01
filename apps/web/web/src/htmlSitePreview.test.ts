@@ -231,17 +231,32 @@ describe('htmlSitePreview — detection, path resolution, and core bundling', ()
     expect(eofImportBundled.bundledCount).toBe(1);
     expect(eofImportBundled.html).toBe('<style>:root { --x: 1; }</style>');
 
-    // Escaped parentheses inside unquoted CSS `url(...)` decode to the literal filename.
+    // Escaped parentheses and CSS hex escapes inside unquoted CSS `url(...)` decode accurately,
+    // HTML entities are not re-decoded after CSS escape decoding, and decoded fragments containing
+    // quotes/backslashes stay escaped in serialized CSS strings.
     const { fetcher: parenFetcher } = makeMemoryFetcher({
       'photo(1).png': new Uint8Array([137, 80, 78, 71]),
+      'image1.png': new Uint8Array([1, 2, 3]),
+      'image31.png': new Uint8Array([9, 9, 9]),
+      'a&amp;b.png': new Uint8Array([4, 5, 6]),
+      'a&b.png': new Uint8Array([7, 8, 9]),
+      'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
     });
-    const parenUrlHtml = String.raw`<style>.hero{background:url(photo\(1\).png)}</style>`;
+    const parenUrlHtml = String.raw`<style>.hero{background:url(photo\(1\).png)}.hex{background:url(image\31.png)}.hex-ws{background:url(image\31 .png)}.ent{background:url(a\26 amp;b.png)}.frag{background:url(icon.svg#part\22 name\\a);color:red}</style>`;
     expect(hasHtmlLocalAssetRefs(parenUrlHtml, '/workspace/css-mods')).toBe(true);
     const parenBundled = await bundleSite(parenUrlHtml, parenFetcher, {
       baseDir: '/workspace/css-mods',
     });
-    expect(parenBundled.bundledCount).toBe(1);
+    expect(parenBundled.bundledCount).toBe(4);
     expect(parenBundled.html).toContain('url("data:image/png;base64,iVBORw==")');
+    expect(parenBundled.html).toContain('.hex{background:url("data:image/png;base64,AQID")}');
+    expect(parenBundled.html).toContain('.hex-ws{background:url("data:image/png;base64,AQID")}');
+    expect(parenBundled.html).toContain('.ent{background:url("data:image/png;base64,BAUG")}');
+    expect(parenBundled.html).not.toContain('CQkJ');
+    expect(parenBundled.html).not.toContain('BwgJ');
+    expect(parenBundled.html).toContain(
+      String.raw`#part\"name\\a");color:red`,
+    );
 
     const parsedDoc = new DOMParser().parseFromString(bundled.html, 'text/html');
     const themeLink = parsedDoc.getElementById('theme') as HTMLLinkElement | null;

@@ -930,6 +930,27 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
       );
       expect(badModifiers.html).not.toContain('body{color:red}');
       expect(badModifiers.html).toContain('@import url("./a.css") supports();');
+
+      // CSS hex escapes in unquoted `url(...)` select the decoded filename (`image1.png`, not `image31.png`).
+      const hexEscapedPkg = prepareMcpAppPackageSrcdocRender(
+        baseDoc,
+        {
+          entry: 'index.html',
+          html: String.raw`<style>.a{background:url(image\31.png)}</style>`,
+          files: new Map<string, Uint8Array>([
+            ['image1.png', new Uint8Array([1, 2, 3])],
+            ['image31.png', new Uint8Array([9, 9, 9])],
+          ]),
+          size: 128,
+        },
+        { theme: 'light' },
+      );
+      expect(hexEscapedPkg.html).toContain(
+        '<style>.a{background:url("data:image/png;base64,AQID")}</style>',
+      );
+      expect(hexEscapedPkg.html).not.toContain(
+        '<style>.a{background:url("data:image/png;base64,CQkJ")}</style>',
+      );
     });
 
     it('preserves child SVG markup and CSS lexer state in mixed-content foreign <style>', () => {

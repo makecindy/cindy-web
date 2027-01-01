@@ -7,6 +7,7 @@ import {
   isFilePreviewOversizeRefusal,
 } from './filePreview';
 import {
+  escapeCssString,
   minHtmlAttrSerializedLength,
   minSerializedHtmlTagLength,
   parseHtmlTagAttributes,
@@ -218,7 +219,6 @@ function collectCssRefs(
   cssText: string,
   fromRelPath: string,
   stopOnFirst = false,
-  decodeEntities = true,
 ): { imports: ResolvedSiteAsset[]; assets: ResolvedSiteAsset[] } {
   const imports: ResolvedSiteAsset[] = [];
   const assets: ResolvedSiteAsset[] = [];
@@ -227,7 +227,9 @@ function collectCssRefs(
   scanCssReferences(cssText, {
     onImport: ({ rawRef, modifiers }) => {
       if (!modifiers) return;
-      const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
+      const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, {
+        decodeEntities: false,
+      });
       if (resolved && resolved.mimeType === 'text/css' && !seenImports.has(resolved.relPath)) {
         seenImports.add(resolved.relPath);
         imports.push(resolved);
@@ -235,7 +237,9 @@ function collectCssRefs(
       }
     },
     onUrl: ({ rawRef }) => {
-      const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
+      const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, {
+        decodeEntities: false,
+      });
       if (resolved && !seenAssets.has(resolved.relPath)) {
         seenAssets.add(resolved.relPath);
         assets.push(resolved);
@@ -718,12 +722,7 @@ function collectHtmlRootRefs(
             ? joinForeignActiveTextSegments(closeTag.foreignSegments)
             : html.slice(bodyStart, bodyEnd);
         if (activeCss.length > 0) {
-          const { imports, assets } = collectCssRefs(
-            activeCss,
-            '',
-            stopOnFirst,
-            closeTag?.foreignSegments === undefined,
-          );
+          const { imports, assets } = collectCssRefs(activeCss, '', stopOnFirst);
           appendMany(imports);
           appendMany(assets);
         }
@@ -1144,7 +1143,6 @@ export async function bundleHtmlSiteForPreview(params: {
     budget: CssBudget,
     cssDepth = 0,
     measureLength: (text: string) => number = utf16Length,
-    decodeEntities = true,
     editsOut?: ForeignTextEdit[],
   ): string =>
     rewriteCssReferences(
@@ -1152,7 +1150,9 @@ export async function bundleHtmlSiteForPreview(params: {
       {
         onImport: ({ rawRef, start, end, modifiers }) => {
           if (!modifiers || cssDepth >= HTML_SITE_MAX_CSS_DEPTH) return null;
-          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
+          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, {
+            decodeEntities: false,
+          });
           if (!resolved || resolved.mimeType !== 'text/css' || visiting.has(resolved.relPath)) {
             return null;
           }
@@ -1192,15 +1192,18 @@ export async function bundleHtmlSiteForPreview(params: {
           return wrapped;
         },
         onUrl: ({ rawRef, start, end }) => {
-          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
+          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, {
+            decodeEntities: false,
+          });
           const entry = resolved ? loadedFiles.get(resolved.relPath) : null;
           if (!entry) return null;
           const originalLen = measureLength(cssText.slice(start, end));
-          const replacementLen = 7 + dataUrlLength(entry) + measureLength(resolved!.fragment);
+          const escapedFragment = escapeCssString(resolved!.fragment);
+          const replacementLen = 7 + dataUrlLength(entry) + measureLength(escapedFragment);
           if (replacementLen - originalLen > budget.remaining()) return null;
           const dataUrl = getDataUrl(resolved!.relPath);
           if (!dataUrl) return null;
-          const replacement = `url("${dataUrl}${resolved!.fragment}")`;
+          const replacement = `url("${dataUrl}${escapedFragment}")`;
           if (!budget.consume(measureLength(replacement) - originalLen)) return null;
           budget.emitted.add(resolved!.relPath);
           return replacement;
@@ -1509,7 +1512,7 @@ export async function bundleHtmlSiteForPreview(params: {
         const combined = joinForeignActiveTextSegments(closeTag.foreignSegments);
         const edits: ForeignTextEdit[] = [];
         if (combined.length > 0) {
-          rewriteCss(combined, '', new Set(), bodyBudget, 0, utf16Length, false, edits);
+          rewriteCss(combined, '', new Set(), bodyBudget, 0, utf16Length, edits);
         }
         const hasGaps = hasForeignChildGaps(bodyStart, bodyEnd, closeTag.foreignSegments);
         let plan =
