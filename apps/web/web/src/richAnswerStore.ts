@@ -118,9 +118,10 @@ function createRichAnswerStoreState(): RichAnswerStoreState {
       serialized,
     );
     if (merged === null) return;
-    if (writeStorageItem(storage, VIEW_STATE_STORAGE_KEY, merged)) {
-      state.lastSeenViewState = serialized;
+    if (!writeStorageItem(storage, VIEW_STATE_STORAGE_KEY, merged)) {
+      throw new Error('Failed to persist rich answer view state');
     }
+    state.lastSeenViewState = serialized;
   };
 
   state.memory = new RichInteractionMemory({

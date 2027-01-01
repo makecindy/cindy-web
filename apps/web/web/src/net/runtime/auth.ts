@@ -510,7 +510,13 @@ export async function completeAuthCallback(
     });
   } catch (err) {
     const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
-    if (code !== 'UNKNOWN_RPC') {
+    const preDispatch =
+      err && typeof err === 'object'
+        ? (err as { uncertainDelivery?: unknown }).uncertainDelivery === false
+        : false;
+    const incompatibleLeader =
+      code === 'UNKNOWN_RPC' || (code === 'ACCOUNT_SCOPE_CHANGED' && preDispatch);
+    if (!incompatibleLeader) {
       throw err;
     }
     const excludeLeaderTabId = attemptedLeaderTabId ?? initialLeaderTabId;

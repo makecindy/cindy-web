@@ -164,4 +164,40 @@ describe('runtime/auth cross-region callback controller restart', () => {
     expect(controller.start).toHaveBeenCalledTimes(1);
     expect(tabHub.announceLeaderReady).toHaveBeenCalledTimes(1);
   });
+
+  it('triggers leader upgrade handoff when an older leader rejects completeAuthCallback with pre-dispatch ACCOUNT_SCOPE_CHANGED', async () => {
+    const { runtime } = createMockRuntime('global');
+    let follower = true;
+    const requestUpgradeHandoff = vi.fn(() => true);
+    const waitForLeader = vi.fn(async () => {
+      follower = false;
+      return 'leader' as const;
+    });
+    (runtime as unknown as { isFollowerProxy: () => boolean }).isFollowerProxy = () => follower;
+    (runtime.tabLeader as unknown as { getLeaderTabId: () => string }).getLeaderTabId = () => 'old-leader';
+    (runtime.tabLeader as unknown as { requestUpgradeHandoff: () => boolean }).requestUpgradeHandoff =
+      requestUpgradeHandoff;
+    (runtime.tabHub as unknown as { waitForLeader: typeof waitForLeader }).waitForLeader = waitForLeader;
+    const runOrProxy = vi.fn(async (_method: string, _args: unknown[], localFn: () => Promise<unknown>) => {
+      if (follower) {
+        throw Object.assign(new Error('Account scope changed before RPC dispatch'), {
+          code: 'ACCOUNT_SCOPE_CHANGED',
+          uncertainDelivery: false,
+        });
+      }
+      return localFn();
+    });
+    (runtime as unknown as { runOrProxy: typeof runOrProxy }).runOrProxy = runOrProxy;
+
+    const outcome = await completeAuthCallback(runtime, {
+      code: 'code-after-logout',
+      codeVerifier: 'verifier-after-logout',
+      region: 'global',
+      expectedDeviceId: 'dev-1',
+    });
+
+    expect(outcome.status).toBe('ok');
+    expect(requestUpgradeHandoff).toHaveBeenCalledTimes(1);
+    expect(waitForLeader).toHaveBeenCalledTimes(1);
+  });
 });
