@@ -612,6 +612,36 @@
   cursor: pointer;
 }
 
+.nara-buddy-direct {
+  max-width: 720px;
+}
+
+.nara-buddy-direct > .nara-bg-msg:first-child {
+  margin-top: 0;
+}
+
+.nara-buddy-direct-author {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--nara-fg);
+}
+
+.nara-buddy-direct-note {
+  margin: 20px 0 0;
+  color: var(--nara-fg-muted);
+  font-size: 0.78125rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.nara-buddy-direct-note.is-problem {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--nara-fg);
+}
+
 .nara-bg-author-name:disabled {
   cursor: default;
 }

@@ -153,6 +153,7 @@ import { getCurrentBuildVersion, getCurrentRuntimeVersion } from '../versionUpda
 import type { ConversationSearchRequest } from '@cindy/maker-shared/conversation-search';
 import { searchDemoConversations } from './demoConversationSearch';
 import { DEMO_CLARA_AVATAR_URL, createDemoBuddySettings } from './demoBuddySettings';
+import { readDemoBuddyDirect } from './demoBuddyDirect';
 import { createDemoBotGroups } from './demoBotGroups';
 import { BOT_GROUP_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/botGroupChat';
 import { MAKER_MEMORY_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/maker-memory-remote';
@@ -2168,6 +2169,8 @@ function createDemoController(
           String(args[1]),
           (args[2] as { whenBusy?: unknown } | undefined)?.whenBusy,
         );
+      case 'maker:bot-direct-message-thread:get':
+        return readDemoBuddyDirect(args[0], args[1]);
       case 'local-db:bots:list':
         return buddySettings.listRawBots(deviceId);
       case 'maker:input:session-reference-capability':

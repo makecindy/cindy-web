@@ -48,7 +48,9 @@ import {
   BuddyLookupContext,
   sessionDeepLinkHref,
 } from '../messageLinks';
+import { findBuddyMember } from '../net/buddyDirect';
 import { asRecord } from '../record';
+import { formatNaraUrl } from '../router';
 import {
   formatContextTokens,
   formatSystemDuration,
@@ -1183,8 +1185,15 @@ function BotCollaborationCard({
   );
 }
 
-function BotDirectMessageCard({ card }: { card: TranscriptSystemCard }) {
+function BotDirectMessageCard({
+  card,
+  executorId,
+}: {
+  card: TranscriptSystemCard;
+  executorId: string;
+}) {
   const { t } = useI18n();
+  const buddies = useContext(BuddyLookupContext);
   const meta = readBotDirectMessageFromCardData(card.data);
   const peerName = meta?.peerBotName || readStr(card.data.peerBotName) || t('systemCard.botDm.peer');
   const direction = meta?.direction ?? (card.data.direction === 'sent' ? 'sent' : 'received');
@@ -1193,15 +1202,32 @@ function BotDirectMessageCard({ card }: { card: TranscriptSystemCard }) {
     direction === 'sent'
       ? t('systemCard.botDm.sent', { peer: peerName })
       : t('systemCard.botDm.received', { peer: peerName });
-
-  return (
-    <div className="nara-syscard-trace">
+  const body = (
+    <>
       <MessageSquare size={12} className="nara-syscard-icon" aria-hidden="true" />
       <span className="nara-syscard-trace-text">
         <strong className="nara-syscard-strong">{label}</strong>
         {preview ? ` · ${preview}` : ''}
       </span>
-    </div>
+    </>
+  );
+  if (!meta || !findBuddyMember(buddies, executorId, meta.viewerBotId)) {
+    return <div className="nara-syscard-trace">{body}</div>;
+  }
+  const href = formatNaraUrl(
+    {
+      kind: 'buddy-direct',
+      deviceId: executorId,
+      botId: meta.viewerBotId,
+      directId: meta.threadId,
+    },
+    window.location.search,
+  );
+  return (
+    <NaraLink href={href} className="nara-syscard-trace">
+      {body}
+      <ChevronRight size={12} className="nara-syscard-icon" aria-hidden="true" />
+    </NaraLink>
   );
 }
 
@@ -1752,7 +1778,7 @@ export function SystemCardRow({
       );
       break;
     case 'bot-direct-message':
-      body = <BotDirectMessageCard card={card} />;
+      body = <BotDirectMessageCard card={card} executorId={executorId} />;
       break;
     case 'bot-authorization':
       body = (
