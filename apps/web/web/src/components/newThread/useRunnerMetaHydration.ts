@@ -8,7 +8,6 @@ import {
 } from './prefs';
 import type {
   ApplyMetaStateFn,
-  TranslateFn,
   NewThreadSetters,
 } from './types';
 import type { NewThreadSharedRefs } from './sharedRefs';
@@ -20,7 +19,6 @@ export function useRunnerMetaHydration({
   awaitingTargetExecutor,
   rosterReloadNonce,
   applyMetaState,
-  t,
   refs,
   setters,
 }: {
@@ -30,7 +28,6 @@ export function useRunnerMetaHydration({
   awaitingTargetExecutor: boolean;
   rosterReloadNonce: number;
   applyMetaState: ApplyMetaStateFn;
-  t: TranslateFn;
   refs: NewThreadSharedRefs;
   setters: NewThreadSetters;
 }): void {
@@ -240,11 +237,7 @@ export function useRunnerMetaHydration({
       .catch((err) => {
         if (!active) return;
         liveSettled = true;
-        setRosterLoadError(
-          t('newThread.errLoadRoster', {
-            error: err instanceof Error ? err.message : String(err),
-          }),
-        );
+        setRosterLoadError(err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
         if (active) {
@@ -256,5 +249,5 @@ export function useRunnerMetaHydration({
       active = false;
       releaseDevice();
     };
-  }, [open, accountScope, executorId, awaitingTargetExecutor, rosterReloadNonce, applyMetaState, t]);
+  }, [open, accountScope, executorId, awaitingTargetExecutor, rosterReloadNonce, applyMetaState]);
 }

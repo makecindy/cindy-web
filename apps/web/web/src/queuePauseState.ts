@@ -4,7 +4,7 @@ import {
   isQueueEffectivelyPaused,
 } from '@cindy/maker-shared/queue';
 import { isRemoteExecBackgroundWakeupClientId } from '@cindy/maker-shared/synthetic-trigger';
-import type { ThreadInputProjection } from './types';
+import type { QueuedInputItem, ThreadInputProjection } from './types';
 
 export interface QueuePauseState {
   paused: boolean;
@@ -47,4 +47,27 @@ export function resolveQueuePauseState(
     executionPaused,
     rowsLocked: hasBlockingQueueInteractionLock(projection.queueInteractionLocks),
   };
+}
+
+export function latestEditableQueuedItem(
+  projection: Pick<
+    ThreadInputProjection,
+    | 'pendingQueue'
+    | 'queuePaused'
+    | 'queueInteractionLocks'
+    | 'queueEditLocks'
+    | 'steeringQueueClientIds'
+    | 'hasHiddenQueuedInput'
+  > | null,
+): QueuedInputItem | null {
+  if (!projection || resolveQueuePauseState(projection).rowsLocked) return null;
+  return (
+    projection.pendingQueue.findLast(
+      ({ clientId, synthetic, nonEditable }) =>
+        !synthetic &&
+        !nonEditable &&
+        !projection.queueEditLocks?.includes(clientId) &&
+        !projection.steeringQueueClientIds?.includes(clientId),
+    ) ?? null
+  );
 }

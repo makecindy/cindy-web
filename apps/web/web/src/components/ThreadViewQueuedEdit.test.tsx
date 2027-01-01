@@ -342,6 +342,54 @@ describe('ThreadView queued prompt edit (withdraw + prefill)', () => {
     expect(chip()).toBeUndefined();
   });
 
+  describe('ArrowUp in an empty composer', () => {
+    const queue = (patch: object = {}): ThreadInputProjection => ({
+      pendingQueue: [
+        { clientId: 'q-1', text: 'first' },
+        { clientId: 'q-2', text: 'second' },
+      ],
+      queuePaused: false,
+      turnInProgress: true,
+      error: null,
+      errorRetryText: null,
+      ...patch,
+    });
+    const arrowUp = async (init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true, ...init });
+      await act(async () => {
+        container.querySelector('.ProseMirror')!.dispatchEvent(event);
+      });
+      await flushMicrotasks();
+      return event.defaultPrevented;
+    };
+
+    it('edits the last message that can be edited', async () => {
+      const { onWithdrawQueuedInput } = renderView({ inputProjection: queue({ steeringQueueClientIds: ['q-2'] }) });
+      await flushMicrotasks();
+      expect(await arrowUp()).toBe(true);
+      expect(onWithdrawQueuedInput.mock.calls.map(([, clientId]) => clientId)).toEqual(['q-1']);
+      expect(threadDraftSync.getDraft('user-1', 'dev-1::s-1').text).toBe('first');
+    });
+
+    it('leaves the queue alone for a held key, a modifier, a draft or a quote', async () => {
+      const { onWithdrawQueuedInput } = renderView({ inputProjection: queue() });
+      await flushMicrotasks();
+      await arrowUp({ repeat: true });
+      await arrowUp({ shiftKey: true });
+      await arrowUp({ isComposing: true });
+      expect(onWithdrawQueuedInput).not.toHaveBeenCalled();
+      act(() => setDraftQuote('user-1', 'dev-1::s-1', { clientId: 'm-1', role: 'assistant', excerpt: 'quoted' }));
+      await arrowUp();
+      expect(onWithdrawQueuedInput).not.toHaveBeenCalled();
+      act(() => setDraftQuote('user-1', 'dev-1::s-1', null));
+      await act(async () => {
+        (container.querySelector('.ProseMirror') as HTMLElement & { editor: any }).editor.commands.insertContent('mine');
+      });
+      await arrowUp();
+      expect(onWithdrawQueuedInput).not.toHaveBeenCalled();
+    });
+  });
+
   it('surfaces an execution pause as a paused queue with resume and keeps rows editable but not steerable', async () => {
     const executionPaused: ThreadInputProjection = {
       pendingQueue: [{ clientId: 'q-held', text: 'held follow-up' }],

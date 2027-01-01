@@ -20,7 +20,7 @@ import { otherMemberName } from '../../sharedAuthor';
 import { ViewerAccountContext } from '../../viewerAccount';
 import type { PendingSend } from '../../pendingSends';
 import { syncTruncatedTitle, type QueueMoveDirection } from '../../queueMove';
-import type { resolveQueuePauseState } from '../../queuePauseState';
+import { latestEditableQueuedItem, type resolveQueuePauseState } from '../../queuePauseState';
 import type { QueuedInputItem, ThreadInputProjection } from '../../types';
 import { senderName } from '../AgentMessage';
 import { Spinner } from '../Spinner';
@@ -107,6 +107,7 @@ export function ThreadQueuedInputsStrip({
   if (queueCount === 0 && !queuePause.showPausedStrip) return null;
   const moveLimit = queueMoveLimit(inputProjection);
   const blockedClientId = resolveWorkdirBlockedClientId(inputProjection);
+  const latestEditableId = latestEditableQueuedItem(inputProjection)?.clientId;
   const waitingCount = blockedClientId ? queueCount - 1 : queueCount;
   return (
     <div
@@ -362,7 +363,12 @@ export function ThreadQueuedInputsStrip({
                           className="nara-queue-action-btn"
                           disabled={editDisabled}
                           onClick={() => void onEditQueuedItem(item)}
-                          data-tooltip={t('thread.queueEdit')}
+                          data-tooltip={
+                            item.clientId === latestEditableId
+                              ? `${t('thread.queueEdit')} ↑`
+                              : t('thread.queueEdit')
+                          }
+                          aria-keyshortcuts={item.clientId === latestEditableId ? 'ArrowUp' : undefined}
                           aria-label={t('thread.queueEdit')}
                         >
                           {isWithdrawingThis ? <Spinner size={11} /> : <Pencil size={12} />}

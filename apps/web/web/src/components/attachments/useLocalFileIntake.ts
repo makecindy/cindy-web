@@ -20,6 +20,7 @@ export function useLocalFileIntake({
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const epochRef = useRef(0);
   const pendingRef = useRef(0);
+  const filesRef = useRef<readonly File[][]>([]);
   const [checking, setChecking] = useState(false);
   const [unreadable, setUnreadable] = useState<readonly UnreadableFile[]>([]);
 
@@ -34,12 +35,14 @@ export function useLocalFileIntake({
     if (files.length === 0) return;
     const epoch = epochRef.current;
     setUnreadable([]);
+    filesRef.current = [...filesRef.current, files];
     settle(pendingRef.current + 1);
     // One selection at a time, so that they are attached in the order they were made.
     queueRef.current = queueRef.current.then(async () => {
       if (epoch !== epochRef.current) return;
       const result = await splitReadableFiles(files, latestRef.current.room());
       if (epoch !== epochRef.current) return;
+      filesRef.current = filesRef.current.filter((batch) => batch !== files);
       settle(pendingRef.current - 1);
       if (result.unreadable.length > 0) {
         setUnreadable((present) => [...present, ...result.unreadable]);
@@ -58,6 +61,7 @@ export function useLocalFileIntake({
   const reset = useCallback(() => {
     epochRef.current += 1;
     queueRef.current = Promise.resolve();
+    filesRef.current = [];
     settle(0);
     setUnreadable([]);
   }, []);
@@ -72,5 +76,7 @@ export function useLocalFileIntake({
 
   const isChecking = useCallback(() => pendingRef.current > 0, []);
 
-  return { admit, reject, dismiss, reset, checking, isChecking, unreadable };
+  const filesInCheck = useCallback(() => filesRef.current.flat(), []);
+
+  return { admit, reject, dismiss, reset, checking, isChecking, filesInCheck, unreadable };
 }

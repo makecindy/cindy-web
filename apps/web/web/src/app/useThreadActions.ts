@@ -23,7 +23,9 @@ import {
   type ArchiveBoundSchedule,
 } from '../archiveBoundSchedules';
 import { updateCachedTagCatalog } from '../components/ThreadContextMenu';
+import { MAX_ATTACHMENTS } from '../attachments';
 import { threadDraftSync } from '../draftSync';
+import { readMessageAttachments, type MessageAttachments } from '../messageTools/messageAttachments';
 import { withFileTabLine } from '../filePreview';
 import { formatThreadDisplayTitle, type MessageKey } from '../i18n';
 import { removeDeletedMessages } from '../messageOrder';
@@ -1312,10 +1314,15 @@ export function useThreadActions({
         kind: 'fork',
         threadId: th.id,
         messageClientId,
-        ...(draftText ? { draftText } : {}),
+        ...(draftText === undefined
+          ? {}
+          : {
+              draftText,
+              draftAttachments: readMessageAttachments(store.getSnapshot().messages, [messageClientId]),
+            }),
       });
     },
-    [],
+    [store],
   );
 
   const handleOpenDeleteMessageModal = useCallback((th: UnifiedThread, messageClientId: string) => {
@@ -1361,7 +1368,11 @@ export function useThreadActions({
   const executeForkThread = useCallback(
     async (
       thread: UnifiedThread,
-      { messageClientId, draftText }: { messageClientId?: string; draftText?: string },
+      {
+        messageClientId,
+        draftText = '',
+        draftAttachments,
+      }: { messageClientId?: string; draftText?: string; draftAttachments?: MessageAttachments },
       opts: ForkThreadOptions,
       stillWanted: () => boolean,
     ) => {
@@ -1377,11 +1388,22 @@ export function useThreadActions({
         ) {
           return;
         }
-        if (draftText && draftText.trim() && threadDraftScope) {
+        const uploads = await Promise.allSettled(
+          (draftAttachments?.inline ?? []).map((file) => api.uploadAttachment(result.executorId, file)),
+        );
+        const uploaded = uploads.flatMap((upload) => (upload.status === 'fulfilled' ? upload.value : []));
+        if (
+          shared.authSessionGenRef.current !== startAuthSessionGen ||
+          shared.authScopeKeyRef.current !== startAuthScope
+        ) {
+          return;
+        }
+        const attachments = [...(draftAttachments?.onDevice ?? []), ...uploaded].slice(0, MAX_ATTACHMENTS);
+        if ((draftText.trim() || attachments.length > 0) && threadDraftScope) {
           threadDraftSync.updateDraft(
             threadDraftScope,
             result.threadId,
-            { text: draftText, attachments: [], stashedDrafts: [] },
+            { text: draftText, attachments, stashedDrafts: [] },
             { immediatePersist: true },
           );
         }
@@ -1393,6 +1415,10 @@ export function useThreadActions({
           shared.authScopeKeyRef.current !== startAuthScope ||
           !shared.authRef.current?.authenticated
         ) {
+          return;
+        }
+        if (draftAttachments?.problem || uploaded.length < uploads.length) {
+          showToast(t('rewind.attachmentsDropped'));
           return;
         }
         showToast(

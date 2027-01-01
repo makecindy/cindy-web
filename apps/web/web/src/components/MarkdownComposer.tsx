@@ -14,6 +14,7 @@ import {
   serializeDocToMarkdown,
   serializeSliceToMarkdown,
 } from '../markdownComposerSchema';
+import { canPasteTable, pasteTable, pastedTableToMarkdown } from '../markdownComposer/pastedTable';
 import type { ComposerPlugin } from '../pluginCommands';
 import { quoteMarkdown } from '../selectionContent';
 import { DEFAULT_COMPOSER_SEND_MODE, type ComposerSendMode } from '../shortcuts';
@@ -122,7 +123,7 @@ export interface MarkdownComposerHandle {
   /** Adds plain text after whatever is already written. False when the composer cannot take it. */
   appendText: (text: string) => boolean;
   insertSlashCommand: (
-    trigger: { from: number; query: string },
+    trigger: { from: number; query: string; inlineSkill?: true },
     command: NaraSlashCommand,
   ) => boolean;
   replaceRun: (run: { from: number; query: string }, text: string) => boolean;
@@ -288,6 +289,7 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
     const compositionBaselineMdRef = useRef<string | null>(null);
     const lastPlainEnterSendsRef = useRef<boolean | null>(null);
     const lastSlashTriggerRef = useRef<SlashTriggerState>({ kind: 'none' });
+    const typedSlashAtRef = useRef<number | null>(null);
     const lastAtTriggerRef = useRef<AtTriggerState>(NO_AT_TRIGGER);
     const suppressUpdateRef = useRef(false);
     const pendingExternalRef = useRef<{ value: string; force: boolean } | null>(null);
@@ -377,7 +379,8 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
     const syncSlashTrigger = (state: Parameters<typeof detectSlashTrigger>[0]) => {
       syncAtTrigger(state);
       if (!onSlashTriggerChangeRef.current) return;
-      const next = disabledRef.current ? ({ kind: 'none' } as const) : detectSlashTrigger(state);
+      const next = disabledRef.current ? ({ kind: 'none' } as const) : detectSlashTrigger(state, typedSlashAtRef.current);
+      if (next.kind !== 'slash' || !next.inlineSkill) typedSlashAtRef.current = null;
       if (!slashTriggersEqual(lastSlashTriggerRef.current, next)) {
         lastSlashTriggerRef.current = next;
         onSlashTriggerChangeRef.current(next);
@@ -403,6 +406,10 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
         },
         clipboardTextSerializer(slice) {
           return serializeSliceToMarkdown(slice);
+        },
+        handleTextInput(view, from, to, text) {
+          if (text === '/' && from === to && !view.composing) typedSlashAtRef.current = from;
+          return false;
         },
         handleKeyDown(view, event) {
           if (disabledRef.current) return true;
@@ -440,6 +447,18 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
 
           const files = extractClipboardFiles(clipboardData);
           const plainText = clipboardData.getData('text/plain') ?? '';
+          const html = clipboardData.getData('text/html') ?? '';
+          const table =
+            files.every((file) => file.type.startsWith('image/')) &&
+            !isSelectionInsideInlineCode(view.state) &&
+            canPasteTable(view.state)
+              ? pastedTableToMarkdown(html)
+              : null;
+          if (table) {
+            event.preventDefault();
+            view.dispatch(pasteTable(view.state, table));
+            return true;
+          }
           if (files.length > 0) {
             onPasteFilesRef.current?.(files);
             if (!plainText) {
@@ -471,7 +490,6 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
             return true;
           }
 
-          const html = clipboardData.getData('text/html') ?? '';
           if (!looksLikeMarkdown(plainText) && hasSemanticRichHtml(html)) {
             return false;
           }
@@ -744,6 +762,7 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
         return;
       }
       suppressUpdateRef.current = true;
+      typedSlashAtRef.current = null;
       try {
         const wasFocused = editor.isFocused;
         const oldSelection = editor.state.selection;
@@ -1128,6 +1147,18 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
             isSlashCommandUnavailable(command)
           ) {
             return false;
+          }
+          if (trigger.inlineSkill) {
+            const current = detectSlashTrigger(editor.state, typedSlashAtRef.current);
+            if (!slashTriggersEqual(current, { ...trigger, kind: 'slash' })) return false;
+            return editor
+              .chain()
+              .focus()
+              .command(({ tr }) => {
+                tr.insertText(` /${command.name} `, trigger.from, tr.selection.from);
+                return true;
+              })
+              .run();
           }
           const runEnd = resolveSlashCommandRunEnd(
             editor.state.doc,
