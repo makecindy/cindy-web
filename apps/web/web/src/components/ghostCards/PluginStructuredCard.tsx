@@ -13,6 +13,9 @@ import {
   Cpu,
   ExternalLink,
   FileText,
+  Gamepad2,
+  Globe,
+  PanelsTopLeft,
   RefreshCw,
   RotateCcw,
   Settings,
@@ -78,6 +81,12 @@ export function ActionGlyph({
       return <FileText size={size} strokeWidth={1.85} aria-hidden="true" />;
     case 'external-link':
       return <ExternalLink size={size} strokeWidth={1.85} aria-hidden="true" />;
+    case 'gamepad':
+      return <Gamepad2 size={size} strokeWidth={1.85} aria-hidden="true" />;
+    case 'globe':
+      return <Globe size={size} strokeWidth={1.85} aria-hidden="true" />;
+    case 'panel':
+      return <PanelsTopLeft size={size} strokeWidth={1.85} aria-hidden="true" />;
     default:
       return null;
   }

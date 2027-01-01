@@ -2138,3 +2138,76 @@ button.nara-gcard-attach-open:disabled {
     max-height: 92vh;
   }
 }
+
+/* Actions of plugins for the whole task, above the composer. */
+.nara-task-shortcuts {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+  width: 100%;
+  max-width: calc(var(--thread-max-width) + 48px);
+  margin: 0 auto;
+  padding: 0 24px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nara-task-shortcuts.is-empty {
+  padding: 0;
+}
+
+.nara-task-shortcuts > div {
+  flex: none;
+}
+
+.nara-task-shortcuts .nara-gcard-generic {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.nara-task-shortcuts .nara-gcard-footer {
+  order: -1;
+}
+
+.nara-task-shortcuts :is(.nara-gcard-footer, .nara-gcard-pending-bar, .nara-gcard-preview-bar) {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.nara-task-shortcuts .is-gone .nara-gcard-footer:not(:has([aria-busy])) {
+  display: none;
+}
+
+.nara-task-shortcuts .nara-gcard-preview-list {
+  display: flex;
+  gap: 6px;
+}
+
+.nara-task-shortcuts .nara-gcard-btn {
+  max-width: 220px;
+}
+
+.nara-task-shortcuts .nara-gcard-btn > svg {
+  flex: none;
+}
+
+.nara-task-shortcuts .nara-gcard-btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 520px) {
+  .nara-task-shortcuts {
+    padding: 0 12px 8px;
+  }
+}
+
+@media (pointer: coarse) {
+  .nara-task-shortcuts :is(.nara-gcard-btn, .nara-gcard-icon-btn) {
+    min-width: 40px;
+    min-height: 40px;
+  }
+}
