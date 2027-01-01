@@ -43,6 +43,15 @@ export const en = {
   'account.signOut': 'Sign out',
   'account.signOutReloadOtherTabs': 'Reload or close older tabs, then try again',
   'account.signOutFailed': "Couldn't sign out, try again",
+  'account.switch': 'Switch account',
+  'account.add': 'Sign in to another account',
+  'account.signInAgain': 'Sign in again',
+  'account.switchRunning': 'Some tasks are still running. They continue on your computer, but this browser stops receiving and controlling them after you switch.',
+  'account.switchConfirm': 'Continue',
+  'account.switchFailed': 'Couldn\'t switch, try again',
+  'account.signOutTitle': 'Sign out?',
+  'account.signOutHint': 'Clears the local data of this account in this browser. Tasks on your computers are not affected.',
+  'account.signOutAllHint': 'Signs out all accounts of this browser and clears their local data. Tasks on your computers are not affected.',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': 'Buddy {name}',

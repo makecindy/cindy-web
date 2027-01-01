@@ -45,6 +45,15 @@ const zhTW: MessageCatalog = {
   'account.signOut': '登出',
   'account.signOutReloadOtherTabs': '請重新整理或關閉舊分頁後重試',
   'account.signOutFailed': '無法登出，請重試',
+  'account.switch': '切換帳號',
+  'account.add': '登入更多帳號',
+  'account.signInAgain': '重新登入',
+  'account.switchRunning': '仍有任務正在執行。切換後任務會繼續在電腦上執行，但此瀏覽器將停止接收和控制這些任務。',
+  'account.switchConfirm': '繼續切換',
+  'account.switchFailed': '切換失敗，請重試',
+  'account.signOutTitle': '登出？',
+  'account.signOutHint': '登出會清除此瀏覽器上該帳號的本機資料，不影響電腦上的任務。',
+  'account.signOutAllHint': '登出會登出此瀏覽器上的全部帳號並清除其本機資料，不影響電腦上的任務。',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': '夥伴 {name}',

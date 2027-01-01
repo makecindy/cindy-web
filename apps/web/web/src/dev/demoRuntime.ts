@@ -132,6 +132,9 @@ import type {
 import { TabConnectionLeader } from '../net/tabLeader';
 import type { NaraOrcaTeamWorker } from '../orca';
 import { ORCA_WORKER_PROJECT_CONTEXT_CHANNEL } from '../orcaWorkerProject';
+import type { SavedAccount } from '../net/accountVault';
+import type { AccountScopeTarget } from '../net/runtimeContract';
+import { projectUser } from '../net/browserAuth';
 import { REGION_PUBLIC_ENDPOINTS } from '../regionEndpoints';
 import { markErrorDismissed } from '../tailNotice';
 import { compareThreadsByRecency } from '../threadFilters';
@@ -184,6 +187,7 @@ import { createDemoMcpManagement } from './demoMcpManagement';
 import { createDemoMcpAppsHost } from './demoMcpApps';
 import { createDemoDesktopVideo } from './demoDesktopVideo';
 import { createDemoPluginsHost } from './demoPlugins';
+import { createDemoAccounts, type DemoLoginSteps } from './demoAccounts';
 import { createDemoPluginOauthHost } from './demoPluginOauth';
 import { DEMO_USAGE_PROVIDERS, createDemoCodexResets, createDemoUsageInvoke } from './demoProviderUsage';
 import { DEMO_MODEL_PRICES, buildDemoProviders } from './demoProviders';
@@ -426,41 +430,29 @@ const DEMO_USER_AVATAR_URL =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="u" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#334e68"/><stop offset="100%" stop-color="#627d98"/></linearGradient></defs><rect width="64" height="64" fill="url(#u)"/><circle cx="32" cy="25" r="11" fill="#f0f4f8"/><path d="M15 55c3-10.5 10-15.5 17-15.5S46 44.5 49 55" fill="#f0f4f8"/></svg>',
   );
 
+const demoMainAccount = (scenario: DemoScenario): SavedAccount => ({
+  region: 'global',
+  deviceId: 'demo-web-device-01',
+  refreshToken: 'demo',
+  membership: {
+    id: DEMO_USER_ID,
+    passportId: DEMO_USER_ID,
+    displayName: 'Alex Chen',
+    avatarUrl: DEMO_USER_AVATAR_URL,
+    email: 'alex@example.com',
+    kind: 'personal',
+    orgId: null,
+    orgName: `Demo Mode (${scenario})`,
+    role: 'owner',
+  },
+});
+
 const DEMO_DELETION_TARGET = { channel: 'email', maskedTarget: 'al***@example.com' } as const;
 
-function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
-  let region: AuthRegion = 'global';
-  let authenticated = scenario !== 'login';
-  let deletion: AccountDeletionStatus | null = null;
-  let accountDeletionRestored = false;
-  const listeners = new Set<(state: AuthState) => void>();
-
-  const getState = (): AuthState => ({
-    authenticated,
-    region,
-    deviceId: 'demo-web-device-01',
-    deviceName: `Cindy Web (Demo · ${scenario})`,
-    user: authenticated
-      ? {
-          id: DEMO_USER_ID,
-          displayName: 'Alex Chen',
-          avatarUrl: DEMO_USER_AVATAR_URL,
-          email: 'alex@example.com',
-          kind: 'personal',
-          orgId: null,
-          orgName: `Demo Mode (${scenario})`,
-          role: 'owner',
-        }
-      : null,
-    error: null,
-    ...(authenticated && accountDeletionRestored ? { accountDeletionRestored: true } : {}),
-  });
-
-  const notify = () => {
-    const snap = getState();
-    for (const listener of [...listeners]) listener(snap);
-  };
-
+function createDemoLoginSteps(
+  getRegion: () => AuthRegion,
+  onSignedIn: (region: AuthRegion) => void,
+): DemoLoginSteps {
   const okLogin = (loginId = 'demo-login', org = 'demo', orgName = 'Demo'): PendingSsoLogin => ({
     loginId,
     org,
@@ -470,13 +462,77 @@ function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
     authorizeUrl: '',
     status: 'ok',
   });
+  const signIn = (
+    org = 'demo',
+    orgName = 'Demo',
+    region: AuthRegion = getRegion(),
+  ): PendingSsoLogin => {
+    onSignedIn(region);
+    return okLogin('demo-login', org, orgName);
+  };
+  return {
+    getProviders: async (): Promise<ProviderConfig> => {
+      const region = getRegion();
+      return {
+        region,
+        attribution: region === 'cn' ? 'phone' : 'email',
+        email: region !== 'cn',
+        phone: region === 'cn',
+        social: region === 'cn' ? ['wechat', 'apple'] : ['google', 'apple'],
+      };
+    },
+    startSocialLogin: async () => signIn(),
+    requestVerificationCode: async () => undefined,
+    verifyLoginCode: async () => signIn(),
+    discoverSso: async (org) => ({
+      region: getRegion(),
+      orgName: org || 'Demo Org',
+      connections: [{ connectionId: 'demo-oidc', connectionName: 'Demo OIDC', protocol: 'oidc' as const }],
+    }),
+    startSsoLogin: async ({ org }) => signIn(org, org || 'Demo Org'),
+    completeAuthCallback: async (input) =>
+      signIn(input.org || 'demo', input.orgName || 'Demo', input.region),
+    selectAccount: async () => signIn(),
+    requestSsoVerificationCode: async () => undefined,
+    verifySsoCode: async () => signIn(),
+  };
+}
 
-  const signIn = (org = 'demo', orgName = 'Demo'): PendingSsoLogin => {
+function createDemoAuth(
+  scenario: DemoScenario,
+  accounts: ReturnType<typeof createDemoAccounts>,
+): BrowserAuthPort {
+  let region: AuthRegion = accounts.active()?.region ?? 'global';
+  let authenticated = scenario !== 'login';
+  let deletion: AccountDeletionStatus | null = null;
+  let accountDeletionRestored = false;
+  const listeners = new Set<(state: AuthState) => void>();
+
+  const getState = (): AuthState => {
+    const inUse = accounts.active() ?? demoMainAccount(scenario);
+    return {
+      authenticated,
+      region,
+      deviceId: 'demo-web-device-01',
+      deviceName: `Cindy Web (Demo · ${scenario})`,
+      user: authenticated
+        ? { ...projectUser(inUse.membership), avatarUrl: inUse.membership.avatarUrl ?? null }
+        : null,
+      error: null,
+      ...(authenticated && accountDeletionRestored ? { accountDeletionRestored: true } : {}),
+    };
+  };
+
+  const notify = () => {
+    const snap = getState();
+    for (const listener of [...listeners]) listener(snap);
+  };
+
+  const signIn = (): void => {
     authenticated = true;
     accountDeletionRestored = deletion !== null;
     deletion = null;
     notify();
-    return okLogin('demo-login', org, orgName);
   };
 
   return {
@@ -508,47 +564,46 @@ function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
       notify();
       return getState();
     },
-    getProviders: async (): Promise<ProviderConfig> => ({
-      region,
-      attribution: region === 'cn' ? 'phone' : 'email',
-      email: region !== 'cn',
-      phone: region === 'cn',
-      social: region === 'cn' ? ['wechat', 'apple'] : ['google', 'apple'],
-    }),
-    startSocialLogin: async () => signIn(),
-    requestVerificationCode: async () => undefined,
-    verifyLoginCode: async () => signIn(),
-    discoverSso: async (org) => ({
-      region,
-      orgName: org || 'Demo Org',
-      connections: [{ connectionId: 'demo-oidc', connectionName: 'Demo OIDC', protocol: 'oidc' as const }],
-    }),
-    startSsoLogin: async ({ org }) => signIn(org, org || 'Demo Org'),
-    completeAuthCallback: async (input) => {
-      if (input.region !== region) {
-        region = input.region;
-        notify();
-      }
-      return signIn(input.org || 'demo', input.orgName || 'Demo');
-    },
-    selectAccount: async (loginId) => {
-      authenticated = true;
-      notify();
-      return okLogin(loginId);
-    },
-    requestSsoVerificationCode: async () => undefined,
-    verifySsoCode: async (loginId) => {
-      authenticated = true;
-      notify();
-      return okLogin(loginId);
-    },
+    ...createDemoLoginSteps(
+      () => region,
+      (next) => {
+        region = next;
+        signIn();
+      },
+    ),
     logout: async () => {
       authenticated = false;
       notify();
     },
-    listSavedAccounts: () => [],
-    switchAccount: async () => undefined,
-    signOutSavedAccounts: () => [],
+    listSavedAccounts: accounts.list,
+    switchAccount: async (target, beforeChange) => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      const next = accounts.switchTo(target, authenticated);
+      await beforeChange();
+      region = next.region;
+      authenticated = true;
+      accountDeletionRestored = false;
+      notify();
+    },
+    signOutSavedAccounts: (opts) => accounts.forget(opts?.samePerson === true),
+    openAccountLogin: () => {
+      let at = region;
+      let added: AccountScopeTarget | null = null;
+      return {
+        ...createDemoLoginSteps(
+          () => at,
+          (next) => {
+            added = accounts.add(next);
+          },
+        ),
+        setRegion: async (next) => {
+          at = next;
+          return getState();
+        },
+        getAddedAccount: () => added,
+        cancelAccountLogin: () => undefined,
+      };
+    },
     getAccountDeletionAvailability: async () => ({
       available: true,
       verification: DEMO_DELETION_TARGET,
@@ -4165,7 +4220,10 @@ function buildSeededCache(
   return createDemoLocalCache(snapshots, messages, scenario);
 }
 
-export function createDemoRuntime(scenario: DemoScenario): DemoNaraRuntime {
+export function createDemoRuntime(requested: DemoScenario): DemoNaraRuntime {
+  const accounts = createDemoAccounts(demoMainAccount(requested));
+  // The demo tasks belong to one account; the others have none.
+  const scenario = accounts.active() ? 'empty' : requested;
   const now = Date.now();
   const seed = buildDemoSeed(scenario, now);
   finishDemoTurns(seed.records.values());
@@ -4180,7 +4238,7 @@ export function createDemoRuntime(scenario: DemoScenario): DemoNaraRuntime {
     if(main)main.thread.running=true;
   }
   const schedSeed = buildDemoSchedules(scenario, now);
-  const auth = createDemoAuth(scenario);
+  const auth = createDemoAuth(scenario, accounts);
   const controller = createDemoController(scenario, auth, seed, schedSeed);
   const localCache = buildSeededCache(
     scenario,

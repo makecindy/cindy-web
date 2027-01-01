@@ -21,6 +21,8 @@ export interface StoredWebAuthTransaction {
   connectionName: string;
   returnTo: string;
   createdAt: number;
+  /** Signs in one more account next to the one in use. */
+  adding?: true;
 }
 
 export interface CompleteWebAuthCallbackInput {
@@ -47,6 +49,7 @@ export type CapturedWebAuthCallback =
       connectionId: string;
       connectionName: string;
       returnTo: string;
+      adding?: true;
     }
   | {
       kind: 'error';
@@ -55,6 +58,7 @@ export type CapturedWebAuthCallback =
       errorKey: 'login.errCallbackStateMismatch' | 'login.errAuthExpired' | 'login.errSsoFailed';
       errorCode?: string;
       returnTo: string;
+      adding?: true;
     };
 
 /**
@@ -209,6 +213,7 @@ export function readWebAuthTransaction(): StoredWebAuthTransaction | null {
       connectionName: parsed.connectionName,
       returnTo: sanitizeWebAuthReturnTo(parsed.returnTo),
       createdAt: parsed.createdAt,
+      ...(parsed.adding === true ? { adding: true } : {}),
     };
   } catch {
     return null;
@@ -270,6 +275,7 @@ export function captureAuthCallbackFromLocation(now = Date.now()): CapturedWebAu
   const error = params.get('error')?.trim() ?? '';
   const fallbackReturnTo = buildFallbackReturnTo(params);
   const storedTx = readWebAuthTransaction();
+  const adding = storedTx?.adding ? { adding: true as const } : {};
   const matchesStoredState = Boolean(storedTx && state && constantTimeEqual(storedTx.state, state));
   const isExpired = storedTx
     ? now < storedTx.createdAt - 60_000 || now - storedTx.createdAt > WEB_AUTH_TX_TTL_MS
@@ -288,6 +294,7 @@ export function captureAuthCallbackFromLocation(now = Date.now()): CapturedWebAu
           region: storedTx.region,
           errorKey: 'login.errAuthExpired',
           returnTo,
+          ...adding,
         };
         return cachedCapturedCallback;
       }
@@ -299,6 +306,7 @@ export function captureAuthCallbackFromLocation(now = Date.now()): CapturedWebAu
         errorKey: safeCode ? 'login.errSsoFailed' : 'login.errCallbackStateMismatch',
         ...(safeCode ? { errorCode: safeCode } : {}),
         returnTo,
+        ...adding,
       };
       return cachedCapturedCallback;
     }
@@ -333,6 +341,7 @@ export function captureAuthCallbackFromLocation(now = Date.now()): CapturedWebAu
         region: storedTx.region,
         errorKey: 'login.errAuthExpired',
         returnTo,
+        ...adding,
       };
       return cachedCapturedCallback;
     }
@@ -348,6 +357,7 @@ export function captureAuthCallbackFromLocation(now = Date.now()): CapturedWebAu
       connectionId: storedTx.connectionId,
       connectionName: storedTx.connectionName,
       returnTo,
+      ...adding,
     };
     return cachedCapturedCallback;
   }

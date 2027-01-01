@@ -45,6 +45,15 @@ const es: MessageCatalog = {
   'account.signOut': 'Cerrar sesión',
   'account.signOutReloadOtherTabs': 'Recarga o cierra las pestañas antiguas e inténtalo de nuevo',
   'account.signOutFailed': 'No se pudo cerrar sesión, inténtalo de nuevo',
+  'account.switch': 'Cambiar de cuenta',
+  'account.add': 'Iniciar sesión en otra cuenta',
+  'account.signInAgain': 'Iniciar sesión de nuevo',
+  'account.switchRunning': 'Algunas tareas aún están en ejecución. Continuarán en tu computadora, pero este navegador dejará de recibirlas y controlarlas cuando cambies de cuenta.',
+  'account.switchConfirm': 'Continuar',
+  'account.switchFailed': 'No se pudo cambiar, inténtalo de nuevo',
+  'account.signOutTitle': '¿Cerrar sesión?',
+  'account.signOutHint': 'Borra los datos locales de esta cuenta en este navegador. Las tareas en tus computadoras no se ven afectadas.',
+  'account.signOutAllHint': 'Cierra la sesión de todas las cuentas de este navegador y borra sus datos locales. Las tareas en tus computadoras no se ven afectadas.',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': 'Amigo {name}',

@@ -196,6 +196,25 @@ export interface SavedAccountView {
   expired: boolean;
 }
 
+/** The steps of a sign-in, apart from who is signed in now. */
+export interface AccountLogin
+  extends Pick<
+    EndpointClient<HostEndpointMap>,
+    | 'discoverSso'
+    | 'getProviders'
+    | 'requestCode'
+    | 'requestSsoCode'
+    | 'selectAccount'
+    | 'verifyCode'
+    | 'verifySsoCode'
+  >,
+    Pick<NaraRuntime, 'completeAuthCallback' | 'startSocial' | 'startSso'> {
+  setRegion(region: AuthRegion): Promise<void>;
+  /** The account that was signed in and saved. */
+  getAddedAccount(): AccountScopeTarget | null;
+  cancel(): void;
+}
+
 export function isAccountScopeTarget(value: unknown): value is AccountScopeTarget {
   if (!value || typeof value !== 'object') return false;
   const candidate = value as { region?: unknown; userId?: unknown };
@@ -404,6 +423,8 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   /** Signs out every account of this browser, with `samePerson` only those of the person in use. */
   logout(opts?: { samePerson?: boolean }): Promise<void>;
   listSavedAccounts(): SavedAccountView[];
+  /** Signs in one more account in this tab and saves it, without going on as it. */
+  openAccountLogin(region: AuthRegion): AccountLogin;
   /** Goes on as a saved account; `SAVED_ACCOUNT_EXPIRED` when that one has to sign in again. */
   switchAccount(target: AccountScopeTarget): Promise<void>;
   /** Deletes `account` and signs out; `ACCOUNT_DELETION_UNCLEAR` when the answer got lost. */

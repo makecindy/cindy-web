@@ -45,6 +45,15 @@ const ptPT: MessageCatalog = {
   'account.signOut': 'Terminar sessão',
   'account.signOutReloadOtherTabs': 'Recarregue ou feche os separadores antigos e tente novamente',
   'account.signOutFailed': 'Não foi possível terminar sessão, tente novamente',
+  'account.switch': 'Mudar de conta',
+  'account.add': 'Iniciar sessão noutra conta',
+  'account.signInAgain': 'Iniciar sessão novamente',
+  'account.switchRunning': 'Algumas tarefas ainda estão em execução. Continuarão no computador, mas este navegador deixará de as receber e controlar após mudar de conta.',
+  'account.switchConfirm': 'Continuar',
+  'account.switchFailed': 'Não foi possível mudar, tente novamente',
+  'account.signOutTitle': 'Terminar sessão?',
+  'account.signOutHint': 'Elimina os dados locais desta conta neste navegador. As tarefas nos seus computadores não são afetadas.',
+  'account.signOutAllHint': 'Termina a sessão de todas as contas deste navegador e elimina os respetivos dados locais. As tarefas nos seus computadores não são afetadas.',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': 'Amigo {name}',

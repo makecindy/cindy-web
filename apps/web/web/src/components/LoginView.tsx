@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { APPLE_GLYPH_PATH } from './deviceVisuals';
 import { Building2, Globe, Info, Mail, ShieldCheck, Smartphone, X } from 'lucide-react';
+import { SavedAccountList, savedAccountTarget } from './SavedAccountList';
 import { Spinner } from './Spinner';
 import type { AccountDeletionStatus, ProviderConfig, SocialProvider } from '@cindy/auth-client';
 import { api } from '../api';
@@ -13,6 +14,7 @@ import {
   type CapturedWebAuthCallback,
 } from '../net/webAuthCallback';
 import { REGION_PUBLIC_ENDPOINTS } from '../regionEndpoints';
+import type { SavedAccountView } from '../net/runtimeContract';
 import type { PendingSsoLogin, SsoDiscovery } from '../types';
 import { TurnstileChallengeModal } from './TurnstileChallengeModal';
 
@@ -179,20 +181,39 @@ function AccountDeletionNotice() {
   );
 }
 
+type LoginClient = Pick<
+  typeof api,
+  | 'completeAuthCallback'
+  | 'discoverSso'
+  | 'getProviders'
+  | 'requestCode'
+  | 'requestSsoCode'
+  | 'selectSsoAccount'
+  | 'startSocial'
+  | 'startSso'
+  | 'verifyCode'
+  | 'verifySsoCode'
+>;
+
 export function LoginView({
   region,
+  client = api,
   initialAuthCallback = null,
   canDismissCallback = false,
   onClearAuthCallback,
   onRegionChange,
   onAuthenticated,
+  onClose,
 }: {
   region: 'cn' | 'global';
+  client?: LoginClient;
   initialAuthCallback?: CapturedWebAuthCallback | null;
   canDismissCallback?: boolean;
   onClearAuthCallback?: () => void;
   onRegionChange: (next: 'cn' | 'global', opts?: { skipSessionRestore?: boolean }) => Promise<void>;
   onAuthenticated: () => void;
+  /** Set when this signs in one more account over the app. */
+  onClose?: () => void;
 }) {
   const { t, locale } = useI18n();
   const [providers, setProviders] = useState<ProviderConfig>(() => DEFAULT_PROVIDERS[region]);
@@ -213,6 +234,7 @@ export function LoginView({
     () => initialAuthCallback?.kind === 'exchange',
   );
   const [error, setError] = useState<string | null>(null);
+  const [savedAccounts, setSavedAccounts] = useState(() => (onClose ? [] : api.listSavedAccounts()));
   const cnTabRef = useRef<HTMLButtonElement | null>(null);
   const globalTabRef = useRef<HTMLButtonElement | null>(null);
   const redirectRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -276,7 +298,7 @@ export function LoginView({
       if (prev === 'sso') return 'sso';
       return region === 'cn' ? 'phone' : 'email';
     });
-    void api
+    void client
       .getProviders()
       .then((cfg) => {
         if (!active) return;
@@ -289,7 +311,7 @@ export function LoginView({
     return () => {
       active = false;
     };
-  }, [region]);
+  }, [client, region]);
 
   useEffect(() => {
     if (!initialAuthCallback || handledCallbackIdRef.current === initialAuthCallback.id) return;
@@ -325,7 +347,7 @@ export function LoginView({
     setError(null);
     setPending(null);
     void runAuthCallbackExchangeOnce(initialAuthCallback.id, () =>
-      api.completeAuthCallback({
+      client.completeAuthCallback({
         code: initialAuthCallback.code,
         codeVerifier: initialAuthCallback.codeVerifier,
         region: initialAuthCallback.region,
@@ -370,7 +392,7 @@ export function LoginView({
     return () => {
       active = false;
     };
-  }, [initialAuthCallback]);
+  }, [client, initialAuthCallback]);
 
   const resetTransient = () => {
     setPending(null);
@@ -392,6 +414,36 @@ export function LoginView({
       onClearAuthCallback?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSavedAccount = async (account: SavedAccountView) => {
+    setBusy(true);
+    resetTransient();
+    const signInAgain = () => onRegionChange(account.region, { skipSessionRestore: true });
+    try {
+      if (account.expired) {
+        await signInAgain();
+      } else {
+        await api.switchAccount(savedAccountTarget(account));
+        onAuthenticated();
+      }
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      if (code === 'SAVED_ACCOUNT_EXPIRED') {
+        setSavedAccounts(api.listSavedAccounts());
+        await signInAgain();
+      } else {
+        setError(
+          t(
+            code === 'ACCOUNT_SWITCH_HANDOFF_UNAVAILABLE'
+              ? 'account.signOutReloadOtherTabs'
+              : 'account.switchFailed',
+          ),
+        );
+      }
     } finally {
       setBusy(false);
     }
@@ -422,7 +474,7 @@ export function LoginView({
     setPending(null);
     setDiscovery(null);
     try {
-      const started = await api.startSocial(provider);
+      const started = await client.startSocial(provider);
       if (started.status === 'ok') {
         onClearAuthCallback?.();
         onAuthenticated();
@@ -447,7 +499,7 @@ export function LoginView({
     setError(null);
     setPending(null);
     try {
-      await api.requestCode(kind, identifier.trim(), captchaToken);
+      await client.requestCode(kind, identifier.trim(), captchaToken);
       setCodeSent(true);
     } catch (err) {
       const code = (err as { code?: unknown })?.code;
@@ -483,7 +535,7 @@ export function LoginView({
     setBusy(true);
     setError(null);
     try {
-      const next = await api.verifyCode(kind, identifier.trim(), loginCode.trim());
+      const next = await client.verifyCode(kind, identifier.trim(), loginCode.trim());
       setPending(next);
       if (next.status === 'ok') {
         onClearAuthCallback?.();
@@ -512,14 +564,14 @@ export function LoginView({
     setPending(null);
     setDiscovery(null);
     try {
-      const res = await api.discoverSso(trimmed);
+      const res = await client.discoverSso(trimmed);
       if (res.region && res.region !== region) {
         await onRegionChange(res.region, { skipSessionRestore: true });
         setRegionNotice({ orgName: res.orgName, region: res.region });
       }
       setDiscovery(res);
       if (res.connections.length === 1) {
-        const started = await api.startSso(trimmed, res.connections[0]!.connectionId, res);
+        const started = await client.startSso(trimmed, res.connections[0]!.connectionId, res);
         if (started.status === 'ok') {
           onClearAuthCallback?.();
           onAuthenticated();
@@ -543,7 +595,7 @@ export function LoginView({
     setError(null);
     setPending(null);
     try {
-      const started = await api.startSso(
+      const started = await client.startSso(
         org.trim(),
         connectionId,
         discovery && discovery.region === region ? discovery : undefined,
@@ -569,7 +621,7 @@ export function LoginView({
     setBusy(true);
     setError(null);
     try {
-      const next = await api.selectSsoAccount(pending.loginId, accountId);
+      const next = await client.selectSsoAccount(pending.loginId, accountId);
       setPending(next);
       if (next.status === 'ok') {
         onClearAuthCallback?.();
@@ -591,7 +643,7 @@ export function LoginView({
     setBusy(true);
     setError(null);
     try {
-      const next = await api.verifySsoCode(pending.loginId, verifyCode.trim());
+      const next = await client.verifySsoCode(pending.loginId, verifyCode.trim());
       setPending(next);
       if (next.status === 'ok') {
         onClearAuthCallback?.();
@@ -620,6 +672,10 @@ export function LoginView({
 
   const authBaseUrl = REGION_PUBLIC_ENDPOINTS[region].authApiBaseUrl;
 
+  const close =
+    onClose ??
+    (canDismissCallback && !completingCallback ? () => onClearAuthCallback?.() : undefined);
+
   const authCallbackActive =
     isMatchedWebAuthCallback(initialAuthCallback) ||
     pending?.status === 'select_account' ||
@@ -634,23 +690,31 @@ export function LoginView({
         <div className="nara-login-header">
           <div className="nara-login-header-text">
             <div className="nara-page-kicker">{t('login.kicker')}</div>
-            <h1>{t('login.title')}</h1>
+            <h1>{t(onClose ? 'account.add' : 'login.title')}</h1>
           </div>
-          {canDismissCallback && !completingCallback && onClearAuthCallback && (
+          {close && (
             <button
               type="button"
               className="nara-icon-btn"
               aria-label={t('overlay.close')}
               title={t('overlay.close')}
-              onClick={() => onClearAuthCallback()}
-              disabled={controlsBusy}
+              onClick={close}
+              disabled={!onClose && controlsBusy}
             >
               <X size={16} aria-hidden="true" />
             </button>
           )}
         </div>
 
-        <AccountDeletionNotice />
+        {!onClose && <AccountDeletionNotice />}
+
+        {savedAccounts.length > 0 && (
+          <SavedAccountList
+            accounts={savedAccounts}
+            disabled={busy}
+            onSelect={(account) => void handleSavedAccount(account)}
+          />
+        )}
 
         <div className="nara-login-methods">
           <div className="nara-login-region-tabs" role="tablist" aria-label={t('login.regionTabsAria')}>
@@ -932,7 +996,7 @@ export function LoginView({
                 type="button"
                 className="nara-btn-secondary"
                 style={{ height: 36, flexShrink: 0 }}
-                onClick={() => void api.requestSsoCode(pending.loginId)}
+                onClick={() => void client.requestSsoCode(pending.loginId)}
               >
                 {t('login.sendCode')}
               </button>

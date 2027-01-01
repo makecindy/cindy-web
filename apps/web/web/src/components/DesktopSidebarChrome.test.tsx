@@ -172,6 +172,8 @@ describe('desktop sidebar navigation', () => {
       statusMenuTitle: 'Status',
       preferencesMenuTitle: 'Settings',
       signingOut: false,
+      savedAccounts: [],
+      switchingTo: null,
       onOpenProjects,
     } as unknown as AccountMenuProps;
     act(() =>

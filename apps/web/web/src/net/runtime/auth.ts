@@ -14,7 +14,13 @@ import {
 } from '../../scopedStorage';
 import { resolveAuthCacheScope, type CacheInvalidationSnapshot } from '../localCache';
 import { projectUser } from '../browserAuth';
-import type { AccountScopeTarget, CloudAuthContext, SavedAccountView } from '../runtimeContract';
+import { HOST_ENDPOINTS, type EndpointHost } from '../endpoints';
+import type {
+  AccountLogin,
+  AccountScopeTarget,
+  CloudAuthContext,
+  SavedAccountView,
+} from '../runtimeContract';
 import { threadDraftSync } from '../../draftSync';
 import { newThreadDraftStore } from '../../newThreadDraftStore';
 import { clearRichAnswerViewState } from '../../richAnswerStore';
@@ -586,6 +592,38 @@ export function listSavedAccounts(runtime: BrowserRuntimeContext): SavedAccountV
       user: projectUser(membership),
       expired: refreshToken === null,
     }));
+}
+
+export function openAccountLogin(runtime: BrowserRuntimeContext, region: AuthRegion): AccountLogin {
+  const login = runtime.auth.openAccountLogin();
+  // The same steps as the sign-in page, run in this tab on an object of their own.
+  const host = { auth: login } as unknown as EndpointHost;
+  const step =
+    <TArgs extends readonly unknown[], TResult>(endpoint: {
+      local: (host: EndpointHost, ...args: TArgs) => Promise<TResult> | TResult;
+    }) =>
+    async (...args: TArgs): Promise<TResult> =>
+      endpoint.local(host, ...args);
+  const setRegion = async (next: AuthRegion): Promise<void> => {
+    await login.setRegion(next, { skipSessionRestore: true });
+  };
+  void setRegion(region);
+  return {
+    getProviders: step(HOST_ENDPOINTS.getProviders),
+    startSocial: (provider) => login.startSocialLogin(provider),
+    discoverSso: step(HOST_ENDPOINTS.discoverSso),
+    startSso: (org, connectionId, discovery) =>
+      login.startSsoLogin({ org, connectionId, discovery }),
+    completeAuthCallback: (input) => login.completeAuthCallback(input),
+    requestCode: step(HOST_ENDPOINTS.requestCode),
+    verifyCode: step(HOST_ENDPOINTS.verifyCode),
+    selectAccount: step(HOST_ENDPOINTS.selectAccount),
+    requestSsoCode: step(HOST_ENDPOINTS.requestSsoCode),
+    verifySsoCode: step(HOST_ENDPOINTS.verifySsoCode),
+    setRegion,
+    getAddedAccount: () => login.getAddedAccount(),
+    cancel: () => login.cancelAccountLogin(),
+  };
 }
 
 /**

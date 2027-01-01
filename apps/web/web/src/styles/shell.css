@@ -688,6 +688,9 @@
   border-radius: 12px;
   box-shadow: var(--nara-shadow-popover);
   padding: 6px 0;
+  max-height: calc(100dvh - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   z-index: var(--nara-z-account-menu);
   display: flex;
   flex-direction: column;
@@ -811,6 +814,42 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.nara-account-item:disabled {
+  cursor: default;
+}
+
+.nara-saved-account-face {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--nara-subtle);
+  font-size: 0.71875rem;
+  font-weight: 600;
+  color: var(--nara-fg-secondary);
+}
+
+.nara-saved-account-face img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.nara-saved-account-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nara-saved-account-text > .nara-account-item-label {
+  flex: none;
 }
 
 .nara-account-item-badge {
