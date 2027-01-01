@@ -145,7 +145,8 @@ export class LiveTerminal implements TerminalPlace {
   }
 
   connect(): void {
-    void this.session.connect();
+    if (openTerminals.takeUnencrypted(this)) this.session.finish('encryption-lost');
+    else void this.session.connect();
   }
 
   restart(): void {

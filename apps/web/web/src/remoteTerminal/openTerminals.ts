@@ -22,8 +22,8 @@ interface KeptShell extends TerminalPlace {
   deviceId: string;
   sessionId: string;
   title: string;
-  /** What the computer said about it; it is taken for running until then. */
-  state?: 'exited' | 'gone';
+  /** What was heard about it; it is taken for running until then. */
+  state?: 'exited' | 'gone' | 'unencrypted';
 }
 
 /** Stored only while no page is there, so a duplicated browser tab opens its own shells. */
@@ -54,18 +54,28 @@ export class OpenTerminals {
   /** Shells of the last page whose tab has not been shown yet. */
   private kept: KeptShell[] = [];
   private pingTimer: ReturnType<typeof setInterval> | undefined;
+  private unsubscribe: (() => void) | undefined;
 
   /** When the page starts, also if no terminal is shown, or when its interface was replaced. */
   start(): void {
     this.kept = shellsOfLastPage();
     if (this.kept.length > 0) {
       this.pingTimer = setInterval(() => this.pingKept(), REMOTE_TERMINAL_PING_INTERVAL_MS);
+      this.unsubscribe = api.subscribeEvents((event) => {
+        if (event.type !== 'remote-terminal' || event.data.event.type !== 'encryption-lost') return;
+        const { deviceId, sessionId } = event.data;
+        const lost = this.kept.find(
+          (shell) => shell.deviceId === deviceId && shell.sessionId === sessionId,
+        );
+        if (lost) lost.state = 'unencrypted';
+      });
     }
   }
 
   /** Hands the shells to the interface that replaces this one in the same page. */
   leave(): void {
     clearInterval(this.pingTimer);
+    this.unsubscribe?.();
     this.onPageHide();
     for (const terminal of this.live) terminal.leave();
     this.live = [];
@@ -91,6 +101,13 @@ export class OpenTerminals {
     return kept?.deviceId === deviceId ? kept.sessionId : null;
   }
 
+  /** Whether this tab had a shell that ended with the encryption, which it then tells once. */
+  takeUnencrypted(place: TerminalPlace): boolean {
+    const lost = this.kept.find((shell) => shell.state === 'unencrypted' && isAt(place)(shell));
+    this.kept = this.kept.filter((shell) => shell !== lost);
+    return lost !== undefined;
+  }
+
   end(where: (place: TerminalPlace) => boolean): void {
     const live = this.live.filter(where);
     const kept = this.kept.filter(where);
@@ -108,16 +125,17 @@ export class OpenTerminals {
       (shell) =>
         shell.deviceId === deviceId &&
         shell.sessionId &&
-        !('state' in shell && shell.state === 'gone'),
+        !('state' in shell && shell.state && shell.state !== 'exited'),
     );
     return [...new Set(shells.map(({ title }) => title))];
   }
 
   onPageHide(): void {
-    const shells = [...this.live, ...this.kept].flatMap(
-      ({ threadId, tabId, deviceId, sessionId, title }) =>
-        sessionId ? [{ threadId, tabId, deviceId, sessionId, title }] : [],
-    );
+    const shells = [...this.live, ...this.kept].flatMap((shell) => {
+      const { threadId, tabId, deviceId, sessionId, title } = shell;
+      const state = 'state' in shell && shell.state === 'unencrypted' ? { state: shell.state } : {};
+      return sessionId ? [{ threadId, tabId, deviceId, sessionId, title, ...state }] : [];
+    });
     try {
       if (shells.length > 0) sessionStorage.setItem(KEY, JSON.stringify(shells));
     } catch {
@@ -134,16 +152,15 @@ export class OpenTerminals {
   private pingKept(): void {
     if (!isDocumentVisible()) return;
     for (const shell of this.kept) {
-      if (shell.state === 'gone') continue;
+      if (shell.state && shell.state !== 'exited') continue;
       api.remoteTerminalRequest(shell.deviceId, { op: 'ping', sessionId: shell.sessionId }).then(
         (reply) => {
-          if (parseRemoteTerminalPingReply(reply)?.status === 'exited') shell.state = 'exited';
+          if (parseRemoteTerminalPingReply(reply)?.status === 'exited') shell.state ??= 'exited';
         },
         (error: { deviceAnswered?: unknown; code?: unknown }) => {
           // Without encryption the computer was told to end it.
-          if (error.deviceAnswered === true || error.code === REMOTE_TERMINAL_ENCRYPTION_REQUIRED) {
-            shell.state = 'gone';
-          }
+          if (error.code === REMOTE_TERMINAL_ENCRYPTION_REQUIRED) shell.state = 'unencrypted';
+          else if (error.deviceAnswered === true && shell.state !== 'unencrypted') shell.state = 'gone';
         },
       );
     }

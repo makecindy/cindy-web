@@ -346,6 +346,52 @@ describe('TerminalPane', () => {
       expect(requests[1]).toMatchObject({ op: 'open', sessionId: opened.sessionId });
     });
 
+    it('hands over a shell that the computer is still starting', async () => {
+      let answer: () => void = () => undefined;
+      const request = vi.mocked(api.remoteTerminalRequest).getMockImplementation()!;
+      vi.mocked(api.remoteTerminalRequest).mockImplementation(async (deviceId, body) => {
+        const reply = await request(deviceId, body);
+        if (body.op === 'open') await new Promise<void>((resolve) => (answer = resolve));
+        return reply;
+      });
+      await render();
+      await act(async () => root.render(<div />));
+      openTerminals.leave();
+      await act(async () => answer());
+      expect(requests.map(({ op }) => op)).toEqual(['open']);
+      openTerminals.start();
+      openTerminals.end(() => true);
+    });
+
+    it.each(['the connection tells so', 'a ping is refused'])(
+      'tells about lost encryption in a tab not shown since, when %s',
+      async (how) => {
+        await render();
+        await act(async () => root.render(<div />));
+        openTerminals.leave();
+        vi.useFakeTimers();
+        openTerminals.start();
+        if (how === 'a ping is refused') {
+          refuse = Object.assign(new Error('refused'), { code: REMOTE_TERMINAL_ENCRYPTION_REQUIRED });
+          await vi.advanceTimersByTimeAsync(REMOTE_TERMINAL_PING_INTERVAL_MS);
+          refuse = null;
+        } else emit({ type: 'encryption-lost' });
+        vi.useRealTimers();
+        expect(openTerminals.busy).toBe(false);
+        // Also when the page is reloaded once more.
+        openTerminals.leave();
+        openTerminals.start();
+
+        await render();
+        expect(container.querySelector('[role=alert]')?.textContent).toContain(
+          'no longer end-to-end encrypted',
+        );
+        expect(requests.filter(({ op }) => op === 'open')).toHaveLength(1);
+        await act(async () => again()!.click());
+        expect(requests.filter(({ op }) => op === 'open')).toHaveLength(2);
+      },
+    );
+
     it('keeps nothing when the browser brings the same page back', async () => {
       await render();
       openTerminals.onPageHide();
