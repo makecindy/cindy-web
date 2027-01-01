@@ -13,6 +13,7 @@ import {
 } from '../../interactionQuestionModel';
 import { stripRedundantQuestionPrefix } from '../../transcriptModel';
 import type { InteractionRequest } from '../../types';
+import { answerByVoice } from '../../voice/voiceCall';
 import { withdrawnQuestionStore } from '../../withdrawnQuestionStore';
 import { QuestionMarkdown, type MarkdownMediaContext } from '../MarkdownProse';
 import { Spinner } from '../Spinner';
@@ -423,6 +424,13 @@ export function AskUserInteractionCard({
       }
     },
     [cancelPendingAdvance, currentIsMulti, currentKey, skippedKeys],
+  );
+
+  const hearAnswer = useRef(handleCustomChange);
+  hearAnswer.current = handleCustomChange;
+  useEffect(
+    () => (threadId ? answerByVoice(threadId, (text) => hearAnswer.current(text)) : undefined),
+    [threadId],
   );
 
   useEffect(() => {

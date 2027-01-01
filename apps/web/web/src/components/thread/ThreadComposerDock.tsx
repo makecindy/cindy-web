@@ -119,6 +119,8 @@ export interface ThreadComposerDockProps {
   activeThread: UnifiedThread;
   replyQuote?: ReactNode;
   acceptsInput: boolean;
+  /** Takes the place of the send button while there is nothing to send. */
+  callButton?: ReactNode;
   canCompose: boolean;
   executorPresence: string;
   inTurn: boolean;
@@ -357,6 +359,7 @@ export function ThreadInteractionDock({
 export function ThreadComposerDock({
   activeThread,
   acceptsInput,
+  callButton,
   canCompose,
   executorPresence,
   inTurn,
@@ -478,6 +481,7 @@ export function ThreadComposerDock({
         : suggestionRevision,
     canAsk: !hasDraftText,
   });
+  const isIdle = actionButton.kind === 'send' && !awaitingTurnStart && !composerHasInput;
   const composerHasHiddenDraft =
     hideComposerForInteraction &&
     (withdrawingEditClientId !== null ||
@@ -1311,7 +1315,7 @@ export function ThreadComposerDock({
 
             <div
               className={`nara-dock-action${
-                actionButton.kind === 'send' && !awaitingTurnStart && !composerHasInput
+                isIdle && !callButton
                   ? ' is-idle'
                   : ''
               }`}
@@ -1331,6 +1335,8 @@ export function ThreadComposerDock({
                     <Square size={9} fill="currentColor" />
                   )}
                 </button>
+              ) : isIdle && callButton ? (
+                callButton
               ) : (
                 <div className="nara-send-tooltip-wrap">
                   <button

@@ -1485,6 +1485,7 @@ export function FilePreviewPane({
               className="nara-file-preview-html"
               title={target.fileName}
               sandbox="allow-scripts allow-pointer-lock allow-downloads"
+              allow="microphone 'none'"
               referrerPolicy="no-referrer"
               srcDoc={htmlSrcDoc}
             />

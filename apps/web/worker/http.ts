@@ -2,7 +2,7 @@ export const TEXT_ENCODER = new TextEncoder();
 export const TEXT_DECODER = new TextDecoder();
 
 const EMPTY_BYTES = new Uint8Array(0);
-const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
+const PERMISSIONS_POLICY = 'camera=(), microphone=(self), geolocation=(), payment=(), usb=()';
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 const EXTERNAL_FRAME_SRC_ORIGINS =
   'https://auth.cindy.com.cn https://auth.cindy.app https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com';
