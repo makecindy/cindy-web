@@ -47,9 +47,20 @@ function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
   });
 }
 
-function imageLoaded(url: string): Promise<void> {
+function imageLoaded(url: string, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
     const image = new Image();
+    signal.addEventListener(
+      'abort',
+      () => {
+        image.onload = null;
+        image.onerror = null;
+        image.removeAttribute('src');
+        reject(signal.reason);
+      },
+      { once: true },
+    );
     image.referrerPolicy = 'no-referrer';
     image.onload = () => resolve();
     image.onerror = () => reject(new Error('IMAGE_LOAD_FAILED'));
@@ -255,7 +266,6 @@ export function ImageLightbox({
     const controller = new AbortController();
     let revoke: (() => void) | undefined;
     let active = true;
-    let fullResShown = false;
     if (!hasPreview) {
       setLoading(true);
       setFailed(false);
@@ -283,9 +293,8 @@ export function ImageLightbox({
     const previewController = new AbortController();
     const showFullRes = async () => {
       const { url } = await fullResWork;
-      await imageLoaded(url);
+      await imageLoaded(url, controller.signal);
       if (!active) return;
-      fullResShown = true;
       previewController.abort();
       setSrc(url);
       setLoading(false);
@@ -302,10 +311,12 @@ export function ImageLightbox({
             sha256: target.sha256,
             signal: previewController.signal,
           })
-          .then((thumb) => {
-            if (!active || fullResShown) {
+          .then(async (thumb) => {
+            try {
+              await imageLoaded(thumb.url, previewController.signal);
+            } catch (error) {
               thumb.revoke?.();
-              return true;
+              throw error;
             }
             revokeThumbnail = thumb.revoke;
             setSrc(thumb.url);
