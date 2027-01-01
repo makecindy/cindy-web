@@ -354,6 +354,7 @@ const zhCN: MessageCatalog = {
   'terminal.closed': '终端已关闭',
   'terminal.truncated': '较早的输出已跳过',
   'terminal.restart': '新建 Shell',
+  'terminal.pasteLines': '发送多行内容？命令可能会立即执行。',
   'remoteDesktop.connecting': '连接中',
   'remoteDesktop.reconnecting': '重新连接中',
   'remoteDesktop.offline': '设备离线',

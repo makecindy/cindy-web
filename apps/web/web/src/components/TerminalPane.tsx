@@ -2,9 +2,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Lock, RotateCw, ShieldAlert } from 'lucide-react';
 import { useI18n, type MessageKey } from '../i18n';
-import { LiveTerminal, type TerminalView } from '../remoteTerminal/liveTerminal';
+import { LiveTerminal, STARTING } from '../remoteTerminal/liveTerminal';
 import { openTerminals } from '../remoteTerminal/openTerminals';
 import type { TerminalEnd, TerminalFailure } from '../remoteTerminal/session';
+import { useIsCoarseTouch } from '../responsive';
+import { ActionModal } from './ActionModal';
+import { TerminalKeys } from './TerminalKeys';
 
 const FAILURE_KEYS: Record<TerminalFailure, MessageKey> = {
   encryption: 'terminal.encryptionRequired',
@@ -23,8 +26,6 @@ const END_KEYS: Record<TerminalEnd, MessageKey> = {
   'idle-timeout': 'terminal.closedIdle',
   closed: 'terminal.closed',
 };
-
-const STARTING: TerminalView = { state: { phase: 'connecting' }, shell: null, link: null };
 
 export function TerminalPane({
   threadId,
@@ -45,7 +46,8 @@ export function TerminalPane({
   const { t } = useI18n();
   const slotRef = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<LiveTerminal | null>(null);
-  const { state, shell, link } = useSyncExternalStore(
+  const touch = useIsCoarseTouch();
+  const { state, shell, link, ctrl, lines } = useSyncExternalStore(
     live?.subscribe ?? (() => () => undefined),
     () => live?.view ?? STARTING,
   );
@@ -150,6 +152,35 @@ export function TerminalPane({
           </div>
         )}
       </div>
+      {touch && <TerminalKeys terminal={live} ready={phase === 'running'} ctrl={ctrl} />}
+      {lines !== null && (
+        <ActionModal
+          variant="confirm"
+          title={t('terminal.pasteLines')}
+          titleId="nara-terminal-paste-title"
+          onClose={() => live?.decideLines(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="nara-confirm-pill-cancel"
+                onClick={() => live?.decideLines(false)}
+              >
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                className="nara-confirm-pill-primary"
+                onClick={() => live?.decideLines(true)}
+              >
+                {t('thread.send')}
+              </button>
+            </>
+          }
+        >
+          <pre className="nara-terminal-lines">{lines.replaceAll('\r', '\n')}</pre>
+        </ActionModal>
+      )}
     </div>
   );
 }

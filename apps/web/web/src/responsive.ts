@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { NaraRoute } from './router';
 
 /**
@@ -417,6 +417,20 @@ export function useIsMobileViewport(): boolean {
   }, []);
 
   return isMobile;
+}
+
+const subscribeCoarseTouch = (changed: () => void): (() => void) => {
+  const query = window.matchMedia(COARSE_TOUCH_MEDIA_QUERY);
+  query.addEventListener('change', changed);
+  return () => query.removeEventListener('change', changed);
+};
+
+/** Whether touch is the main input now; a tablet changes it with a mouse or trackpad. */
+export function useIsCoarseTouch(): boolean {
+  return useSyncExternalStore(
+    subscribeCoarseTouch,
+    () => window.matchMedia(COARSE_TOUCH_MEDIA_QUERY).matches,
+  );
 }
 
 export interface MobileViewportMetricsInput {

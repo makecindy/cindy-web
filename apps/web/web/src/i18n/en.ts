@@ -352,6 +352,7 @@ export const en = {
   'terminal.closed': 'Terminal closed',
   'terminal.truncated': 'Earlier output was skipped',
   'terminal.restart': 'New shell',
+  'terminal.pasteLines': 'Send multiple lines? Commands may run immediately.',
   'remoteDesktop.connecting': 'Connecting',
   'remoteDesktop.reconnecting': 'Reconnecting',
   'remoteDesktop.offline': 'Device offline',

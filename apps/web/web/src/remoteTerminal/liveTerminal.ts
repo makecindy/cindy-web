@@ -7,6 +7,7 @@ import { api } from '../api';
 import { isDocumentVisible } from '../browserUtils';
 import type { useI18n, MessageKey } from '../i18n';
 import { detectIsMac } from '../shortcuts';
+import { controlKey, pastedText } from './input';
 import { openTerminals, type TerminalPlace } from './openTerminals';
 import { RemoteTerminalSession, type TerminalScreenNote, type TerminalState } from './session';
 
@@ -17,7 +18,19 @@ export interface TerminalView {
   shell: string | null;
   /** The address of the link under the pointer. */
   link: string | null;
+  /** Ctrl was tapped and holds for the next key. */
+  ctrl: boolean;
+  /** Pasted lines that would run at once, until the user agrees. */
+  lines: string | null;
 }
+
+export const STARTING: TerminalView = {
+  state: { phase: 'connecting' },
+  shell: null,
+  link: null,
+  ctrl: false,
+  lines: null,
+};
 
 const NOTE_KEYS: Record<TerminalScreenNote, MessageKey> = {
   truncated: 'terminal.truncated',
@@ -39,7 +52,7 @@ export class LiveTerminal implements TerminalPlace {
   readonly deviceId: string;
   /** The task, as the message about too many terminals names it. */
   title = '';
-  view: TerminalView = { state: { phase: 'connecting' }, shell: null, link: null };
+  view = STARTING;
 
   private readonly element = document.createElement('div');
   private readonly terminal: Terminal;
@@ -47,6 +60,8 @@ export class LiveTerminal implements TerminalPlace {
   private readonly observer: ResizeObserver;
   private readonly listeners = new Set<() => void>();
   private ended = false;
+  /** Changes when the tab is left or the shell stops running. */
+  private stay = 0;
 
   constructor(
     { threadId, tabId }: TerminalPlace,
@@ -124,10 +139,23 @@ export class LiveTerminal implements TerminalPlace {
         api.subscribeEvents((event) => {
           if (event.type === 'remote-terminal') listener(event.data);
         }),
-      onState: (state, shell) => this.show({ state, shell }),
+      onState: (state, shell) => {
+        const running = state.phase === 'running';
+        if (!running) this.stay += 1;
+        this.show({ state, shell, ...(running ? {} : { ctrl: false, lines: null }) });
+      },
       isVisible: isDocumentVisible,
     });
-    terminal.onData((data) => this.session.write(data));
+    terminal.onData((data) => this.type(data));
+    this.element.addEventListener(
+      'paste',
+      (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.paste(event.clipboardData?.getData('text/plain') ?? '');
+      },
+      true,
+    );
     terminal.onResize(() => this.session.resize());
     this.observer = new ResizeObserver(fit);
     this.observer.observe(this.element);
@@ -164,6 +192,45 @@ export class LiveTerminal implements TerminalPlace {
     this.terminal.focus();
   }
 
+  paste(raw: string): void {
+    if (this.view.state.phase !== 'running') return;
+    const text = pastedText(raw);
+    if (text.includes('\r') && !this.terminal.modes.bracketedPasteMode) {
+      this.show({ lines: text, ctrl: false });
+    } else if (text) {
+      this.sendPasted(text);
+    }
+  }
+
+  /** Pastes what arrives later, unless another tab was shown or the shell stopped meanwhile. */
+  async pasteFrom(text: Promise<string>): Promise<void> {
+    const { stay } = this;
+    const arrived = await text;
+    if (stay === this.stay) this.paste(arrived);
+  }
+
+  /** The answer to whether the pasted lines may run. */
+  decideLines(send: boolean): void {
+    const { lines } = this.view;
+    this.show({ lines: null });
+    if (send && lines) this.sendPasted(lines);
+  }
+
+  toggleCtrl(): void {
+    this.show({ ctrl: !this.view.ctrl });
+    this.terminal.focus();
+  }
+
+  press(data: string): void {
+    this.show({ ctrl: false });
+    this.terminal.input(data);
+  }
+
+  /** `letter` ends the sequence of the key; the running program chooses how it starts. */
+  pressArrow(letter: string): void {
+    this.press(`\x1b${this.terminal.modes.applicationCursorKeysMode ? 'O' : '['}${letter}`);
+  }
+
   setOnline(online: boolean): void {
     this.session.setOnline(online);
   }
@@ -186,6 +253,7 @@ export class LiveTerminal implements TerminalPlace {
   }
 
   detach(): void {
+    this.stay += 1;
     this.element.remove();
     if (this.ended) {
       this.dispose();
@@ -196,7 +264,7 @@ export class LiveTerminal implements TerminalPlace {
       openTerminals.end((place) => place === this);
       return;
     }
-    this.show({ link: null });
+    this.show({ link: null, ctrl: false, lines: null });
     // Nobody tells it about the computer while it is out of sight, so it tries by itself.
     this.session.setOnline(true);
   }
@@ -212,6 +280,25 @@ export class LiveTerminal implements TerminalPlace {
   leave(): void {
     this.session.release();
     this.dispose();
+  }
+
+  private type(data: string): void {
+    // Some touch keyboards insert their clipboard as if it was typed.
+    if (data.length > 1 && !data.startsWith('\x1b') && /[\r\n]/.test(data)) {
+      this.paste(data);
+      return;
+    }
+    const held = this.view.ctrl && data.length === 1;
+    if (held) this.show({ ctrl: false });
+    this.session.write((held && controlKey(data)) || data);
+  }
+
+  private sendPasted(text: string): void {
+    // A program that can tell pasted lines from typed ones does not run them.
+    const marked = this.terminal.modes.bracketedPasteMode;
+    this.terminal.scrollToBottom();
+    this.show({ ctrl: false });
+    this.session.write(marked ? `\x1b[200~${text}\x1b[201~` : text);
   }
 
   private show(change: Partial<TerminalView>): void {

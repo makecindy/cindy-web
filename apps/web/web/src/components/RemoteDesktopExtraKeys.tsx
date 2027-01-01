@@ -11,7 +11,7 @@ import {
   type KeyTarget,
 } from '../remoteDesktop/extraKeys';
 
-function KeyButton({
+export function KeyButton({
   label,
   title,
   pressed,

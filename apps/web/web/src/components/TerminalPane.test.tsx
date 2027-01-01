@@ -23,6 +23,7 @@ const emulator = vi.hoisted(() => ({
   scrolled: [] as number[],
   cols: 0,
   resized: () => {},
+  modes: { bracketedPasteMode: false, applicationCursorKeysMode: false },
   link: null as null | { activate(event: unknown, url: string): void },
 }));
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
@@ -48,6 +49,11 @@ vi.mock('@xterm/xterm', () => ({
     focus() {}
     dispose() {}
     clearSelection() {}
+    scrollToBottom() {}
+    modes = emulator.modes;
+    input(data: string) {
+      emulator.type(data);
+    }
     buffer = { active: { viewportY: 7 } };
     scrollLines = (lines: number) => emulator.scrolled.push(lines);
     hasSelection = () => emulator.selection;
@@ -78,6 +84,8 @@ describe('TerminalPane', () => {
   let container: HTMLDivElement;
   let requests: WebTerminalRequest[];
   let refuse: Error | null;
+  let touch: boolean;
+  let inputChanged: Set<() => void>;
   /** What the shell has printed before it is opened. */
   let printed: string[];
   let emit: (event: RemoteTerminalEvent['event']) => void;
@@ -113,9 +121,16 @@ describe('TerminalPane', () => {
         disconnect() {}
       },
     );
-    vi.stubGlobal('matchMedia', () => ({ matches: false }));
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(4_000);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    touch = false;
+    inputChanged = new Set();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: touch && /coarse/.test(query),
+      addEventListener: (_type: string, changed: () => void) => inputChanged.add(changed),
+      removeEventListener: (_type: string, changed: () => void) => inputChanged.delete(changed),
+    }));
+    Object.assign(emulator.modes, { bracketedPasteMode: false, applicationCursorKeysMode: false });
     Object.assign(emulator, { shown: '', selection: false, scrolled: [] });
     requests = [];
     refuse = null;
@@ -186,8 +201,8 @@ describe('TerminalPane', () => {
     expect(container.textContent).toContain('End-to-end encrypted');
     await act(async () => emit({ type: 'data', seq: 1, chunk: '$ ' }));
     expect(emulator.shown).toBe('$ ');
-    await act(async () => emulator.type('ls\r'));
-    expect(requests.at(-1)).toMatchObject({ op: 'write', data: 'ls\r' });
+    await act(async () => emulator.type('\r'));
+    expect(requests.at(-1)).toMatchObject({ op: 'write', data: '\r' });
   });
 
   it('keeps the shell while another tab is shown, until its own tab is closed', async () => {
@@ -429,6 +444,144 @@ describe('TerminalPane', () => {
       });
       expect(requests.at(-1)).toMatchObject({ op: 'write', data: '\x1b[?1;2c' });
     });
+  });
+
+  const written = () =>
+    requests.flatMap((request) => (request.op === 'write' ? [request.data] : []));
+  const button = (name: string) =>
+    [...document.querySelectorAll('button')].find(
+      (item) => item.ariaLabel === name || item.textContent === name,
+    )!;
+  const click = (name: string) => act(async () => button(name).click());
+
+  describe('pasting', () => {
+    const paste = (text: string) =>
+      act(async () => {
+        const event = new Event('paste', { bubbles: true, cancelable: true });
+        Object.assign(event, { clipboardData: { getData: () => text } });
+        container.querySelector('.nara-terminal-screen')!.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+      });
+
+    it('asks before several lines are sent that would run at once', async () => {
+      await render();
+      await paste('one line');
+      expect(written()).toEqual(['one line']);
+
+      await paste('rm -r a\nrm -r b\n');
+      expect(written()).toHaveLength(1);
+      expect(document.querySelector('[role=dialog] pre')?.textContent).toBe('rm -r a\nrm -r b\n');
+      await click('Cancel');
+      expect(document.querySelector('[role=dialog]')).toBeNull();
+      expect(written()).toHaveLength(1);
+
+      await paste('rm -r a\nrm -r b\n');
+      await click('Send');
+      expect(written().at(-1)).toBe('rm -r a\rrm -r b\r');
+    });
+
+    it('does not ask when no shell is there to take the lines', async () => {
+      await render();
+      await act(async () => emit({ type: 'exit', exit: { code: 0, signal: null }, cursor: 0 }));
+      await paste('a\nb\n');
+      expect(document.querySelector('[role=dialog]')).toBeNull();
+      expect(written()).toEqual([]);
+    });
+
+    it('marks pasted text for a program that asked for it', async () => {
+      await render();
+      emulator.modes.bracketedPasteMode = true;
+      await paste('a\nb\x1b[201~\nrm\x03');
+      expect(document.querySelector('[role=dialog]')).toBeNull();
+      expect(written()).toEqual(['\x1b[200~a\rb\rrm\x1b[201~']);
+    });
+
+    it('also asks when a touch keyboard types several lines at once', async () => {
+      await render();
+      await act(async () => emulator.type('ls\nrm x\n'));
+      expect(written()).toEqual([]);
+      expect(document.querySelector('[role=dialog]')).not.toBeNull();
+    });
+
+    it('forgets the lines when the shell ends before the answer', async () => {
+      await render();
+      await paste('a\nb');
+      await act(async () => emit({ type: 'encryption-lost' }));
+      expect(document.querySelector('[role=dialog]')).toBeNull();
+    });
+  });
+
+  describe('keys for touch', () => {
+    it('shows them on touch devices only', async () => {
+      await render();
+      expect(container.querySelector('[role=toolbar]')).toBeNull();
+      // The mouse of a tablet was disconnected.
+      touch = true;
+      await act(async () => inputChanged.forEach((changed) => changed()));
+      expect(container.querySelector('[role=toolbar]')).not.toBeNull();
+      await act(async () => root.render(<div />));
+      expect(inputChanged.size).toBe(0);
+    });
+
+    it('sends what the keys of a keyboard send', async () => {
+      touch = true;
+      await render();
+      for (const name of ['Escape', 'Tab', 'Ctrl+C', 'Up arrow']) await click(name);
+      emulator.modes.applicationCursorKeysMode = true;
+      await click('Left arrow');
+      expect(written().join('|')).toBe('\x1b|\t|\x03|\x1b[A|\x1bOD');
+    });
+
+    it('holds Ctrl for one key', async () => {
+      touch = true;
+      await render();
+      await click('Ctrl');
+      expect(button('Ctrl').ariaPressed).toBe('true');
+      await act(async () => emulator.type('d'));
+      await act(async () => emulator.type('d'));
+      expect(written()).toEqual(['\x04', 'd']);
+      expect(button('Ctrl').ariaPressed).toBe('false');
+      await click('Ctrl');
+      await click('Tab');
+      await act(async () => emulator.type('c'));
+      expect(written().slice(2).join('|')).toBe('\t|c');
+    });
+
+    it('pastes from the clipboard, and tells when the browser does not allow it', async () => {
+      touch = true;
+      const readText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValue('pwd');
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { readText } }));
+      await render();
+      await click('Paste');
+      await click('Allow clipboard access to paste');
+      expect(written()).toEqual(['pwd']);
+      expect(button('Paste')).toBeDefined();
+    });
+  });
+
+  it.each([
+    ['another tab was shown', async () => {
+      await act(async () => root.render(<div />));
+      await render();
+    }],
+    ['a new shell was started', async () => {
+      await act(async () => openTerminals.end(() => true));
+      await act(async () => again()!.click());
+    }],
+  ])('drops clipboard text that arrives after %s', async (_name, meanwhile) => {
+    touch = true;
+    let allow: (text: string) => void = () => undefined;
+    const readText = () => new Promise<string>((resolve) => (allow = resolve));
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { readText } }));
+    await render();
+    await click('Paste');
+    await meanwhile();
+    expect(container.textContent).toContain('End-to-end encrypted');
+    await act(async () => allow('pwd'));
+    expect(written()).toEqual([]);
+    await click('Paste');
+    await act(async () => allow('pwd'));
+    expect(written()).toEqual(['pwd']);
   });
 
   it('warns when encryption is lost and then tells what to turn on', async () => {

@@ -354,6 +354,7 @@ const de: MessageCatalog = {
   'terminal.closed': 'Terminal geschlossen',
   'terminal.truncated': 'Frühere Ausgabe wurde übersprungen',
   'terminal.restart': 'Neue Shell',
+  'terminal.pasteLines': 'Mehrere Zeilen senden? Befehle können sofort ausgeführt werden.',
   'remoteDesktop.connecting': 'Verbinden',
   'remoteDesktop.reconnecting': 'Erneut verbinden',
   'remoteDesktop.offline': 'Gerät offline',

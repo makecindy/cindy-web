@@ -354,6 +354,7 @@ const ptPT: MessageCatalog = {
   'terminal.closed': 'Terminal fechado',
   'terminal.truncated': 'A saída anterior foi omitida',
   'terminal.restart': 'Nova shell',
+  'terminal.pasteLines': 'Enviar várias linhas? Os comandos podem ser executados de imediato.',
   'remoteDesktop.connecting': 'A ligar',
   'remoteDesktop.reconnecting': 'A religar',
   'remoteDesktop.offline': 'Dispositivo offline',

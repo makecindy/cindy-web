@@ -354,6 +354,7 @@ const fr: MessageCatalog = {
   'terminal.closed': 'Terminal fermé',
   'terminal.truncated': 'La sortie précédente a été ignorée',
   'terminal.restart': 'Nouveau shell',
+  'terminal.pasteLines': 'Envoyer plusieurs lignes ? Les commandes peuvent s’exécuter immédiatement.',
   'remoteDesktop.connecting': 'Connexion',
   'remoteDesktop.reconnecting': 'Reconnexion',
   'remoteDesktop.offline': 'Appareil hors ligne',
