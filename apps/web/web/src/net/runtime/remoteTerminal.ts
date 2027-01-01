@@ -7,7 +7,9 @@ import {
 import {
   noteTerminalClosed,
   noteTerminalOpening,
-  remoteTerminalEncryptionError,
+  REMOTE_TERMINAL_ENCRYPTION_REQUIRED,
+  REMOTE_TERMINAL_STORAGE_REQUIRED,
+  remoteTerminalRefusal,
   type WebTerminalRequest,
 } from '../remoteTerminal';
 import { LINK_OPEN_BUDGET_MS } from '../browserController';
@@ -24,9 +26,7 @@ export async function remoteTerminalRequest(
     request.op === 'write' &&
     new TextEncoder().encode(request.data).byteLength > REMOTE_TERMINAL_MAX_INPUT_BYTES
   ) {
-    throw Object.assign(new Error('REMOTE_TERMINAL_INPUT_TOO_LARGE'), {
-      code: 'REMOTE_TERMINAL_INPUT_TOO_LARGE',
-    });
+    throw remoteTerminalRefusal('REMOTE_TERMINAL_INPUT_TOO_LARGE');
   }
   return runtime.runOrProxy(
     'remoteTerminalRequest',
@@ -53,9 +53,11 @@ async function requestOnLeader(
           : {
               checkCarrier: (carrier) => {
                 if (!runtime.controller.isCarrierEndToEndEncrypted(deviceId, carrier)) {
-                  throw remoteTerminalEncryptionError();
+                  throw remoteTerminalRefusal(REMOTE_TERMINAL_ENCRYPTION_REQUIRED);
                 }
-                if (request.op === 'open') noteTerminalOpening(deviceId, request.sessionId);
+                if (request.op === 'open' && !noteTerminalOpening(deviceId, request.sessionId)) {
+                  throw remoteTerminalRefusal(REMOTE_TERMINAL_STORAGE_REQUIRED);
+                }
               },
             }),
       },

@@ -7,7 +7,7 @@ import { NaraLocalCache } from './localCache';
 import type { OutboundCarrierKind } from './controller/types';
 import {
   REMOTE_TERMINAL_ENCRYPTION_REQUIRED,
-  noteTerminalClosed,
+  REMOTE_TERMINAL_STORAGE_REQUIRED,
   noteTerminalOpening,
   openTerminalsOn,
 } from './remoteTerminal';
@@ -122,14 +122,15 @@ describe('remote terminal requests', () => {
     expect(openTerminalsOn('dev-1')).toEqual([]);
   });
 
-  it('remembers open terminals when the browser stores nothing', () => {
-    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
-      throw new DOMException('blocked', 'QuotaExceededError');
-    });
-    noteTerminalOpening('dev-2', SESSION);
-    expect(openTerminalsOn('dev-2')).toEqual([SESSION]);
-    noteTerminalClosed('dev-2', SESSION);
-    expect(openTerminalsOn('dev-2')).toEqual([]);
+  it.each([
+    ['refuses to store', () => { throw new DOMException('full', 'QuotaExceededError'); }],
+    ['stores nothing', () => undefined],
+  ])('opens no terminal that another page could not end: the browser %s', async (_name, setItem) => {
+    vi.spyOn(localStorage, 'setItem').mockImplementation(setItem);
+    await expect(
+      follower.remoteTerminalRequest('dev-1', { op: 'open', sessionId: SESSION }),
+    ).rejects.toMatchObject({ code: REMOTE_TERMINAL_STORAGE_REQUIRED });
+    expect(written).toEqual([]);
   });
 
   it('refuses input that would not fit one frame', async () => {

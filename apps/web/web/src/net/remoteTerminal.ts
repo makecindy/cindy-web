@@ -3,6 +3,7 @@ import { isRecord } from '../record';
 import { createScopedStore } from '../scopedStorage';
 
 export const REMOTE_TERMINAL_ENCRYPTION_REQUIRED = 'REMOTE_TERMINAL_ENCRYPTION_REQUIRED';
+export const REMOTE_TERMINAL_STORAGE_REQUIRED = 'REMOTE_TERMINAL_STORAGE_REQUIRED';
 
 /** `open` names its session up front, so that it is on record before the computer answers. */
 export type WebTerminalRequest = RemoteTerminalRequest & ({ sessionId: string } | { op: 'status' });
@@ -15,10 +16,8 @@ export type RemoteTerminalEvent = {
   event: RemoteTerminalPushEvent | { type: 'encryption-lost' };
 };
 
-export function remoteTerminalEncryptionError(): Error & { code: string } {
-  return Object.assign(new Error(REMOTE_TERMINAL_ENCRYPTION_REQUIRED), {
-    code: REMOTE_TERMINAL_ENCRYPTION_REQUIRED,
-  });
+export function remoteTerminalRefusal(code: string): Error & { code: string } {
+  return Object.assign(new Error(code), { code });
 }
 
 /**
@@ -28,7 +27,6 @@ export function remoteTerminalEncryptionError(): Error & { code: string } {
  */
 const openTerminals = createScopedStore<Record<string, string[]>>({
   key: 'nara_open_terminals_v1',
-  fallbackToMemory: true,
   defaultValue: () => ({}),
   decode: (raw) => {
     const stored: unknown = JSON.parse(raw);
@@ -53,9 +51,11 @@ function setOpenTerminals(deviceId: string, sessionIds: string[]): void {
   openTerminals.set(sessionIds.length > 0 ? { ...rest, [deviceId]: sessionIds } : rest);
 }
 
-export function noteTerminalOpening(deviceId: string, sessionId: string): void {
+/** False when the browser did not store it, so that another page could not end the terminal. */
+export function noteTerminalOpening(deviceId: string, sessionId: string): boolean {
   const known = openTerminalsOn(deviceId);
   if (!known.includes(sessionId)) setOpenTerminals(deviceId, [...known, sessionId]);
+  return openTerminalsOn(deviceId).includes(sessionId);
 }
 
 export function noteTerminalClosed(deviceId: string, sessionId: string): void {
