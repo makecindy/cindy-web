@@ -13,6 +13,7 @@ import {
   PanelRight,
   ShieldCheck,
   SquarePen,
+  Terminal,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -45,13 +46,14 @@ import type { BuddyTopics } from './useBuddyTopics';
 import { HeaderMoreMenu, type HeaderMenuItem } from './HeaderMoreMenu';
 import { useCompactHeader } from './useCompactHeader';
 import { FeatureTabIcon } from './FeatureTabIcon';
-import { featureTabLabel, isDesktopPlatform } from './types';
+import { canOpenTerminal, featureTabLabel, isDesktopPlatform } from './types';
 
 type TrayLabelKey =
   | 'threadBar.new'
   | 'threadBar.changes'
   | 'threadBar.files'
   | 'threadBar.remote'
+  | 'thread.tab.terminal'
   | 'threadBar.team'
   | 'threadBar.schedule'
   | 'threadBar.device'
@@ -279,6 +281,24 @@ export const ThreadHeader = memo(function ThreadHeader({
       >
         <Monitor size={17} />
         {trayLabel('threadBar.remote')}
+      </button>
+    ) : null;
+
+  const hasTerminal =
+    onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform) && canOpenTerminal(activeThread);
+  const openTerminal = () => onOpenFeatureTab?.({ id: 'terminal', kind: 'terminal' });
+  const renderTerminalAction = () =>
+    hasTerminal ? (
+      <button
+        type="button"
+        className="nara-icon-btn nara-mobile-icon-btn"
+        disabled={!activeThread.executorOnline}
+        onClick={openTerminal}
+        title={t('thread.tab.terminal')}
+        aria-label={t('thread.tab.terminal')}
+      >
+        <Terminal size={17} />
+        {trayLabel('thread.tab.terminal')}
       </button>
     ) : null;
 
@@ -515,6 +535,7 @@ export const ThreadHeader = memo(function ThreadHeader({
             {renderWorkspaceAction('changes', true)}
             {renderWorkspaceAction('files', true)}
             {renderRemoteDesktopAction()}
+            {renderTerminalAction()}
             {headerExtraAction && (
               <span className="nara-tray-cell">
                 {headerExtraAction}
@@ -646,6 +667,15 @@ export const ThreadHeader = memo(function ThreadHeader({
       label: t('thread.tab.remoteDesktop'),
       disabled: !activeThread.executorOnline,
       onSelect: () => openTab('remote-desktop'),
+    });
+  }
+  if (hasTerminal) {
+    menuItems.push({
+      id: 'terminal',
+      icon: <Terminal size={14} />,
+      label: t('thread.tab.terminal'),
+      disabled: !activeThread.executorOnline,
+      onSelect: openTerminal,
     });
   }
   taskActions.forEach(({ id, Icon, label, disabled, onSelect }, index) =>
