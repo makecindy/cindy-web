@@ -1203,13 +1203,10 @@ export function BotGroupChatView({
         : true,
     [group, selfMember],
   );
-  const canWrite = Boolean(
-    group &&
-      !group.archived &&
-      !group.dissolvedAt &&
-      group.supportsGroupExecution !== false &&
-      canPostTopic,
+  const isLive = Boolean(
+    group && !group.archived && !group.dissolvedAt && group.supportsGroupExecution !== false,
   );
+  const canWrite = isLive && canPostTopic;
   const canExecute = canWrite && hostOnline;
 
   const mentionLabels = useMemo(() => {
@@ -1635,7 +1632,10 @@ export function BotGroupChatView({
                         setRenameTarget({ accountScope, groupId, message: msg })
                       }
                       onChooseComputer={
-                        canExecute && group.assistantComputers?.length && !group.assistantDeviceId
+                        isLive &&
+                        hostOnline &&
+                        group.assistantComputers?.length &&
+                        !group.assistantDeviceId
                           ? onOpenSettings && (() => onOpenSettings('general'))
                           : undefined
                       }
@@ -1717,7 +1717,7 @@ export function BotGroupChatView({
         </div>
       )}
 
-      {canWrite && group?.assistantDeviceWaits?.length ? (
+      {isLive && group?.assistantDeviceWaits?.length ? (
         <BotGroupComputerWait
           key={`computer:${accountScope ?? ''}:${groupId}`}
           group={group}

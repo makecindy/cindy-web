@@ -3,7 +3,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BotGroupRemoteChatData } from '@cindy/maker-shared/botGroupChat';
 import { createBotGroupHost } from '../../../../test/botGroupHost';
-import { DEMO_CLUB_GROUP_ID } from '../../dev/demoBotGroups';
+import { DEMO_CLUB_GROUP_ID, DEMO_SQUAD_GROUP_ID } from '../../dev/demoBotGroups';
 import { invalidateAllAccountStores } from '../../scopedStorage';
 
 const lost = () => Object.assign(new Error('RPC timeout'), { code: 'RPC_TIMEOUT', inFlight: true });
@@ -12,6 +12,16 @@ const refusal = (reason: string) =>
     code: 'IPC_ERROR',
     deviceAnswered: true,
   });
+
+const NOTICE = {
+  kind: 'notice',
+  content: '',
+  authorKind: 'bot',
+  authorBotId: 'bot-cindy',
+  authorName: 'Cindy',
+  capabilityNoticeCode: 'GROUP_ASSISTANT_DEVICE_REQUIRED',
+  canChooseAssistantDevice: true,
+};
 
 describe("the group's own Cindy", () => {
   let host: ReturnType<typeof createBotGroupHost>;
@@ -98,6 +108,55 @@ describe("the group's own Cindy", () => {
     expect(error()).toBeUndefined();
   });
 
+  it('stays for a member who may not post topics', async () => {
+    patchDetail((data) => {
+      data.topicPostPermission = 'managers';
+      data.members.find((member) => member.isSelf)!.role = 'member';
+      Object.assign(data.messages[2]!, NOTICE);
+    });
+    await show();
+    await host.press('Cancel Request', card()!);
+    expect(host.calls.map((call) => call.actionId)).toEqual(['cancelAssistantDeviceWait']);
+    expect(card()).toBeNull();
+    expect(host.find('Choose a computer')).toBeTruthy();
+  });
+
+  it.each([{ archived: true }, { dissolvedAt: '2026-01-01T00:00:00Z' }, { supportsGroupExecution: false }])(
+    'goes when the group is over or cannot run anything: %o',
+    async (change) => {
+      patchDetail((data) => Object.assign(data, change));
+      await show();
+      expect(card()).toBeNull();
+    },
+  );
+
+  it('stops cancelling when another group is opened', async () => {
+    patchDetail((data) => {
+      if (data.id !== DEMO_CLUB_GROUP_ID) return;
+      data.assistantDeviceWaits = ['club-execution-1', 'club-execution-2'].map((executionId) => ({
+        executionId,
+        sourceMessageId: 'club-topic-2',
+        requestText: '',
+      }));
+    });
+    await show();
+    let answerFirst = () => {};
+    host.setAnswer(async (_call, run) => {
+      await new Promise<void>((resolve) => (answerFirst = resolve));
+      return run();
+    });
+    await host.press('Cancel Request', card()!);
+    await host.show(DEMO_SQUAD_GROUP_ID);
+    host.setAnswer(null);
+    answerFirst();
+    await host.flush(10);
+    expect(host.calls).toEqual([
+      { actionId: 'cancelAssistantDeviceWait', input: { executionId: 'club-execution-1' } },
+    ]);
+    expect(host.container.textContent).not.toContain('Reading club');
+    expect(card()).toBeNull();
+  });
+
   it('believes the computer, not the lost answer', async () => {
     await show();
     loseAnswer(false);
@@ -154,15 +213,7 @@ describe("the group's own Cindy", () => {
 
   it('leads from the notice in the conversation to the choice', async () => {
     patchDetail((data) => {
-      Object.assign(data.messages[2]!, {
-        kind: 'notice',
-        content: '',
-        authorKind: 'bot',
-        authorBotId: 'bot-cindy',
-        authorName: 'Cindy',
-        capabilityNoticeCode: 'GROUP_ASSISTANT_DEVICE_REQUIRED',
-        canChooseAssistantDevice: true,
-      });
+      Object.assign(data.messages[2]!, NOTICE);
     });
     await show();
     const notice = host.container.querySelector<HTMLElement>('.nara-bg-notice')!;

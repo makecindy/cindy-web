@@ -792,6 +792,7 @@ export function useBotGroupChat({
   );
   const cancelComputerWaits = useCallback(
     async (executionIds: readonly string[]) => {
+      const startEpoch = groupEpochRef.current;
       for (const executionId of executionIds) {
         const cancelled = await invokeAction('cancelAssistantDeviceWait', { executionId }, {
           settle: async (deviceId) => {
@@ -799,7 +800,8 @@ export function useBotGroupChat({
             return Boolean(waits && !waits.some((wait) => wait.executionId === executionId));
           },
         });
-        if (!cancelled) return false;
+        // The next one would load this group into the view of another.
+        if (!cancelled || groupEpochRef.current !== startEpoch) return false;
       }
       return true;
     },
