@@ -73,6 +73,9 @@ export const WORKTREE_RESTORE_TIMEOUT_MS =
   resolveRemoteInvokeTimeoutMs('worktree:restore-for-session') ?? 300_000;
 export const WORKTREE_RESTORE_RPC_TIMEOUT_MS =
   LINK_OPEN_BUDGET_MS + WORKTREE_RESTORE_TIMEOUT_MS + 5_000;
+export const SUGGEST_INPUT_TIMEOUT_MS =
+  resolveRemoteInvokeTimeoutMs('maker:predict-prompt') ?? 45_000;
+export const SUGGEST_INPUT_RPC_TIMEOUT_MS = LINK_OPEN_BUDGET_MS + SUGGEST_INPUT_TIMEOUT_MS + 5_000;
 export const BRANCH_SYNC_RPC_TIMEOUT_MS =
   LINK_OPEN_BUDGET_MS + (resolveRemoteInvokeTimeoutMs('worktree:sync-branch') ?? 90_000) + 5_000;
 export const CREATE_AND_ENQUEUE_TIMEOUT_MS =
