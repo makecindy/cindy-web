@@ -491,12 +491,10 @@ describe('color palettes and appearance preferences', () => {
       if (/^#/.test(t['cta-idle-bg']!)) {
         for (const fill of ['cta-idle-bg', 'cta-idle-hover']) check(`idle send on ${fill}`, rgb(t['cta-idle-fg']!), rgb(t[fill]!));
       }
-      // The line around a focused composer is the only sign of focus there.
+      // The glow also draws the focus line of a composer and small activity marks.
       if (id === DEFAULT_COLOR_PALETTE) {
-        const page = rgb(t.background!);
-        const line = t['composer-outline-focus']!;
-        const ratio = contrast(line.startsWith('#') ? rgb(line) : blend(triple(t.glow!), 0.6, page), page);
-        if (ratio < 3) low.push(`focused composer ${ratio.toFixed(2)}`);
+        const ratio = contrast(triple(t.glow!), rgb(t.background!));
+        if (ratio < 3) low.push(`glow ${ratio.toFixed(2)}`);
       }
       for (const name of ['surface', 'background']) {
         // Large text and lines: 3:1.

@@ -240,11 +240,12 @@
 }
 
 /* ─── Saffron (default): the warm yellow and ink of the Cindy icon ───
- * Yellow is a fill and never a text color on a light page, so the ring there is ink. */
+ * On a light page yellow is only a fill: the ring there is ink, and the glow, which also draws
+ * thin lines and small marks, is a deeper gold. */
 :root,
 :root[data-palette="saffron"] {
   --nara-ink: 46 37 22;
-  --nara-glow: 232 168 0;
+  --nara-glow: 184 126 0;
   --nara-shade: 56 42 18;
 
   --nara-background: #fffefb;
@@ -323,10 +324,10 @@
 :root[data-palette="saffron"] {
   --nara-accent-text: var(--nara-ring);
 
-  /* A deeper gold, so a focused field stands out from a light page. */
-  --nara-composer-outline-focus: #b87e00;
+  /* Full strength, so a focused field stands out from a light page. */
+  --nara-composer-outline-focus: rgb(var(--nara-glow));
   --nara-shadow-card-focus:
-    0 0 0 1px #b87e00,
+    0 0 0 1px rgb(var(--nara-glow)),
     0 10px 30px -14px rgb(var(--nara-shade) / 0.18);
 }
 
