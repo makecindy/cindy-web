@@ -8,7 +8,11 @@ import {
   type ProjectDirectory,
   type ProjectImportJob,
 } from '@cindy/maker-shared/project-alias-sync';
-import type { ProviderConfig } from '@cindy/auth-client';
+import type {
+  AccountDeletionAvailability,
+  AccountDeletionChallenge,
+  ProviderConfig,
+} from '@cindy/auth-client';
 import {
   BOT_GROUP_SEND_TIMEOUT_MS,
   COMPANION_CLOUD_CAPS_CHANNEL,
@@ -208,6 +212,7 @@ import {
   type ThreadSessionLookupResult,
 } from './channelErrors';
 import type {
+  AccountScopeTarget,
   ClaudeSessionRoute,
   ModelContextLimitResult,
   SessionEstimatedValueResult,
@@ -318,6 +323,13 @@ export interface EndpointHost {
     selectAccount(loginId: string, accountId: string): Promise<PendingSsoLogin>;
     requestSsoVerificationCode(loginId: string): Promise<void>;
     verifySsoCode(loginId: string, code: string): Promise<PendingSsoLogin>;
+    getAccountDeletionAvailability(account: AccountScopeTarget): Promise<AccountDeletionAvailability>;
+    requestAccountDeletionChallenge(account: AccountScopeTarget): Promise<AccountDeletionChallenge>;
+    confirmAccountDeletion(
+      account: AccountScopeTarget,
+      challenge: AccountDeletionChallenge,
+      code: string,
+    ): Promise<void>;
   };
   readonly controller: {
     ensureLink(deviceId: string): Promise<unknown>;
@@ -722,6 +734,27 @@ export const HOST_ENDPOINTS = {
   verifySsoCode: proxyEndpoint<[loginId: string, code: string], PendingSsoLogin>({
     unscoped: true,
     local: (host, loginId, code) => host.auth.verifySsoCode(loginId, code),
+  }),
+  getAccountDeletionAvailability: proxyEndpoint<
+    [account: AccountScopeTarget],
+    AccountDeletionAvailability
+  >({
+    retryOnFailover: true,
+    local: (host, account) => host.auth.getAccountDeletionAvailability(account),
+  }),
+  requestAccountDeletionChallenge: proxyEndpoint<
+    [account: AccountScopeTarget],
+    AccountDeletionChallenge
+  >({
+    local: (host, account) => host.auth.requestAccountDeletionChallenge(account),
+  }),
+  /** One attempt only; `confirmAccountDeletion` of the runtime finds out what an unclear one did. */
+  submitAccountDeletion: proxyEndpoint<
+    [account: AccountScopeTarget, challenge: AccountDeletionChallenge, code: string],
+    void
+  >({
+    local: (host, account, challenge, code) =>
+      host.auth.confirmAccountDeletion(account, challenge, code),
   }),
 
   getThreadModelSwitchIntent: threadEndpoint<[threadId: string], ThreadModelSwitchIntent | null, unknown>({

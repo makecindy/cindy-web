@@ -114,6 +114,26 @@ describe('demoRuntime', () => {
     rt.dispose();
   });
 
+  it('deletes the account, tells so when signed out and restores it with the next sign-in', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const { region, user } = rt.getStateSnapshot().auth;
+    const account = { region, userId: user!.id };
+    const challenge = await rt.requestAccountDeletionChallenge(account);
+    await expect(rt.confirmAccountDeletion(account, challenge, '000000')).rejects.toMatchObject({
+      code: 'ACCOUNT_DELETION_CHALLENGE_INVALID',
+    });
+    expect(rt.getStateSnapshot().auth.authenticated).toBe(true);
+
+    await rt.confirmAccountDeletion(account, challenge, '123456');
+    expect(rt.getStateSnapshot().auth.authenticated).toBe(false);
+    await expect(rt.getAccountDeletionStatus()).resolves.toMatchObject({ status: 'pending' });
+
+    await rt.verifyCode('email', 'alex@example.com', '123456');
+    expect(rt.getStateSnapshot().auth.accountDeletionRestored).toBe(true);
+    await expect(rt.getAccountDeletionStatus()).resolves.toBeNull();
+  });
+
   it('provides rich active/archived threads, resolves interactions, and creates threads', async () => {
     const rt = createDemoRuntime('default');
     const state = await rt.bootstrap();

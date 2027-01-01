@@ -120,10 +120,14 @@ export interface LocalTranscriptRead {
 
 export type BrowserAuthPort = Pick<
   BrowserAuth,
+  | 'clearAccountDeletionReceipt'
   | 'clearLocalSession'
   | 'completeAuthCallback'
+  | 'confirmAccountDeletion'
   | 'discoverSso'
   | 'getAccessToken'
+  | 'getAccountDeletionAvailability'
+  | 'getAccountDeletionStatus'
   | 'getProviders'
   | 'getPublicEndpoints'
   | 'getRefreshRetryAfterMs'
@@ -137,6 +141,7 @@ export type BrowserAuthPort = Pick<
   | 'logout'
   | 'onChange'
   | 'refreshAccessToken'
+  | 'requestAccountDeletionChallenge'
   | 'requestSsoVerificationCode'
   | 'requestVerificationCode'
   | 'restoreSession'

@@ -18,7 +18,13 @@ import { THREAD_CHAT_TAB_ID } from './threadTabs';
 import type { BuddyProfile } from './types';
 
 export type StatusTab = 'devices' | 'sync' | 'push' | 'logs';
-export type SettingsSection = 'general' | 'appearance' | 'plugins' | 'mcp' | 'shortcuts';
+export type SettingsSection =
+  | 'general'
+  | 'appearance'
+  | 'plugins'
+  | 'mcp'
+  | 'shortcuts'
+  | 'account';
 export type BuddySettingsSection =
   | 'profile'
   | 'model'
@@ -37,6 +43,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   'plugins',
   'mcp',
   'shortcuts',
+  'account',
 ];
 export const PLUGIN_PAGE_SURFACES: readonly PluginPageRouteSurface[] = [
   'mainView',

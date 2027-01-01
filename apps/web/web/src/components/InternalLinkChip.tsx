@@ -310,6 +310,7 @@ const SETTINGS_SECTION_LABEL_KEYS: Readonly<Record<SettingsSection, MessageKey>>
   plugins: 'settings.tab.plugins',
   mcp: 'settings.tab.mcp',
   shortcuts: 'settings.tab.shortcuts',
+  account: 'settings.tab.account',
 };
 
 const BUDDY_SETTINGS_SECTION_LABEL_KEYS: Readonly<Record<BuddySettingsSection, MessageKey>> = {

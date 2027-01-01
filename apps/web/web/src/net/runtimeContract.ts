@@ -1,4 +1,9 @@
-import type { AuthRegion, SocialProvider } from '@cindy/auth-client';
+import type {
+  AccountDeletionChallenge,
+  AccountDeletionStatus,
+  AuthRegion,
+  SocialProvider,
+} from '@cindy/auth-client';
 import type {
   FilePeerVideoCompat,
   RemoteDesktopRequest,
@@ -389,6 +394,17 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   ): Promise<PendingSsoLogin>;
   completeAuthCallback(input: CompleteWebAuthCallbackInput): Promise<PendingSsoLogin>;
   logout(): Promise<void>;
+  /** Deletes `account` and signs out; `ACCOUNT_DELETION_UNCLEAR` when the answer got lost. */
+  confirmAccountDeletion(
+    account: AccountScopeTarget,
+    challenge: AccountDeletionChallenge,
+    code: string,
+  ): Promise<void>;
+  /** Signs out when the server has the deletion of `account`; false when it does not. */
+  settleAccountDeletion(account: AccountScopeTarget): Promise<boolean>;
+  /** The deletion last confirmed in this browser, for the sign-in page. */
+  getAccountDeletionStatus(): Promise<AccountDeletionStatus | null>;
+  dismissAccountDeletion(): void;
   listThreads(
     status?: 'active' | 'archived',
     limit?: number,
