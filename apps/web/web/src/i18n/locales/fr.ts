@@ -908,6 +908,8 @@ const fr: MessageCatalog = {
   'thread.work.stepsMany': '{count} étapes',
   'thread.relay.messagesOne': '{count} mise à jour',
   'thread.relay.messagesMany': '{count} mises à jour',
+  'thread.silentTurns.one': '{count} échange en arrière-plan traité',
+  'thread.silentTurns.many': '{count} échanges en arrière-plan traités',
   'thread.work.kind.thinking': 'Réflexion',
   'thread.work.kind.looking': 'Consultation',
   'thread.work.kind.acting': 'Exécution',

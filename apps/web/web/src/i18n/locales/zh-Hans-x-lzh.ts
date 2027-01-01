@@ -908,6 +908,8 @@ const zhHansLzh: MessageCatalog = {
   'thread.work.stepsMany': '{count} 步',
   'thread.relay.messagesOne': '回报 {count} 则',
   'thread.relay.messagesMany': '回报 {count} 则',
+  'thread.silentTurns.one': '已理后台协作 {count} 轮',
+  'thread.silentTurns.many': '已理后台协作 {count} 轮',
   'thread.work.kind.thinking': '思',
   'thread.work.kind.looking': '阅',
   'thread.work.kind.acting': '行',

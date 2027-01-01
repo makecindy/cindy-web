@@ -908,6 +908,8 @@ const ptBR: MessageCatalog = {
   'thread.work.stepsMany': '{count} etapas',
   'thread.relay.messagesOne': '{count} atualização',
   'thread.relay.messagesMany': '{count} atualizações',
+  'thread.silentTurns.one': '{count} troca em segundo plano concluída',
+  'thread.silentTurns.many': '{count} trocas em segundo plano concluídas',
   'thread.work.kind.thinking': 'Pensar',
   'thread.work.kind.looking': 'Consultar',
   'thread.work.kind.acting': 'Executar',

@@ -908,6 +908,8 @@ const zhTW: MessageCatalog = {
   'thread.work.stepsMany': '{count} 步',
   'thread.relay.messagesOne': '{count} 則回報',
   'thread.relay.messagesMany': '{count} 則回報',
+  'thread.silentTurns.one': '已處理 {count} 輪背景協作',
+  'thread.silentTurns.many': '已處理 {count} 輪背景協作',
   'thread.work.kind.thinking': '思考',
   'thread.work.kind.looking': '檢視',
   'thread.work.kind.acting': '執行',

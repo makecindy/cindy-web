@@ -783,6 +783,8 @@ export const en = {
   'thread.work.stepsMany': '{count} steps',
   'thread.relay.messagesOne': '{count} update',
   'thread.relay.messagesMany': '{count} updates',
+  'thread.silentTurns.one': 'Handled {count} background exchange',
+  'thread.silentTurns.many': 'Handled {count} background exchanges',
   'thread.work.kind.thinking': 'Thinking',
   'thread.work.kind.looking': 'Looking',
   'thread.work.kind.acting': 'Acting',

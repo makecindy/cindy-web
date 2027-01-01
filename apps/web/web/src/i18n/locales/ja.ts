@@ -908,6 +908,8 @@ const ja: MessageCatalog = {
   'thread.work.stepsMany': '{count} ステップ',
   'thread.relay.messagesOne': '{count} 件の報告',
   'thread.relay.messagesMany': '{count} 件の報告',
+  'thread.silentTurns.one': 'バックグラウンドの連携を {count} 件処理しました',
+  'thread.silentTurns.many': 'バックグラウンドの連携を {count} 件処理しました',
   'thread.work.kind.thinking': '思考',
   'thread.work.kind.looking': '確認',
   'thread.work.kind.acting': '実行',

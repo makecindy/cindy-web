@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bot, ChevronRight, Crown } from 'lucide-react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Bot, ChevronRight, Crown, Layers } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { summarizeRelayRounds, type RelayFoldRow } from '../relayFold';
 import type { TranscriptRow } from '../turnFold';
@@ -23,16 +23,28 @@ export function RelayFold({
   expanded,
   onToggle,
   renderRow,
+  attention,
 }: {
   row: RelayFoldRow;
   expanded: boolean;
   onToggle: (row: RelayFoldRow) => void;
   renderRow: (row: TranscriptRow) => ReactNode;
+  attention?: ReactNode;
 }) {
   const { t, tp } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
   const folded = row.rounds.length - row.openTail;
   const [reading, setReading] = useState<ReadonlySet<string>>(() => new Set());
+
+  const { silent } = row;
+  const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
+  const entering = silent?.entering;
+  useEffect(() => {
+    if (!entering?.size) return;
+    const frame = requestAnimationFrame(() => setSettled((prev) => new Set([...prev, ...entering])));
+    return () => cancelAnimationFrame(frame);
+  }, [entering]);
+  const isEntering = (key: string) => entering?.has(key) === true && !settled.has(key);
 
   const turnSignature = row.turnKeys.join('\0');
   useLayoutEffect(() => {
@@ -62,7 +74,11 @@ export function RelayFold({
   );
   const names = [...new Set(summary.senders.map((sender) => senderName(sender, t)))];
   const shown = names.slice(0, SHOWN_SENDERS).join(', ');
-  const Glyph = summary.senders.every((sender) => sender.kind === 'lead') ? Crown : Bot;
+  const Glyph = silent
+    ? Layers
+    : summary.senders.every((sender) => sender.kind === 'lead')
+      ? Crown
+      : Bot;
 
   return (
     <div ref={ref} className="nara-relay-fold" data-fold-expanded={expanded ? 'true' : undefined}>
@@ -78,22 +94,36 @@ export function RelayFold({
             <span className="nara-msg-agent-glyph" aria-hidden="true">
               <Glyph size={12} strokeWidth={1.9} />
             </span>
-            <span className="nara-relay-fold-names">{shown}</span>
-            {names.length > SHOWN_SENDERS && (
-              <span className="nara-relay-fold-more">+{names.length - SHOWN_SENDERS}</span>
+            {silent ? (
+              <>
+                <span className="nara-relay-fold-count">
+                  {tp(row.rounds.length, 'thread.silentTurns.one', 'thread.silentTurns.many', {
+                    count: row.rounds.length,
+                  })}
+                </span>
+                {silent.preview && <span className="nara-relay-fold-preview">{silent.preview}</span>}
+                {attention}
+              </>
+            ) : (
+              <>
+                <span className="nara-relay-fold-names">{shown}</span>
+                {names.length > SHOWN_SENDERS && (
+                  <span className="nara-relay-fold-more">+{names.length - SHOWN_SENDERS}</span>
+                )}
+                <span className="nara-relay-fold-count">
+                  {tp(summary.messages, 'thread.relay.messagesOne', 'thread.relay.messagesMany', {
+                    count: summary.messages,
+                  })}
+                </span>
+              </>
             )}
-            <span className="nara-relay-fold-count">
-              {tp(summary.messages, 'thread.relay.messagesOne', 'thread.relay.messagesMany', {
-                count: summary.messages,
-              })}
-            </span>
             <ChevronRight
               size={13}
               aria-hidden="true"
               className={expanded ? 'nara-activity-chevron is-expanded' : 'nara-activity-chevron'}
             />
           </span>
-          {!expanded && row.openTail === 0 && summary.latest && (
+          {!silent && !expanded && row.openTail === 0 && summary.latest && (
             <span className="nara-relay-fold-latest">{summary.latest}</span>
           )}
         </button>
@@ -102,7 +132,7 @@ export function RelayFold({
         const key = row.turnKeys[index]!;
         const tail = index >= folded;
         return (
-          <FoldSection key={key} open={expanded || tail || reading.has(key)} tail={tail}>
+          <FoldSection key={key} open={expanded || tail || reading.has(key) || isEntering(key)} tail={tail}>
             <div className="nara-relay-fold-rows" data-relay-round={key}>
               {round.map(renderRow)}
             </div>

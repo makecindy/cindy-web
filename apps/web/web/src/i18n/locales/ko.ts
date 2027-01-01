@@ -908,6 +908,8 @@ const ko: MessageCatalog = {
   'thread.work.stepsMany': '{count}단계',
   'thread.relay.messagesOne': '보고 {count}건',
   'thread.relay.messagesMany': '보고 {count}건',
+  'thread.silentTurns.one': '백그라운드 협업 {count}건 처리됨',
+  'thread.silentTurns.many': '백그라운드 협업 {count}건 처리됨',
   'thread.work.kind.thinking': '생각',
   'thread.work.kind.looking': '확인',
   'thread.work.kind.acting': '실행',

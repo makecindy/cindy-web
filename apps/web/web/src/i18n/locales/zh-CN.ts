@@ -785,6 +785,8 @@ const zhCN: MessageCatalog = {
   'thread.work.stepsMany': '{count} 步',
   'thread.relay.messagesOne': '{count} 条回报',
   'thread.relay.messagesMany': '{count} 条回报',
+  'thread.silentTurns.one': '已处理 {count} 轮后台协作',
+  'thread.silentTurns.many': '已处理 {count} 轮后台协作',
   'thread.work.kind.thinking': '思考',
   'thread.work.kind.looking': '查看',
   'thread.work.kind.acting': '执行',

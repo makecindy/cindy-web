@@ -1028,6 +1028,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.nara-relay-fold-preview {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
 .nara-relay-fold-line .nara-activity-chevron {
   margin-left: -3px;
 }

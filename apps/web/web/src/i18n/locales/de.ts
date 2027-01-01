@@ -908,6 +908,8 @@ const de: MessageCatalog = {
   'thread.work.stepsMany': '{count} Schritte',
   'thread.relay.messagesOne': '{count} Meldung',
   'thread.relay.messagesMany': '{count} Meldungen',
+  'thread.silentTurns.one': '{count} Hintergrundaustausch erledigt',
+  'thread.silentTurns.many': '{count} Hintergrundaustausche erledigt',
   'thread.work.kind.thinking': 'Denken',
   'thread.work.kind.looking': 'Ansehen',
   'thread.work.kind.acting': 'Ausführen',
