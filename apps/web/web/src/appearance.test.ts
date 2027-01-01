@@ -364,9 +364,14 @@ describe('color palettes and appearance preferences', () => {
   // Basis: the default palette's blocks also match a bare `:root`, so a token that only they set
   // shows up in every other palette.
   it('lets every palette override each color of the default one', () => {
+    const blocks = [...themesCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
     for (const dark of ['', '[data-theme="dark"]']) {
-      const block = new RegExp(`^:root${dark.replace(/[[\]]/g, '\\$&')},\\s*:root[^{]*data-palette="${DEFAULT_COLOR_PALETTE}"\\]\\s*\\{([^}]*)\\}`, 'm');
-      const names = [...block.exec(themesCss)![1]!.matchAll(/--nara-([\w-]+):/g)].map(([, name]) => name!);
+      const fallback = [`:root${dark}`, `:root${dark}[data-palette="${DEFAULT_COLOR_PALETTE}"]`];
+      const body = blocks.find(([, prelude]) => {
+        const selectors = prelude!.split(',').map((part) => part.trim());
+        return fallback.every((selector) => selectors.includes(selector));
+      })![2]!;
+      const names = [...body.matchAll(/--nara-([\w-]+):/g)].map(([, name]) => name!);
       expect(names.length).toBeGreaterThan(20);
       for (const id of COLOR_PALETTE_IDS) {
         expect(Object.keys(tokensOf(`:root${dark}[data-palette="${id}"]`)), id).toEqual(expect.arrayContaining(names));
