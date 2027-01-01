@@ -23,33 +23,48 @@ export function BotGroupJoinRequests({
 }) {
   const { t } = useI18n();
   const [loaded, setLoaded] = useState<{ requests: BotGroupJoinRequest[]; version: number }>();
-  const [failed, setFailed] = useState(false);
+  /** In a row. */
+  const [failures, setFailures] = useState(0);
   const [attempt, setAttempt] = useState(0);
-  const failuresRef = useRef(0);
+  const failed = failures > 0;
+
+  const wantedRef = useRef<{ list: typeof list; version: number } | null>(null);
+  const staleRef = useRef(false);
+  const readingRef = useRef(false);
+
+  useEffect(
+    () => () => {
+      wantedRef.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
-    let live = true;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    list().then(
-      (requests) => {
-        if (!live) return;
-        setLoaded({ requests, version });
-        setFailed(false);
-        failuresRef.current = 0;
-      },
-      () => {
-        if (!live) return;
-        setFailed(true);
-        const delay = Math.min(30_000, 3_000 * 2 ** Math.min(failuresRef.current, 4));
-        failuresRef.current += 1;
-        retry = setTimeout(() => setAttempt((count) => count + 1), delay);
-      },
-    );
-    return () => {
-      live = false;
-      clearTimeout(retry);
+    wantedRef.current = { list, version };
+    staleRef.current = true;
+    // A busy group changes faster than a long list can be read: one read at a time, then one more.
+    const read = async () => {
+      if (readingRef.current) return;
+      readingRef.current = true;
+      while (staleRef.current && wantedRef.current) {
+        staleRef.current = false;
+        const wanted = wantedRef.current;
+        const requests = await wanted.list().catch(() => null);
+        if (wantedRef.current?.list !== wanted.list) continue;
+        setFailures((count) => (requests ? 0 : count + 1));
+        if (requests) setLoaded({ requests, version: wanted.version });
+      }
+      readingRef.current = false;
     };
+    void read();
   }, [group, list, version, attempt]);
+
+  useEffect(() => {
+    if (failures === 0) return;
+    const delay = Math.min(30_000, 3_000 * 2 ** Math.min(failures - 1, 4));
+    const retry = setTimeout(() => setAttempt((count) => count + 1), delay);
+    return () => clearTimeout(retry);
+  }, [failures]);
 
   const requests = loaded?.requests ?? [];
   // A request must not be answered twice, so its buttons wait for the list to be read again.
@@ -58,10 +73,10 @@ export function BotGroupJoinRequests({
   if (requests.length === 0) {
     return (
       <div className="nara-buddy-settings-state">
-        {loaded ? (
-          <span>{t('botGroup.requests.empty')}</span>
-        ) : failed ? (
+        {failed ? (
           <span>{t('botGroup.error.loadFailed')}</span>
+        ) : loaded ? (
+          <span>{t('botGroup.requests.empty')}</span>
         ) : (
           <span className="nara-working-light" aria-hidden="true" />
         )}
