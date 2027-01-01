@@ -37,7 +37,7 @@ import {
 } from '../scheduleFailureReason';
 import { AutomationsOverview } from './AutomationsOverview';
 import { AutomationTitle } from './automation/AutomationTitle';
-import { automationActionErrorText } from './automation/automationErrors';
+import { automationActionErrorText, automationRunsLoadErrorText } from './automation/automationErrors';
 import type { AutomationTemplateRef } from './automation/TemplateCards';
 import { DeleteAutomationDialog } from './automation/DeleteAutomationDialog';
 import { DeleteRunDialog } from './automation/DeleteRunDialog';
@@ -53,6 +53,7 @@ interface ScopedRunsState {
   limit: number;
   reachedLimit: boolean;
   olderError: unknown;
+  loadError: unknown;
 }
 
 const EMPTY_RUNS: ScopedRunsState = {
@@ -62,6 +63,7 @@ const EMPTY_RUNS: ScopedRunsState = {
   limit: 0,
   reachedLimit: false,
   olderError: null,
+  loadError: null,
 };
 const SCHEDULE_RUN_HISTORY_LIMIT = 30;
 const SCHEDULE_RUN_HISTORY_STEP = 35;
@@ -176,6 +178,7 @@ export function AutomationDetailView({
   // Schedule times can be in the future, so format against the live wall time; the clock only re-renders.
   useMinuteClock();
   const [runsState, setRunsState] = useState<ScopedRunsState>(EMPTY_RUNS);
+  const [runsRetry, setRunsRetry] = useState(0);
   const [olderRuns, setOlderRuns] = useState<{ scheduleId: string; limit: number } | null>(null);
   const [busyAction, setBusyAction] = useState<'toggle' | 'run' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -266,6 +269,7 @@ export function AutomationDetailView({
           limit,
           reachedLimit: list.length >= limit,
           olderError: null,
+          loadError: null,
         });
         if (list[0]) {
           onLatestRunLoaded?.(scheduleId, list[0], list, limit);
@@ -282,14 +286,25 @@ export function AutomationDetailView({
                   prev.reachedLimit && (limit > prev.limit || prev.items.length < prev.limit)
                     ? error
                     : null,
+                loadError: prev.limit === 0 ? error : null,
               }
-            : { ...EMPTY_RUNS, scheduleId },
+            : { ...EMPTY_RUNS, scheduleId, loadError: error },
         );
       });
     return () => {
       cancelled = true;
     };
-  }, [scheduleId, executorOnline, lastFiredAt, latestRunStatus, isRunning, onLatestRunLoaded, olderRuns]);
+  }, [scheduleId, executorOnline, lastFiredAt, latestRunStatus, isRunning, onLatestRunLoaded, olderRuns, runsRetry]);
+
+  const runsNeverLoaded = runsState.limit === 0;
+  useEffect(() => {
+    if (!executorId || !runsNeverLoaded) return;
+    return api.subscribeEvents((event) => {
+      if (event.type !== 'presence') return;
+      const data = event.data as { deviceId?: unknown; becameConnectable?: unknown } | null;
+      if (data?.deviceId === executorId && data.becameConnectable) setRunsRetry((n) => n + 1);
+    });
+  }, [executorId, runsNeverLoaded]);
 
   useEffect(() => {
     scheduleRef.current = schedule;
@@ -516,6 +531,7 @@ export function AutomationDetailView({
           ? t('automationEditor.blocked.script')
           : null;
   const loadingRuns = runsState.scheduleId === schedule.id ? runsState.loading : false;
+  const runsUnknown = runsState.scheduleId === schedule.id && runsState.limit === 0 && !loadingRuns;
   const reachedRunLimit = runsState.scheduleId === schedule.id && runsState.reachedLimit;
   const runSummaryParts: string[] = [];
   if (runsSummary.skipped > 0) {
@@ -930,7 +946,9 @@ export function AutomationDetailView({
                     })}
                 </div>
               ) : (
-                <div className="nara-auto-metric-sub">{t('automations.runs.empty')}</div>
+                <div className="nara-auto-metric-sub">
+                  {runsUnknown ? '—' : t('automations.runs.empty')}
+                </div>
               )}
             </div>
           </section>
@@ -996,8 +1014,14 @@ export function AutomationDetailView({
             </div>
 
             {listedRuns.length === 0 ? (
-              <div className="nara-auto-runs-empty">
-                {failuresOnly ? t('automationRuns.noFailures') : loadingRuns ? t('automations.runs.loading') : t('automations.runs.empty')}
+              <div className="nara-auto-runs-empty" role={runsUnknown ? 'alert' : undefined}>
+                {runsUnknown
+                  ? automationRunsLoadErrorText(runsState.loadError, t, schedule.executorName)
+                  : failuresOnly
+                    ? t('automationRuns.noFailures')
+                    : loadingRuns
+                      ? t('automations.runs.loading')
+                      : t('automations.runs.empty')}
               </div>
             ) : (
               <div className="nara-auto-runs-list" role="list">

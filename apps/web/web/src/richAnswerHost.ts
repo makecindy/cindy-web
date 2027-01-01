@@ -16,6 +16,7 @@ export {
   richAnswerMemory,
   richAnswerStillSignedIn,
   richAnswerSubmissions,
+  watchRichAnswerMemory,
 } from './richAnswerStore';
 
 export interface RichAnswerHost {

@@ -25,6 +25,7 @@ import type { DesktopMediaContext } from '../../desktopMedia';
 import { registerAccountCacheReset } from '../../accountCacheReset';
 import { resolveFilePreviewTarget, type FilePreviewTarget } from '../../filePreview';
 import { useI18n } from '../../i18n';
+import { isImeComposing } from '../../ime';
 import type { AtResource } from '../../sessionControl';
 import { copyTextToClipboard } from '../../threadContextMenuModel';
 import type { ThreadFeatureTab } from '../../threadTabs';
@@ -567,6 +568,7 @@ export function FilesPane({
           <button
             type="button"
             className={`nara-ws-hit${selected === relPath ? ' is-selected' : ''}`}
+            aria-current={selected === relPath ? 'true' : undefined}
             title={relPath}
             onClick={() => openPath(relPath, null, () =>
               filesBeside(relPath, index.data?.files ?? [], (path) => targetFor(path, null)?.kind === 'image'))}
@@ -613,6 +615,7 @@ export function FilesPane({
                 key={match.lineNumber}
                 type="button"
                 className={`nara-ws-hit is-line${selected === group.relPath && selectedLine === match.lineNumber ? ' is-selected' : ''}`}
+                aria-current={selected === group.relPath && selectedLine === match.lineNumber ? 'true' : undefined}
                 onClick={() => openPath(group.relPath, match.lineNumber)}
               >
                 <span className="nara-ws-hit-ln">{match.lineNumber}</span>
@@ -650,6 +653,7 @@ export function FilesPane({
               spellCheck={false}
               onChange={(event) => updateQuery(event.target.value)}
               onKeyDown={(event) => {
+                if (isImeComposing(event)) return;
                 if (event.key === 'Escape' && query) {
                   event.preventDefault();
                   event.stopPropagation();

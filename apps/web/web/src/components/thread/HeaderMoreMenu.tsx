@@ -26,7 +26,7 @@ export function handleMenuKeys(event: KeyboardEvent<HTMLElement>, close: () => v
   if (step === undefined && edge === undefined) return;
   event.preventDefault();
   const rows = Array.from(
-    event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+    event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)'),
   );
   const at = rows.indexOf(document.activeElement as HTMLElement);
   const next = edge !== undefined ? rows.at(edge) : rows[(at + step! + rows.length) % rows.length];

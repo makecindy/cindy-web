@@ -39,7 +39,7 @@ export function SideFilePreview({
 }) {
   const tab = useMemo(
     () => fileTabForTarget(target, target.line),
-    [target.fetchUrl, target.fileName, target.kind, target.line],
+    [target.fetchUrl, target.fileName, target.kind, target.line, target.fragment],
   );
   return render(tab);
 }

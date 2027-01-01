@@ -37,6 +37,7 @@ export interface UseMessageDeepLinkParams {
   displayRowsRef: MutableRefObject<readonly (TimelineRow | RelayFoldRow)[]>;
   scroll: ReturnType<typeof useThreadScrollPagination>;
   onLoadMessageAroundClientId?: ThreadViewProps['onLoadMessageAroundClientId'];
+  onMessageNotFound?: (status: 'exhausted' | 'failed') => void;
 }
 
 export function useMessageDeepLink({
@@ -53,6 +54,7 @@ export function useMessageDeepLink({
   displayRowsRef,
   scroll,
   onLoadMessageAroundClientId,
+  onMessageNotFound,
 }: UseMessageDeepLinkParams) {
   const {
     scrollRef,
@@ -87,6 +89,8 @@ export function useMessageDeepLink({
   const [anchorBatchSeq, setAnchorBatchSeq] = useState(0);
   const onLoadMessageAroundClientIdRef = useRef(onLoadMessageAroundClientId);
   onLoadMessageAroundClientIdRef.current = onLoadMessageAroundClientId;
+  const onMessageNotFoundRef = useRef(onMessageNotFound);
+  onMessageNotFoundRef.current = onMessageNotFound;
 
   /** Sending, or asking for the latest message, ends a search for the linked one. */
   const isLocateSuperseded = useCallback(
@@ -399,6 +403,8 @@ export function useMessageDeepLink({
             setAnchorBatchSeq((n) => n + 1);
           } else {
             locatingHashTargetRef.current = false;
+            if (status === 'interrupted') fetchedAnchorHashRef.current = null;
+            else if (!isLocateSuperseded(anchorKey)) onMessageNotFoundRef.current?.(status);
           }
         })
         .catch(() => {
@@ -408,6 +414,9 @@ export function useMessageDeepLink({
               setAnchorBatchSeq((n) => n + 1);
             } else {
               locatingHashTargetRef.current = false;
+              if (activeAnchorKeyRef.current && !isLocateSuperseded(anchorKey)) {
+                onMessageNotFoundRef.current?.('failed');
+              }
             }
           }
         });

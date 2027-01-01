@@ -6,7 +6,7 @@ import type { RawMessage } from '../types';
 import { withoutGoalVerdict } from './goalVerdict';
 
 const VERDICT = '```json\n{"goal_status":"complete","reason":"All tests pass"}\n```';
-const SETUP_VERDICT = '```json\n{"goal_setup":true,"goal":"Ship fix"}\n```';
+const SETUP_VERDICT = '```json\n{"goal_setup":true,"objective":"Ship fix"}\n```';
 const texts = (messages: RawMessage[], live?: LiveStreamingInput) =>
   buildTranscriptItems(messages, live ?? null, Boolean(live)).flatMap((item) =>
     item.kind === 'assistant' ? [item.text] : [],
@@ -78,6 +78,27 @@ it('keeps non-verdict goal_status and goal_setup JSON visible while streaming an
     expect(withoutGoalVerdict(jsoncSetup.slice(0, end), true)).toBe('All done.');
   }
   expect(withoutGoalVerdict(jsoncSetup, false)).toBe('All done.');
+});
+
+it('hides a verdict whose reason contains braces, saved or streaming', () => {
+  for (const reason of ['Use {value}', 'Use {"a":1} and {b', 'Close } first', 'Say \\"{done}\\"']) {
+    const full = `All done.\n\n\`\`\`json\n{"goal_status":"complete","reason":"${reason.replaceAll('"a"', '\\"a\\"')}"}\n\`\`\``;
+    expect(withoutGoalVerdict(full)).toBe('All done.');
+    for (let end = full.indexOf(':') + 1; end <= full.length; end += 1) {
+      expect(withoutGoalVerdict(full.slice(0, end), true)).toBe('All done.');
+    }
+  }
+});
+
+it('keeps business JSON that has a goal status among its own fields', () => {
+  for (const sample of [
+    '```json\n{"goal_status":"complete","id":7}\n```',
+    'Row: {"id":7,"goal_status":"complete"}',
+    '{"goal_setup":true,"theme":"dark"}',
+  ]) {
+    expect(withoutGoalVerdict(sample)).toBe(sample);
+    expect(withoutGoalVerdict(sample, true)).toBe(sample);
+  }
 });
 
 it('handles live verdict tails and whitespace-heavy non-verdicts in linear time', () => {

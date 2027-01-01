@@ -10,6 +10,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { asRecord } from '../record';
 import { joinBlocksAcrossDisplayMath, normalizeMarkdownMath } from '../markdownMath';
+import { wrapRawMultilineJson } from '../rawJsonMarkdown';
 import {
   MARKDOWN_SYNTAX_PLUGINS,
   advanceMarkdownStreamSplit,
@@ -422,7 +423,7 @@ function parseMarkdownMediaUrls(markdown: string, cacheResult = true): readonly 
     }
   }
 
-  const normalized = normalizeMarkdownMath(markdown);
+  const normalized = normalizeMarkdownMath(wrapRawMultilineJson(markdown));
   const urls = new Set<string>();
   const root = getMediaMarkdownParser().parse(normalized) as MediaMarkdownNode;
   const definitions = new Map<string, string>();

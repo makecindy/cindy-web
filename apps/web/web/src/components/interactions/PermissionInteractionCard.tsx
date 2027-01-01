@@ -14,6 +14,8 @@ import { formatLocalizedNumber, useI18n, type MessageKey } from '../../i18n';
 import type { InteractionRequest } from '../../types';
 import { Spinner } from '../Spinner';
 import { CardShell } from './CardShell';
+import { PermissionAttachments } from './PermissionAttachments';
+import { readPermissionAttachments } from '../../permissionAttachments';
 import {
   GROUP_AVATAR_TOOL,
   groupAvatarPreview,
@@ -91,6 +93,7 @@ export function PermissionInteractionCard({
     () => sessionScopedPermissionSuggestions(sharedInput.suggestions),
     [sharedInput.suggestions],
   );
+  const attachments = useMemo(() => readPermissionAttachments(req), [req]);
   const isHighRisk = Boolean(presentation.riskSummary);
   const isGroupAvatar = req.toolName === GROUP_AVATAR_TOOL;
   const avatarPreview = isGroupAvatar ? groupAvatarPreview(req) : null;
@@ -127,11 +130,11 @@ export function PermissionInteractionCard({
     }
     try {
       const formatted = JSON.stringify(safeReq.input, null, 2);
-      return formatted !== presentation.code ? formatted : null;
+      return attachments || formatted !== presentation.code ? formatted : null;
     } catch {
       return null;
     }
-  }, [safeReq.input, presentation.code, isGroupAvatar, isMcpUrl]);
+  }, [safeReq.input, presentation.code, attachments, isGroupAvatar, isMcpUrl]);
 
   const handleAllow = () => {
     if (!canAllow) return;
@@ -275,7 +278,8 @@ export function PermissionInteractionCard({
           <ExternalLink size={13} aria-hidden="true" />
         </a>
       )}
-      {presentation.code && !isGroupAvatar && !isMcpUrl && (
+      {attachments && <PermissionAttachments attachments={attachments} />}
+      {presentation.code && !attachments && !isGroupAvatar && !isMcpUrl && (
         <pre className="nara-icard-code">{presentation.code}</pre>
       )}
       {trust && (
