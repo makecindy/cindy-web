@@ -155,6 +155,7 @@ test('layers local overrides without duplicating upstream overrides', () => {
     '>=4.1.12 <5.0.0',
     '^4.2.0 || ^5.0.0',
     '4.1.12 - 4.9.0',
+    '4.1.12 - *',
     '>4.1.11 <5.0.0',
     '~>4.1.12',
   ]) {
@@ -163,13 +164,20 @@ test('layers local overrides without duplicating upstream overrides', () => {
     assert.match(rendered, new RegExp(`overrides:\\n {2}vitest: "${safeRange.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`), safeRange);
     assert.doesNotMatch(rendered, /vitest@<4\.1\.12/);
   }
-  // Overrides compound/prerelease ranges that allow versions below the minimum.
+  // Overrides compound/prerelease/wildcard ranges that allow versions below the minimum.
   for (const unsafeRange of [
     '^3.2.0 || ^5.0.0',
     '>=4.1.12-rc.1 <5.0.0',
     '>4.1.11 >=4.1.12-rc.1',
     '~>3.2.4',
     '<5.0.0',
+    '*.*',
+    'x.x.x',
+    '>=*.*',
+    '* - 5.0.0',
+    '|| ^5.0.0',
+    '^5.0.0 || ',
+    '',
   ]) {
     const yaml = `packages:\n  - apps/*\noverrides:\n  vitest: "${unsafeRange}"\n`;
     assert.match(

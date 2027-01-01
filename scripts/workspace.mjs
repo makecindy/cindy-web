@@ -123,25 +123,34 @@ function parseVersionToken(token) {
   };
 }
 
+function isWildcardMajor(token) {
+  return /^v?[xX*](?:\.(?:\d+|[xX*]))?(?:\.(?:\d+|[xX*]))?$/.test(token);
+}
+
 function parseComparatorSet(set) {
   const trimmed = set.trim();
-  if (!trimmed) return { valid: false, floor: null };
+  if (!trimmed) return { valid: true, floor: null };
   const hyphen = /^(\S+)\s+-\s+(\S+)$/.exec(trimmed);
   if (hyphen) {
-    const left = parseVersionToken(hyphen[1]);
-    const right = parseVersionToken(hyphen[2]);
-    return left && right
-      ? { valid: true, floor: { version: left.version, prerelease: left.prerelease } }
-      : { valid: false, floor: null };
+    const leftWild = isWildcardMajor(hyphen[1]);
+    const rightWild = isWildcardMajor(hyphen[2]);
+    const left = leftWild ? null : parseVersionToken(hyphen[1]);
+    const right = rightWild ? null : parseVersionToken(hyphen[2]);
+    if ((!leftWild && !left) || (!rightWild && !right)) return { valid: false, floor: null };
+    return {
+      valid: true,
+      floor: left ? { version: left.version, prerelease: left.prerelease } : null,
+    };
   }
   const tokens = trimmed.replace(/([<>]=?|\^|~>?|=)\s+/g, '$1').split(/\s+/);
   const comparators = [];
   const prereleaseTuples = new Set();
   for (const token of tokens) {
-    if (token === '*' || token === 'x' || token === 'X') continue;
+    if (isWildcardMajor(token)) continue;
     const match = /^(<=|<|>=|>|\^|~>|~|=)?(.+)$/.exec(token);
     if (!match) return { valid: false, floor: null };
     const op = match[1] ?? '';
+    if (isWildcardMajor(match[2])) continue;
     const parsed = parseVersionToken(match[2]);
     if (!parsed) return { valid: false, floor: null };
     if (parsed.prerelease) prereleaseTuples.add(parsed.version.join('.'));
@@ -171,8 +180,9 @@ function parseComparatorSet(set) {
 }
 
 function parseSemverRange(range) {
-  const text = unquote(range).trim();
-  if (!text) return null;
+  const raw = range.trim();
+  const text = unquote(raw).trim();
+  if (!text) return raw === '""' || raw === "''" ? { floor: null } : null;
   const branches = text.split(/\s*\|\|\s*/);
   let minFloor = null;
   let unbounded = false;
@@ -221,8 +231,13 @@ function selectorOverlaps(existingSelector, localSelector) {
 }
 
 function analyzeOverrideValue(rawRange, packageName) {
-  const text = unquote(rawRange).trim();
-  if (!text) return { kind: 'skip' };
+  const raw = rawRange.trim();
+  const text = unquote(raw).trim();
+  if (!text) {
+    return raw === '""' || raw === "''"
+      ? { kind: 'semver', floor: null, aliasPrefix: '' }
+      : { kind: 'skip' };
+  }
   const alias = /^npm:((?:@[^/\s@]+\/)?[^/\s@]+)@(.+)$/.exec(text);
   const candidate = alias ? (alias[1] === packageName ? alias[2].trim() : null) : text;
   if (!candidate) return { kind: 'skip' };
