@@ -107,7 +107,14 @@ export function TerminalPane({
     terminal.loadAddon(fitAddon);
     terminal.open(slot);
     const fit = () => {
-      if (slot.clientWidth > 0 && slot.clientHeight > 0) fitAddon.fit();
+      if (slot.clientWidth <= 0 || slot.clientHeight <= 0) return;
+      const fitting = fitAddon.proposeDimensions();
+      if (!fitting?.cols || !fitting.rows) return;
+      // The shell has limits, and both must wrap at the same column.
+      terminal.resize(
+        Math.min(fitting.cols, REMOTE_TERMINAL_MAX_COLS),
+        Math.min(fitting.rows, REMOTE_TERMINAL_MAX_ROWS),
+      );
     };
     fit();
 
@@ -115,10 +122,7 @@ export function TerminalPane({
       deviceId,
       ...(cwdRef.current ? { cwd: cwdRef.current } : {}),
       screen: {
-        size: () => ({
-          cols: Math.min(terminal.cols, REMOTE_TERMINAL_MAX_COLS),
-          rows: Math.min(terminal.rows, REMOTE_TERMINAL_MAX_ROWS),
-        }),
+        size: () => ({ cols: terminal.cols, rows: terminal.rows }),
         write: (data) => terminal.write(data),
         reset: (note) => {
           terminal.reset();
@@ -175,7 +179,7 @@ export function TerminalPane({
   const again = t(phase === 'failed' ? 'remoteDesktop.retry' : 'terminal.restart');
 
   return (
-    <div className="nara-terminal">
+    <div className="nara-terminal" data-terminal-active={phase === 'running' || waiting}>
       <div className="nara-terminal-bar" role="status">
         {waiting ? (
           <>

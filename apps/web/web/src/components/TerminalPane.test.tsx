@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sharedTaskHostPeer } from '@cindy/device-link';
 import { api } from '../api';
+import { hasUnsentFormOrModal } from '../app/useAppLifecycle';
 import {
   REMOTE_TERMINAL_ENCRYPTION_REQUIRED,
   type RemoteTerminalEvent,
@@ -18,19 +19,28 @@ const emulator = vi.hoisted(() => ({
   type: (_data: string) => {},
   key: (_event: KeyboardEvent): boolean => true,
   selection: false,
+  cols: 0,
   link: null as null | { activate(event: unknown, url: string): void },
 }));
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit() {} } }));
+vi.mock('@xterm/addon-fit', () => ({
+  FitAddon: class {
+    proposeDimensions = () => ({ cols: 500, rows: 30 });
+  },
+}));
 vi.mock('@xterm/xterm', () => ({
   Terminal: class {
     static strings = {};
-    cols = 500;
-    rows = 30;
+    cols = 80;
+    rows = 24;
     constructor(options: { linkHandler: typeof emulator.link }) {
       emulator.link = options.linkHandler;
     }
     loadAddon() {}
+    resize(cols: number, rows: number) {
+      Object.assign(this, { cols, rows });
+      emulator.cols = cols;
+    }
     open() {}
     focus() {}
     dispose() {}
@@ -71,6 +81,8 @@ describe('TerminalPane', () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(4_000);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
     Object.assign(emulator, { shown: '', selection: false });
     requests = [];
     refuse = null;
@@ -119,6 +131,7 @@ describe('TerminalPane', () => {
   it('opens a shell in the folder of the task and closes it when the tab is left', async () => {
     await render();
     expect(requests[0]).toMatchObject({ op: 'open', cwd: '/work/cindy', cols: 400, rows: 30 });
+    expect(emulator.cols).toBe(400);
     expect(container.textContent).toContain('End-to-end encrypted');
     await act(async () => emit({ type: 'data', seq: 1, chunk: '$ ' }));
     expect(emulator.shown).toBe('$ ');
@@ -127,6 +140,14 @@ describe('TerminalPane', () => {
 
     await act(async () => root.render(<div />));
     expect(requests.at(-1)?.op).toBe('close');
+  });
+
+  it('holds back automatic updates while a shell is running', async () => {
+    await render();
+    expect(hasUnsentFormOrModal()).toBe(true);
+    await act(async () => emit({ type: 'exit', exit: { code: 0, signal: null }, cursor: 0 }));
+    expect(container.textContent).toContain('Process exited (0)');
+    expect(hasUnsentFormOrModal()).toBe(false);
   });
 
   it('keeps the shell when the task moves to another folder', async () => {
