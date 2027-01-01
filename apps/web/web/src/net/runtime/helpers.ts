@@ -141,6 +141,7 @@ export type BrowserAuthPort = Pick<
   | 'listSavedAccounts'
   | 'logout'
   | 'onChange'
+  | 'openAccountLogin'
   | 'refreshAccessToken'
   | 'requestAccountDeletionChallenge'
   | 'requestSsoVerificationCode'

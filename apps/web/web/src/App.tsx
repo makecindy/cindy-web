@@ -149,6 +149,7 @@ import { useProjectImports } from './useProjectImports';
 import { useProjects } from './useProjects';
 import { connectProviderUsage, usageAccountScope, usageRunnersOf } from './useProviderUsage';
 import { AccountMenu } from './app/AccountMenu';
+import { AccountSwitchingDialogs, useAccountSwitching, type AccountDialog } from './app/AccountSwitching';
 import { AppModals } from './app/AppModals';
 import { AppIconRail, AppSidebarSwitch } from './app/AppSidebarSwitch';
 import {
@@ -219,6 +220,9 @@ export function App() {
   const [pendingAuthCallback, setPendingAuthCallback] = useState<CapturedWebAuthCallback | null>(
     () => captureAuthCallbackFromLocation(),
   );
+
+  const signInCallbackActive =
+    isMatchedWebAuthCallback(pendingAuthCallback) && !pendingAuthCallback?.adding;
 
   const [bootstrapped, setBootstrapped] = useState(false);
   const [auth, setAuth] = useState<AuthState | null>(null);
@@ -356,6 +360,9 @@ export function App() {
   const leadPaneHiddenByCollabRef = useRef(false);
 
   const [accountOpen, setAccountOpen] = useState(false);
+  const accountDialogState = useState<AccountDialog | null>(null);
+  const [accountDialog, setAccountDialog] = accountDialogState;
+  const accountCovers = accountOpen || accountDialog !== null;
   const [signingOut, setSigningOut] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
   const accountTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -1077,7 +1084,7 @@ export function App() {
     routing,
     prefs,
     session,
-    authenticated: Boolean(auth?.authenticated) && !isMatchedWebAuthCallback(pendingAuthCallback),
+    authenticated: Boolean(auth?.authenticated) && !signInCallbackActive,
     effectiveBackgroundRoute,
     buddies,
     threads,
@@ -1116,7 +1123,7 @@ export function App() {
     routeActions,
     session,
     pendingState,
-    authenticated: Boolean(auth?.authenticated) && !isMatchedWebAuthCallback(pendingAuthCallback),
+    authenticated: Boolean(auth?.authenticated) && !signInCallbackActive,
     locale,
     isMac,
     pwaEnv: notifications.pwaEnv,
@@ -1137,7 +1144,7 @@ export function App() {
     (prefs.isMobile && prefs.mobileDrawerOpen) ||
     pendingState.newThreadOpen ||
     commandPaletteOpen ||
-    accountOpen ||
+    accountCovers ||
     lifecycle.activeAnnouncement !== null ||
     routing.isOverlayOpen ||
     (prefs.isMobile ? prefs.mobileDrawerOpen && searchOpen : searchOpen);
@@ -1172,7 +1179,7 @@ export function App() {
   shellSwipeBlockedRef.current =
     pendingState.newThreadOpen ||
     commandPaletteOpen ||
-    accountOpen ||
+    accountCovers ||
     lifecycle.activeAnnouncement !== null ||
     routing.isOverlayOpen ||
     mobileRightDrawerActive;
@@ -1265,12 +1272,12 @@ export function App() {
     if (
       prefs.isMobile &&
       prefs.mobileRightDrawerOpen &&
-      (!canShowThreadRightSidebar || activeRightSidebarPaneCovered || accountOpen || routing.isOverlayOpen)
+      (!canShowThreadRightSidebar || activeRightSidebarPaneCovered || accountCovers || routing.isOverlayOpen)
     ) {
       prefs.setMobileRightDrawerOpen(false);
     }
   }, [
-    accountOpen,
+    accountCovers,
     activeRightSidebarPaneCovered,
     canShowThreadRightSidebar,
     prefs.isMobile,
@@ -1396,7 +1403,7 @@ export function App() {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (
         pendingState.newThreadOpen ||
-        accountOpen ||
+        accountCovers ||
         lifecycle.activeAnnouncement !== null ||
         routing.isOverlayOpen
       ) {
@@ -1416,7 +1423,7 @@ export function App() {
     prefs.mobileDrawerOpen,
     prefs.setMobileDrawerOpen,
     pendingState.newThreadOpen,
-    accountOpen,
+    accountCovers,
     lifecycle.activeAnnouncement,
     routing.isOverlayOpen,
     searchOpen,
@@ -1703,6 +1710,25 @@ export function App() {
     sawSignedOutRef.current = false;
   }, [accountRestored, actions.showToast, authScopeKey, bootstrapped, t]);
 
+  const accountSwitching = useAccountSwitching(
+    accountDialogState,
+    actions.showToast,
+    accountOpen && statusMode === 'archived',
+  );
+  useEffect(() => {
+    if (!bootstrapped || !pendingAuthCallback?.adding) return;
+    if (auth?.authenticated) {
+      clearCapturedAuthCallback(pendingAuthCallback.id);
+      setPendingAuthCallback(null);
+      const { region = auth.region } = pendingAuthCallback;
+      setAccountDialog({ kind: 'add', region, callback: pendingAuthCallback });
+    } else {
+      // Nobody is signed in any more, so this is an ordinary sign-in.
+      const { adding: _adding, ...callback } = pendingAuthCallback;
+      setPendingAuthCallback(callback);
+    }
+  }, [auth, bootstrapped, pendingAuthCallback]);
+
   const handleSignOut = useCallback(async () => {
     if (signingOut) return;
     setSigningOut(true);
@@ -1818,12 +1844,12 @@ export function App() {
     return <AppLoadingShell />;
   }
 
-  if (!auth?.authenticated || isMatchedWebAuthCallback(pendingAuthCallback)) {
+  if (!auth?.authenticated || signInCallbackActive) {
     return (
       <LoginView
         region={auth?.region ?? 'global'}
         initialAuthCallback={pendingAuthCallback}
-        canDismissCallback={Boolean(auth?.authenticated && isMatchedWebAuthCallback(pendingAuthCallback))}
+        canDismissCallback={Boolean(auth?.authenticated && signInCallbackActive)}
         onClearAuthCallback={() => setPendingAuthCallback(null)}
         onRegionChange={async (next, opts) => {
           sync.liveSyncedStatusesRef.current.clear();
@@ -2222,12 +2248,16 @@ export function App() {
       statusMenuTitle={statusMenuTitle}
       preferencesMenuTitle={preferencesMenuTitle}
       signingOut={signingOut}
+      savedAccounts={api.listSavedAccounts()}
+      switchingTo={accountSwitching.switchingTo}
+      onSelectAccount={(account) => accountSwitching.select(account, threadsSectionRunning)}
+      onAddAccount={() => accountSwitching.add(auth.region, threadsSectionRunning)}
       onThemeChange={prefs.handleThemeChange}
       onOpenProjects={openProjectsFromAccount}
       onOpenStatus={() => openOverlayFromAccount({ kind: 'status', tab: routing.statusTab }, true)}
       onOpenUsage={() => openOverlayFromAccount({ kind: 'usage' })}
       onOpenSettings={() => openOverlayFromAccount({ kind: 'settings', section: 'general' })}
-      onSignOut={handleSignOut}
+      onSignOut={accountSwitching.askSignOut}
     />
   ) : null;
 
@@ -2394,7 +2424,7 @@ export function App() {
                           pendingState.newThreadOpen ||
                           commandPaletteOpen ||
                           newProjectOpen || !!creation.kind ||
-                          accountOpen ||
+                          accountCovers ||
                           lifecycle.activeAnnouncement !== null ||
                           (actions.threadModal !== null &&
                             actions.findThreadById(actions.threadModal.threadId) !== null) ||
@@ -2672,7 +2702,7 @@ export function App() {
                               mobileRightDrawerActive ||
                               pendingState.newThreadOpen ||
                               newProjectOpen || !!creation.kind ||
-                              accountOpen ||
+                              accountCovers ||
                               lifecycle.activeAnnouncement !== null ||
                               (actions.threadModal !== null &&
                                 actions.findThreadById(actions.threadModal.threadId) !== null) ||
@@ -2896,6 +2926,11 @@ export function App() {
                     }}
                   />
                 )}
+                <AccountSwitchingDialogs
+                  switching={accountSwitching}
+                  signingOut={signingOut}
+                  onSignOut={handleSignOut}
+                />
                 <AppModals
                   creationActions={creation.actions}
                   shared={shared}

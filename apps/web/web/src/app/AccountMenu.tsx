@@ -10,8 +10,11 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  UserPlus,
 } from 'lucide-react';
+import { SavedAccountList } from '../components/SavedAccountList';
 import { useI18n } from '../i18n';
+import type { AccountScopeTarget, SavedAccountView } from '../net/runtimeContract';
 import type { ThemeMode } from '../pwa';
 import type { AuthState, ControllerStatus } from '../types';
 import type { DisplayShortcuts, NavSection } from './types';
@@ -31,12 +34,16 @@ export interface AccountMenuProps {
   statusMenuTitle: string;
   preferencesMenuTitle: string;
   signingOut: boolean;
+  savedAccounts: readonly SavedAccountView[];
+  switchingTo: AccountScopeTarget | null;
+  onSelectAccount: (account: SavedAccountView) => void;
+  onAddAccount: () => void;
   onThemeChange: (mode: ThemeMode) => void;
   onOpenProjects: () => void;
   onOpenStatus: () => void;
   onOpenUsage: () => void;
   onOpenSettings: () => void;
-  onSignOut: () => Promise<void>;
+  onSignOut: () => void;
 }
 
 export function AccountMenu({
@@ -54,6 +61,10 @@ export function AccountMenu({
   statusMenuTitle,
   preferencesMenuTitle,
   signingOut,
+  savedAccounts,
+  switchingTo,
+  onSelectAccount,
+  onAddAccount,
   onThemeChange,
   onOpenProjects,
   onOpenStatus,
@@ -101,6 +112,27 @@ export function AccountMenu({
               : t('account.connecting')}
           </span>
         </div>
+      </div>
+
+      <div className="nara-account-divider" />
+
+      {savedAccounts.length > 0 && (
+        <SavedAccountList
+          accounts={savedAccounts}
+          switchingTo={switchingTo}
+          onSelect={onSelectAccount}
+        />
+      )}
+      <div className="nara-account-list">
+        <button
+          type="button"
+          className="nara-account-item"
+          disabled={switchingTo !== null}
+          onClick={onAddAccount}
+        >
+          <UserPlus size={14} />
+          <span className="nara-account-item-label">{t('account.add')}</span>
+        </button>
       </div>
 
       <div className="nara-account-divider" />
@@ -195,7 +227,7 @@ export function AccountMenu({
           type="button"
           className="nara-account-item danger"
           disabled={signingOut}
-          onClick={() => void onSignOut()}
+          onClick={onSignOut}
         >
           {signingOut ? (
             <Loader2 size={14} className="nara-spin" aria-hidden="true" />

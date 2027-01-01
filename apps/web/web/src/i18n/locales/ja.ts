@@ -45,6 +45,15 @@ const ja: MessageCatalog = {
   'account.signOut': 'ログアウト',
   'account.signOutReloadOtherTabs': '古いタブを再読み込みまたは閉じて再試行してください',
   'account.signOutFailed': 'ログアウトできませんでした。再試行してください',
+  'account.switch': 'アカウントを切り替え',
+  'account.add': '別のアカウントでログイン',
+  'account.signInAgain': '再ログイン',
+  'account.switchRunning': '実行中のタスクがあります。切り替え後もコンピューターでは実行が続きますが、このブラウザーでは受信や操作ができなくなります。',
+  'account.switchConfirm': '切り替える',
+  'account.switchFailed': '切り替えられませんでした。もう一度お試しください',
+  'account.signOutTitle': 'ログアウトしますか？',
+  'account.signOutHint': 'このブラウザーにあるこのアカウントのローカルデータを削除します。コンピューターのタスクには影響しません。',
+  'account.signOutAllHint': 'このブラウザーのすべてのアカウントからログアウトし、ローカルデータを削除します。コンピューターのタスクには影響しません。',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': '仲間 {name}',

@@ -114,6 +114,39 @@ describe('demoRuntime', () => {
     rt.dispose();
   });
 
+  it('goes on as another account after a reload, and comes back to the demo tasks', async () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+    });
+    const open = async () => {
+      const rt = createDemoRuntime('default');
+      const state = await rt.bootstrap();
+      return { rt, name: state.auth.user?.orgName, userId: state.auth.user?.id };
+    };
+    const first = await open();
+    const org = first.rt.listSavedAccounts().find((saved) => !saved.expired)!;
+    const expired = first.rt.listSavedAccounts().find((saved) => saved.expired)!;
+    await expect(
+      first.rt.switchAccount({ region: expired.region, userId: expired.user.id }),
+    ).rejects.toMatchObject({ code: 'SAVED_ACCOUNT_EXPIRED' });
+    await first.rt.switchAccount({ region: org.region, userId: org.user.id });
+    first.rt.dispose();
+
+    const second = await open();
+    expect(second.userId).toBe(org.user.id);
+    expect((await second.rt.listThreads('active')).threads).toEqual([]);
+    await second.rt.switchAccount({ region: 'global', userId: first.userId! });
+    second.rt.dispose();
+
+    const third = await open();
+    expect(third.userId).toBe(first.userId);
+    expect((await third.rt.listThreads('active')).threads.length).toBeGreaterThan(0);
+    third.rt.dispose();
+    vi.unstubAllGlobals();
+  });
+
   it('deletes the account, tells so when signed out and restores it with the next sign-in', async () => {
     const rt = createDemoRuntime('default');
     await rt.bootstrap();

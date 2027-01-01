@@ -190,6 +190,7 @@ const PUBLIC_RUNTIME_METHODS = {
   completeAuthCallback: authOps.completeAuthCallback,
   logout: authOps.logout,
   listSavedAccounts: authOps.listSavedAccounts,
+  openAccountLogin: authOps.openAccountLogin,
   switchAccount: authOps.switchAccount,
   confirmAccountDeletion: authOps.confirmAccountDeletion,
   settleAccountDeletion: authOps.settleAccountDeletion,

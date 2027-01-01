@@ -45,6 +45,15 @@ const ko: MessageCatalog = {
   'account.signOut': '로그아웃',
   'account.signOutReloadOtherTabs': '오래된 탭을 새로고침하거나 닫고 다시 시도하세요',
   'account.signOutFailed': '로그아웃할 수 없습니다. 다시 시도하세요',
+  'account.switch': '계정 전환',
+  'account.add': '다른 계정으로 로그인',
+  'account.signInAgain': '다시 로그인',
+  'account.switchRunning': '실행 중인 작업이 있습니다. 전환 후에도 컴퓨터에서는 계속 실행되지만 이 브라우저에서는 해당 작업을 받거나 제어할 수 없습니다.',
+  'account.switchConfirm': '계속',
+  'account.switchFailed': '전환하지 못했습니다. 다시 시도해 주세요',
+  'account.signOutTitle': '로그아웃할까요?',
+  'account.signOutHint': '이 브라우저에 있는 이 계정의 로컬 데이터를 삭제합니다. 컴퓨터의 작업에는 영향이 없습니다.',
+  'account.signOutAllHint': '이 브라우저의 모든 계정에서 로그아웃하고 로컬 데이터를 삭제합니다. 컴퓨터의 작업에는 영향이 없습니다.',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': '동반자 {name}',

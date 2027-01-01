@@ -1,4 +1,5 @@
 import type { PrDetailKind, PrIdentity, SessionDeleteTarget } from '@cindy/maker-shared';
+import type { AuthRegion } from '@cindy/auth-client';
 import type { NaraSerializedAttachment } from './attachments';
 import { draftCloudSocket } from './draftCloudSocket';
 import {
@@ -42,6 +43,10 @@ const apiOverrides = {
   subscribeEvents: (listener: (event: NaraRuntimeEvent) => void) => activeRuntime.onEvent(listener),
   requestSsoCode: wrapOk((loginId: string) => activeRuntime.requestSsoCode(loginId)),
   logout: wrapOk(() => activeRuntime.logout()),
+  openAccountLogin: (region: AuthRegion) => {
+    const { selectAccount, requestSsoCode, ...login } = activeRuntime.openAccountLogin(region);
+    return { ...login, selectSsoAccount: selectAccount, requestSsoCode: wrapOk(requestSsoCode) };
+  },
   subscribeThread: wrapOk((threadId: string, previousThreadId?: string | null) =>
     activeRuntime.subscribeThread(threadId, previousThreadId),
   ),

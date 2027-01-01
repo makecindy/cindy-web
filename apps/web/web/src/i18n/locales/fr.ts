@@ -45,6 +45,15 @@ const fr: MessageCatalog = {
   'account.signOut': 'Se déconnecter',
   'account.signOutReloadOtherTabs': 'Rechargez ou fermez les anciens onglets puis réessayez',
   'account.signOutFailed': 'Impossible de vous déconnecter, réessayez',
+  'account.switch': 'Changer de compte',
+  'account.add': 'Se connecter à un autre compte',
+  'account.signInAgain': 'Se reconnecter',
+  'account.switchRunning': 'Certaines tâches sont encore en cours d’exécution. Elles continueront sur votre ordinateur, mais ce navigateur cessera de les recevoir et de les contrôler après le changement.',
+  'account.switchConfirm': 'Continuer',
+  'account.switchFailed': 'Impossible de changer de compte, réessayez',
+  'account.signOutTitle': 'Se déconnecter ?',
+  'account.signOutHint': 'Efface les données locales de ce compte dans ce navigateur. Les tâches sur vos ordinateurs ne sont pas affectées.',
+  'account.signOutAllHint': 'Déconnecte tous les comptes de ce navigateur et efface leurs données locales. Les tâches sur vos ordinateurs ne sont pas affectées.',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': 'Ami {name}',

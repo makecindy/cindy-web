@@ -35,7 +35,16 @@
   letter-spacing: -0.02em;
 }
 
+.nara-add-account {
+  position: fixed;
+  inset: 0;
+  z-index: var(--nara-z-modal);
+  background: var(--nara-shell);
+  outline: none;
+}
+
 .nara-login-header {
+  position: relative;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -47,6 +56,17 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+.nara-login-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+.nara-login-card > .nara-account-list {
+  margin: 0 -8px;
+  padding: 0;
 }
 
 .nara-login-methods {

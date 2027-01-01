@@ -45,6 +45,15 @@ const ptBR: MessageCatalog = {
   'account.signOut': 'Sair',
   'account.signOutReloadOtherTabs': 'Recarregue ou feche as abas antigas e tente novamente',
   'account.signOutFailed': 'Não foi possível sair, tente novamente',
+  'account.switch': 'Trocar de conta',
+  'account.add': 'Entrar em outra conta',
+  'account.signInAgain': 'Entrar novamente',
+  'account.switchRunning': 'Algumas tarefas ainda estão em execução. Elas continuarão no computador, mas este navegador deixará de recebê-las e controlá-las após a troca.',
+  'account.switchConfirm': 'Continuar',
+  'account.switchFailed': 'Não foi possível trocar, tente novamente',
+  'account.signOutTitle': 'Sair?',
+  'account.signOutHint': 'Apaga os dados locais desta conta neste navegador. As tarefas nos seus computadores não são afetadas.',
+  'account.signOutAllHint': 'Sai de todas as contas deste navegador e apaga os dados locais delas. As tarefas nos seus computadores não são afetadas.',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': 'Amigo {name}',

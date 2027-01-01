@@ -5,11 +5,13 @@ import { BrowserAuth } from './browserAuth';
 import { BrowserNaraRuntime } from './browserRuntime';
 import { NaraLocalCache } from './localCache';
 import { TabConnectionLeader } from './tabLeader';
+import { captureAuthCallbackFromLocation, clearCapturedAuthCallback } from './webAuthCallback';
 import type { TabSyncHub } from './tabSyncHub';
 import type { RunnerDevice } from '../types';
 
 type Region = 'cn' | 'global';
 const SESSION = (region: Region) => `nara_auth_session_v1_${region}`;
+const RECEIPT = 'nara_account_deletion_receipt_v1';
 const account = (region: Region, userId: string) => ({ region, userId });
 const B = account('cn', 'user-b');
 const C = account('global', 'user-c');
@@ -32,6 +34,7 @@ class AuthServer {
   seen: string[] = [];
   /** Runs before the refresh with this token is answered. */
   before = new Map<string, () => Promise<void> | void>();
+  beforeLogin: () => Promise<void> | void = () => undefined;
 
   issue(userId: string): string {
     const token = `${userId}#${++this.serial}`;
@@ -46,6 +49,25 @@ class AuthServer {
     if (path.endsWith('/logout')) {
       this.seen.push(`logout ${(init.headers as Record<string, string>).Authorization}`);
       return reply(200, { ok: true });
+    }
+    if (path.endsWith('/verify-code')) {
+      await this.beforeLogin();
+      const userId = body.code!;
+      return reply(200, {
+        status: 'ok',
+        accessToken: `access-${userId}`,
+        refreshToken: this.issue(userId),
+        membership: membership(userId),
+      });
+    }
+    if (path.endsWith('/auth/token')) {
+      const userId = body.code!;
+      return reply(200, {
+        status: 'ok',
+        accessToken: `access-${userId}`,
+        refreshToken: this.issue(userId),
+        membership: membership(userId),
+      });
     }
     if (!path.endsWith('/auth/refresh')) throw new TypeError('offline');
     const token = body.refreshToken!;
@@ -406,6 +428,93 @@ describe('switching between saved accounts', () => {
         'logout Bearer access-user-c',
       ]),
     );
+  });
+});
+
+describe('signing in another account', () => {
+  const signIn = (auth: BrowserAuth, userId: string) => {
+    const login = auth.openAccountLogin();
+    return { login, done: login.verifyLoginCode('email', 'x@example.com', userId) };
+  };
+
+  it('only saves it, and then goes on as it like any other', async () => {
+    const auth = await openTab();
+    const changed = vi.fn();
+    auth.onChange(changed);
+    const { login, done } = signIn(auth, 'user-d');
+    expect((await done).status).toBe('ok');
+    expect(login.getAddedAccount()).toEqual(account('global', 'user-d'));
+    expect(changed).not.toHaveBeenCalled();
+    expect(stored('global')?.membership.id).toBe('user-a');
+
+    await auth.switchAccount(login.getAddedAccount()!, async () => undefined);
+    expect(auth.getState().user?.id).toBe('user-d');
+  });
+
+  it('forgets a deletion only for the account it was about', async () => {
+    const auth = await openTab();
+    const receipt = (authIdentity: string) =>
+      JSON.stringify({ version: 2, realm: 'global', receiptToken: 'receipt', authIdentity });
+    localStorage.setItem(RECEIPT, receipt('user-e'));
+    await signIn(auth, 'user-d').done;
+    expect(localStorage.getItem(RECEIPT)).not.toBeNull();
+    await signIn(auth, 'user-e').done;
+    expect(localStorage.getItem(RECEIPT)).toBeNull();
+  });
+
+  it('keeps the region of the account in use, also for a reload', async () => {
+    const auth = await openTab();
+    await auth.openAccountLogin().setRegion('cn', { skipSessionRestore: true });
+    expect(localStorage.getItem('nara_region_v1')).toBe('global');
+    expect(auth.getState().region).toBe('global');
+  });
+
+  it('gives the account in use its new session when that one signs in again', async () => {
+    const auth = await openTab();
+    await signIn(auth, 'user-a').done;
+    expect(auth.listSavedAccounts().map((item) => item.membership.id)).toEqual(['user-b', 'user-c']);
+    await auth.switchAccount(account('global', 'user-a'), async () => undefined);
+    expect(auth.getState().user?.id).toBe('user-a');
+    expect(server.valid.get(stored('global')!.refreshToken)).toBe('user-a');
+    expect(savedIds()).toEqual(['user-b', 'user-c']);
+  });
+
+  it('finishes on the page that the provider comes back to', async () => {
+    const leaving = (await openTab()).openAccountLogin();
+    await leaving.setRegion('cn', { skipSessionRestore: true });
+    const { authorizeUrl } = await leaving.startSocialLogin('wechat');
+    const state = new URL(authorizeUrl).searchParams.get('client_state');
+    window.history.replaceState(null, '', `/auth/callback?code=user-d&state=${state}`);
+    const callback = captureAuthCallbackFromLocation();
+    clearCapturedAuthCallback();
+    if (callback?.kind !== 'exchange') throw new Error('not captured');
+    expect(callback).toMatchObject({ adding: true, region: 'cn' });
+
+    const auth = await openTab();
+    const login = auth.openAccountLogin();
+    expect((await login.completeAuthCallback(callback)).status).toBe('ok');
+    expect(login.getAddedAccount()).toEqual(account('cn', 'user-d'));
+    expect(auth.getState().user?.id).toBe('user-a');
+    expect(stored('global')?.membership.id).toBe('user-a');
+    expect(localStorage.getItem('nara_region_v1')).toBe('global');
+
+    // An ordinary sign-in still takes the place of the account in use.
+    await auth.startSocialLogin('google');
+    expect(sessionStorage.getItem('nara_web_auth_tx_v1')).not.toContain('adding');
+  });
+
+  it('saves nothing when it was closed before the answer came', async () => {
+    const auth = await openTab();
+    let release!: () => void;
+    server.beforeLogin = () => new Promise<void>((resolve) => (release = resolve));
+    const { login, done } = signIn(auth, 'user-d');
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    login.cancelAccountLogin();
+    release();
+    await done;
+    expect(login.getAddedAccount()).toBeNull();
+    expect(savedIds()).toEqual(['user-b', 'user-c']);
+    await vi.waitFor(() => expect(server.seen).toContain('logout Bearer access-user-d'));
   });
 });
 

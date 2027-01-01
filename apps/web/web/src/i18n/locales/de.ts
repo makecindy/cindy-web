@@ -45,6 +45,15 @@ const de: MessageCatalog = {
   'account.signOut': 'Abmelden',
   'account.signOutReloadOtherTabs': 'Ältere Tabs neu laden oder schließen und erneut versuchen',
   'account.signOutFailed': 'Abmelden fehlgeschlagen, erneut versuchen',
+  'account.switch': 'Konto wechseln',
+  'account.add': 'Bei einem anderen Konto anmelden',
+  'account.signInAgain': 'Erneut anmelden',
+  'account.switchRunning': 'Einige Aufgaben laufen noch. Sie werden auf deinem Computer fortgesetzt, aber nach dem Wechsel kannst du sie in diesem Browser nicht mehr empfangen oder steuern.',
+  'account.switchConfirm': 'Weiter',
+  'account.switchFailed': 'Wechsel fehlgeschlagen, versuche es erneut',
+  'account.signOutTitle': 'Abmelden?',
+  'account.signOutHint': 'Löscht die lokalen Daten dieses Kontos in diesem Browser. Aufgaben auf deinen Computern sind nicht betroffen.',
+  'account.signOutAllHint': 'Meldet alle Konten dieses Browsers ab und löscht ihre lokalen Daten. Aufgaben auf deinen Computern sind nicht betroffen.',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': 'Freund {name}',

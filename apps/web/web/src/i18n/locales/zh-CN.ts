@@ -45,6 +45,15 @@ const zhCN: MessageCatalog = {
   'account.signOut': '退出登录',
   'account.signOutReloadOtherTabs': '请刷新或关闭旧标签页后重试',
   'account.signOutFailed': '退出登录失败，请重试',
+  'account.switch': '切换账号',
+  'account.add': '登录更多账号',
+  'account.signInAgain': '重新登录',
+  'account.switchRunning': '仍有任务正在运行。切换后任务会继续在电脑上运行，但此浏览器将停止接收和控制这些任务。',
+  'account.switchConfirm': '继续切换',
+  'account.switchFailed': '切换失败，请重试',
+  'account.signOutTitle': '退出登录？',
+  'account.signOutHint': '退出会清除此浏览器上该账号的本地数据，不影响电脑上的任务。',
+  'account.signOutAllHint': '退出会登出此浏览器上的全部账号并清除其本地数据，不影响电脑上的任务。',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': '伙伴 {name}',

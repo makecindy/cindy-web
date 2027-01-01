@@ -45,6 +45,15 @@ const zhHansLzh: MessageCatalog = {
   'account.signOut': '辞出',
   'account.signOutReloadOtherTabs': '请新旧页或闭之再试',
   'account.signOutFailed': '未能辞出，请再试',
+  'account.switch': '易名籍',
+  'account.add': '登门他名籍',
+  'account.signInAgain': '重新登门',
+  'account.switchRunning': '尚有差事方行。易之后，差事仍于机上续行，然此浏览器将不再接收与控制之。',
+  'account.switchConfirm': '仍易之',
+  'account.switchFailed': '易之未成，请再试',
+  'account.signOutTitle': '辞出？',
+  'account.signOutHint': '辞出将清此浏览器上该名籍之本地数据，不涉电脑上之差事。',
+  'account.signOutAllHint': '辞出将尽辞此浏览器上诸名籍，并清其本地数据，不涉电脑上之差事。',
 
   // Buddy Sidebar & Settings
   'buddy.ariaLabel': '同伴 {name}',

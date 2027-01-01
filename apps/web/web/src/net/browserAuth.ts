@@ -246,6 +246,23 @@ function readInitialRegionState(deviceId: string): {
   return { region: 'global', skipImplicitAutoRestore: hasDormantGlobalSession };
 }
 
+export type AccountLoginPort = Pick<
+  BrowserAuth,
+  | 'cancelAccountLogin'
+  | 'completeAuthCallback'
+  | 'discoverSso'
+  | 'getAddedAccount'
+  | 'getProviders'
+  | 'requestSsoVerificationCode'
+  | 'requestVerificationCode'
+  | 'selectAccount'
+  | 'setRegion'
+  | 'startSocialLogin'
+  | 'startSsoLogin'
+  | 'verifyLoginCode'
+  | 'verifySsoCode'
+>;
+
 export class BrowserAuth {
   private region: AuthRegion;
   private skipImplicitAutoRestore: boolean;
@@ -269,6 +286,8 @@ export class BrowserAuth {
   private unsavedRenewal: { replaces: string | null; entry: SavedAccount } | null = null;
   private pendingLogins = new Map<string, PendingAuthInternal>();
   private listeners = new Set<(state: AuthState) => void>();
+  /** Set in an object that only signs in another account; see `openAccountLogin`. */
+  private adding: { added: AccountScopeTarget | null; cancelled: boolean } | null = null;
 
   constructor() {
     this.deviceId = getOrCreateBrowserDeviceId();
@@ -691,6 +710,7 @@ export class BrowserAuth {
       connectionName: providerLabel[provider],
       returnTo,
       createdAt: Date.now(),
+      ...(this.adding ? { adding: true } : {}),
     });
 
     const loginId = randomUuid();
@@ -798,6 +818,7 @@ export class BrowserAuth {
       connectionName: connection.connectionName,
       returnTo,
       createdAt: Date.now(),
+      ...(this.adding ? { adding: true } : {}),
     });
 
     const loginId = randomUuid();
@@ -965,6 +986,22 @@ export class BrowserAuth {
       outcome.accountDeletionRestored
     ) {
       entry.accountDeletionRestored = true;
+    }
+    if (outcome.status === 'ok' && this.adding) {
+      if (this.adding.cancelled) {
+        void this.client.logout(outcome.accessToken).catch(() => undefined);
+        return;
+      }
+      const { region, deviceId } = this;
+      const { refreshToken, membership } = outcome;
+      writeSavedAccounts(
+        putSavedAccount(readSavedAccounts(deviceId), { region, deviceId, refreshToken, membership }),
+      );
+      this.restoredAccountId = entry.accountDeletionRestored ? membership.id : null;
+      this.forgetDeletionEndedBySignIn(membership.id);
+      this.adding.added = { region, userId: membership.id };
+      entry.view.status = 'ok';
+      return;
     }
     if (outcome.status === 'ok') {
       this.sessionGeneration += 1;
@@ -1192,6 +1229,21 @@ export class BrowserAuth {
     return saved.some((item) => item.refreshToken && isAccount(item, account))
       ? saved
       : putSavedAccount(saved, { region, deviceId, refreshToken, membership });
+  }
+
+  /** Signs in one more account, which is only saved; the one in use and its tabs notice nothing. */
+  openAccountLogin(): AccountLoginPort {
+    const login = new BrowserAuth();
+    login.adding = { added: null, cancelled: false };
+    return login;
+  }
+
+  getAddedAccount(): AccountScopeTarget | null {
+    return this.adding?.added ?? null;
+  }
+
+  cancelAccountLogin(): void {
+    if (this.adding) this.adding.cancelled = true;
   }
 
   /** The other accounts of this browser. */
