@@ -43,6 +43,7 @@ export {
   bucketMediaSizeBytes,
   classifyMediaUploadErrorCode,
   classifySyncErrorCode,
+  mediaUploadDiagnosticErrorCode,
   sanitizeMediaUploadDiagnosticErrorCode,
 } from './diagnosticsClassifiers';
 export {

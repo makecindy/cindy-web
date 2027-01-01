@@ -904,6 +904,33 @@ describe('BuddyStrip and BotGroupChatView', () => {
     expect(buttons()).toEqual(['nara-send-circle']);
     act(() => container.querySelector<HTMLButtonElement>('.nara-bg-composer-att-rm')!.click());
     expect(buttons()).toEqual(['nara-stop-circle']);
+
+    const refused = new File(['x'], 'mail.pdf');
+    refused.slice = () =>
+      ({
+        arrayBuffer: () => Promise.reject(new DOMException('refused', 'NotReadableError')),
+      }) as unknown as Blob;
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.assign(drop, { dataTransfer: { files: [refused, new File(['tea'], 'tea.txt')] } });
+    await act(async () => void container.querySelector('.nara-bg-composer-outer')!.dispatchEvent(drop));
+    expect(
+      [...container.querySelectorAll('.nara-bg-composer-att-name')].map((el) => el.textContent),
+    ).toEqual(['tea.txt']);
+    expect(container.querySelector('.nara-unreadable-title')!.textContent).toContain('mail.pdf');
+
+    const pick = (count: number) => {
+      const many = new Event('drop', { bubbles: true, cancelable: true });
+      const files = Array.from({ length: count }, (_, index) => new File(['x'], `${index}.txt`));
+      Object.assign(many, { dataTransfer: { files } });
+      container.querySelector('.nara-bg-composer-outer')!.dispatchEvent(many);
+    };
+    await act(async () => {
+      pick(15);
+      pick(15);
+    });
+    await vi.waitFor(() =>
+      expect(container.querySelectorAll('.nara-bg-composer-att')).toHaveLength(20),
+    );
   });
 
   it('sends a group message on the first touch tap without trailing synthetic click and blurs the textarea', async () => {

@@ -1,3 +1,5 @@
+import { unreadableFileCode } from './fileReadability';
+
 const STRUCTURED_SYNC_ERROR_CODES: ReadonlyMap<string, string> = new Map([
   ['INVOKE_TIMEOUT', 'SYNC_TIMEOUT'],
   ['TIMEOUT', 'SYNC_TIMEOUT'],
@@ -63,6 +65,17 @@ const ALLOWED_UPLOAD_DIAG_ERROR_CODES: ReadonlySet<string> = new Set([
   'INVALID_CONTENT_LENGTH',
   'INVALID_MEDIA_SIZE',
   'EMPTY_UPLOAD_BODY',
+  'NOT_READABLE_ERROR',
+  'NOT_FOUND_ERROR',
+  'SECURITY_ERROR',
+  'MEDIA_STREAM_UNSUPPORTED',
+  'MEDIA_OFFSET_MISMATCH',
+  'MEDIA_SOURCE_CHANGED',
+  'MEDIA_SIZE_MISMATCH',
+  'INVALID_MEDIA_BINDING',
+  'INVALID_MEDIA_CHUNK',
+  'INVALID_MEDIA_KEY',
+  'INVALID_MEDIA_RECIPIENT_KEY',
 ]);
 
 const UPLOAD_UNAUTHORIZED_CODES = new Set([
@@ -220,7 +233,19 @@ export function sanitizeMediaUploadDiagnosticErrorCode(raw: unknown): string | n
   return null;
 }
 
+/** Media errors often carry their code only as the message, which passes the same allowlist. */
+export function mediaUploadDiagnosticErrorCode(error: unknown): string | null {
+  const unreadable = unreadableFileCode(error);
+  if (unreadable) return unreadable;
+  if (typeof error !== 'object' || error === null) return null;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return (
+    sanitizeMediaUploadDiagnosticErrorCode(code) ?? sanitizeMediaUploadDiagnosticErrorCode(message)
+  );
+}
+
 export function classifyMediaUploadErrorCode(error: unknown): string {
+  if (unreadableFileCode(error)) return 'UPLOAD_FILE_UNREADABLE';
   const errObj =
     typeof error === 'object' && error !== null
       ? (error as { name?: unknown; code?: unknown; status?: unknown; message?: unknown })

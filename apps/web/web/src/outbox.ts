@@ -19,6 +19,7 @@ import {
   matchesAccountScopePrefix,
   sanitizeSerializedAttachment,
 } from './draftStorage';
+import { unreadableFileCode } from './fileReadability';
 import { LocalDraftBlobStore, makeDraftBlobId } from './newThreadDraftBlobStore';
 import { hasUnsavedCreations } from './pendingCreationStore';
 import { isRecord } from './record';
@@ -513,6 +514,12 @@ export function dropLocalAttachment(scope: string, attachment: NaraSerializedAtt
   void localBlobs.delete(blobScope(scope), localBlobId(attachment));
 }
 
+const attachmentLost = (attachment: NaraSerializedAttachment): Error =>
+  Object.assign(new Error(`Attachment is no longer available: ${attachment.name}`), {
+    code: ATTACHMENT_LOST,
+    uncertainDelivery: false,
+  });
+
 export async function uploadLocalAttachment(
   scope: string,
   deviceId: string,
@@ -525,12 +532,14 @@ export async function uploadLocalAttachment(
   if (settled) return settled;
   const file = await readLocalAttachment(scope, attachment);
   if (!file) {
-    throw Object.assign(new Error(`Attachment is no longer available: ${attachment.name}`), {
-      code: ATTACHMENT_LOST,
-      uncertainDelivery: false,
-    });
+    throw attachmentLost(attachment);
   }
-  return { ...(await api.uploadAttachment(deviceId, file)), ...annotationOfFile(file) };
+  try {
+    return { ...(await api.uploadAttachment(deviceId, file)), ...annotationOfFile(file) };
+  } catch (error) {
+    if (!unreadableFileCode(error)) throw error;
+    throw attachmentLost(attachment);
+  }
 }
 
 export const readOutboxFiles = (

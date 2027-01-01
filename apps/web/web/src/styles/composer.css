@@ -1832,3 +1832,76 @@
   background: var(--nara-blue);
   transition: width 0.16s ease;
 }
+
+/* Files the system would not let the page read */
+.nara-unreadable {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  margin-bottom: 8px;
+  padding: 10px 8px 11px 12px;
+  border: 1px solid color-mix(in srgb, var(--nara-amber) 40%, var(--nara-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--nara-amber) 6%, transparent);
+  color: var(--nara-fg-secondary);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.nara-unreadable-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--nara-amber);
+}
+
+.nara-unreadable-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.nara-unreadable-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.nara-unreadable p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nara-unreadable .nara-unreadable-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--nara-fg);
+  font-size: 0.8125rem;
+  font-weight: 550;
+}
+
+.nara-unreadable-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 4px;
+  color: var(--nara-fg);
+  font-weight: 500;
+}
+
+.nara-unreadable-path svg {
+  flex-shrink: 0;
+  color: var(--nara-fg-muted);
+}
+
+.nara-unreadable .nara-unreadable-alt {
+  color: var(--nara-fg-muted);
+}
+
+.nara-bg-dock > .nara-unreadable {
+  margin: 8px 8px 0;
+}

@@ -255,6 +255,19 @@ describe('outbox runner', () => {
     expect(states()).toEqual([]);
   });
 
+  it('says the attachment is gone when its file can no longer be read', async () => {
+    const local = stageLocalAttachment(SCOPE, new File(['x'], 'a.txt', { type: 'text/plain' }));
+    const upload = vi
+      .spyOn(api, 'uploadAttachment')
+      .mockRejectedValue(Object.assign(new Error('NOT_READABLE_ERROR'), { code: 'NOT_READABLE_ERROR' }));
+    put(waiting('a', { attachments: [local] }));
+    const { send } = connect();
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(listOutbox(SCOPE, THREAD)[0]).toMatchObject({ state: 'failed', reason: ATTACHMENT_LOST });
+    upload.mockRestore();
+  });
+
   it('does not dispatch a message withdrawn while its command was still being resolved', async () => {
     const dispatched = vi.fn();
     let resolved!: () => void;

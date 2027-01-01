@@ -260,7 +260,7 @@ export function NewThreadModal({
     enabled: Boolean(executorId) && !submitting,
     onDropFiles: (files) => {
       pendingSend.invalidate();
-      attachments.addFiles(files);
+      attachments.addPickedFiles(files);
     },
   });
   const { isDragOver } = dropZone;
@@ -593,7 +593,7 @@ export function NewThreadModal({
 
   const submitTooltip: NewThreadSubmitTooltip = launch.busy
     ? { label: t(launch.busy), shortcut: null, ariaShortcut: null }
-    : attachments.hasUploading && !deferrable
+    : attachments.checking || (attachments.hasUploading && !deferrable)
     ? { label: t('composer.attachPendingSend'), shortcut: null, ariaShortcut: null }
     : (deferrable ? !attachments.sendable : attachments.hasFailed)
       ? { label: t('composer.attachFailedSend'), shortcut: null, ariaShortcut: null }
@@ -720,7 +720,7 @@ export function NewThreadModal({
         onClose={inline ? undefined : dismiss}
         onAddFiles={(files) => {
           invalidatePendingSend();
-          attachments.addFiles(files);
+          attachments.addPickedFiles(files);
         }}
         onPromptChange={pickerHandlers.handlePromptChange}
         onPromptCompositionStart={pickerHandlers.handlePromptCompositionStart}
@@ -770,6 +770,7 @@ export function NewThreadModal({
             <NewThreadAttachButton
               t={t}
               disabled={!executorId || submitting}
+              checking={attachments.checking}
               onClick={() => refs.fileInputRef.current?.click()}
             />
           ) : undefined

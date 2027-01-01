@@ -65,7 +65,11 @@ import {
   preloadBotGroupMentionSearch,
   useBotGroupMentionSearch,
 } from '../../botGroupMentionSearch';
+import { unreadableFileCode } from '../../fileReadability';
 import { useI18n } from '../../i18n';
+import { Spinner } from '../Spinner';
+import { UnreadableFilesNotice } from '../attachments/UnreadableFilesNotice';
+import { useLocalFileIntake } from '../attachments/useLocalFileIntake';
 import { isImeComposing } from '../../ime';
 import type { ComposerSendMode } from '../../shortcuts';
 import type { StashedDraftAttachment } from '../../composerState';
@@ -215,6 +219,18 @@ export const BotGroupComposer = forwardRef<
   const selectionRef = useRef<{ start: number; end: number }>({ start: 0, end: 0 });
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
 
+  const {
+    admit: admitPickedFiles,
+    reject: rejectUnreadable,
+    dismiss: dismissUnreadable,
+    reset: resetIntake,
+    checking,
+    unreadable,
+  } = useLocalFileIntake({
+    room: () => BOT_GROUP_ATTACHMENTS_MAX - attachmentsRef.current.length,
+    accept: (files) => enqueueFiles(files),
+  });
+
   const scopeKey = accountScope ?? '';
   const groupId = targetGroupId || group?.id || '';
   const activeGroupIdRef = useRef(groupId);
@@ -248,6 +264,7 @@ export const BotGroupComposer = forwardRef<
     setMentionDismissedAt(null);
     setMentionHighlight(null);
     setRoomNeeded(0);
+    resetIntake();
     setText('');
     setTitle('');
     setCaret(0);
@@ -255,7 +272,7 @@ export const BotGroupComposer = forwardRef<
       disposeAttachmentItems(prev, true);
       return [];
     });
-  }, [scopeKey, groupId, disposeAttachmentItems, clearBlurCompositionTimer]);
+  }, [scopeKey, groupId, disposeAttachmentItems, clearBlurCompositionTimer, resetIntake]);
 
   useEffect(() => {
     setLastSelfSendByGroup({});
@@ -629,19 +646,19 @@ export const BotGroupComposer = forwardRef<
         const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
         liveDraftIdsRef.current.add(localId);
-        setAttachments((prev) => [
-          ...prev,
-          {
-            localId,
-            file,
-            fileName: file.name,
-            deviceId: targetDeviceId,
-            previewUrl,
-            uploading: hostOnline,
-            uploaded: null,
-            failed: false,
-          },
-        ]);
+        const added: DraftAttachmentItem = {
+          localId,
+          file,
+          fileName: file.name,
+          deviceId: targetDeviceId,
+          previewUrl,
+          uploading: hostOnline,
+          uploaded: null,
+          failed: false,
+        };
+        // The next selection may be counted before this one is rendered.
+        attachmentsRef.current = [...attachmentsRef.current, added];
+        setAttachments((prev) => [...prev, added]);
         if (!hostOnline) continue;
         const ac = new AbortController();
         uploadAbortsRef.current.set(localId, ac);
@@ -664,9 +681,15 @@ export const BotGroupComposer = forwardRef<
             }
             settle({ uploaded });
           })
-          .catch(() => {
+          .catch((error: unknown) => {
             if (handedOffRef.current.delete(localId)) return;
-            if (liveDraftIdsRef.current.has(localId)) settle({ failed: true });
+            if (!liveDraftIdsRef.current.has(localId)) return;
+            const code = unreadableFileCode(error);
+            if (!code) return settle({ failed: true });
+            liveDraftIdsRef.current.delete(localId);
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            setAttachments((prev) => prev.filter((item) => item.localId !== localId));
+            rejectUnreadable(file, code);
           })
           .finally(() => {
             uploadsRef.current.delete(localId);
@@ -674,7 +697,7 @@ export const BotGroupComposer = forwardRef<
           });
       }
     },
-    [canAttach, executorId, hostOnline],
+    [canAttach, executorId, hostOnline, rejectUnreadable],
   );
 
   useImperativeHandle(
@@ -755,6 +778,7 @@ export const BotGroupComposer = forwardRef<
   const hasContent = outgoingText.length > 0 || attachments.length > 0;
   const submitDisabled =
     !canSend ||
+    checking ||
     attachments.some((item) => !item.uploaded && !item.file) ||
     cooldownSeconds > 0 ||
     tooLong ||
@@ -944,7 +968,7 @@ export const BotGroupComposer = forwardRef<
     const files = Array.from(e.clipboardData?.files ?? []);
     if (files.length > 0) {
       e.preventDefault();
-      enqueueFiles(files);
+      admitPickedFiles(files);
     }
   };
 
@@ -952,8 +976,7 @@ export const BotGroupComposer = forwardRef<
     e.preventDefault();
     setDragOver(false);
     if (!canAttach) return;
-    const files = Array.from(e.dataTransfer?.files ?? []);
-    if (files.length > 0) enqueueFiles(files);
+    admitPickedFiles(e.dataTransfer?.files ?? null);
   };
 
   const triggerMentionPicker = () => {
@@ -1095,6 +1118,7 @@ export const BotGroupComposer = forwardRef<
             }}
           />
 
+          <UnreadableFilesNotice files={unreadable} onDismiss={dismissUnreadable} />
           {attachments.length > 0 && (
             <div className="nara-bg-composer-attachments">
               {attachments.map((item) => (
@@ -1240,9 +1264,8 @@ export const BotGroupComposer = forwardRef<
                     multiple
                     hidden
                     onChange={(e) => {
-                      const files = Array.from(e.target.files ?? []);
+                      admitPickedFiles(e.target.files);
                       e.target.value = '';
-                      if (files.length > 0) enqueueFiles(files);
                     }}
                   />
                   <button
@@ -1252,7 +1275,7 @@ export const BotGroupComposer = forwardRef<
                     title={t('composer.attach')}
                     aria-label={t('composer.attach')}
                   >
-                    <Paperclip size={15} />
+                    {checking ? <Spinner size={15} /> : <Paperclip size={15} />}
                   </button>
                 </>
               )}

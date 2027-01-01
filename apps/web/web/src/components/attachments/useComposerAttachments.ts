@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import { threadDraftSync } from '../../draftSync';
 import { MAX_ATTACHMENTS, annotationOfFile, type NaraSerializedAttachment } from '../../attachments';
+import { unreadableFileCode } from '../../fileReadability';
 import { useI18n } from '../../i18n';
 import {
   MAX_CONCURRENT_UPLOADS,
@@ -16,6 +17,7 @@ import {
   reconcileProtectedAttachments,
   revokePreviewUrl,
 } from './helpers';
+import { useLocalFileIntake } from './useLocalFileIntake';
 import type { ComposerAttachmentItem, HydratableDraftAttachment } from './types';
 
 export function useComposerAttachments({
@@ -58,6 +60,18 @@ export function useComposerAttachments({
   const prevExecutorIdRef = useRef(executorId);
   const generationRef = useRef(0);
   const uploadErrorNoticeRef = useRef<string | null>(null);
+  const {
+    admit: addPickedFiles,
+    reject: rejectUnreadable,
+    dismiss: dismissUnreadable,
+    reset: resetIntake,
+    checking,
+    isChecking,
+    unreadable,
+  } = useLocalFileIntake({
+    room: () => MAX_ATTACHMENTS - itemsRef.current.length,
+    accept: (files) => addFiles(files),
+  });
 
   const discardIfUnsubmitted = useCallback((uploaded: NaraSerializedAttachment | null) => {
     if (!uploaded) return;
@@ -123,8 +137,9 @@ export function useComposerAttachments({
         ),
       );
 
-      const annotation = annotationOfFile(currentItem.file);
-      const upload = api.uploadAttachment(targetDeviceId, currentItem.file, {
+      const { file } = currentItem;
+      const annotation = annotationOfFile(file);
+      const upload = api.uploadAttachment(targetDeviceId, file, {
           signal: abortController.signal,
           onProgress: (loaded, total) => {
             if (generationRef.current !== gen || abortController.signal.aborted) return;
@@ -163,6 +178,17 @@ export function useComposerAttachments({
         .catch((err) => {
           if (releasedUploadsRef.current.delete(localId)) return;
           if (generationRef.current !== gen || abortController.signal.aborted) return;
+          const unreadableCode = unreadableFileCode(err);
+          if (unreadableCode) {
+            revokePreviewUrl(currentItem.previewUrl);
+            const others = (present: ComposerAttachmentItem[]) =>
+              present.filter((item) => item.localId !== localId);
+            itemsRef.current = others(itemsRef.current);
+            // Another upload may have finished since the last render.
+            setItems(others);
+            rejectUnreadable(file, unreadableCode);
+            return;
+          }
           const reasonKey = classifyUploadErrorKey(err);
           const localizedReason = reasonKey ? t(reasonKey) : t('composer.attachErrFailed');
           const visibleNotice = reasonKey
@@ -186,7 +212,7 @@ export function useComposerAttachments({
           pumpQueueRef.current();
         });
     },
-    [t],
+    [rejectUnreadable, t],
   );
 
   const pumpQueue = useCallback(() => {
@@ -215,13 +241,14 @@ export function useComposerAttachments({
         upload?: Promise<NaraSerializedAttachment>;
       }[]
     | null => {
+    if (isChecking()) return null;
     if (itemsRef.current.some((item) => !item.uploaded && !item.file)) return null;
     return itemsRef.current.map((item) => ({
       file: item.file,
       uploaded: item.uploaded,
       upload: controllersRef.current.get(item.localId)?.upload,
     }));
-  }, []);
+  }, [isChecking]);
 
   const releaseUploads = useCallback(() => {
     for (const [localId, entry] of controllersRef.current) {
@@ -284,6 +311,7 @@ export function useComposerAttachments({
       generationRef.current += 1;
       queueRef.current = [];
       abortAllInFlight();
+      resetIntake();
       const prevItems = itemsRef.current;
       itemsRef.current = [];
       for (const item of prevItems) {
@@ -296,7 +324,7 @@ export function useComposerAttachments({
       uploadErrorNoticeRef.current = null;
       setNotice(null);
     },
-    [discardIfUnsubmitted],
+    [discardIfUnsubmitted, resetIntake],
   );
 
   useEffect(() => {
@@ -395,6 +423,7 @@ export function useComposerAttachments({
     };
   }, [discardIfUnsubmitted]);
 
+  /** For files already held by the page. Files from the user go through `addPickedFiles`. */
   const addFiles = useCallback(
     (incoming: Iterable<File> | FileList | null) => {
       if (!incoming || !executorIdRef.current) return;
@@ -411,9 +440,9 @@ export function useComposerAttachments({
       setNotice(nextNotice);
       if (accepted.length === 0) return;
 
-      const nextItems = [...itemsRef.current, ...accepted];
-      itemsRef.current = nextItems;
-      setItems(nextItems);
+      itemsRef.current = [...itemsRef.current, ...accepted];
+      // An upload may have finished since the last render.
+      setItems((present) => [...present, ...accepted]);
       queueRef.current.push(...accepted.map((item) => item.localId));
       pumpQueue();
     },
@@ -598,11 +627,10 @@ export function useComposerAttachments({
 
   const hasItems = useCallback(() => itemsRef.current.length > 0, []);
 
-  const hasUploading = items.some(
-    (item) => item.status === 'queued' || item.status === 'uploading',
-  );
+  const hasUploading =
+    checking || items.some((item) => item.status === 'queued' || item.status === 'uploading');
   const hasFailed = items.some((item) => item.status === 'error');
-  const sendable = items.every((item) => item.uploaded !== null || item.file !== null);
+  const sendable = !checking && items.every((item) => item.uploaded !== null || item.file !== null);
   const readyAttachments: NaraSerializedAttachment[] = items
     .map((item) => item.uploaded)
     .filter((att): att is NaraSerializedAttachment => att !== null);
@@ -611,6 +639,10 @@ export function useComposerAttachments({
     items,
     count: items.length,
     notice,
+    checking,
+    isChecking,
+    unreadable,
+    dismissUnreadable,
     clearNotice: () => {
       uploadErrorNoticeRef.current = null;
       setNotice(null);
@@ -624,6 +656,7 @@ export function useComposerAttachments({
     hasNonReadyItems: () => itemsRef.current.some((entry) => entry.status !== 'ready'),
     readyAttachments,
     addFiles,
+    addPickedFiles,
     hasRoomFor,
     removeItem,
     retryItem,

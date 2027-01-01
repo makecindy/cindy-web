@@ -9,6 +9,8 @@ import type { UseSlashCommandsResult } from '../../useSlashCommands';
 import type { TaskLinkItem } from '../../useTaskLinks';
 import { TaskLinkStrip } from '../TaskLinkStrip';
 import { ComposerAttachmentTray, type LightboxImageTarget } from '../ComposerAttachments';
+import { Spinner } from '../Spinner';
+import { UnreadableFilesNotice } from '../attachments/UnreadableFilesNotice';
 import {
   MarkdownComposer,
   type MarkdownComposerChangeMeta,
@@ -20,10 +22,12 @@ import type { ComposerAttachmentsController, TranslateFn } from './types';
 export function NewThreadAttachButton({
   t,
   disabled,
+  checking,
   onClick,
 }: {
   t: TranslateFn;
   disabled: boolean;
+  checking: boolean;
   onClick: () => void;
 }) {
   return (
@@ -35,7 +39,7 @@ export function NewThreadAttachButton({
       title={t('composer.attach')}
       aria-label={t('composer.attach')}
     >
-      <Paperclip size={16} />
+      {checking ? <Spinner size={16} /> : <Paperclip size={16} />}
     </button>
   );
 }
@@ -180,6 +184,7 @@ export function NewThreadModalBody({
           <NewThreadAttachButton
             t={t}
             disabled={!executorId || submitting}
+            checking={attachments.checking}
             onClick={() => fileInputRef.current?.click()}
           />
         </div>
@@ -203,6 +208,10 @@ export function NewThreadModalBody({
         </div>
       )}
 
+      <UnreadableFilesNotice
+        files={attachments.unreadable}
+        onDismiss={attachments.dismissUnreadable}
+      />
       {(error || attachments.notice) && (
         <div className="nara-msg-error">
           {(error ? localizeCodedError(error, t, { locale }) : null) || attachments.notice}
