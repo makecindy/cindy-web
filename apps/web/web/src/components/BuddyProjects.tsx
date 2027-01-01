@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { FolderOpen, Plus, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { listBuddyProjects, setBuddyProjectLinked, type BuddyProject } from '../net/buddyProjects';
@@ -39,12 +39,15 @@ export function BuddyProjects({
       ? t('buddy.settings.projects.unavailable')
       : describeError(parsed.code, parsed.message);
   };
-  const { items, loading, loadError, error, busy, load, change } = useBuddyList<BuddyProject>(
+  const { items, loading, loadError, error, setError, busy, load, change } = useBuddyList<BuddyProject>(
     active && online,
     read,
     describe,
     trackWork,
   );
+  useEffect(() => {
+    if (!active) setError(null);
+  }, [active, setError]);
   const linkedProjects = items?.filter((project) => project.linked) ?? [];
   const available = items?.filter((project) => !project.linked) ?? [];
   const choice = available.find((project) => project.id === selected);

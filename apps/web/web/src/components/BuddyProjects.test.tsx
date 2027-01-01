@@ -48,7 +48,7 @@ describe('BuddyProjects', () => {
     return { effects: [] };
   };
 
-  const render = () =>
+  const render = (shown = true) =>
     act(async () => {
       root.render(
         <I18nProvider>
@@ -57,7 +57,7 @@ describe('BuddyProjects', () => {
             botId="bot-1"
             buddyName="Clara"
             deviceName="Studio"
-            active
+            active={shown}
             online
             describeError={(code) => `error:${code}`}
             trackWork={() => undefined}
@@ -145,5 +145,9 @@ describe('BuddyProjects', () => {
     await click(addButton());
     expect(alert()).toBe('Directory unavailable');
     expect(remoteResourceInvoke).not.toHaveBeenCalled();
+    // The tab stays mounted while another one is open.
+    await render(false);
+    await render();
+    expect(alert()).toBeNull();
   });
 });
