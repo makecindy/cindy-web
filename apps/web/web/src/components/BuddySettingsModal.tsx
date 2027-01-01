@@ -1350,6 +1350,8 @@ export function BuddySettingsModal({
         (trimmedMemoryTitle !== activeMemory.title || draftMemoryBody !== activeMemory.body),
     );
   const lifecycleLocked = !targetOnline || Boolean(move);
+  // Both read everything anew afterwards, which would drop what is not saved.
+  const restartLocked = lifecycleLocked || unsavedChanges || listWork > 0;
   const activeNavItem = navItems.find((item) => item.id === section) ?? navItems[0]!;
   const modalTitle = previewBuddy?.name || t('buddy.settings.title');
 
@@ -2237,9 +2239,11 @@ export function BuddySettingsModal({
                             : t('buddy.settings.lifecycle.restart')}
                         </span>
                         <span className="nara-shortcut-desc">
-                          {snapshot.capabilities.canResume
-                            ? t('buddy.settings.lifecycle.resumeDesc')
-                            : t('buddy.settings.lifecycle.restartDesc')}
+                          {unsavedChanges
+                            ? t('buddy.settings.lifecycle.saveFirst')
+                            : snapshot.capabilities.canResume
+                              ? t('buddy.settings.lifecycle.resumeDesc')
+                              : t('buddy.settings.lifecycle.restartDesc')}
                         </span>
                       </div>
                       {confirmLifecycle === 'restart' || confirmLifecycle === 'resume' ? (
@@ -2247,7 +2251,7 @@ export function BuddySettingsModal({
                           <button
                             type="button"
                             className="nara-btn-primary nara-buddy-settings-inline-btn"
-                            disabled={lifecycleLocked || savingSection === `lifecycle:${confirmLifecycle}`}
+                            disabled={restartLocked || savingSection === `lifecycle:${confirmLifecycle}`}
                             onClick={() => void handleRunLifecycle(confirmLifecycle)}
                           >
                             {confirmLifecycle === 'resume'
@@ -2266,7 +2270,7 @@ export function BuddySettingsModal({
                         <button
                           type="button"
                           className="nara-btn-secondary nara-buddy-settings-btn"
-                          disabled={lifecycleLocked}
+                          disabled={restartLocked}
                           onClick={() =>
                             setConfirmLifecycle(
                               snapshot.capabilities.canResume ? 'resume' : 'restart',

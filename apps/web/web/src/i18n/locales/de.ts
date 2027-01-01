@@ -166,6 +166,7 @@ const de: MessageCatalog = {
   'buddy.settings.lifecycle.statusError': 'Fehler',
   'buddy.settings.lifecycle.restart': 'Freund neu starten',
   'buddy.settings.lifecycle.restartDesc': 'Aktuelle Arbeit stoppen und den Kontext bei deiner nächsten Nachricht neu aufbauen. Verlauf, Gedächtnis und Dateien bleiben erhalten.',
+  'buddy.settings.lifecycle.saveFirst': 'Speichere oder verwirf zuerst deine Änderungen',
   'buddy.settings.lifecycle.restarted': 'Freund neu gestartet',
   'buddy.settings.lifecycle.resume': 'Freund fortsetzen',
   'buddy.settings.lifecycle.resumeDesc': 'Wieder Nachrichten und Hintergrundarbeiten annehmen.',

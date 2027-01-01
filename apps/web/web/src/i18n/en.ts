@@ -164,6 +164,7 @@ export const en = {
   'buddy.settings.lifecycle.statusError': 'Error',
   'buddy.settings.lifecycle.restart': 'Restart buddy',
   'buddy.settings.lifecycle.restartDesc': 'Stop current work and rebuild context on the next message. History, memory, and files stay.',
+  'buddy.settings.lifecycle.saveFirst': 'Save or discard your changes first',
   'buddy.settings.lifecycle.restarted': 'Buddy restarted',
   'buddy.settings.lifecycle.resume': 'Resume buddy',
   'buddy.settings.lifecycle.resumeDesc': 'Start accepting messages and background work again.',

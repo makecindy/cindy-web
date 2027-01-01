@@ -166,6 +166,7 @@ const zhHantLzh: MessageCatalog = {
   'buddy.settings.lifecycle.statusError': '有異',
   'buddy.settings.lifecycle.restart': '重啟同伴',
   'buddy.settings.lifecycle.restartDesc': '止目前之工作，下一則訊至時重建上下文。記錄、記憶與卷皆存。',
+  'buddy.settings.lifecycle.saveFirst': '先存所改，或棄之',
   'buddy.settings.lifecycle.restarted': '同伴已重啟',
   'buddy.settings.lifecycle.resume': '復起同伴',
   'buddy.settings.lifecycle.resumeDesc': '復起之後，同伴重新受訊、行背景工作。',

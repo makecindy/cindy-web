@@ -166,6 +166,7 @@ const ja: MessageCatalog = {
   'buddy.settings.lifecycle.statusError': 'エラー',
   'buddy.settings.lifecycle.restart': '仲間を再起動',
   'buddy.settings.lifecycle.restartDesc': '現在の作業を停止し、次のメッセージでコンテキストを再構築します。履歴、記憶、ファイルは保持されます。',
+  'buddy.settings.lifecycle.saveFirst': '先に変更を保存するか破棄してください',
   'buddy.settings.lifecycle.restarted': '仲間を再起動しました',
   'buddy.settings.lifecycle.resume': '仲間を再開',
   'buddy.settings.lifecycle.resumeDesc': 'メッセージとバックグラウンド作業の受付を再開します。',

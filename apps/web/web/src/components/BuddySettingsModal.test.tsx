@@ -1204,7 +1204,7 @@ describe('BuddySettingsModal', () => {
     const skill = { slug: 'recap', name: 'Recap', description: 'Daily', updatedAt: 'v1', enabled: true };
     vi.mocked(listBuddySkills).mockResolvedValue([skill]);
     vi.mocked(readBuddySkill).mockResolvedValue({ ...skill, body: 'Lead with blockers' });
-    const render = (section: 'skills' | 'profile', key: string) =>
+    const render = (section: 'skills' | 'profile' | 'lifecycle', key: string) =>
       act(async () => {
         root.render(
           <I18nProvider>
@@ -1227,7 +1227,7 @@ describe('BuddySettingsModal', () => {
       });
 
     vi.mocked(buddySettingsClient.loadBuddySettings).mockResolvedValue(
-      makeSnapshot({}, { canManageSkills: true }),
+      makeSnapshot({}, { canManageSkills: true, canRestart: true }),
     );
     await render('skills', 'current');
     await act(async () => container.querySelector<HTMLButtonElement>('.nara-buddy-memory-row')!.click());
@@ -1236,6 +1236,15 @@ describe('BuddySettingsModal', () => {
     await render('profile', 'current');
     await render('skills', 'current');
     expect(body().value).toBe('My edit');
+
+    // Restarting the buddy would drop it.
+    const restart = () =>
+      [...container.querySelectorAll('button')].find((b) => b.textContent === 'Restart buddy')!;
+    await render('lifecycle', 'current');
+    expect(restart().disabled).toBe(true);
+    expect(container.textContent).toContain('Save or discard your changes first');
+    act(() => setInputValue(body(), 'Lead with blockers'));
+    expect(restart().disabled).toBe(false);
 
     vi.mocked(listBuddySkills).mockClear();
     vi.mocked(buddySettingsClient.loadBuddySettings).mockResolvedValue(makeSnapshot());

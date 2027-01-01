@@ -166,6 +166,7 @@ const es: MessageCatalog = {
   'buddy.settings.lifecycle.statusError': 'Error',
   'buddy.settings.lifecycle.restart': 'Reiniciar amigo',
   'buddy.settings.lifecycle.restartDesc': 'Detiene el trabajo actual y reconstruye el contexto con tu próximo mensaje. Se conservan el historial, la memoria y los archivos.',
+  'buddy.settings.lifecycle.saveFirst': 'Primero guarda o descarta los cambios',
   'buddy.settings.lifecycle.restarted': 'Amigo reiniciado',
   'buddy.settings.lifecycle.resume': 'Reanudar amigo',
   'buddy.settings.lifecycle.resumeDesc': 'Vuelve a recibir mensajes y trabajo en segundo plano.',

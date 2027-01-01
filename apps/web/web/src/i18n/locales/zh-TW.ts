@@ -166,6 +166,7 @@ const zhTW: MessageCatalog = {
   'buddy.settings.lifecycle.statusError': '異常',
   'buddy.settings.lifecycle.restart': '重新啟動夥伴',
   'buddy.settings.lifecycle.restartDesc': '停止目前工作，下一則訊息重建上下文。記錄、記憶和檔案保留。',
+  'buddy.settings.lifecycle.saveFirst': '先儲存或捨棄變更',
   'buddy.settings.lifecycle.restarted': '夥伴已重新啟動',
   'buddy.settings.lifecycle.resume': '恢復夥伴',
   'buddy.settings.lifecycle.resumeDesc': '恢復後夥伴重新接收訊息和背景工作。',

@@ -166,6 +166,7 @@ const fr: MessageCatalog = {
   'buddy.settings.lifecycle.statusError': 'Erreur',
   'buddy.settings.lifecycle.restart': 'Redémarrer l’ami',
   'buddy.settings.lifecycle.restartDesc': 'Arrêter le travail en cours et reconstruire le contexte à votre prochain message. L’historique, la mémoire et les fichiers sont conservés.',
+  'buddy.settings.lifecycle.saveFirst': 'Enregistrez ou annulez d’abord vos modifications',
   'buddy.settings.lifecycle.restarted': 'Ami redémarré',
   'buddy.settings.lifecycle.resume': 'Réactiver l’ami',
   'buddy.settings.lifecycle.resumeDesc': 'Recommencer à recevoir des messages et à travailler en arrière-plan.',

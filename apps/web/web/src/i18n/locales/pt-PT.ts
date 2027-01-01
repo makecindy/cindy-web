@@ -166,6 +166,7 @@ const ptPT: MessageCatalog = {
   'buddy.settings.lifecycle.statusError': 'Erro',
   'buddy.settings.lifecycle.restart': 'Reiniciar amigo',
   'buddy.settings.lifecycle.restartDesc': 'Interrompe o trabalho atual e reconstrói o contexto na sua próxima mensagem. O histórico, a memória e os ficheiros são mantidos.',
+  'buddy.settings.lifecycle.saveFirst': 'Guarde ou descarte primeiro as suas alterações',
   'buddy.settings.lifecycle.restarted': 'Amigo reiniciado',
   'buddy.settings.lifecycle.resume': 'Retomar amigo',
   'buddy.settings.lifecycle.resumeDesc': 'Volta a aceitar mensagens e trabalho em segundo plano.',

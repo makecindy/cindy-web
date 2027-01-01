@@ -166,6 +166,7 @@ const ko: MessageCatalog = {
   'buddy.settings.lifecycle.statusError': '오류',
   'buddy.settings.lifecycle.restart': '동반자 다시 시작',
   'buddy.settings.lifecycle.restartDesc': '현재 작업을 중지하고 다음 메시지에서 컨텍스트를 다시 구성합니다. 기록, 기억, 파일은 유지됩니다.',
+  'buddy.settings.lifecycle.saveFirst': '먼저 변경 사항을 저장하거나 취소해 주세요',
   'buddy.settings.lifecycle.restarted': '동반자를 다시 시작했습니다',
   'buddy.settings.lifecycle.resume': '동반자 재개',
   'buddy.settings.lifecycle.resumeDesc': '메시지와 백그라운드 작업을 다시 받기 시작합니다.',
