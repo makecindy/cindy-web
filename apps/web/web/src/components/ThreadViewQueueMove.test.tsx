@@ -103,6 +103,7 @@ describe('ThreadView queued message reorder', () => {
     act(() => root.unmount());
     container.remove();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   function render(opts: {
@@ -146,8 +147,9 @@ describe('ThreadView queued message reorder', () => {
   }
 
   function useTouchMenu() {
-    vi.spyOn(window, 'matchMedia').mockImplementation(
-      (query: string) =>
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) =>
         ({
           matches: true,
           media: query,
@@ -156,6 +158,7 @@ describe('ThreadView queued message reorder', () => {
           addListener: () => undefined,
           removeListener: () => undefined,
         }) as unknown as MediaQueryList,
+      ),
     );
   }
 

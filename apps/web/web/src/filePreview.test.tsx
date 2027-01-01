@@ -343,6 +343,7 @@ describe('opening a step file', () => {
     const revoke = vi.fn();
     const fetchMedia = vi
       .spyOn(api, 'fetchRemoteMedia')
+      .mockClear()
       .mockResolvedValue({ url: 'blob:demo', mimeType: 'text/plain', size: bytes.length, revoke });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(bytes));
     return { fetchMedia, revoke };
@@ -648,7 +649,7 @@ describe('opening a step file', () => {
   it('resolves a link inside the document against the document folder', async () => {
     serveFile('[spec](./spec.pdf)\n');
     await openViewer('docs/notes.md');
-    const fetchMedia = vi.spyOn(api, 'fetchRemoteMedia').mockRejectedValue(new Error('stop'));
+    const fetchMedia = vi.spyOn(api, 'fetchRemoteMedia').mockClear().mockRejectedValue(new Error('stop'));
     await act(async () => {
       container.querySelector<HTMLButtonElement>('.nara-file-preview-body .nara-md-file-link')!.click();
     });

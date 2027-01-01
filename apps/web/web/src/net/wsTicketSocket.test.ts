@@ -221,7 +221,9 @@ describe('wsTicketSocket weak-network timeouts and abort cleanup', () => {
 
   it('records WS_TICKET_INVALID on malformed JSON or missing ticketId and WS_TICKET_NETWORK_ERROR on body read failure', async () => {
     const recordSpy = vi.spyOn(diagnosticsReporter, 'record');
-    const wsCtor = vi.fn().mockImplementation(() => ({ close: vi.fn() }));
+    const wsCtor = vi.fn(function () {
+      return { close: vi.fn() };
+    });
     vi.stubGlobal('WebSocket', wsCtor);
 
     vi.stubGlobal(
