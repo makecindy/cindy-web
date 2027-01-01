@@ -19,6 +19,7 @@ import {
 import { useI18n } from '../../i18n';
 import { Spinner } from '../Spinner';
 import type { LightboxImageTarget } from './helpers';
+import { useGalleryImage, withMessageGallery } from './imageGallery';
 import {
   isPermanentRemoteMediaError,
   useRemoteMediaAutoRetry,
@@ -481,6 +482,24 @@ export function DesktopMarkdownImage({
     };
   }, [resolvedUrl, failed, measureImgBox]);
 
+  const galleryTarget: LightboxImageTarget | null =
+    insideLink || !onPreviewImage || !(lightboxSourceUrl ?? resolvedUrl)
+      ? null
+      : {
+          url: (lightboxSourceUrl ?? resolvedUrl)!,
+          previewUrl: (!failed && resolvedUrl) || undefined,
+          name: fileName || label,
+          executorId,
+          executorOnline,
+          isLocalPreview:
+            isDirect || !lightboxSourceUrl || !isFetchableDesktopMediaUrl(lightboxSourceUrl),
+        };
+  // One that waits for a click is not reached by paging either.
+  useGalleryImage(hostRef, autoPreview ? galleryTarget : null);
+  const openImage = () => {
+    if (galleryTarget) onPreviewImage?.(withMessageGallery(hostRef.current, galleryTarget));
+  };
+
   if (!isDirect && !autoPreview) {
     if (insideLink || !onPreviewImage || !lightboxSourceUrl) {
       return (
@@ -498,15 +517,7 @@ export function DesktopMarkdownImage({
           type="button"
           className="nara-msg-attach-chip is-downloadable"
           disabled={!executorOnline}
-          onClick={() =>
-            onPreviewImage({
-              url: lightboxSourceUrl,
-              name: fileName || label,
-              executorId,
-              executorOnline,
-              isLocalPreview: false,
-            })
-          }
+          onClick={openImage}
           title={executorOnline ? label : `${label} — ${t('composer.attachOffline')}`}
           aria-label={label}
         >
@@ -537,15 +548,7 @@ export function DesktopMarkdownImage({
           <button
             type="button"
             className="nara-msg-attach-chip is-fallback is-downloadable"
-            onClick={() =>
-              onPreviewImage!({
-                url: lightboxSourceUrl,
-                name: fileName || label,
-                executorId,
-                executorOnline,
-                isLocalPreview: isDirect || !isFetchableDesktopMediaUrl(lightboxSourceUrl),
-              })
-            }
+            onClick={openImage}
             title={label}
             aria-label={label}
           >
@@ -612,19 +615,6 @@ export function DesktopMarkdownImage({
     );
   }
 
-  const handleOpen = () => {
-    if (!onPreviewImage) return;
-    onPreviewImage({
-      url: lightboxSourceUrl ?? resolvedUrl,
-      previewUrl: resolvedUrl,
-      name: fileName || label,
-      executorId,
-      executorOnline,
-      isLocalPreview:
-        isDirect || !lightboxSourceUrl || !isFetchableDesktopMediaUrl(lightboxSourceUrl),
-    });
-  };
-
   if (insideLink || !onPreviewImage) {
     return (
       <span ref={hostRef} className="nara-md-image-slot">
@@ -647,7 +637,7 @@ export function DesktopMarkdownImage({
       <button
         type="button"
         className="nara-md-image-btn"
-        onClick={handleOpen}
+        onClick={openImage}
         title={label}
         aria-label={label}
       >

@@ -221,6 +221,12 @@ describe('splitSettledPrEntries', () => {
     expect(folded.map((item) => item.ref.prNumber)).toEqual([5, 4]);
   });
 
+  it('never folds a pinned request away', () => {
+    const pinned = { ...settled(1), ref: { ...ref(1), pinned: true } };
+    const { shown } = splitSettledPrEntries([pinned, settled(7), settled(6), settled(5), settled(4)]);
+    expect(shown.map((item) => item.ref.prNumber)).toEqual([1, 7, 6]);
+  });
+
   it('does not fold a single request away', () => {
     expect(splitSettledPrEntries([settled(3), settled(2), settled(1)]).folded).toEqual([]);
   });

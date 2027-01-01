@@ -9,6 +9,9 @@ export interface InteractionQueueMeta {
   index: number;
   total: number;
   onSelect: (index: number) => void;
+  /** Set while several questions wait that the task does not wait for. */
+  onCloseQuestions?: () => void;
+  closingQuestions?: boolean;
 }
 
 export type VerifiedPluginMarketSource =
@@ -17,6 +20,7 @@ export type VerifiedPluginMarketSource =
 
 export interface PluginInstallConsentInspection {
   isPluginInstall: boolean;
+  origin?: 'market' | 'custom-market' | 'local-file' | 'forge';
   sourceUnverified: boolean;
   verifiedSource: VerifiedPluginMarketSource | null;
   sanitizedRequest: InteractionRequest;
@@ -155,10 +159,47 @@ export function inspectPluginInstallConsent(req: InteractionRequest): PluginInst
   }
   return {
     isPluginInstall: true,
+    origin,
     sourceUnverified,
     verifiedSource,
     sanitizedRequest: { ...req, input: safe },
   };
+}
+
+export const GROUP_AVATAR_TOOL = 'cindy.group.avatar';
+export const MCP_URL_TOOL = 'mcp_url';
+
+const requestInput = (req: InteractionRequest): Record<string, unknown> =>
+  req.input && typeof req.input === 'object' && !Array.isArray(req.input)
+    ? (req.input as Record<string, unknown>)
+    : {};
+
+/** The picture a group-avatar request asks to approve, or null when there is none to look at. */
+export function groupAvatarPreview(req: InteractionRequest): string | null {
+  const { preview } = requestInput(req);
+  return typeof preview === 'string' && isSafeImageDataUrl(preview) ? preview : null;
+}
+
+export function mcpRequestUrl(req: InteractionRequest): string | null {
+  const { url } = requestInput(req);
+  if (typeof url !== 'string') return null;
+  try {
+    const { protocol, href } = new URL(url);
+    return protocol === 'https:' || protocol === 'http:' ? href : null;
+  } catch {
+    return null;
+  }
+}
+
+export function permissionHeading(req: InteractionRequest, t: TranslateFn): string {
+  if (req.toolName === GROUP_AVATAR_TOOL && req.title) return req.title;
+  if (req.toolName === MCP_URL_TOOL) {
+    const { serverName } = requestInput(req);
+    return t('thread.interaction.mcpUrlTitle', {
+      server: typeof serverName === 'string' && serverName ? serverName : 'MCP',
+    });
+  }
+  return t('thread.interaction.permissionTitle', { tool: req.displayName || req.toolName || 'Tool' });
 }
 
 export function ghostGrantLaneKey(lane: string | undefined): MessageKey {
@@ -201,8 +242,7 @@ export function formatInteractionNotificationSummary(
   tr: TranslateFn,
 ): string {
   if (request.kind === 'permission') {
-    const tool = request.displayName || request.toolName || 'tool';
-    const head = tr('thread.interaction.permissionTitle', { tool });
+    const head = permissionHeading(request, tr);
     const detail = request.description?.trim();
     return detail ? `${head} — ${clipPreviewText(detail, 120)}` : head;
   }

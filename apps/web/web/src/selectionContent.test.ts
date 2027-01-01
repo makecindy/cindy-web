@@ -4,6 +4,9 @@
 // Minimal failing input: a range starting mid-way through a formatted phrase, a list or a code block, where a plain copy of the range loses the surrounding formatting, and a code block whose header controls sit inside the range.
 // Tier: unit
 import { afterEach, describe, expect, it } from 'vitest';
+import remarkParse from 'remark-parse';
+import { unified } from 'unified';
+import { MARKDOWN_SYNTAX_PLUGINS } from './markdownStreamBlocks';
 import { isSelectionLeftOut, quoteMarkdown, readSelectionContent } from './selectionContent';
 
 const TRANSCRIPT = `
@@ -204,6 +207,66 @@ describe('readSelectionContent', () => {
     expect(readSelectionContent(range, root).markdown).toBe(
       'Check [see `items[0]` \\[v1\\\\a\\]](https://example.com/docs) and [![a\\]b](https://example.com/a.png)](https://example.com/pic) and [c\\]d](https://example.com/blob) now',
     );
+  });
+
+  it('escapes pipes across plain text, split nodes, links, images, inline code, and math in table cells with GFM round-trip fidelity', () => {
+    const root = mount(
+      [
+        '<table><thead><tr><th>Plain</th><th>Split</th><th>Link</th><th>Img</th><th>Code</th><th>OddCode</th><th>Math</th><th>Next</th></tr></thead>',
+        '<tbody><tr>',
+        '<td>a\\|b and a\\\\|c and a\\d</td>',
+        '<td>a\\<span>\\|b</span> and c\\<span>|d</span></td>',
+        '<td><a href="https://example.com/?p=1|2">a\\|b [v1\\a]</a></td>',
+        '<td><img src="https://example.com/a.png" alt="a\\|b" /></td>',
+        '<td><code>x|y</code> and <code>x\\\\|z</code> and <code>x\\w</code></td>',
+        '<td><code>x\\|&amp;lt;</code></td>',
+        '<td><span class="nara-math-inline" data-math-source="\\|v\\| + |v| + \\frac{1}{2}">norm</span></td>',
+        '<td>tail</td>',
+        '</tr></tbody></table>',
+      ].join(''),
+    );
+    const range = select(root, 'Plain', 'tail');
+    const { markdown } = readSelectionContent(range, root);
+    expect(markdown).toBe(
+      [
+        '| Plain | Split | Link | Img | Code | OddCode | Math | Next |',
+        '| --- | --- | --- | --- | --- | --- | --- | --- |',
+        '| a\\\\\\|b and a\\\\\\\\\\|c and a\\\\d | a\\\\\\\\\\|b and c\\\\\\|d | [a\\\\\\|b \\[v1\\\\a\\]](https://example.com/?p=1%7C2) | ![a\\\\\\|b](https://example.com/a.png) | `x\\|y` and `x\\\\\\|z` and `x\\w` | x\\\\\\|\\&lt; | $\\|v\\| + \\vert v\\vert + \\frac{1}{2}$ | tail |',
+      ].join('\n'),
+    );
+
+    // Round-trip through the app's Markdown parser (remark-parse + MARKDOWN_SYNTAX_PLUGINS)
+    interface MdNode {
+      type: string;
+      value?: string;
+      url?: string;
+      alt?: string;
+      children?: MdNode[];
+    }
+    const textOf = (node: MdNode): string =>
+      node.value ?? node.alt ?? (node.children ? node.children.map(textOf).join('') : '');
+    const tree = unified().use(remarkParse).use(MARKDOWN_SYNTAX_PLUGINS).parse(markdown) as unknown as MdNode;
+    const table = tree.children?.[0];
+    expect(table?.type).toBe('table');
+    const dataRow = table?.children?.[1];
+    expect(dataRow?.children).toHaveLength(8);
+    const cells = dataRow!.children!;
+    expect(textOf(cells[0]!)).toBe('a\\|b and a\\\\|c and a\\d');
+    expect(textOf(cells[1]!)).toBe('a\\\\|b and c\\|d');
+    expect(cells[2]!.children?.[0]?.type).toBe('link');
+    expect(cells[2]!.children?.[0]?.url).toBe('https://example.com/?p=1%7C2');
+    expect(textOf(cells[2]!)).toBe('a\\|b [v1\\a]');
+    expect(cells[3]!.children?.[0]?.type).toBe('image');
+    expect(cells[3]!.children?.[0]?.alt).toBe('a\\|b');
+    expect(cells[4]!.children?.filter((n) => n.type === 'inlineCode').map((n) => n.value)).toEqual([
+      'x|y',
+      'x\\\\|z',
+      'x\\w',
+    ]);
+    expect(textOf(cells[5]!)).toBe('x\\|&lt;');
+    expect(cells[6]!.children?.[0]?.type).toBe('inlineMath');
+    expect(cells[6]!.children?.[0]?.value).toBe('\\|v\\| + \\vert v\\vert + \\frac{1}{2}');
+    expect(textOf(cells[7]!)).toBe('tail');
   });
 });
 

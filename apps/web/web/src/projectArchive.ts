@@ -1,3 +1,4 @@
+export type ProjectArchiveAction = 'archive' | 'unarchive';
 export type ProjectArchiveBlock = 'pinned' | 'attached' | 'running';
 export type ProjectArchiveOutcome = 'updated' | 'changed' | ProjectArchiveBlock;
 

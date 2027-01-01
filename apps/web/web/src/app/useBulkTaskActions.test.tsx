@@ -8,6 +8,7 @@ import type { ProjectArchiveOutcome } from '../projectArchive';
 const apiMocks = vi.hoisted(() => ({
   applyProjectArchive: vi.fn(),
   previewProjectArchive: vi.fn(),
+  getCachedThreads: vi.fn(),
   getThreadInputProjection: vi.fn(),
   listBackgroundCommands: vi.fn(),
   listSubagentRuns: vi.fn(),
@@ -48,6 +49,8 @@ describe('archiving a project', () => {
   let bulk: BulkTaskActions;
   let schedulesChecked = true;
   let render: (scope: string) => void;
+  const showToast = vi.fn();
+  const syncThreads = vi.fn();
   const executeArchiveThread = vi.fn(
     async (
       _thread: UnifiedThread,
@@ -72,13 +75,14 @@ describe('archiving a project', () => {
       actions: {
         describeArchiveFailure: () => 'failed',
         executeArchiveThread,
-        findLatestThread: () => THREAD,
+        findLatestThread: (id: string) => (id === THREAD.id ? THREAD : undefined),
         inspectThreadArchive: async () => ({ preflight: 'clean', boundSchedules: [], schedulesChecked }),
         offerArchiveUndo: vi.fn(),
-        showToast: vi.fn(),
+        showToast,
       },
       isPendingCreation: () => false,
       sidebarThreads: [THREAD],
+      syncThreads,
       t: (key: string) => key,
       tp: (_count: number, one: string) => one,
     } as unknown as Parameters<typeof useBulkTaskActions>[0];
@@ -99,7 +103,7 @@ describe('archiving a project', () => {
       );
     render('a');
     await act(async () =>
-      bulk.openProjectArchive({ deviceId: 'dev-1', directory: '/repo', name: 'repo' }),
+      bulk.openProjectArchive({ action: 'archive', deviceId: 'dev-1', directory: '/repo', name: 'repo' }),
     );
   });
 
@@ -125,8 +129,45 @@ describe('archiving a project', () => {
     expect(bulk.projectArchive?.rows[0]?.state).toBe('ready');
     apiMocks.applyProjectArchive.mockResolvedValue('pinned');
     await act(async () => bulk.applyProjectArchive());
-    expect(apiMocks.applyProjectArchive).toHaveBeenCalledWith('dev-1', '/repo', 's1');
+    expect(apiMocks.applyProjectArchive).toHaveBeenCalledWith('dev-1', '/repo', 's1', 'archive');
     expect(bulk.projectArchive?.rows[0]).toMatchObject({ state: 'kept', reason: 'pinned' });
+  });
+
+  it('unarchives the chosen tasks, listed by name when this browser has read them', async () => {
+    apiMocks.previewProjectArchive.mockResolvedValue([
+      { sessionId: 'old', blocked: null, hasWorktree: true },
+      { sessionId: 'left', blocked: null, hasWorktree: false },
+      { sessionId: 'unread', blocked: null, hasWorktree: false },
+    ]);
+    const archived = (sessionId: string, title: string) => ({ ...THREAD, id: `dev-1::${sessionId}`, sessionId, title, status: 'archived' });
+    apiMocks.getCachedThreads.mockReturnValue({ threads: [archived('old', 'Old task'), archived('left', 'Left alone')] });
+    apiMocks.applyProjectArchive.mockImplementation(async (_device: string, _dir: string, sessionId: string) =>
+      sessionId === 'unread' ? 'changed' : 'updated',
+    );
+    await act(async () =>
+      bulk.openProjectArchive({ action: 'unarchive', deviceId: 'dev-1', directory: '/repo', name: 'repo' }),
+    );
+    expect(apiMocks.previewProjectArchive).toHaveBeenLastCalledWith('dev-1', '/repo', 'unarchive');
+    expect(host.textContent).toContain('Unarchive tasks');
+    expect(host.textContent).toContain('Old task');
+    expect(host.textContent).toContain('1 older task');
+    act(() => bulk.toggleProjectRows(['dev-1::left'], false));
+    expect(host.querySelector('.nara-btn-primary')!.textContent).toBe('Unarchive 2');
+
+    await act(async () => bulk.applyProjectArchive());
+    expect(apiMocks.applyProjectArchive.mock.calls).toEqual([
+      ['dev-1', '/repo', 'old', 'unarchive'],
+      ['dev-1', '/repo', 'unread', 'unarchive'],
+    ]);
+    expect(executeArchiveThread.mock.calls.map(([thread, status]) => [thread.id, status])).toEqual([['dev-1::old', 'active']]);
+    expect(showToast).toHaveBeenCalledWith('taskBulk.restoredOne');
+    expect(syncThreads.mock.calls).toEqual([['dev-1']]);
+    expect(apiMocks.getCachedThreads).toHaveBeenCalledTimes(1);
+    expect(bulk.projectArchive?.rows.map((row) => [row.id, row.state, row.reason])).toEqual([
+      ['dev-1::old', 'done', undefined],
+      ['dev-1::left', 'ready', undefined],
+      ['dev-1::unread', 'kept', 'changed'],
+    ]);
   });
 
   it('cannot be dismissed while tasks are being archived', async () => {

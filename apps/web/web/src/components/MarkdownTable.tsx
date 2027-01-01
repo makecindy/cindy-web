@@ -17,28 +17,39 @@ const SENTENCE_EM = 60;
 const NARROW_CHAR_EM = 0.55;
 const WIDE_CHAR_RE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u;
 
-function contentEm(node: unknown, room: number): number {
-  if (!node || typeof node !== 'object') return 0;
-  const { type, value, tagName, children } = node as {
-    type?: unknown;
-    value?: unknown;
-    tagName?: unknown;
-    children?: unknown;
+/** Width of the longest line in a cell, read only until it is past `room`. */
+function contentEm(cell: unknown, room: number): number {
+  let line = 0;
+  let widest = 0;
+  const read = (node: unknown): void => {
+    if (!node || typeof node !== 'object') return;
+    const { type, value, tagName, children } = node as {
+      type?: unknown;
+      value?: unknown;
+      tagName?: unknown;
+      children?: unknown;
+    };
+    if (tagName === 'br') {
+      line = 0;
+    } else if (tagName === 'img') {
+      widest = Infinity;
+    } else if (type === 'text' && typeof value === 'string') {
+      // The renderer puts a bare newline after every line break.
+      if (value === '\n') return;
+      for (const char of value) {
+        line += WIDE_CHAR_RE.test(char) ? 1 : NARROW_CHAR_EM;
+        widest = Math.max(widest, line);
+        if (widest > room) return;
+      }
+    } else if (Array.isArray(children)) {
+      for (const child of children) {
+        read(child);
+        if (widest > room) return;
+      }
+    }
   };
-  if (tagName === 'img') return Infinity;
-  let width = 0;
-  if (type === 'text' && typeof value === 'string') {
-    for (const char of value) {
-      width += WIDE_CHAR_RE.test(char) ? 1 : NARROW_CHAR_EM;
-      if (width > room) break;
-    }
-  } else if (Array.isArray(children)) {
-    for (const child of children) {
-      width += contentEm(child, room - width);
-      if (width > room) break;
-    }
-  }
-  return width;
+  read(cell);
+  return widest;
 }
 
 export function tableCellClass(node: unknown): string | undefined {

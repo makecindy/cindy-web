@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useId,
@@ -9,10 +10,30 @@ import {
   type HTMLAttributes,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { ArrowDown, ArrowUpRight, ChevronRight, Clock } from 'lucide-react';
-import { prNumberLabel, prStatusKey, sessionPrUrl } from '@cindy/maker-shared';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  Clock,
+  Loader2,
+  Pin,
+  PinOff,
+  Plus,
+  RotateCcw,
+  Unlink,
+} from 'lucide-react';
+import {
+  parseSessionPrUrl,
+  prNumberLabel,
+  prStatusKey,
+  sessionPrUrl,
+  type SessionPrRef,
+} from '@cindy/maker-shared';
 import { prefersReducedMotion } from '../frameClock';
 import { useI18n, type MessageKey } from '../i18n';
+import { isImeComposing } from '../ime';
 import { animateOnce } from '../motionTokens';
 import { arrangePrEntries, keepPrCardLayout, layOutPrCards, type PrCardLayout } from '../prCardOrder';
 import { subscribePrFocus, takePrFocus } from '../prFocus';
@@ -25,8 +46,10 @@ import {
   type PrToneCount,
 } from '../prSignal';
 import { prCardTitle, type ThreadPrEntry } from '../prStatus';
+import type { PrLinkEdit, PrLinkMove } from '../threadPrLinks';
 import { useAttending } from '../useAttending';
 import { useMinuteClock } from '../useMinuteClock';
+import { useThreadPrLinks } from '../useThreadPrLinks';
 import { formatRelativeMessageTime } from './MessageActionBar';
 import { edgeOrbitLapFractionNearest, startEdgeOrbitAt } from './prEdgeLight';
 import { PrDetailSections } from './PrDetailSections';
@@ -92,6 +115,11 @@ function SidebarPrCard({
   animateEnter,
   expanded,
   onToggle,
+  onEdit,
+  above,
+  below,
+  onMove,
+  editing,
 }: {
   threadId: string;
   entry: ThreadPrEntry;
@@ -101,6 +129,12 @@ function SidebarPrCard({
   animateEnter: boolean;
   expanded: boolean;
   onToggle: (key: string) => void;
+  onEdit?: (edit: PrLinkEdit, prKey: string) => void;
+  /** The links it can trade places with, pinned alike. */
+  above?: string;
+  below?: string;
+  onMove: (id: string, target: string, place: PrLinkMove['place']) => void;
+  editing: boolean;
 }) {
   const { t, tp, locale } = useI18n();
   const bodyId = useId();
@@ -121,6 +155,7 @@ function SidebarPrCard({
       : `${t('pr.stale')} · ${t('pr.checkedAt', { time: formatRelativeMessageTime(staleAt, t, tp, now) })}`;
   const lightProps = usePointerFollowingEdgeLight(!expanded);
   const facts = [
+    ref.pinned && t('pr.link.pinned'),
     signalText,
     checksLabel,
     ...marks.filter((mark) => mark.key !== 'failed').map((mark) => prMarkText(mark, t)),
@@ -218,6 +253,7 @@ function SidebarPrCard({
                 {prCardTitle(title)}
               </span>
             </button>
+            {ref.pinned && <Pin size={11} className="nara-pr-card-pin" aria-hidden="true" />}
             <ChevronRight
               size={12}
               className={`nara-pr-card-chevron${expanded ? ' is-open' : ''}`}
@@ -254,6 +290,53 @@ function SidebarPrCard({
       </div>
       <Reveal open={expanded} id={bodyId} className="nara-pr-card-body">
         <PrDetailSections threadId={threadId} entry={entry} now={now} />
+        {onEdit && (
+          <div className="nara-pr-card-actions">
+            {(above || below) &&
+              (
+                [
+                  ['pr.link.moveUp', above, 'before', ArrowUp],
+                  ['pr.link.moveDown', below, 'after', ArrowDown],
+                ] as const
+              ).map(([label, target, place, Icon]) => (
+                <button
+                  key={place}
+                  type="button"
+                  className="nara-icon-btn"
+                  aria-disabled={editing || !target}
+                  title={t(label)}
+                  aria-label={`${t(label)} · ${prFullName(ref)}`}
+                  onClick={() => target && onMove(ref.id, target, place)}
+                >
+                  <Icon size={14} aria-hidden="true" />
+                </button>
+              ))}
+            <button
+              type="button"
+              className="nara-icon-btn"
+              aria-disabled={editing}
+              title={t(ref.pinned ? 'threadMenu.unpin' : 'threadMenu.pin')}
+              aria-label={`${t(ref.pinned ? 'threadMenu.unpin' : 'threadMenu.pin')} · ${prFullName(ref)}`}
+              onClick={() => onEdit({ action: ref.pinned ? 'unpin' : 'pin', id: ref.id }, prKey)}
+            >
+              {ref.pinned ? (
+                <PinOff size={14} aria-hidden="true" />
+              ) : (
+                <Pin size={14} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="nara-icon-btn"
+              aria-disabled={editing}
+              title={t('pr.link.remove')}
+              aria-label={`${t('pr.link.remove')} · ${prFullName(ref)}`}
+              onClick={() => onEdit({ action: 'remove', id: ref.id }, prKey)}
+            >
+              <Unlink size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
       </Reveal>
       <span ref={flashRef} className="nara-pr-card-flash" aria-hidden="true" />
     </li>
@@ -331,19 +414,161 @@ function repoPrefixes(entries: readonly ThreadPrEntry[]): (entry: ThreadPrEntry)
   };
 }
 
+function PrLinkForm({
+  url,
+  busy,
+  adding,
+  onAdd,
+  onClose,
+  onChange,
+}: {
+  url: string;
+  busy: boolean;
+  adding: boolean;
+  onAdd: () => void;
+  onClose: () => void;
+  onChange: (url: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <form
+      className="nara-files-field nara-pr-link-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy && url.trim()) onAdd();
+      }}
+    >
+      <input
+        type="text"
+        inputMode="url"
+        autoFocus
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        maxLength={2048}
+        value={url}
+        readOnly={adding}
+        placeholder={t('pr.link.urlPlaceholder')}
+        aria-label={t('pr.link.add')}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || isImeComposing(event)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          onClose();
+        }}
+      />
+      <button
+        type="submit"
+        className="nara-icon-btn"
+        disabled={busy || !url.trim()}
+        aria-busy={adding || undefined}
+        title={t('pr.link.add')}
+        aria-label={t('pr.link.add')}
+      >
+        {adding ? (
+          <Loader2 size={14} className="nara-spin" aria-hidden="true" />
+        ) : (
+          <Check size={14} aria-hidden="true" />
+        )}
+      </button>
+    </form>
+  );
+}
+
+function PrLinkError({ message }: { message: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    ref.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [message]);
+  return (
+    <p ref={ref} role="alert" className="nara-rside-usage-error">
+      {message}
+    </p>
+  );
+}
+
+function UnlinkedPrList({
+  links,
+  editing,
+  onRestore,
+}: {
+  links: readonly SessionPrRef[];
+  editing: boolean;
+  onRestore: (link: SessionPrRef) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <ul className="nara-pr-removed">
+      {links.map((link) => {
+        const name = prFullName(link);
+        const url = sessionPrUrl(link);
+        return (
+          <li key={link.id}>
+            {url ? (
+              <a href={url} target="_blank" rel="noreferrer" title={name}>
+                {name}
+              </a>
+            ) : (
+              <span title={name}>{name}</span>
+            )}
+            <button
+              type="button"
+              className="nara-icon-btn"
+              aria-disabled={editing}
+              title={t('pr.link.restore')}
+              aria-label={`${t('pr.link.restore')} · ${name}`}
+              onClick={() => onRestore(link)}
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function ThreadPrSection({
   threadId,
-  entries,
+  entries: knownEntries,
+  canManage = false,
   collapsed = false,
   onToggle,
 }: {
   threadId: string;
   entries: readonly ThreadPrEntry[];
+  canManage?: boolean;
   collapsed?: boolean;
   onToggle?: () => void;
 }) {
   const { t } = useI18n();
   const now = useMinuteClock();
+  const { manageable, entries, removed, unconfirmed, pending, error, add, edit, clearError } = useThreadPrLinks(
+    threadId,
+    knownEntries,
+    canManage,
+  );
+  const [addingFor, setAddingFor] = useState<string | null>(null);
+  const [draftUrl, setDraftUrl] = useState('');
+  const [triedUrl, setTriedUrl] = useState<string | null>(null);
+  const [removedOpenFor, setRemovedOpenFor] = useState<string | null>(null);
+  const [unconfirmedOpenFor, setUnconfirmedOpenFor] = useState<string | null>(null);
+  const threadIdRef = useRef(threadId);
+  threadIdRef.current = threadId;
+  const collapsedRef = useRef(collapsed);
+  collapsedRef.current = collapsed;
+  // A refusal is kept for the next visit only if it was never in view.
+  const errorInViewRef = useRef(false);
+  errorInViewRef.current = manageable && !collapsed && error !== null;
+  useEffect(
+    () => () => {
+      if (errorInViewRef.current) clearError();
+    },
+    [clearError],
+  );
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const removedToggleRef = useRef<HTMLButtonElement>(null);
   const [armedFor, setArmedFor] = useState<string | null>(null);
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [settledOpenFor, setSettledOpenFor] = useState<string | null>(null);
@@ -353,6 +578,11 @@ export function ThreadPrSection({
     setArmedFor(threadId);
     setExpandedKeys(new Set());
     setSettledOpenFor(null);
+    setAddingFor(null);
+    setDraftUrl('');
+    setTriedUrl(null);
+    setRemovedOpenFor(null);
+    setUnconfirmedOpenFor(null);
   }, [threadId]);
 
   const toggleExpanded = useCallback((key: string) => {
@@ -370,7 +600,8 @@ export function ThreadPrSection({
     applied !== null &&
     applied.threadId === threadId &&
     applied.layout.order.length > 0 &&
-    (attending || (!collapsed && expandedKeys.size > 0));
+    (attending ||
+      (!collapsed && entries.some((entry) => expandedKeys.has(prStatusKey(entry.ref)))));
   const layout = useMemo(
     () => (isHeld && applied ? keepPrCardLayout(applied.layout, entries) : layOutPrCards(entries)),
     [applied, entries, isHeld],
@@ -379,10 +610,11 @@ export function ThreadPrSection({
     layoutRef.current = { threadId, layout };
   }, [threadId, layout]);
   const settledOpen = settledOpenFor === threadId;
-  const { visible, folded } = useMemo(() => {
+  const { arranged, visible, folded } = useMemo(() => {
     const arranged = arrangePrEntries(entries, layout);
     const isFolded = (entry: ThreadPrEntry) => layout.folded.has(prStatusKey(entry.ref));
     return {
+      arranged,
       visible: settledOpen ? arranged : arranged.filter((entry) => !isFolded(entry)),
       folded: arranged.filter(isFolded),
     };
@@ -421,6 +653,9 @@ export function ThreadPrSection({
       block: 'nearest',
       behavior: prefersReducedMotion() ? 'auto' : 'smooth',
     });
+    if (document.activeElement === document.body) {
+      card?.querySelector<HTMLElement>('.nara-pr-card-toggle')?.focus({ preventScroll: true });
+    }
     animateOnce(
       card?.querySelector<HTMLElement>('.nara-pr-card-flash'),
       [{ opacity: 0.9 }, { opacity: 0 }],
@@ -459,14 +694,108 @@ export function ThreadPrSection({
     }
   }, [order, expandedSignature, threadId]);
 
-  if (!hasEntries) return null;
+  const removing = pending?.action === 'remove';
+  useEffect(() => {
+    if (removing && document.activeElement === document.body) {
+      removedToggleRef.current?.focus({ preventScroll: true });
+    }
+  }, [removing]);
+
+  const finishAdding = (key: string) => {
+    setAddingFor(null);
+    setDraftUrl('');
+    setTriedUrl(null);
+    if (!collapsedRef.current) setFocusKey(key);
+  };
+  // An addition that seemed to fail, until a later read showed it was made.
+  const triedRef = triedUrl !== null && triedUrl === draftUrl ? parseSessionPrUrl(triedUrl.trim()) : null;
+  const madeKey =
+    triedRef && !pending && !error
+      ? entries.map((entry) => prStatusKey(entry.ref)).find((key) => key === prStatusKey(triedRef))
+      : undefined;
+  useEffect(() => {
+    if (madeKey) finishAdding(madeKey);
+  }, [madeKey]);
+
+  if (!hasEntries && !manageable) return null;
+
+  const isAdding = manageable && addingFor === threadId;
+  const removedOpen = removedOpenFor === threadId;
+  const closeForm = () => {
+    setAddingFor(null);
+    setDraftUrl('');
+    clearError();
+    addButtonRef.current?.focus({ preventScroll: true });
+  };
+  const handleAdd = async () => {
+    const key = await add(draftUrl);
+    if (threadIdRef.current !== threadId) return;
+    if (key) finishAdding(key);
+    else setTriedUrl(draftUrl);
+  };
+  const handleEdit = (next: PrLinkEdit, key: string) => {
+    if (pending) return;
+    if (next.action === 'remove') {
+      setRemovedOpenFor(threadId);
+      if (expandedKeys.has(key)) toggleExpanded(key);
+    }
+    void edit(next);
+  };
+  const handleMove = (id: string, target: string, place: PrLinkMove['place']) => {
+    if (pending) return;
+    void edit({ action: 'reorder', id, target, place, shown: arranged.map((entry) => entry.ref.id) });
+  };
+  const handleRestore = async (link: SessionPrRef) => {
+    const done = await edit({ action: 'restore', id: link.id });
+    if (done && threadIdRef.current === threadId && !collapsedRef.current) {
+      setFocusKey(prStatusKey(link));
+    }
+  };
+  const saving = pending !== null && !(pending.action === 'add' && isAdding && !collapsed);
+  const addButton = manageable ? (
+    <button
+      ref={addButtonRef}
+      type="button"
+      className="nara-icon-btn nara-rside-section-action"
+      aria-expanded={isAdding && !collapsed}
+      aria-busy={saving || undefined}
+      title={t('pr.link.add')}
+      aria-label={t('pr.link.add')}
+      onClick={() => {
+        if (collapsed) onToggle?.();
+        else if (isAdding) return closeForm();
+        setAddingFor(threadId);
+      }}
+    >
+      {saving ? (
+        <Loader2 size={14} className="nara-spin" aria-hidden="true" />
+      ) : (
+        <Plus size={14} aria-hidden="true" />
+      )}
+    </button>
+  ) : undefined;
 
   const list = (
     <div className="nara-pr-cards" {...attentionHandlers}>
+      {isAdding && (
+        <PrLinkForm
+          busy={pending !== null}
+          adding={pending?.action === 'add' || pending?.action === 'restore'}
+          url={draftUrl}
+          onAdd={() => void handleAdd()}
+          onClose={closeForm}
+          onChange={(url) => {
+            setDraftUrl(url);
+            clearError();
+          }}
+        />
+      )}
+      {manageable && error && <PrLinkError message={t(error)} />}
       {lead && <PrLead entry={lead} onShow={setFocusKey} />}
       <ul key={threadId} ref={listRef} className="nara-pr-list">
-        {visible.map((entry) => {
+        {visible.map((entry, index) => {
           const key = prStatusKey(entry.ref);
+          const isAlike = ({ ref }: ThreadPrEntry) => Boolean(ref.pinned) === Boolean(entry.ref.pinned);
           return (
             <SidebarPrCard
               key={`${threadId}:${key}`}
@@ -478,6 +807,11 @@ export function ThreadPrSection({
               animateEnter={armedFor === threadId}
               expanded={expandedKeys.has(key)}
               onToggle={toggleExpanded}
+              onEdit={manageable ? handleEdit : undefined}
+              above={visible.slice(0, index).findLast(isAlike)?.ref.id}
+              below={visible.slice(index + 1).find(isAlike)?.ref.id}
+              onMove={handleMove}
+              editing={pending !== null}
             />
           );
         })}
@@ -499,6 +833,38 @@ export function ThreadPrSection({
           </span>
         </button>
       )}
+      {manageable &&
+        (
+          [
+            ['unconfirmed', unconfirmed],
+            ['removed', removed],
+          ] as const
+        ).map(([kind, links]) => {
+          if (links.length === 0) return null;
+          const isOpen = kind === 'removed' ? removedOpen : unconfirmedOpenFor === threadId;
+          const setOpenFor = kind === 'removed' ? setRemovedOpenFor : setUnconfirmedOpenFor;
+          return (
+            <Fragment key={kind}>
+              <button
+                ref={kind === 'removed' ? removedToggleRef : undefined}
+                type="button"
+                className="nara-pr-fold is-removed"
+                aria-expanded={isOpen}
+                onClick={() => setOpenFor(isOpen ? null : threadId)}
+              >
+                <ChevronRight
+                  size={12}
+                  className={`nara-pr-card-chevron${isOpen ? ' is-open' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>{t(`pr.link.${kind}`, { count: links.length })}</span>
+              </button>
+              {isOpen && (
+                <UnlinkedPrList links={links} editing={pending !== null} onRestore={(link) => void handleRestore(link)} />
+              )}
+            </Fragment>
+          );
+        })}
     </div>
   );
 
@@ -511,6 +877,7 @@ export function ThreadPrSection({
         <div className="nara-rside-section-head">
           <span className="nara-rside-section-title">{t('thread.sidebar.sectionPrs')}</span>
           <PrSectionSummary entries={entries} collapsed={false} />
+          {addButton}
         </div>
         {list}
       </section>
@@ -524,7 +891,10 @@ export function ThreadPrSection({
       className="nara-pr-panel"
       collapsed={collapsed}
       onToggle={onToggle}
-      headerSummary={<PrSectionSummary entries={entries} collapsed={collapsed} />}
+      headerSummary={
+        hasEntries ? <PrSectionSummary entries={entries} collapsed={collapsed} /> : undefined
+      }
+      headerAction={addButton}
     >
       {list}
     </SidebarSection>

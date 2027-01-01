@@ -1,4 +1,5 @@
 import { withoutGoalVerdict } from './goalVerdict';
+import { mergeBotLearningReceipts, readBotLearningReceipts } from '@cindy/maker-shared/bot-learning';
 import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { answeredAsyncQuestionRequestId } from '@cindy/maker-shared/interaction';
 import { managedToolMediaKind } from '@cindy/maker-shared/payload-summary';
@@ -221,6 +222,11 @@ function flattenPersistedMessages(
           if (batchHead) ev.queuedBatchHeadClientId = batchHead;
         }
         clearPersistedTurnSinceUser(index);
+      } else if (ev.kind === 'hidden_prompt') {
+        if (msgClientId) ev.clientId = msgClientId;
+        const batchHead = readString(meta?.queuedBatchHeadClientId) ?? undefined;
+        if (batchHead) ev.queuedBatchHeadClientId = batchHead;
+        clearPersistedTurnSinceUser(index);
       } else if (ev.kind === 'auto_resume') {
         if (msgClientId) ev.clientId = msgClientId;
         if (!ev.pending) clearPersistedTurnSinceUser(index);
@@ -260,6 +266,10 @@ function flattenPersistedMessages(
     }
     if (lastAssistantEvent && meta?.turnCompleted === true) {
       lastAssistantEvent.turnCompleted = true;
+    }
+    if (lastAssistantEvent && !failedAttempt) {
+      const learned = readBotLearningReceipts(meta?.botLearning);
+      if (learned.length > 0) lastAssistantEvent.learned = learned;
     }
     flat.push(...events);
   });
@@ -544,9 +554,9 @@ function mergeCreditedUsage(
 
 function creditVisibleReply(
   items: TranscriptItem[],
-  ev: Pick<Extract<FlatEvent, { kind: 'assistant' }>, 'usage' | 'turnCompleted'>,
+  ev: Pick<Extract<FlatEvent, { kind: 'assistant' }>, 'usage' | 'turnCompleted' | 'learned'>,
 ): void {
-  if (!ev.usage && !ev.turnCompleted) return;
+  if (!ev.usage && !ev.turnCompleted && !ev.learned) return;
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i]!;
     if (item.kind === 'assistant') {
@@ -555,6 +565,7 @@ function creditVisibleReply(
         ...item,
         ...(ev.usage ? { usage: mergeCreditedUsage(item.usage, ev.usage) } : {}),
         ...(ev.turnCompleted ? { turnCompleted: true } : {}),
+        ...(ev.learned ? { learned: mergeBotLearningReceipts(item.learned ?? [], ev.learned) } : {}),
       };
       return;
     }
@@ -982,6 +993,7 @@ function isToolCallTurnBoundary(ev: FlatEvent): boolean {
     (ev.kind === 'user' && ev.delivery !== 'steer') ||
     (ev.kind === 'system_card' && ev.isUserTurnBoundary === true) ||
     ev.kind === 'answer_reply' ||
+    ev.kind === 'hidden_prompt' ||
     ev.kind === 'auto_resume'
   );
 }
@@ -1113,6 +1125,7 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
         ...(ev.fallbackRoute ? { fallbackRoute: ev.fallbackRoute } : {}),
         ...(ev.hookSource ? { hookSource: ev.hookSource } : {}),
         ...(ev.ghostDirective ? { ghostDirective: ev.ghostDirective } : {}),
+        ...(ev.replyQuote ? { replyQuote: ev.replyQuote } : {}),
       });
       break;
     case 'assistant': {
@@ -1138,6 +1151,7 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
         ...(ev.usage ? { usage: ev.usage } : {}),
         ...(ev.turnCompleted ? { turnCompleted: true } : {}),
         ...(ev.failedAttempt ? { failedAttempt: true } : {}),
+        ...(ev.learned ? { learned: ev.learned } : {}),
       });
       break;
     }
@@ -1178,11 +1192,21 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
       handleRouteDividerEvent(state, ev);
       break;
     case 'answer_reply':
+    case 'hidden_prompt':
       flushPendingToolResults(state);
       flushGroup(state, { settle: true });
       flushPendingTurnEndCards(state);
       state.turnIndex += 1;
       state.lastToolStep = null;
+      if (ev.kind === 'hidden_prompt') {
+        state.items.push({
+          kind: 'hidden_prompt',
+          key: ev.key,
+          ...(ev.clientId ? { clientId: ev.clientId } : {}),
+          ...(ev.timestampMs !== undefined ? { createdAtMs: ev.timestampMs } : {}),
+          ...(ev.queuedBatchHeadClientId ? { queuedBatchHeadClientId: ev.queuedBatchHeadClientId } : {}),
+        });
+      }
       break;
     case 'ask_user':
       closeGroupAtEvent(state, ev, state.inTurn);
@@ -1191,6 +1215,8 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
         kind: 'ask_user',
         key: ev.key,
         ...(ev.requestId ? { requestId: ev.requestId } : {}),
+        ...(ev.persistId ? { persistId: ev.persistId } : {}),
+        ...(ev.openQuestions ? { openQuestions: ev.openQuestions } : {}),
         ...(ev.answerClientId ? { answerClientId: ev.answerClientId } : {}),
         ...(ev.answerText ? { answerText: ev.answerText } : {}),
         ...(ev.images ? { images: ev.images } : {}),
@@ -1305,6 +1331,7 @@ function recordReplyMediaForDetails(items: readonly TranscriptItem[]): boolean {
   for (const item of items) {
     if (
       (item.kind === 'user' && item.delivery !== 'steer') ||
+      item.kind === 'hidden_prompt' ||
       item.kind === 'auto_resume' ||
       (item.kind === 'system_card' && item.isUserTurnBoundary)
     ) {

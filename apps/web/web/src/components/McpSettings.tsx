@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Check, ChevronRight, KeyRound, Monitor, Plug, Plus, Trash2, X } from 'lucide-react';
 import { AsyncScope, SingleFlight } from '../asyncPrimitives';
 import { useI18n, type MessageKey } from '../i18n';
@@ -24,6 +24,7 @@ import {
   type McpTransport,
 } from '../mcpSettings';
 import type { RunnerDevice } from '../types';
+import { ConfirmIconButton } from './ConfirmIconButton';
 
 const RETRY_UNREACHABLE_MS = 10_000;
 const KEEP_TICKETS_FRESH_MS = 4 * 60_000;
@@ -302,54 +303,6 @@ function McpDeviceCard({ device, client }: { device: RunnerDevice; client: McpSe
         </div>
       )}
     </section>
-  );
-}
-
-function ConfirmIconButton<T>({
-  icon,
-  label,
-  confirmLabel,
-  target,
-  disabled,
-  onConfirm,
-}: {
-  icon: ReactNode;
-  label: string;
-  confirmLabel: string;
-  target: T;
-  disabled: boolean;
-  onConfirm: (reviewed: T) => void;
-}) {
-  const [reviewed, setReviewed] = useState<{ target: T } | null>(null);
-  if (!reviewed) {
-    return (
-      <button
-        type="button"
-        className="nara-icon-btn"
-        title={label}
-        aria-label={label}
-        disabled={disabled}
-        onClick={() => setReviewed({ target })}
-      >
-        {icon}
-      </button>
-    );
-  }
-  return (
-    <button
-      type="button"
-      className="nara-btn nara-btn-ghost nara-mcp-confirm"
-      disabled={disabled}
-      autoFocus
-      onBlur={() => setReviewed(null)}
-      onClick={() => {
-        setReviewed(null);
-        onConfirm(reviewed.target);
-      }}
-    >
-      {icon}
-      <span>{confirmLabel}</span>
-    </button>
   );
 }
 

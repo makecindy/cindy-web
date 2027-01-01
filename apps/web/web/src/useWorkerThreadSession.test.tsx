@@ -85,6 +85,127 @@ describe('useWorkerThreadSession send', () => {
     vi.restoreAllMocks();
   });
 
+  it('forgets how the last turn ended when the computer goes away, and reads it again on return', async () => {
+    const session = { id: 's-worker', status: 'active', interruptedTurnStartedAt: 5 };
+    const read = vi.spyOn(api, 'getThreadMessages').mockResolvedValue({
+      threadId: workerThread.id,
+      messages: [],
+      session,
+      sessionKnown: true,
+      inTurn: false,
+      hasMoreOlder: false,
+      pendingInteractions: [],
+    } as unknown as Awaited<ReturnType<typeof api.getThreadMessages>>);
+    const projection = vi.spyOn(api, 'getThreadInputProjection').mockResolvedValue(null);
+    function OnlineHarness({ online }: { online: boolean }) {
+      latest.current = useWorkerThreadSession({
+        workerThread: online ? workerThread : { ...workerThread, executorOnline: false },
+        enabled: true,
+        controllerOnline: true,
+      });
+      return null;
+    }
+    await act(async () => root.render(<OnlineHarness online />));
+    expect(latest.current!.turnTail).toBeNull();
+    const quiet = { ...executionPausedReceipt, pendingQueue: [] };
+    projection.mockImplementation(async () => {
+      for (const listener of listeners) {
+        listener({
+          type: 'thread-live-state',
+          data: {
+            threadId: workerThread.id,
+            streaming: { active: false, text: '', thinking: '', tools: [], persistId: null },
+            inTurn: false,
+            pendingInteractions: [],
+            inputProjection: quiet,
+            updatedAt: 3_000,
+          },
+        } as NaraRuntimeEvent);
+      }
+      return quiet;
+    });
+    await act(async () => root.render(<OnlineHarness online={false} />));
+    await act(async () => root.render(<OnlineHarness online />));
+    expect(latest.current!.turnTail?.session).toMatchObject({ interruptedTurnStartedAt: 5 });
+
+    const link = (type: 'link-closed' | 'link-accept') =>
+      act(async () => {
+        const event = { type, data: { deviceId: workerThread.executorId } } as NaraRuntimeEvent;
+        for (const listener of listeners) listener(event);
+      });
+    await link('link-closed');
+    expect(latest.current!.turnTail).toBeNull();
+    await link('link-accept');
+    expect(latest.current!.turnTail?.session).toMatchObject({ interruptedTurnStartedAt: 5 });
+
+    const readsBefore = read.mock.calls.length;
+    const presence = (deviceId: string) =>
+      act(async () => {
+        const event = { type: 'presence', data: { deviceId, online: true, becameConnectable: true } };
+        for (const listener of listeners) listener(event as NaraRuntimeEvent);
+      });
+    await presence('another-computer');
+    expect(read.mock.calls.length).toBe(readsBefore);
+    await presence(workerThread.executorId);
+    expect(read.mock.calls.length).toBe(readsBefore + 1);
+    expect(latest.current!.turnTail?.session).toMatchObject({ interruptedTurnStartedAt: 5 });
+
+    // An unrelated live event during the read must not leave the old input state in place.
+    projection.mockImplementationOnce(async () => {
+      for (const listener of listeners) {
+        listener({
+          type: 'thread-live-state',
+          data: {
+            threadId: workerThread.id,
+            streaming: { active: false, text: '', thinking: '', tools: [], persistId: null },
+            inTurn: false,
+            pendingInteractions: [],
+            updatedAt: 4_000,
+          },
+        } as unknown as NaraRuntimeEvent);
+      }
+      return { ...quiet, queuePaused: true, queueSnapshot: { host: 'host-a', sequence: 5 } };
+    });
+    await link('link-closed');
+    await link('link-accept');
+    expect(latest.current!.inputProjection?.queuePaused).toBe(true);
+
+    // An older computer sends no sequence: what arrives during the read is newer than its answer.
+    const unordered = { ...quiet, queueSnapshot: null };
+    projection.mockImplementationOnce(async () => {
+      for (const listener of listeners) {
+        listener({
+          type: 'thread-live-state',
+          data: {
+            threadId: workerThread.id,
+            streaming: { active: false, text: '', thinking: '', tools: [], persistId: null },
+            inTurn: false,
+            pendingInteractions: [],
+            inputProjection: { ...unordered, pendingQueue: [{ clientId: 'q1', text: 'next' }] },
+            updatedAt: 5_000,
+          },
+        } as NaraRuntimeEvent);
+      }
+      return unordered;
+    });
+    await link('link-closed');
+    await link('link-accept');
+    expect(latest.current!.inputProjection?.pendingQueue).toHaveLength(1);
+
+    read.mockRejectedValueOnce(new Error('timed out'));
+    await link('link-closed');
+    await link('link-accept');
+    expect(latest.current!.turnTail).toBeNull();
+
+    read.mockReturnValue(new Promise(() => undefined));
+    await act(async () => root.render(<OnlineHarness online={false} />));
+    expect(latest.current!.turnTail).toBeNull();
+    const reads = read.mock.calls.length;
+    await act(async () => root.render(<OnlineHarness online />));
+    expect(latest.current!.turnTail).toBeNull();
+    expect(read.mock.calls.length).toBe(reads + 1);
+  });
+
   it('stops awaiting a turn when the paused receipt was already applied by the live-state push', async () => {
     vi.spyOn(api, 'sendMessage').mockImplementation(async () => {
       for (const listener of listeners) {

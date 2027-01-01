@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RemoteDesktopPermissions } from '@cindy/device-link';
 import type { ViewerSnapshot } from '../remoteDesktop/viewerController';
 
 const viewers = vi.hoisted(() => {
@@ -10,6 +11,15 @@ const viewers = vi.hoisted(() => {
     swapCmdCtrl: boolean | undefined;
     inject: ReturnType<typeof vi.fn>;
     setSwapCmdCtrl: ReturnType<typeof vi.fn>;
+    video: unknown;
+    setVideo: ReturnType<typeof vi.fn>;
+    hostMute: boolean | undefined;
+    lockOnExit: boolean | undefined;
+    idleMinutes: number | undefined;
+    onLockFailed: (() => void) | undefined;
+    setHostMute: ReturnType<typeof vi.fn>;
+    setLockOnExit: ReturnType<typeof vi.fn>;
+    setIdleMinutes: ReturnType<typeof vi.fn>;
     followWindow: boolean | undefined;
     resume: { displayId: string; lease: string; followWindow?: boolean } | undefined;
     setHidden: ReturnType<typeof vi.fn>;
@@ -39,6 +49,7 @@ vi.mock('../remoteDesktop/viewerController', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../remoteDesktop/viewerController')>();
   return {
     leavingStop: actual.leavingStop,
+    viewerFailureOf: actual.viewerFailureOf,
     NaraDesktopViewer: class {
       constructor(
         _transport: unknown,
@@ -47,6 +58,11 @@ vi.mock('../remoteDesktop/viewerController', async (importOriginal) => {
         options: {
           privacyScreen?: boolean;
           swapCmdCtrl?: boolean;
+          video?: unknown;
+          hostMute?: boolean;
+          lockOnExit?: boolean;
+          idleMinutes?: number;
+          onLockFailed?: () => void;
           followWindow?: boolean;
           resume?: { displayId: string; lease: string; followWindow?: boolean };
         },
@@ -56,6 +72,15 @@ vi.mock('../remoteDesktop/viewerController', async (importOriginal) => {
           swapCmdCtrl: options.swapCmdCtrl,
           inject: vi.fn(() => true),
           setSwapCmdCtrl: vi.fn(),
+          video: options.video,
+          setVideo: vi.fn(),
+          hostMute: options.hostMute,
+          lockOnExit: options.lockOnExit,
+          idleMinutes: options.idleMinutes,
+          onLockFailed: options.onLockFailed,
+          setHostMute: vi.fn(),
+          setLockOnExit: vi.fn(),
+          setIdleMinutes: vi.fn(),
           followWindow: options.followWindow,
           resume: options.resume,
           setHidden: vi.fn(),
@@ -93,6 +118,10 @@ const SNAPSHOT: ViewerSnapshot = {
   latency: 20,
   privacyScreen: true,
   privacy: 'applied',
+  hostMute: false,
+  hostMuteFailed: false,
+  lockOnExit: false,
+  idleMinutes: 5,
   swapCmdCtrl: null,
 };
 
@@ -111,6 +140,8 @@ const MULTI_DISPLAY_SNAPSHOT: ViewerSnapshot = {
 let container: HTMLDivElement;
 let root: Root;
 
+const onToast = vi.fn();
+
 function render(props: { deviceId?: string; online?: boolean; handoff?: string } = {}) {
   act(() => {
     root.render(
@@ -120,6 +151,7 @@ function render(props: { deviceId?: string; online?: boolean; handoff?: string }
         active
         linkDirect={false}
         handoff={props.handoff}
+        onToast={onToast}
       />,
     );
   });
@@ -172,6 +204,165 @@ describe('RemoteDesktopPane safety', () => {
     act(() => root.unmount());
     expect(viewers[1]!.dispose).toHaveBeenCalledWith(true);
     root = createRoot(container);
+  });
+
+  describe('settings menu', () => {
+    const trigger = () => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]');
+    const choose = (label: string) =>
+      act(() =>
+        [...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')]
+          .find((item) => item.textContent === label)!
+          .click(),
+      );
+    const live = (viewer: number, caps: object) =>
+      act(() => viewers[viewer]!.changed({ ...SNAPSHOT, caps: { ...SNAPSHOT.caps!, ...caps } }));
+
+    it('offers only what the computer can do', () => {
+      render();
+      live(0, {});
+      expect(trigger()).toBeNull();
+      live(0, { videoSettings: true });
+      act(() => trigger()!.click());
+      expect(document.querySelector('[role="menuitemcheckbox"]')).toBeNull();
+      expect(document.querySelectorAll('[role="menuitemradio"]')).toHaveLength(5);
+    });
+
+    it('closes with Tab and gives the focus back to its button', () => {
+      render();
+      live(0, { videoSettings: true });
+      act(() => trigger()!.click());
+      act(() => {
+        document
+          .querySelector('[role="menuitemradio"]')!
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger());
+    });
+
+    it('keeps the picture for later visits, and the sound only for the same computer until the pane closes', () => {
+      render();
+      expect(viewers[0]!.video).toEqual({ fps: 30, quality: 'auto', audio: false });
+      live(0, { videoSettings: true, systemAudio: true });
+      act(() => trigger()!.click());
+      choose('HD');
+      choose('60 fps');
+      choose('Sound');
+      const chosen = { fps: 60, quality: 'hd', audio: true };
+      expect(viewers[0]!.setVideo).toHaveBeenLastCalledWith(chosen);
+      choose('HD');
+      expect(viewers[0]!.setVideo).toHaveBeenCalledTimes(3);
+      render({ online: false });
+      render({ online: true });
+      expect(viewers[1]!.video).toEqual(chosen);
+      render({ deviceId: 'mac-2' });
+      expect(viewers[2]!.video).toEqual({ ...chosen, audio: false });
+      render();
+      expect(viewers[3]!.video).toEqual({ ...chosen, audio: false });
+      act(() => root.unmount());
+      root = createRoot(container);
+      render();
+      expect(viewers[4]!.video).toEqual({ ...chosen, audio: false });
+    });
+  });
+
+  describe('muting and locking the computer', () => {
+    const CAPS = { hostMute: true, lockOnExit: true, idleLock: true };
+    const open = () =>
+      act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Settings"]')!.click());
+    const items = () => [...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')];
+    const labels = () => items().map((item) => item.textContent);
+    const choose = (label: string) => act(() => items().find((item) => item.textContent === label)!.click());
+    const live = (viewer: number, caps: object, state: Partial<ViewerSnapshot> = {}) =>
+      act(() => viewers[viewer]!.changed({ ...SNAPSHOT, ...state, caps: { ...SNAPSHOT.caps!, ...caps } }));
+
+    it('leaves the computer unmuted and unlocked, and its idle lock at five minutes, until asked', () => {
+      render();
+      expect(viewers[0]).toMatchObject({ hostMute: false, lockOnExit: false, idleMinutes: 5 });
+      localStorage.setItem('nara:rd-idle-minutes:mac-2', '7');
+      render({ deviceId: 'mac-2' });
+      expect(viewers[1]!.idleMinutes).toBe(5);
+    });
+
+    it('offers each only on a computer that can do it, and no idle time where the computer uses its own', () => {
+      render();
+      live(0, { hostMute: true });
+      open();
+      expect(labels()).toEqual(['Mute the remote computer while connected']);
+      live(0, { lockOnExit: true });
+      expect(labels()).toEqual(['Lock the computer when you leave']);
+      live(0, { idleLock: true });
+      expect(labels()).toEqual(['Never', '1 minute', '5 minutes', '10 minutes', '15 minutes', '30 minutes']);
+      live(0, { idleLock: true, hostIdle: true });
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+    });
+
+    it('tells whether leaving locks the computer or covers its screen', () => {
+      render();
+      live(0, { lockOnExit: true });
+      open();
+      const described = () => document.getElementById(items()[0]!.getAttribute('aria-describedby')!)!.textContent;
+      expect(described()).toBe('Also when you go back to the chat or the connection drops');
+      live(0, { lockOnExit: true, exitProtection: 'privacy-screen' });
+      expect(labels()).toEqual(['Show the privacy screen when you leave']);
+      expect(described()).toContain('Touching the computer then locks it');
+    });
+
+    it('remembers the locks for each computer, and the mute only until the pane closes', () => {
+      render();
+      live(0, CAPS);
+      open();
+      choose('Mute the remote computer while connected');
+      expect(viewers[0]!.setHostMute).toHaveBeenCalledWith(true);
+      choose('Lock the computer when you leave');
+      expect(viewers[0]!.setLockOnExit).toHaveBeenCalledWith(true);
+      choose('30 minutes');
+      expect(viewers[0]!.setIdleMinutes).toHaveBeenCalledWith(30);
+      live(0, CAPS, { hostMute: true, lockOnExit: true, idleMinutes: 30 });
+      render({ online: false });
+      render({ online: true });
+      expect(viewers[1]).toMatchObject({ hostMute: true, lockOnExit: true, idleMinutes: 30 });
+      live(1, CAPS, { hostMute: true, lockOnExit: true, idleMinutes: 30 });
+      render({ deviceId: 'mac-2' });
+      expect(viewers[2]).toMatchObject({ hostMute: false, lockOnExit: false, idleMinutes: 5 });
+      render();
+      expect(viewers[3]).toMatchObject({ hostMute: false, lockOnExit: true, idleMinutes: 30 });
+    });
+
+    it('keeps the locks through a reconnect in a browser that stores nothing', () => {
+      const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('full');
+      });
+      render();
+      live(0, CAPS, { lockOnExit: true, idleMinutes: 30 });
+      render({ online: false });
+      render({ online: true });
+      expect(viewers[1]).toMatchObject({ lockOnExit: true, idleMinutes: 30 });
+      setItem.mockRestore();
+    });
+
+    it('says when the mute was refused and when the lock could not be confirmed', () => {
+      render();
+      live(0, CAPS, { hostMuteFailed: true });
+      open();
+      expect(document.querySelector('[role="alert"]')!.textContent).toBe(
+        'Couldn’t change the remote computer’s mute setting',
+      );
+      viewers[0]!.onLockFailed!();
+      expect(onToast).toHaveBeenCalledWith(expect.stringContaining('Could not confirm that the computer locked'), 'error');
+    });
+
+    it('locks a computer whose dropped connection was still kept when the pane closes, and says if that failed', async () => {
+      render();
+      viewers[0]!.dispose.mockReturnValue({ displayId: 'd1', lease: 'l1', lockScreen: true });
+      render({ online: false });
+      onToast.mockClear();
+      vi.mocked(api.remoteDesktopRequest).mockRejectedValueOnce(new Error('offline'));
+      await act(async () => root.unmount());
+      root = createRoot(container);
+      expect(api.remoteDesktopRequest).toHaveBeenCalledWith('mac-1', { op: 'stop', lease: 'l1', lockScreen: true });
+      expect(onToast).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('treats moving from one computer to another that is offline as leaving the first', () => {
@@ -305,6 +496,167 @@ describe('RemoteDesktopPane safety', () => {
     expect(retry).not.toBeNull();
     act(() => retry!.click());
     expect(viewers[0]!.retry).toHaveBeenCalledTimes(1);
+  });
+
+  describe('missing system permissions', () => {
+    const refuse = (permissions?: RemoteDesktopPermissions) =>
+      act(() =>
+        viewers.at(-1)!.changed({
+          ...SNAPSHOT,
+          status: 'reconnecting',
+          ready: false,
+          controlling: false,
+          error: 'permissionHint',
+          caps: { ...SNAPSHOT.caps!, permissions },
+        }),
+      );
+    const rows = () => [...container.querySelectorAll('.nara-rd-permissions li')].map((row) => row.textContent);
+    const panel = () => container.querySelector('.nara-rd-permissions');
+    const guideButton = () => panel()?.querySelector('button') ?? null;
+    const missing = { screenRecording: 'missing', accessibility: 'granted' } as const;
+    const granted = { screenRecording: 'granted', accessibility: 'granted' } as const;
+    const answer = (reply: (action: string) => unknown) =>
+      vi.mocked(api.remoteDesktopRequest).mockImplementation(async (_deviceId, request) =>
+        reply((request as { action: string }).action),
+      );
+    const sent = () => vi.mocked(api.remoteDesktopRequest).mock.calls.map(([deviceId, request]) => [deviceId, request]);
+
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.mocked(api.remoteDesktopRequest).mockReset().mockResolvedValue({});
+    });
+
+    it('says which one is missing and follows it until it is granted', async () => {
+      let status: RemoteDesktopPermissions = missing;
+      answer(() => status);
+      render();
+      refuse(missing);
+      await act(async () => {});
+      expect(rows()).toEqual(['Screen recordingNot granted', 'Keyboard and mouse controlGranted']);
+      status = granted;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+      expect(rows()[0]).toBe('Screen recordingGranted');
+      expect(guideButton()).toBeNull();
+      expect(panel()!.textContent).toContain('Reconnect to continue');
+      vi.mocked(api.remoteDesktopRequest).mockClear();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+      expect(sent()).toEqual([]);
+      expect(viewers[0]!.retry).not.toHaveBeenCalled();
+    });
+
+    it('opens the guide on the computer shown, once per click', async () => {
+      let open = (_: unknown) => {};
+      answer((action) => (action === 'guide' ? new Promise((resolve) => (open = resolve)) : missing));
+      render({ deviceId: 'mac-2' });
+      refuse(missing);
+      act(() => guideButton()!.click());
+      act(() => guideButton()!.click());
+      expect(sent().filter(([, request]) => (request as { action: string }).action === 'guide')).toEqual([
+        ['mac-2', { op: 'permissions', action: 'guide' }],
+      ]);
+      expect(guideButton()!.disabled).toBe(true);
+      await act(async () => open(missing));
+      expect(panel()!.textContent).toContain('Guide opened. Continue on that computer.');
+    });
+
+    it('says when the guide did not open, and why if the computer turned remote desktop off', async () => {
+      let refusal: string | null = 'INVOKE_TIMEOUT';
+      answer((action) => {
+        if (refusal && (action === 'guide' || refusal !== 'INVOKE_TIMEOUT')) {
+          throw Object.assign(new Error(refusal), { code: 'IPC_ERROR' });
+        }
+        return missing;
+      });
+      render();
+      refuse(missing);
+      await act(async () => guideButton()!.click());
+      expect(panel()!.textContent).toContain("Couldn't open the guide on that computer");
+      refusal = '[IPC_ERROR] DESKTOP_DISABLED';
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+      expect(panel()!.textContent).toContain('Remote desktop is off on that computer');
+      await act(async () => guideButton()!.click());
+      expect(panel()!.textContent).toContain('Remote desktop is off on that computer');
+      refusal = null;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+      expect(panel()!.textContent).not.toContain('Remote desktop is off');
+      expect(panel()!.textContent).toContain("Couldn't open the guide on that computer");
+    });
+
+    it('keeps the last known state through a failed check and recovers by itself', async () => {
+      let online = false;
+      answer(() => {
+        if (!online) throw new Error('INVOKE_TIMEOUT');
+        return missing;
+      });
+      render();
+      refuse(missing);
+      await act(async () => {});
+      expect(rows()[0]).toBe('Screen recordingNot granted');
+      expect(panel()!.textContent).toContain("Couldn't check the permissions on that computer");
+      online = true;
+      await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
+      expect(panel()!.textContent).not.toContain("Couldn't check");
+    });
+
+    it('says how opening the guide went while the checks fail', async () => {
+      let refused = true;
+      answer((action) => {
+        if (action === 'check' || refused) throw new Error('INVOKE_TIMEOUT');
+        return missing;
+      });
+      render();
+      refuse(missing);
+      await act(async () => {});
+      expect(panel()!.textContent).toContain("Couldn't check");
+      await act(async () => guideButton()!.click());
+      expect(panel()!.textContent).toContain("Couldn't open the guide");
+      refused = false;
+      await act(async () => guideButton()!.click());
+      expect(panel()!.textContent).toContain('Guide opened');
+    });
+
+    it('ignores a check that an opened guide overtook', async () => {
+      let late = (_: unknown) => {};
+      let checks = 0;
+      answer((action) =>
+        action === 'check' && ++checks === 1
+          ? new Promise((resolve) => (late = resolve))
+          : { screenRecording: 'granted', accessibility: 'missing' },
+      );
+      render();
+      refuse(missing);
+      await act(async () => guideButton()!.click());
+      await act(async () => late(missing));
+      expect(rows()).toEqual(['Screen recordingGranted', 'Keyboard and mouse controlNot granted']);
+    });
+
+    it('stops asking once the computer goes offline', async () => {
+      answer(() => missing);
+      render();
+      refuse(missing);
+      await act(async () => {});
+      render({ online: false });
+      vi.mocked(api.remoteDesktopRequest).mockClear();
+      await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+      expect(panel()).toBeNull();
+      expect(sent()).toEqual([]);
+    });
+
+    it('offers no guide on a computer that has none', () => {
+      render();
+      for (const permissions of [
+        undefined,
+        { screenRecording: 'notRequired', accessibility: 'notRequired' } as const,
+      ]) {
+        refuse(permissions);
+        expect(panel()).toBeNull();
+        expect(container.querySelector('.nara-rd-notice')!.textContent).toBe(
+          'Allow screen recording and accessibility on that computer',
+        );
+      }
+      expect(sent()).toEqual([]);
+    });
   });
 
   it('shows the follow-window toggle only for multi-display hosts with windowDisplay capability', () => {

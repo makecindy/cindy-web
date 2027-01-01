@@ -152,6 +152,8 @@ export function useModalFocusScope(
           const modal = modalRef.current;
           if (!modal) return;
           const active = document.activeElement;
+          // A menu opened from the modal is rendered beside it.
+          if (active?.closest('[role="menu"]')) return;
           if (active && active !== document.body && !modal.contains(active)) {
             modal.focus({ preventScroll: true });
           }

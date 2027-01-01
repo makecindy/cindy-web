@@ -1,3 +1,4 @@
+import { prStatusKey } from '@cindy/maker-shared';
 import { describe, expect, it } from 'vitest';
 import { arrangePrEntries, keepPrCardLayout, layOutPrCards } from './prCardOrder';
 import { mostUrgentPrEntry, unreadBesidePrEntry } from './prSignal';
@@ -21,6 +22,29 @@ describe('pull request card order', () => {
     expect(numbers(arranged)).toEqual([1, 3, 9]);
     expect(arranged[1]!.status).toMatchObject({ conflicts: true });
     expect(numbers(arrangePrEntries(next, layOutPrCards(next)))).toEqual([9, 3, 1]);
+  });
+
+  it('follows an order set by hand even while held', () => {
+    const cards = [pr(1), pr(2, { conflicts: true }), pr(3), pr(4)];
+    const held = layOutPrCards(cards);
+    expect(held.showsLead).toBe(true);
+    const next = [2, 1, 3, 4].map((number, index) => {
+      const entry = cards[number - 1]!;
+      return { ...entry, ref: { ...entry.ref, priority: 4 - index } };
+    });
+    const layout = keepPrCardLayout(held, next);
+    expect(numbers(arrangePrEntries(next, layout))).toEqual([2, 1, 3, 4]);
+    expect(layout.showsLead).toBe(false);
+  });
+
+  it('folds the last settled cards of an order set by hand, and no more than before', () => {
+    const order = (cards: ThreadPrEntry[]) =>
+      cards.map((entry, index) => ({ ...entry, ref: { ...entry.ref, priority: cards.length - index } }));
+    const foldedAfter = (before: ThreadPrEntry[], after: ThreadPrEntry[]) =>
+      numbers(after.filter(({ ref }) => keepPrCardLayout(layOutPrCards(before), after).folded.has(prStatusKey(ref))));
+    const [a, b, c, d] = [1, 2, 3, 4].map((number) => pr(number, { status: 'merged' })) as [ThreadPrEntry, ThreadPrEntry, ThreadPrEntry, ThreadPrEntry];
+    expect(foldedAfter([a, b, c, d], order([c, a, b, d]))).toEqual([2, 4]);
+    expect(foldedAfter([pr(1), b, c, d], order([b, a, c, d]))).toEqual([]);
   });
 
   it('does not fold a card away while held', () => {

@@ -1,5 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRightLeft, ArrowUpRight, Check, ChevronRight, CircleSlash, Clock, RefreshCw, X } from 'lucide-react';
+import { ArrowRightLeft, ArrowUpRight, Check, ChevronRight, CircleSlash, Clock, RefreshCw, RotateCcw, X } from 'lucide-react';
+import type { BotLearningReceipt } from '@cindy/maker-shared/bot-learning';
 import { sameMessageSender, type MessageSender } from '@cindy/maker-shared/message-sender';
 import type { SettingsNavigationTarget } from '@cindy/maker-shared/settings-navigation';
 import {
@@ -9,6 +10,8 @@ import {
   type AutoResumeCardInfo,
 } from '../../autoResume';
 import { isTurnPermissionPolicyUnsupportedReason, localizeCodedError } from '../../codedError';
+import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
+import { isShareable } from '../../messageShare';
 import { resolveFilePreviewTarget, type FilePreviewTarget } from '../../filePreview';
 import {
   filterGhostCardActivitySteps,
@@ -51,13 +54,18 @@ import {
 import { MarkdownResizedContext, UserMessageMarkdown, linkifyBareUrls } from '../MarkdownProse';
 import { GhostToolCard } from '../ghostCards/GhostToolCard';
 import { McpAppCard } from '../McpAppCard';
+import { ReplyQuoteBlock } from '../ReplyQuote';
 import { EditableUserMessage } from '../../messageTools/MessageEditor';
+import { BuddyTopicLine } from '../BuddyTopics';
+import { LearnedNotes } from '../LearnedNotes';
 import { MessageActionBar } from '../MessageActionBar';
 import { FallbackRouteNotice, RouteDividerRow } from '../RouteDivider';
 import { Spinner } from '../Spinner';
 import { StartedTaskLinks } from '../StartedTaskLinks';
 import { SystemCardRow } from '../SystemCardRow';
 import type { WorkReveal } from '../TurnFold';
+import { DiagnoseErrorButton } from './DiagnoseErrorButton';
+import { ForkOriginRow } from './ForkOriginRow';
 import { TaskMoveDividerRow } from './TaskMoveDividerRow';
 
 function answerStateKey(item: Extract<TranscriptItem, { kind: 'assistant' }>): string {
@@ -136,6 +144,9 @@ export interface TranscriptItemRowProps {
   onToast?: (message: string, kind?: 'info' | 'error') => void;
   senderHome?: MessageSenderHome;
   startedTasks?: readonly StartedTask[];
+  isBuddyThread?: boolean;
+  companionId?: string | null;
+  onOpenMemory?: (memory: BotLearningReceipt) => void;
   canEnableOrcaTeam?: boolean;
   orcaTeamActive?: boolean;
   onEnableOrcaTeam?: () => void;
@@ -145,7 +156,12 @@ export interface TranscriptItemRowProps {
   ) => Promise<ThreadWorkDetailsResult>;
   workDetailsInvalidationRev?: number;
   onChooseAnotherModel?: () => void;
+  onDiagnoseError?: (error: ErrorDiagnosisSource) => void;
   switchingModel?: boolean;
+  onRetryError?: () => void;
+  retryingError?: boolean;
+  /** While messages are being selected: whether this one is. */
+  picked?: boolean;
 }
 
 function areTranscriptItemRowPropsEqual(
@@ -189,6 +205,9 @@ function areTranscriptItemRowPropsEqual(
     prev.onToast !== next.onToast ||
     !sameSenderHome(prev.senderHome, next.senderHome) ||
     !startedTasksEqual(prev.startedTasks, next.startedTasks) ||
+    prev.isBuddyThread !== next.isBuddyThread ||
+    prev.companionId !== next.companionId ||
+    prev.onOpenMemory !== next.onOpenMemory ||
     (((prev.item.kind === 'system_card' && prev.item.card.cardType === 'orca-team-enable') ||
       (next.item.kind === 'system_card' && next.item.card.cardType === 'orca-team-enable')) &&
       (prev.canEnableOrcaTeam !== next.canEnableOrcaTeam ||
@@ -196,9 +215,13 @@ function areTranscriptItemRowPropsEqual(
         prev.onEnableOrcaTeam !== next.onEnableOrcaTeam)) ||
     ((prev.item.kind === 'error' || next.item.kind === 'error') &&
       (prev.onChooseAnotherModel !== next.onChooseAnotherModel ||
-        prev.switchingModel !== next.switchingModel)) ||
+        prev.onDiagnoseError !== next.onDiagnoseError ||
+        prev.switchingModel !== next.switchingModel ||
+        prev.onRetryError !== next.onRetryError ||
+        prev.retryingError !== next.retryingError)) ||
     prev.onLoadWorkDetails !== next.onLoadWorkDetails ||
-    prev.workDetailsInvalidationRev !== next.workDetailsInvalidationRev
+    prev.workDetailsInvalidationRev !== next.workDetailsInvalidationRev ||
+    prev.picked !== next.picked
   ) {
     return false;
   }
@@ -214,6 +237,7 @@ function areTranscriptItemRowPropsEqual(
       a.isLive === b.isLive &&
       a.failedAttempt === b.failedAttempt &&
       a.stateKey === b.stateKey &&
+      JSON.stringify(a.learned) === JSON.stringify(b.learned) &&
       a.usage?.money?.amount === b.usage?.money?.amount &&
       a.usage?.money?.currency === b.usage?.money?.currency &&
       a.usage?.money?.kind === b.usage?.money?.kind &&
@@ -269,6 +293,9 @@ function areTranscriptItemRowPropsEqual(
       sameRouteDivider(a.divider, b.divider)
     );
   }
+  if (a.kind === 'fork_origin' && b.kind === 'fork_origin') {
+    return a.origin.sessionId === b.origin.sessionId && a.origin.messageClientId === b.origin.messageClientId;
+  }
   if (a.kind === 'task_move' && b.kind === 'task_move') {
     return (
       a.divider.from === b.divider.from &&
@@ -308,6 +335,8 @@ function areTranscriptItemRowPropsEqual(
   if (a.kind === 'ask_user' && b.kind === 'ask_user') {
     if (
       a.requestId !== b.requestId ||
+      a.persistId !== b.persistId ||
+      JSON.stringify(a.openQuestions) !== JSON.stringify(b.openQuestions) ||
       a.answerClientId !== b.answerClientId ||
       !sameTranscriptImages(a.images, b.images) ||
       a.classification.kind !== b.classification.kind ||
@@ -336,6 +365,7 @@ function areTranscriptItemRowPropsEqual(
       return false;
     }
     if (a.followUpEvent !== b.followUpEvent) return false;
+    if (a.replyQuote?.clientId !== b.replyQuote?.clientId) return false;
     if (!sameMessageSender(a.sender, b.sender)) return false;
     if (
       a.sharedAuthor?.accountId !== b.sharedAuthor?.accountId ||
@@ -709,13 +739,20 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   onToast,
   senderHome,
   startedTasks,
+  isBuddyThread = false,
+  companionId,
+  onOpenMemory,
   canEnableOrcaTeam,
   orcaTeamActive,
   onEnableOrcaTeam,
   onLoadWorkDetails,
   workDetailsInvalidationRev,
   onChooseAnotherModel,
+  onDiagnoseError,
   switchingModel = false,
+  onRetryError,
+  retryingError = false,
+  picked,
 }: TranscriptItemRowProps) {
   const { locale, t } = useI18n();
   const viewerAccountId = useContext(ViewerAccountContext);
@@ -788,6 +825,19 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         : undefined,
     [onOpenFile, executorId, executorOnline, workingDir, projectDir, sessionId, remoteHostId],
   );
+  if (item.kind === 'hidden_prompt') return null;
+  // The transcript takes the click, so that all of the message can be pressed.
+  const pick = picked !== undefined && (item.kind === 'user' || item.kind === 'assistant') && (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={picked}
+      aria-label={item.text.trim().slice(0, 120) || t('taskBulk.selectOne')}
+      className={`nara-msg-pick nara-pick-box${picked ? ' is-on' : ''}`}
+    >
+      {picked && <Check size={11} strokeWidth={2.8} />}
+    </button>
+  );
   if (item.kind === 'user') {
     const hasAttachments = Boolean(item.images?.length || item.files?.length);
     const origin = item.automationOrigin;
@@ -809,9 +859,15 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
       />
     ) : null;
     const sender = item.sender;
-    const fallbackNotice = item.fallbackRoute ? (
-      <FallbackRouteNotice route={item.fallbackRoute} />
-    ) : null;
+    const route = item.fallbackRoute && <FallbackRouteNotice route={item.fallbackRoute} />;
+    const fallbackNotice = pick ? (
+      <>
+        {pick}
+        {route}
+      </>
+    ) : (
+      route
+    );
     const actionBar = showActionBar ? (
       <MessageActionBar
         align={sender || origin || item.hookSource ? 'left' : 'right'}
@@ -830,8 +886,10 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         onCopiedLink={onCopiedLink}
         subject={{
           clientId,
+          shareKey: isShareable(item) ? item.key : undefined,
           author: sender || origin || item.hookSource || item.ghostDirective ? 'other-user' : 'user',
           hasAttachments,
+          attachmentName: item.files?.[0]?.name || item.images?.[0]?.name,
           queuedBatchHeadClientId: item.queuedBatchHeadClientId,
         }}
       />
@@ -933,13 +991,17 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         {item.ghostDirective && <GhostSummonCard directive={item.ghostDirective} />}
         <EditableUserMessage clientId={clientId} text={item.text}>
           {attachments}
-          {item.text.trim() && (
+          {(item.text.trim() || item.replyQuote) && (
             <div className="nara-msg-user-bubble">
-              <div className="nara-msg-user-text">
-                <UserMessageMarkdown text={item.text} />
-              </div>
+              {item.replyQuote && <ReplyQuoteBlock quote={item.replyQuote} />}
+              {item.text.trim() && (
+                <div className="nara-msg-user-text">
+                  <UserMessageMarkdown text={item.text} />
+                </div>
+              )}
             </div>
           )}
+          <BuddyTopicLine clientId={clientId} itemKey={item.key} />
           {actionBar}
         </EditableUserMessage>
       </div>
@@ -1057,7 +1119,10 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   }
   if (item.kind === 'error') {
     const text = localizeCodedError(item.text, t, { locale, reason: item.reason });
-    if (!isTurnPermissionPolicyUnsupportedReason(item.reason) || !onChooseAnotherModel) {
+    const chooseAnotherModel = isTurnPermissionPolicyUnsupportedReason(item.reason)
+      ? onChooseAnotherModel
+      : undefined;
+    if (!chooseAnotherModel && !onDiagnoseError && !onRetryError) {
       return (
         <div className="nara-msg-error" data-transcript-key={item.key}>
           {text}
@@ -1066,20 +1131,42 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
     }
     return (
       <div
-        className="nara-msg-error nara-transcript-error-bar has-pill-action"
+        className={`nara-msg-error nara-transcript-error-bar${chooseAnotherModel ? ' has-pill-action' : ''}`}
         data-transcript-key={item.key}
       >
         <span className="nara-input-error-text">{text}</span>
         <span className="nara-input-error-actions">
-          <button
-            type="button"
-            className={`nara-input-error-pill${switchingModel ? ' is-busy' : ''}`}
-            disabled={switchingModel}
-            onClick={onChooseAnotherModel}
-          >
-            <ArrowRightLeft size={12} aria-hidden="true" />
-            <span>{t('thread.chooseAnotherModel')}</span>
-          </button>
+          {chooseAnotherModel && (
+            <button
+              type="button"
+              className={`nara-input-error-pill${switchingModel ? ' is-busy' : ''}`}
+              disabled={switchingModel}
+              onClick={chooseAnotherModel}
+            >
+              <ArrowRightLeft size={12} aria-hidden="true" />
+              <span>{t('thread.chooseAnotherModel')}</span>
+            </button>
+          )}
+          {onRetryError && (
+            <button
+              type="button"
+              className={`nara-input-icon-btn${retryingError ? ' is-retrying' : ''}`}
+              disabled={retryingError || switchingModel}
+              aria-busy={retryingError || undefined}
+              title={t('thread.inputRetry')}
+              aria-label={t('thread.inputRetry')}
+              onClick={onRetryError}
+            >
+              <RotateCcw size={13} />
+            </button>
+          )}
+          {onDiagnoseError && (
+            <DiagnoseErrorButton
+              onClick={() =>
+                onDiagnoseError({ message: text, details: item.text, reason: item.reason })
+              }
+            />
+          )}
         </span>
       </div>
     );
@@ -1089,10 +1176,13 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
       <div
         className="nara-tcard-anchor"
         data-transcript-key={item.key}
-        data-message-client-id={item.answerClientId}
+        data-message-client-id={item.answerClientId ?? item.persistId}
       >
         <TranscriptAskUserCard
           classification={item.classification}
+          requestId={item.requestId}
+          persistId={item.persistId}
+          openQuestions={item.openQuestions}
           mediaContext={{
             executorId,
             executorOnline,
@@ -1129,6 +1219,9 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
   }
   if (item.kind === 'task_move') {
     return <TaskMoveDividerRow item={item} />;
+  }
+  if (item.kind === 'fork_origin') {
+    return <ForkOriginRow itemKey={item.key} origin={item.origin} executorId={executorId} />;
   }
   if (item.kind === 'route_divider') {
     return (
@@ -1268,6 +1361,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
       data-transcript-key={item.key}
       data-message-client-id={clientId}
     >
+      {pick}
       {item.failedAttempt && (
         <div className="nara-msg-failed-attempt">
           <CircleSlash size={12} aria-hidden="true" />
@@ -1293,6 +1387,16 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         }}
       />
       {startedTasks && <StartedTaskLinks tasks={startedTasks} executorId={executorId} />}
+      {item.learned && (
+        <LearnedNotes
+          learned={item.learned}
+          executorId={executorId}
+          isBuddyThread={isBuddyThread}
+          companionId={companionId}
+          onOpenMemory={onOpenMemory}
+        />
+      )}
+      <BuddyTopicLine clientId={clientId} itemKey={item.key} />
       {showActionBar && (
         <MessageActionBar
           align="left"
@@ -1307,7 +1411,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
           onFork={canFork && clientId && onFork ? () => onFork(clientId) : undefined}
           onDelete={canDelete && clientId && onDelete ? () => onDelete(clientId) : undefined}
           onCopiedLink={onCopiedLink}
-          subject={{ clientId, author: 'agent' }}
+          subject={{ clientId, shareKey: isShareable(item) ? item.key : undefined, author: 'agent' }}
         />
       )}
     </div>

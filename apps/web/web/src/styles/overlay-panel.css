@@ -255,7 +255,7 @@
 }
 
 .nara-overlay-body .nara-device-card-grid {
-  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
 }
 
 .nara-overlay-body .nara-settings-select {

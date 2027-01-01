@@ -39,6 +39,67 @@
   pointer-events: none;
 }
 
+/* The suggestion lies over the empty field, so its length never moves the layout. */
+.nara-composer-field {
+  position: relative;
+  min-width: 0;
+}
+
+.nara-md-composer.has-suggestion .nara-md-editor p.is-editor-empty:first-child::before {
+  content: none;
+}
+
+.nara-composer-suggestion {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--nara-fg-placeholder);
+  font-size: var(--nara-content-input);
+  line-height: 1.55;
+  pointer-events: none;
+}
+
+.nara-composer-suggestion-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-composer-suggestion-use {
+  position: relative;
+  flex: none;
+  min-width: 28px;
+  height: 20px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--nara-border-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--nara-fg-muted);
+  font-size: 0.6875rem;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.nara-composer-suggestion-use:hover {
+  background: var(--nara-subtle);
+  color: var(--nara-fg);
+}
+
+@media (pointer: coarse) {
+  .nara-composer-suggestion-use::after {
+    content: '';
+    position: absolute;
+    inset: -12px -8px;
+  }
+}
+
 .nara-md-editor h1 {
   font-size: 1.22em;
   font-weight: 700;

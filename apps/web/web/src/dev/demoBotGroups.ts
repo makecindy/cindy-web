@@ -26,15 +26,24 @@ import {
   type BotGroupMessageView,
   type BotGroupPlanView,
   type BotGroupRemoteChatData,
+  type ChatJoinRequestItem,
 } from '@cindy/maker-shared/botGroupChat';
 import { DEMO_CLARA_AVATAR_URL } from './demoBuddySettings';
 import { DEMO_MAIL_BANNER_URL } from './demoFiles';
-import { failDemoSendOnce } from './demoSendFailure';
+import {
+  buildDemoJoinRequests,
+  decideDemoJoinRequest,
+  endDemoGroup,
+  runDemoGroupAction,
+} from './demoBotGroupActions';
+import { DEMO_LINK_DROP_MARK, failDemoSendOnce } from './demoSendFailure';
+import { DEMO_WORK_FOLD_SESSION_ID } from './demoWorkFold';
 
 export const DEMO_HOUSEHOLD_GROUP_ID = '11111111-1111-4111-8111-111111111111';
 export const DEMO_SQUAD_GROUP_ID = '22222222-2222-4222-8222-222222222222';
 export const DEMO_HIKERS_GROUP_ID = '44444444-4444-4444-8444-444444444444';
 export const DEMO_TRIP_GROUP_ID = '33333333-3333-4333-8333-333333333333';
+export const DEMO_CLUB_GROUP_ID = '55555555-5555-4555-8555-555555555555';
 export const DEMO_HOUSEHOLD_MSG_1_ID = '11111111-1111-4111-8111-000000000001';
 export const DEMO_HOUSEHOLD_MSG_2_ID = '11111111-1111-4111-8111-000000000002';
 export const DEMO_HOUSEHOLD_MSG_3_ID = '11111111-1111-4111-8111-000000000003';
@@ -45,6 +54,8 @@ interface DemoGroupState {
   devices: readonly string[];
   localReadAt: number;
   revision: number;
+  joinRequests?: ChatJoinRequestItem[];
+  hidden?: boolean;
 }
 
 function groupRef(groupId: string): RemoteResourceRef {
@@ -184,6 +195,103 @@ function buildTripGroup(now: number, members: BotGroupMemberView[]): BotGroupDet
     supportsScopedStop: true,
     supportsNotificationSettings: true,
     revision: 1,
+  };
+}
+
+function buildClubGroup(now: number, base: BotGroupDetail): BotGroupDetail {
+  const topic = (
+    sequence: number,
+    title: string | undefined,
+    content: string,
+    author: Partial<BotGroupMessageView>,
+  ): BotGroupMessageView => ({
+    ...base.messages[0]!,
+    id: `club-topic-${sequence}`,
+    sequence,
+    serverSequence: String(100 + sequence),
+    ...(title ? { title } : {}),
+    content,
+    canLock: true,
+    canRenameTopic: true,
+    createdAt: now - (60 - sequence) * 86_400_000,
+    ...author,
+  });
+  const self = { isSelf: true, authorBotId: 'human-self', authorName: 'Alex Chen' };
+  const messages = [
+    topic(1, 'October pick', 'Votes are in: *The Left Hand of Darkness* it is.', { locked: true }),
+    topic(2, 'Where do we meet?', 'The café closes at six now. Any other place near the river?', self),
+    topic(3, undefined, 'Has anybody read the new translation yet?', {}),
+  ];
+  const last = messages.at(-1)!;
+  return {
+    ...base,
+    id: DEMO_CLUB_GROUP_ID,
+    name: 'Reading club',
+    readSequence: '103',
+    serverUnread: { count: 0, mentioned: false },
+    supportsTopicMode: true,
+    supportsTopicLock: true,
+    supportsTopicRename: true,
+    chatMode: 'topic',
+    topicPostPermission: 'all',
+    supportsSlowmode: true,
+    slowmodeSeconds: 0,
+    topicPostSlowmodeSeconds: 300,
+    supportsBotReplyInThread: true,
+    supportsGroupAssistant: true,
+    assistantEnabled: true,
+    assistantDeviceId: null,
+    assistantComputers: [
+      { id: 'runner-studio', name: 'MacBook Pro · Studio' },
+      { id: 'runner-linux', name: 'Linux' },
+    ],
+    assistantDeviceWaits: [
+      {
+        executionId: 'club-execution-1',
+        sourceMessageId: 'club-topic-2',
+        requestText: 'Find a café near the river that is open until nine',
+      },
+    ],
+    supportsMemberMentionAll: true,
+    allowMemberMentionAll: false,
+    orgName: 'Riverside Library',
+    supportsJoinControl: true,
+    joinScope: 'any',
+    joinVerification: 'external_approval',
+    memberInvitePermission: 'org_members',
+    botInvitePermission: 'managers_only',
+    publicAddress: 'reading-club',
+    pendingJoinRequestCount: 3,
+    members: [
+      ...base.members,
+      {
+        ...base.members.at(-1)!,
+        botId: 'human-sam',
+        actorId: 'human-sam',
+        name: 'Sam Reyes',
+        displayName: 'Sam Reyes',
+        avatarColor: 'violet',
+        external: true,
+      },
+      {
+        ...base.members.find((member) => member.botId === 'bot-clara')!,
+        botId: 'bot-atlas',
+        actorId: 'bot-atlas',
+        name: 'Atlas',
+        displayName: 'Atlas',
+        avatar: '',
+        avatarColor: 'teal',
+        isOwned: false,
+        ownerActorId: 'human-lin',
+        ownerName: 'Maya Lin',
+        homeDeviceId: undefined,
+      },
+    ],
+    lastMessage: { authorKind: 'user', isSelf: false, authorName: last.authorName, preview: last.content, createdAt: last.createdAt },
+    lastReplyAt: last.createdAt,
+    createdAt: now - 90 * 86_400_000,
+    updatedAt: last.createdAt,
+    messages,
   };
 }
 
@@ -613,7 +721,9 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
       planId: null,
       files: [],
       liveTask: {
-        taskId: 'task-preflight',
+        taskId: DEMO_WORK_FOLD_SESSION_ID,
+        openable: true,
+        here: true,
         deviceId: 'runner-studio',
         title: 'Nara preflight checks',
         state: 'idle',
@@ -623,7 +733,9 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
       },
       liveTasks: [
         {
-          taskId: 'task-preflight',
+          taskId: DEMO_WORK_FOLD_SESSION_ID,
+          openable: true,
+          here: true,
           deviceId: 'runner-studio',
           title: 'Nara preflight checks',
           state: 'idle',
@@ -804,12 +916,14 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
     hasMoreBefore: false,
   };
   const trip = buildTripGroup(now, householdMembers);
+  const club = buildClubGroup(now, trip);
 
   return new Map<string, DemoGroupState>([
     [household.id, { detail: household, devices: ['runner-studio', 'runner-linux'], localReadAt: 0, revision: 1 }],
     [hikers.id, { detail: hikers, devices: ['runner-studio'], localReadAt: 0, revision: 1 }],
     [squad.id, { detail: squad, devices: ['runner-studio'], localReadAt: now - 40 * 60_000, revision: 1 }],
     [trip.id, { detail: trip, devices: ['runner-studio'], localReadAt: 0, revision: 1 }],
+    [club.id, { detail: club, devices: ['runner-studio'], localReadAt: 0, revision: 1, joinRequests: buildDemoJoinRequests(club.id, now) }],
   ]);
 }
 
@@ -854,6 +968,22 @@ function toCollectionItem(state: DemoGroupState): RemoteCollectionItem {
   };
 }
 
+/** The people who read a message of yours: Maya, once somebody wrote after it. */
+function demoReaders(detail: BotGroupDetail, messageId: string) {
+  const at = detail.messages.findIndex((message) => message.id === messageId);
+  const read = detail.messages.slice(at + 1).some((message) => message.isSelf !== true);
+  const people = detail.members.filter((member) => member.actorKind === 'human' && !member.isSelf);
+  const readers = read
+    ? people.slice(0, 1).map((member) => ({
+        actorId: member.actorId!,
+        name: member.name,
+        readAt: detail.updatedAt,
+        formerMember: false,
+      }))
+    : [];
+  return { messageId, eligibleCount: people.length, readCount: readers.length, listed: true, readers };
+}
+
 function toRemoteChatData(detail: BotGroupDetail, deviceId: string): BotGroupRemoteChatData {
   const isDesktop = deviceId === 'runner-studio';
   return {
@@ -863,10 +993,27 @@ function toRemoteChatData(detail: BotGroupDetail, deviceId: string): BotGroupRem
     supportsGroupExecution: true,
     supportsAttachments: isDesktop,
     supportsReadReceipts: detail.serverBacked === true,
+    ...(detail.serverBacked
+      ? {
+          supportsMessageReaders: true,
+          messages: detail.messages.map((message) =>
+            message.isSelf
+              ? { ...message, readByOthers: demoReaders(detail, message.id).readCount > 0 }
+              : message,
+          ),
+        }
+      : {}),
     ...(detail.serverBacked ? {} : { supportsLocalReadSync: true }),
     supportsPersonalMask: isDesktop && detail.serverBacked === true,
     supportsMemberRemoval: detail.serverBacked === true,
+    supportsOwnBotRemoval: detail.serverBacked === true,
+    supportsGroupLeave: detail.serverBacked === true,
+    supportsDissolve: detail.serverBacked === true,
+    supportsListRemoval: detail.serverBacked === true,
     supportsSettingsManagement: detail.serverBacked === true,
+    supportsAssistantManagement: isDesktop && detail.supportsGroupAssistant === true,
+    supportsTopicLockManagement: detail.supportsTopicLock === true,
+    supportsTopicRenameManagement: detail.supportsTopicRename === true,
   };
 }
 
@@ -912,7 +1059,7 @@ export function createDemoBotGroups(
       }
       const items: RemoteCollectionItem[] = [];
       for (const state of states.values()) {
-        if (!state.devices.includes(deviceId)) continue;
+        if (!state.devices.includes(deviceId) || state.detail.archived || state.hidden) continue;
         items.push(toCollectionItem(state));
       }
       return {
@@ -999,6 +1146,9 @@ export function createDemoBotGroups(
         };
         states.set(id, state);
         notify(state);
+        if (name.includes(DEMO_LINK_DROP_MARK)) {
+          throw Object.assign(new Error('RPC_TIMEOUT'), { inFlight: true });
+        }
         return {
           effects: [
             { kind: 'refresh-collection', collectionId: BOT_GROUP_REMOTE_COLLECTION_ID },
@@ -1084,6 +1234,8 @@ export function createDemoBotGroups(
           authorBotId: 'human-self',
           authorName: 'Alex Chen',
           content: textValue,
+          ...(typeof input.title === 'string' ? { title: input.title } : {}),
+          ...(detail.chatMode === 'topic' ? { canLock: true, canRenameTopic: true } : {}),
           mentions,
           ...(quotedMsg
             ? {
@@ -1240,7 +1392,7 @@ export function createDemoBotGroups(
           } else if (request.actionId === 'plan-dismiss') {
             plan.status = 'dismissed';
             detail.openPlan = null;
-          } else if (request.actionId === 'plan-start') {
+          } else if (request.actionId === 'plan-start' && plan.steps.length > 1) {
             plan.status = 'waiting';
             plan.currentStep = 1;
             if (plan.steps[0]) plan.steps[0].status = 'done';
@@ -1252,7 +1404,7 @@ export function createDemoBotGroups(
               currentBotName: plan.steps[1]?.botName ?? null,
               currentStepStatus: 'pending',
             };
-          } else if (request.actionId === 'plan-continue' || request.actionId === 'plan-retry') {
+          } else {
             for (const step of plan.steps) step.status = 'done';
             plan.status = 'done';
             plan.currentStep = null;
@@ -1261,6 +1413,37 @@ export function createDemoBotGroups(
           plan.updatedAt = Date.now();
           notify(state);
         }
+        return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
+      }
+
+      if (request.actionId === 'readers') {
+        const readers = demoReaders(detail, String(input.messageId));
+        return { result: { ok: true, readers }, effects: [] };
+      }
+      if (request.actionId === 'list-join-requests') {
+        const requests = state.joinRequests ?? [];
+        return { result: { requests, hasMore: false, nextBefore: null }, effects: [] };
+      }
+
+      if (request.actionId === 'decide-join-request') {
+        state.joinRequests = decideDemoJoinRequest(detail, state.joinRequests ?? [], input);
+        notify(state);
+        return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
+      }
+
+      if (endDemoGroup(detail, request.actionId, input)) {
+        if (request.actionId === 'hide') state.hidden = true;
+        else clearGroupTimer(groupId);
+        if (request.actionId === 'delete' && detail.serverBacked) detail.archived = true;
+        else if (request.actionId !== 'hide') states.delete(groupId);
+        notify(state);
+        return {
+          effects: [{ kind: 'refresh-collection', collectionId: BOT_GROUP_REMOTE_COLLECTION_ID }],
+        };
+      }
+
+      if (runDemoGroupAction(detail, request.actionId, input, roster?.(deviceId))) {
+        notify(state);
         return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
       }
 

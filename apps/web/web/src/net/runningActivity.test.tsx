@@ -810,6 +810,7 @@ describe('running activity live events and hover timestamp', () => {
         shared: sharedRef.current as never,
         store: {
           getTargetThreadId: () => null,
+          followLink: () => false,
           applyRemotePush: vi.fn(),
         } as unknown as ThreadSessionStore,
         liveInteractionIds: new LiveInteractionIds(),

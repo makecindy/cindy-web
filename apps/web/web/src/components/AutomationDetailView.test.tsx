@@ -153,6 +153,7 @@ describe('AutomationDetailView', () => {
       runs?: readonly ScheduleRunEntry[],
       limit?: number,
     ) => void,
+    onEdit?: (schedule: UnifiedSchedule) => void,
   ): Promise<void> {
     await act(async () => {
       root.render(
@@ -166,6 +167,7 @@ describe('AutomationDetailView', () => {
             onMarkRead={onMarkRead}
             onLatestRunLoaded={onLatestRunLoaded}
             onOpenThread={() => {}}
+            onEdit={onEdit}
             onBackToList={() => {}}
           />
         </I18nProvider>,
@@ -579,6 +581,97 @@ describe('AutomationDetailView', () => {
     expect(banner!.querySelector('.nara-auto-failure-context')?.textContent).toBe(
       `release-check.mjs\nHTTP 404 · ${translate('en', 'automations.failure.checkStreak', { failures: 4 })}`,
     );
+  });
+
+  function olderRunsButton(): HTMLButtonElement | null {
+    return container.querySelector('.nara-auto-runs-more button');
+  }
+
+  async function clickOlderRuns(): Promise<void> {
+    await act(async () => {
+      olderRunsButton()!.click();
+      await flushMicrotasks();
+    });
+  }
+
+  it('loads older runs in steps up to 100 and then says the list is capped', async () => {
+    const list = vi
+      .spyOn(api, 'listScheduleRuns')
+      .mockImplementation(async (_id, limit = 0) => Array.from({ length: limit }, (_, i) => makeRun(i)));
+    await renderView(makeSchedule());
+    for (const [index, limit] of [30, 65, 100].entries()) {
+      if (index > 0) await clickOlderRuns();
+      expect(list).toHaveBeenLastCalledWith('dev-1::sch-1', limit);
+      expect(container.querySelectorAll('.nara-auto-run-row')).toHaveLength(limit);
+    }
+    expect(olderRunsButton()).toBeNull();
+    expect(container.textContent).toContain(translate('en', 'automationRuns.capped', { count: 100 }));
+
+    await renderView(makeSchedule({ scheduleId: 'sch-2' }));
+    expect(list).toHaveBeenLastCalledWith('dev-1::sch-2', 30);
+  });
+
+  it('offers no older runs when the history is already complete', async () => {
+    vi.spyOn(api, 'listScheduleRuns').mockResolvedValue(Array.from({ length: 29 }, (_, i) => makeRun(i)));
+    await renderView(makeSchedule());
+    expect(olderRunsButton()).toBeNull();
+  });
+
+  it('keeps the loaded runs when older ones fail to load, and lets the reader try again', async () => {
+    const loaded = Array.from({ length: 30 }, (_, i) => makeRun(i));
+    const list = vi.spyOn(api, 'listScheduleRuns').mockResolvedValueOnce(loaded);
+    list.mockRejectedValueOnce(new Error('Request timed out'));
+    list.mockResolvedValueOnce([...loaded, makeRun(30)]);
+    await renderView(makeSchedule());
+    await clickOlderRuns();
+    expect(container.querySelectorAll('.nara-auto-run-row')).toHaveLength(30);
+    expect(container.querySelector('.nara-auto-runs-more [role="alert"]')).not.toBeNull();
+
+    await clickOlderRuns();
+    expect(container.querySelectorAll('.nara-auto-run-row')).toHaveLength(31);
+    expect(container.querySelector('.nara-auto-runs-more')).toBeNull();
+  });
+
+  it('fills the gap a deleted run leaves in a history that is longer than shown', async () => {
+    let history = Array.from({ length: 40 }, (_, i) => makeRun(i));
+    vi.spyOn(api, 'listScheduleRuns').mockImplementation(async (_id, limit) => history.slice(0, limit));
+    vi.spyOn(api, 'deleteScheduleRun').mockImplementation(async (_deviceId, runId) => {
+      history = history.filter((run) => run.id !== runId);
+    });
+    await renderView(makeSchedule(), noopAsync, true, undefined, () => {});
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>('.nara-auto-run-delete')[5]!.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.nara-confirm-dialog .nara-btn-danger')!.click();
+      await flushMicrotasks();
+    });
+    expect(container.querySelectorAll('.nara-auto-run-row')).toHaveLength(30);
+    expect(olderRunsButton()).not.toBeNull();
+  });
+
+  it('offers a retry when the gap in a capped history could not be filled', async () => {
+    const list = vi
+      .spyOn(api, 'listScheduleRuns')
+      .mockImplementation(async (_id, limit = 0) => Array.from({ length: limit }, (_, i) => makeRun(i)));
+    vi.spyOn(api, 'deleteScheduleRun').mockResolvedValue(undefined);
+    await renderView(makeSchedule(), noopAsync, true, undefined, () => {});
+    await clickOlderRuns();
+    await clickOlderRuns();
+    expect(olderRunsButton()).toBeNull();
+    list.mockRejectedValueOnce(new Error('Request timed out'));
+    await act(async () => {
+      container.querySelectorAll<HTMLButtonElement>('.nara-auto-run-delete')[5]!.click();
+    });
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.nara-confirm-dialog .nara-btn-danger')!.click();
+      await flushMicrotasks();
+    });
+    expect(container.querySelectorAll('.nara-auto-run-row')).toHaveLength(99);
+    await clickOlderRuns();
+    expect(list).toHaveBeenLastCalledWith('dev-1::sch-1', 100);
+    expect(container.querySelectorAll('.nara-auto-run-row')).toHaveLength(100);
+    expect(olderRunsButton()).toBeNull();
   });
 
   it('renders precheck context in run history without expanding raw output and omits details when errorMsg is absent', async () => {

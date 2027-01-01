@@ -12,7 +12,8 @@ import {
   MessageActionBar,
   buildUsageDisplay,
   buildVideoSettlementDisplay, formatTurnCostMoney } from './MessageActionBar';
-import { ForkSessionConfirmModal } from './ThreadActionModals';
+import type { UnifiedThread } from '../types';
+import { ForkSessionConfirmModal } from './ForkSessionModal';
 
 describe('MessageActionBar and ForkSessionConfirmModal', () => {
   let container: HTMLDivElement;
@@ -118,7 +119,7 @@ describe('MessageActionBar and ForkSessionConfirmModal', () => {
     act(() => {
       root.render(
         <I18nProvider>
-          <ForkSessionConfirmModal onClose={onClose} onConfirm={onConfirm} />
+          <ForkSessionConfirmModal thread={{ executorOnline: true } as UnifiedThread} onClose={onClose} onConfirm={onConfirm} />
         </I18nProvider>,
       );
     });

@@ -212,6 +212,7 @@ export function TurnstileChallengeModal({
             ref={iframeRef}
             src={challengeUrl}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
+            allow="microphone 'none'"
             title={t('captcha.title')}
             style={{
               width: '100%',

@@ -64,6 +64,52 @@ it('reads a folder only once it is opened', async () => {
   expect(host.querySelector('[data-tree-path="src/a.ts"]')).not.toBeNull();
 });
 
+it('adds a file to the message or copies its path from the row menu', async () => {
+  mocks.fileBrowserRemoteOp.mockResolvedValue([
+    { name: 'src', relPath: 'src', type: 'directory' },
+    { name: 'my notes.md', relPath: 'my notes.md', type: 'file' },
+  ]);
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  const onAddToMessage = vi.fn();
+  const onToast = vi.fn();
+  const pane = (add?: typeof onAddToMessage) => (
+    <FilesPane {...common} workingDir="/menu" renderPreview={() => null} onAddToMessage={add} onToast={onToast} />
+  );
+  const items = () => [...document.querySelectorAll<HTMLButtonElement>('.nara-file-row-menu [role="menuitem"]')];
+  const openMenu = (path: string) =>
+    act(async () => {
+      host
+        .querySelector(`[data-tree-path="${path}"]`)!
+        .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    });
+  try {
+    await show(pane(onAddToMessage));
+    await openMenu('src');
+    expect(items()).toHaveLength(2);
+    await act(async () => items()[0]!.click());
+    expect(onAddToMessage).toHaveBeenCalledWith({ type: 'dir', name: 'src', relPath: 'src' });
+    expect(items()).toHaveLength(0);
+
+    // A task that takes no input can still give out paths.
+    await show(pane());
+    await openMenu('my notes.md');
+    expect(items()).toHaveLength(1);
+    await act(async () => items()[0]!.click());
+    expect(writeText).toHaveBeenCalledWith('/menu/my notes.md');
+    expect(onToast).toHaveBeenCalledWith('Copied', 'info');
+    // The keyboard stays with the file: on its button, from where the arrows leave that row.
+    const row = host.querySelector('[data-tree-path="my notes.md"]')!;
+    expect(document.activeElement).toBe(row.parentElement!.querySelector('.nara-file-row-more'));
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    });
+    expect((document.activeElement as HTMLElement).dataset.treePath).toBe('src');
+  } finally {
+    Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
 it('says calmly that a folder has no repository', async () => {
   mocks.gitReviewRemoteOp.mockResolvedValue({
     ok: true,
@@ -233,4 +279,34 @@ it('keeps ChangesPane memory isolated across sessions and clears it on account r
 
   await act(async () => clearAccountCaches());
   expect(commitsTab().getAttribute('aria-selected')).toBe('false');
+});
+
+it('opens an image file along with the other images of its folder, from the tree and from a search', async () => {
+  const onOpenFile = vi.fn();
+  mocks.fileBrowserRemoteOp.mockImplementation(async (_device: string, request: { op?: string }) =>
+    JSON.stringify(request).includes('listAllFiles')
+      ? { files: ['art/b10.png', 'art/b2.png', 'art/notes.md', 'art/sub/c.png', 'art/a.jpg'], truncated: false }
+      : [
+          { name: 'old', relPath: 'old', type: 'directory' },
+          { name: 'b10.png', relPath: 'b10.png', type: 'file' },
+          { name: 'b2.png', relPath: 'b2.png', type: 'file' },
+          { name: 'notes.md', relPath: 'notes.md', type: 'file' },
+        ],
+  );
+  await show(<FilesPane {...common} workingDir="/pics" renderPreview={() => null} onOpenFile={onOpenFile} />);
+  const names = () => onOpenFile.mock.lastCall!.map((arg: unknown) =>
+    Array.isArray(arg) ? arg.map((file) => file.fileName) : (arg as { fileName: string }).fileName);
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-tree-path="b10.png"]')!.click());
+  expect(names()).toEqual(['b10.png', ['b2.png', 'b10.png']]);
+  await act(async () => host.querySelector<HTMLButtonElement>('[data-tree-path="notes.md"]')!.click());
+  expect(names()).toEqual(['notes.md']);
+
+  const input = host.querySelector<HTMLInputElement>('.nara-files-field input')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'b2');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await vi.waitFor(() => expect(host.querySelector('.nara-ws-hit[title="art/b2.png"]')).not.toBeNull());
+  await act(async () => host.querySelector<HTMLButtonElement>('.nara-ws-hit[title="art/b2.png"]')!.click());
+  expect(names()).toEqual(['b2.png', ['a.jpg', 'b2.png', 'b10.png']]);
 });

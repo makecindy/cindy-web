@@ -196,8 +196,9 @@ describe('ThreadView retry row follow', () => {
   it('leaves a reader who scrolled up where they are', () => {
     renderView(null);
     const el = mountScroller(500);
-    el.scrollTop = 120;
     act(() => {
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -380, bubbles: true }));
+      el.scrollTop = 120;
       el.dispatchEvent(new Event('scroll'));
     });
     renderView(retrying);

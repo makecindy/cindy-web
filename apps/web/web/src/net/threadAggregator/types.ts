@@ -117,6 +117,7 @@ export interface LiveSessionFieldPatch {
   projectDir?: string | null;
   workspaceKind?: string | null;
   tags?: TaskTag[];
+  extraDirs?: string[];
   orcaRole?: string | null;
   orcaLeadSessionId?: string | null;
   orcaRemoteLead?: OrcaRemoteLeadInfo | null;

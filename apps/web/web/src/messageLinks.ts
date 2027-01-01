@@ -9,14 +9,19 @@ import {
 import { pickBuddyForCanonicalSession } from './net/buddies';
 import { makeThreadKey } from './threadKey';
 import { formatNaraUrl } from './router';
+import {
+  decodeComponent,
+  isWholeLink,
+  parseSessionDeepLink,
+  SESSION_LINK_SOURCE,
+  type SessionDeepLink,
+} from './sessionDeepLink';
 import type { BuddyProfile, UnifiedThread } from './types';
 
-const SESSION_LINK_PREFIXES = allDeepLinkSchemes().map((scheme) => `${scheme}://session/`);
+export { parseSessionDeepLink, type SessionDeepLink };
+
 const SESSION_CARD_PREFIXES = allDeepLinkSchemes().map((scheme) => `${scheme}://session-card/`);
-const BARE_SESSION_LINK_RE = new RegExp(
-  `(?:${allDeepLinkSchemes().join('|')}):\\/\\/session(?:-card)?\\/[A-Za-z0-9%~_-]+(?:\\.[A-Za-z0-9%~_-]+)*\\/?(?:\\?[A-Za-z0-9%&=~._!*+-]*)?`,
-  'g',
-);
+const BARE_SESSION_LINK_RE = new RegExp(SESSION_LINK_SOURCE, 'g');
 
 interface MdastNode {
   type: string;
@@ -49,14 +54,23 @@ function linkBareSessionUrls(node: MdastNode): void {
   node.children = next;
 }
 
-export function remarkSessionLinks() {
-  return (tree: MdastNode) => linkBareSessionUrls(tree);
+export function splitSessionLinks(text: string): Array<string | { url: string; link: SessionDeepLink }> {
+  const parts: Array<string | { url: string; link: SessionDeepLink }> = [];
+  let cursor = 0;
+  for (const match of text.matchAll(BARE_SESSION_LINK_RE)) {
+    const url = match[0].replace(/[.,;:!?]+$/, '');
+    const link = parseSessionDeepLink(url);
+    if (!link || !isWholeLink(text, match.index, match.index + match[0].length)) continue;
+    if (match.index > cursor) parts.push(text.slice(cursor, match.index));
+    parts.push({ url, link });
+    cursor = match.index + url.length;
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor));
+  return parts;
 }
 
-export interface SessionDeepLink {
-  sessionId: string;
-  deviceId: string | null;
-  messageClientId: string | null;
+export function remarkSessionLinks() {
+  return (tree: MdastNode) => linkBareSessionUrls(tree);
 }
 
 export interface SessionCardDeepLink {
@@ -97,47 +111,15 @@ export function parseSessionCardDeepLink(url: string): SessionCardDeepLink | nul
   return { sessionId, deviceId, title, wake, lastActive };
 }
 
-export function parseSessionDeepLink(url: string): SessionDeepLink | null {
-  const prefix = SESSION_LINK_PREFIXES.find((candidate) => url.startsWith(candidate));
-  if (!prefix) return null;
-  const rest = url.slice(prefix.length);
-  const hashIdx = rest.indexOf('#');
-  const noHash = hashIdx >= 0 ? rest.slice(0, hashIdx) : rest;
-  const queryIdx = noHash.indexOf('?');
-  const rawId = (queryIdx >= 0 ? noHash.slice(0, queryIdx) : noHash).replace(/\/+$/, '');
-  const sessionId = decodeComponent(rawId);
-  if (!sessionId) return null;
-  let deviceId: string | null = null;
-  let messageClientId: string | null = null;
-  if (queryIdx >= 0) {
-    for (const pair of noHash.slice(queryIdx + 1).split('&')) {
-      const eqIdx = pair.indexOf('=');
-      if (eqIdx <= 0) continue;
-      const key = pair.slice(0, eqIdx);
-      if (key !== 'message' && key !== 'device') continue;
-      if ((key === 'message' ? messageClientId : deviceId) !== null) continue;
-      const value = decodeComponent(pair.slice(eqIdx + 1));
-      if (!value) continue;
-      if (key === 'message') messageClientId = value;
-      else deviceId = value;
-    }
-  }
-  return { sessionId, deviceId, messageClientId };
-}
-
-function decodeComponent(value: string): string | null {
-  try {
-    return decodeURIComponent(value) || null;
-  } catch {
-    return null;
-  }
-}
-
 export const ArchivedThreadLookupContext = createContext<(threadId: string) => boolean>(() => false);
 
 export const KnownThreadLookupContext = createContext<(threadId: string) => UnifiedThread | undefined>(
   () => undefined,
 );
+
+export const SessionDeviceLookupContext = createContext<
+  (sessionId: string, preferredDeviceId: string) => string | undefined
+>(() => undefined);
 
 export const BuddyLookupContext = createContext<readonly BuddyProfile[]>([]);
 

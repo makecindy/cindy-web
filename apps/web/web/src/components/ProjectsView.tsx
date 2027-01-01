@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Archive,
+  ArchiveRestore,
   Bell,
   BellOff,
   Check,
@@ -20,11 +21,15 @@ import { hasRunningTurn } from '../pluginPageActivity';
 import { formatRelativeScheduleTime } from '../schedules';
 import { getThreadRecencyTimestamp } from '../threadFilters';
 import { useMinuteClock } from '../useMinuteClock';
+import type { DeviceProjectImport } from '../useProjectImports';
 import { formatWorkdirDisplay } from './ComposerPickers';
 import { isImeComposing } from '../ime';
 import { ActionModal } from './ActionModal';
+import { ProjectDirectories } from './ProjectDirectories';
 import { ProjectError } from './ProjectError';
-import { ProjectIcon } from './ProjectIcon';
+import { ProjectSummaryIcon } from './ProjectIcon';
+import { ProjectIconModal } from './ProjectIconModal';
+import { ProjectImports } from './ProjectImports';
 
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -111,6 +116,7 @@ function ProjectDetail({
   onOpenThread,
   onNewThread,
   onArchiveFinished,
+  onRestoreArchived,
   onChanged,
   onRemoved,
   renderHeader,
@@ -120,6 +126,7 @@ function ProjectDetail({
   onOpenThread: (threadId: string) => void;
   onNewThread: (project: ProjectSummary) => void;
   onArchiveFinished?: (project: ProjectSummary) => void;
+  onRestoreArchived?: (project: ProjectSummary) => void;
   onChanged: (deviceId: string) => void;
   onRemoved: () => void;
   renderHeader: (title: ReactNode, controls: ReactNode) => ReactNode;
@@ -131,6 +138,7 @@ function ProjectDetail({
   const [saving, setSaving] = useState<'name' | 'mute' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [changingIcon, setChangingIcon] = useState(false);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -257,6 +265,18 @@ function ProjectDetail({
           <Archive size={14} />
         </button>
       )}
+      {onRestoreArchived && (
+        <button
+          type="button"
+          className="nara-icon-btn"
+          disabled={!online}
+          onClick={() => onRestoreArchived(project)}
+          title={whenOffline(t('taskBulk.projectRestore'))}
+          aria-label={t('taskBulk.projectRestore')}
+        >
+          <ArchiveRestore size={14} />
+        </button>
+      )}
       {project.listed && (
         <button
           type="button"
@@ -286,13 +306,20 @@ function ProjectDetail({
     <>
       {renderHeader(
         <>
-          <ProjectIcon
-            icon={project.icon}
-            name={project.name}
-            deviceId={project.deviceId}
-            dir={project.dir}
-            size={22}
-          />
+          {project.canChangeIcon ? (
+            <button
+              type="button"
+              className="nara-project-icon-btn"
+              disabled={!online}
+              onClick={() => setChangingIcon(true)}
+              title={whenOffline(t('projects.icon.change'))}
+              aria-label={t('projects.icon.change')}
+            >
+              <ProjectSummaryIcon project={project} size={22} />
+            </button>
+          ) : (
+            <ProjectSummaryIcon project={project} size={22} />
+          )}
           {title}
           <ProjectStatus project={project} />
         </>,
@@ -320,6 +347,14 @@ function ProjectDetail({
             </span>
             {lastActive && <span className="nara-project-fact-muted">{lastActive}</span>}
           </section>
+
+          {project.directories && (
+            <ProjectDirectories
+              project={project}
+              directories={project.directories}
+              onChanged={onChanged}
+            />
+          )}
 
           <section className="nara-auto-section">
             <div className="nara-auto-section-head">
@@ -392,6 +427,16 @@ function ProjectDetail({
         </div>
       </div>
 
+      {changingIcon && (
+        <ProjectIconModal
+          project={project}
+          onClose={() => setChangingIcon(false)}
+          onSaved={() => {
+            setChangingIcon(false);
+            onChanged(project.deviceId);
+          }}
+        />
+      )}
       {removing && (
         <RemoveProjectModal
           project={project}
@@ -412,6 +457,8 @@ export function ProjectsView({
   selectedDevice = 'answered',
   loading,
   canCreate,
+  imports = [],
+  onImportActed,
   isMobile = false,
   leadingControl,
   onShowOverview,
@@ -420,6 +467,7 @@ export function ProjectsView({
   onOpenThread,
   onNewThread,
   onArchiveFinished,
+  onRestoreArchived,
   onChanged,
 }: {
   projects: readonly ProjectSummary[];
@@ -431,6 +479,9 @@ export function ProjectsView({
   selectedDevice?: 'answered' | 'pending' | 'unreachable';
   loading: boolean;
   canCreate: boolean;
+  /** Repositories being cloned as new projects. */
+  imports?: readonly DeviceProjectImport[];
+  onImportActed?: (deviceId: string) => void;
   isMobile?: boolean;
   leadingControl?: ReactNode;
   onShowOverview: () => void;
@@ -439,6 +490,7 @@ export function ProjectsView({
   onOpenThread: (threadId: string) => void;
   onNewThread: (project: ProjectSummary) => void;
   onArchiveFinished?: (project: ProjectSummary) => void;
+  onRestoreArchived?: (project: ProjectSummary) => void;
   /** A device's projects changed here; its list should be read again. */
   onChanged: (deviceId: string) => void;
 }) {
@@ -487,6 +539,7 @@ export function ProjectsView({
           onOpenThread={onOpenThread}
           onNewThread={onNewThread}
           onArchiveFinished={onArchiveFinished}
+          onRestoreArchived={onRestoreArchived}
           onChanged={onChanged}
           onRemoved={onShowOverview}
           renderHeader={renderHeader}
@@ -551,6 +604,8 @@ export function ProjectsView({
                 />
               </div>
 
+              <ProjectImports imports={imports} onActed={(deviceId) => onImportActed?.(deviceId)} />
+
               {visible.length === 0 ? (
                 <div className="nara-empty-muted">
                   {loading && projects.length === 0
@@ -571,13 +626,7 @@ export function ProjectsView({
                         className="nara-projects-table-row"
                         onClick={() => onSelectProject(project)}
                       >
-                        <ProjectIcon
-                          icon={project.icon}
-                          name={project.name}
-                          deviceId={project.deviceId}
-                          dir={project.dir}
-                          size={36}
-                        />
+                        <ProjectSummaryIcon project={project} size={36} />
                         <span className="nara-projects-table-main">
                           <span className="nara-projects-table-name">
                             <span className="nara-projects-table-title">{project.name}</span>

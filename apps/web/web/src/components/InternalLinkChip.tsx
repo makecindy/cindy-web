@@ -29,6 +29,7 @@ import {
   KnownThreadLookupContext,
 } from '../messageLinks';
 import { BUILTIN_CINDY_BUDDY_ID } from '../net/buddies';
+import { findBuddyMember } from '../net/buddyDirect';
 import {
   getOrcaWorkerRouteIds,
   readOrcaWorkerIdentity,
@@ -309,12 +310,16 @@ const SETTINGS_SECTION_LABEL_KEYS: Readonly<Record<SettingsSection, MessageKey>>
   plugins: 'settings.tab.plugins',
   mcp: 'settings.tab.mcp',
   shortcuts: 'settings.tab.shortcuts',
+  account: 'settings.tab.account',
 };
 
 const BUDDY_SETTINGS_SECTION_LABEL_KEYS: Readonly<Record<BuddySettingsSection, MessageKey>> = {
   profile: 'buddy.settings.tab.profile',
   model: 'buddy.settings.tab.model',
   memory: 'buddy.settings.tab.memory',
+  skills: 'buddy.settings.tab.skills',
+  automations: 'buddy.settings.tab.automations',
+  channels: 'buddy.settings.tab.channels',
   permissions: 'buddy.settings.tab.permissions',
   lifecycle: 'buddy.settings.tab.lifecycle',
 };
@@ -511,6 +516,7 @@ function describeInternalLink(
   catalog: InternalLinkCatalog | null,
   resolveThread: (threadId: string) => ResolvedInternalThread | undefined,
   resolveBuddy: (buddyId: string) => BuddyProfile | undefined,
+  buddies: readonly BuddyProfile[],
   isArchived: (threadId: string) => boolean,
   t: (key: MessageKey) => string,
 ): InternalLinkPresentation {
@@ -666,13 +672,37 @@ function describeInternalLink(
         fallback,
       };
     }
-    case 'bot-group': {
+    case 'buddy-direct': {
+      const buddy = findBuddyMember(buddies, route.deviceId, route.botId);
+      const label = buddy?.name.trim() || shortEntityId(route.botId);
+      const meta = t('buddyDirect.title');
+      return {
+        icon: buddy ? (
+          <span className="nara-internal-link-icon is-avatar" aria-hidden="true">
+            <BuddyAvatar buddy={buddy} size={15} />
+          </span>
+        ) : (
+          renderGlyph(<MessageSquare size={13} strokeWidth={1.85} />)
+        ),
+        label,
+        meta,
+        tooltip: buildTooltip(label, meta, !buddy, route.deviceId),
+        fallback: !buddy,
+      };
+    }
+    case 'bot-group':
+    case 'bot-group-settings': {
       const label = shortEntityId(route.groupId);
       return {
         icon: renderGlyph(<Bot size={13} strokeWidth={1.85} />),
         label,
-        meta: null,
-        tooltip: buildTooltip(label, null, true, route.deviceId),
+        meta: route.kind === 'bot-group-settings' ? t('botGroup.settings.title') : null,
+        tooltip: buildTooltip(
+          label,
+          null,
+          true,
+          route.kind === 'bot-group' ? route.deviceId : undefined,
+        ),
         fallback: true,
       };
     }
@@ -851,6 +881,7 @@ function InternalLinkChip({
     catalog,
     resolveThread,
     resolveBuddy,
+    buddies,
     isArchived,
     t,
   );

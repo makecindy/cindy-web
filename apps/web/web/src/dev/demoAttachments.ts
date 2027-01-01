@@ -3,6 +3,7 @@
  * the device cannot serve, and an image outside the project that waits for a click.
  */
 import type { RawMessage } from '../types';
+import { DEMO_MAIL_BANNER_URL } from './demoFiles';
 
 export const DEMO_ATTACHMENTS_SESSION_ID = 'sess-attachments';
 
@@ -52,6 +53,7 @@ const user = (
   files: unknown[] = [],
 ): RawMessage => ({
   id,
+  clientId: id,
   role: 'user',
   content: JSON.stringify({ text, images, files }),
   createdAt,
@@ -99,7 +101,11 @@ export function buildDemoAttachmentMessages(now: number): RawMessage[] {
       ],
     ),
     reply('m-att-6', at(17), '已整理出 9 条问题，按页面归类。'),
-    user('m-att-7', at(12), '', [image('phone-settings.png', 780, 1688, true, '#06b6d4')]),
+    user('m-att-7', at(12), '', [
+      image('phone-settings.png', 780, 1688, true, '#06b6d4'),
+      // The one raster picture here, so it can be annotated.
+      { url: DEMO_MAIL_BANNER_URL, originalName: 'release-banner.png', mimeType: 'image/png' },
+    ]),
     reply('m-att-8', at(11), '设置页的分组标题与列表项间距不一致。'),
     user('m-att-9', at(8), '按这份日志排查一下中继的延迟抖动。', [], [file('relay.log', 2_611_200)]),
     reply('m-att-10', at(7), '09:12 前后有一段集中的 WARN。'),
@@ -119,10 +125,9 @@ export function buildDemoAttachmentMessages(now: number): RawMessage[] {
     ),
     reply('m-att-14', at(4), '第 4 步之后的弹窗没有出现在截图里。'),
     user('m-att-11', at(3), '还有两张图，一张在项目外，一张这台电脑上已经找不到了。', [
-      image('flow.png', 1200, 760, false, '#ef4444'),
       { url: '/Users/demo/Desktop/outside-project.png', originalName: 'outside-project.png' },
       { url: '/workspace/cindy/screenshots/removed-long-file-name-final-v2.png', originalName: 'removed-long-file-name-final-v2.png' },
-    ]),
-    reply('m-att-12', at(2), '第一张已读到，另外两张需要你确认。'),
+    ], [file('relay.log', 2_611_200)]),
+    reply('m-att-12', at(2), '日志已读到，两张图需要你确认。'),
   ];
 }

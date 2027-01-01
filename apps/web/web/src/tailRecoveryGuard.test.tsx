@@ -415,8 +415,9 @@ describe('tailRecovery projection and RPC guard', () => {
       const actions = createSharedThreadInputActions(
         () => store.getTargetThreadId(),
         store.applyInputProjection,
+        store.settleTailNotice,
       );
-      await actions.onClearInputError('tr-1');
+      expect(await actions.onClearInputError('tr-1')).toBe(false);
       expect(clearSpy).toHaveBeenCalledWith('dev-1::s-1', 'tr-1');
       expect(store.getSnapshot().inputProjection).toEqual(unchanged);
     } finally {

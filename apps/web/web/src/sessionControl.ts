@@ -1,3 +1,4 @@
+import { translateRuntime } from './i18n/runtimeBridge';
 import { asRecord } from './record';
 
 export type ThreadGoalStatus =
@@ -37,6 +38,29 @@ export type SessionReviewResult =
 
 export const AT_RESOURCE_SCAN_CAP = 300;
 export const GOAL_NO_PROGRESS_LIMIT = 3;
+
+export interface GoalLimit {
+  maxTurns: number | null;
+  /** Objectives it had before it was edited; one of them may already have arrived. */
+  replaces?: string[];
+}
+
+/** What an edited goal changes about the one that is there already, if anything. */
+export function goalEdit(
+  goal: Pick<ThreadGoal, 'objective' | 'maxTurns'>,
+  objective: string,
+  { maxTurns, replaces }: GoalLimit,
+): { objective?: string; maxTurns?: number | null } | null {
+  if (![objective, ...(replaces ?? [])].includes(goal.objective)) {
+    throw new Error(translateRuntime('goal.errOther'));
+  }
+  if (!replaces) return null;
+  const edit = {
+    ...(goal.objective !== objective ? { objective } : {}),
+    ...(goal.maxTurns !== maxTurns ? { maxTurns } : {}),
+  };
+  return Object.keys(edit).length > 0 ? edit : null;
+}
 
 const GOAL_STATUSES: ReadonlySet<string> = new Set<ThreadGoalStatus>([
   'active',

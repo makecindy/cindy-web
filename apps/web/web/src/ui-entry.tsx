@@ -19,6 +19,7 @@ import {
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { App } from './App';
 import { closeFallbackNotifications } from './pwa';
+import { loadKeptTerminal } from './remoteTerminal/keptSession';
 import {
   getNaraShellHost,
   restoreUiHandover,
@@ -38,6 +39,7 @@ export function mount(
   rootEl: HTMLElement,
   options?: { handover?: UiHandoverSnapshot | null },
 ): NaraUiMountHandle {
+  loadKeptTerminal();
   let disposed = false;
   let root: Root | null = null;
   let handoverRaf1: number | null = null;

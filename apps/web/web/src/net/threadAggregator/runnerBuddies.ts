@@ -131,6 +131,9 @@ export function reconcileRunnerBuddies(
       canonicalThreadId,
       sessionIds: [...bot.sessionIds],
       ...(bot.pinnedAt ? { pinnedAt: bot.pinnedAt } : {}),
+      ...(bot.canPin
+        ? { pinHosts: [{ executorId: runner.deviceId, botId: bot.botId, pinned: Boolean(bot.pinnedAt) }] }
+        : {}),
       lastReplyAt: bot.lastReplyAt,
       ...(bot.lastReadAt !== undefined && canonicalThreadId
         ? {

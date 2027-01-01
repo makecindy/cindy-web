@@ -1051,6 +1051,7 @@ export function ThreadSidebar({
               onCancel={() => onCancelRenameThread?.()}
               onError={onRenameError}
             />
+            {showPreviews && thread.preview && <div className="nara-thread-preview">{thread.preview}</div>}
           </div>
         </div>,
       );

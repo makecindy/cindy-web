@@ -865,4 +865,31 @@ describe('pluginSandboxHtml & URL guard', () => {
       hostRoot.remove();
     }
   });
+
+  it('does not inject plugin bootstrap inside double-escaped script strings containing <head>', () => {
+    const encoder = new TextEncoder();
+    const rawHtml = '<script>const html="<!--<script></script><head>-->";</script><div id="root"></div>';
+    const doc: PluginPageDocument = {
+      pageId: 'page-double-escaped',
+      pluginId: 'cindy-double-escaped',
+      title: 'Double Escaped',
+      surface: 'mainView',
+      entry: 'index.html',
+      channels: [],
+      files: [{ path: 'index.html', mime: 'text/html', size: rawHtml.length }],
+    };
+    const out = preparePluginPageSrcdoc(
+      doc,
+      {
+        entryHtml: rawHtml,
+        files: new Map<string, Uint8Array>([['index.html', encoder.encode(rawHtml)]]),
+        mimeByFile: new Map<string, string>([['index.html', 'text/html']]),
+        base64ByPath: {},
+      },
+      readPluginSandboxTheme(),
+    );
+    const parsed = new DOMParser().parseFromString(out, 'text/html');
+    expect(parsed.querySelector('script[data-cindy-plugin-page]')).not.toBeNull();
+    expect(out).toContain(rawHtml);
+  });
 });

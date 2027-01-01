@@ -1,0 +1,257 @@
+.nara-session-import {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.nara-session-import .nara-action-modal-body > * {
+  flex-shrink: 0;
+}
+
+/* In sight wherever a long list is scrolled to. */
+.nara-session-import .nara-action-modal-err {
+  position: sticky;
+  top: -14px;
+  z-index: var(--nara-z-sticky);
+  margin: -14px -16px 0;
+  padding: 14px 16px 8px;
+  background: var(--nara-elevated);
+}
+
+.nara-session-import-found,
+.nara-session-import-note,
+.nara-session-import-meta {
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--nara-fg-muted);
+}
+
+.nara-session-import-note {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.nara-session-import .nara-action-modal-footer > button {
+  flex-shrink: 0;
+}
+
+.nara-session-import-wait,
+.nara-session-import .nara-action-modal-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 28px 12px;
+  font-size: 0.8125rem;
+  color: var(--nara-fg-muted);
+  text-align: center;
+}
+
+.nara-session-import .nara-action-modal-empty strong {
+  color: var(--nara-fg);
+  font-weight: 500;
+}
+
+.nara-session-import .nara-action-modal-empty p {
+  margin: 0;
+}
+
+.nara-session-import-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.nara-session-import-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-height: auto 32px;
+}
+
+.nara-session-import-row:hover {
+  background: var(--nara-hover);
+}
+
+.nara-session-import-row.is-group {
+  position: sticky;
+  top: 0;
+  z-index: var(--nara-z-raised);
+  background: var(--nara-elevated);
+  font-weight: 500;
+  content-visibility: visible;
+}
+
+.nara-session-import-row input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nara-session-import-row input:focus-visible + .nara-checkbox-box {
+  outline: 2px solid var(--nara-ring);
+  outline-offset: 2px;
+}
+
+.nara-session-import-row:has(input:disabled) {
+  cursor: default;
+}
+
+.nara-session-import-row:has(input:disabled) > .nara-checkbox-box,
+.nara-session-import-row:not(.is-group):has(input:disabled) > .nara-session-import-title {
+  opacity: 0.45;
+}
+
+.nara-session-import-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  color: var(--nara-fg);
+}
+
+.nara-session-import-meta {
+  flex-shrink: 0;
+  font-weight: 400;
+}
+
+.nara-session-import-warn {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--nara-amber);
+}
+
+.nara-session-import-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 0.8125rem;
+  color: var(--nara-fg-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.nara-session-import-head strong {
+  color: var(--nara-fg);
+  font-weight: 500;
+}
+
+.nara-session-import-bar {
+  flex-shrink: 0;
+  height: 2px;
+  border-radius: 1px;
+  overflow: hidden;
+  background: var(--nara-border);
+}
+
+.nara-session-import-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--nara-accent);
+  transition: width 240ms ease;
+}
+
+.nara-session-import-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nara-session-import-list > li {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 48px;
+}
+
+.nara-session-import-result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  text-align: left;
+  font: inherit;
+}
+
+.nara-session-import-result > .nara-session-import-title {
+  flex: none;
+}
+
+.nara-session-import-result > .nara-session-import-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.nara-session-import-result svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.nara-session-import-result .is-ready {
+  color: var(--nara-green);
+}
+
+.nara-session-import-result .is-warn {
+  color: var(--nara-amber);
+}
+
+.nara-session-import-result .is-failed {
+  color: var(--nara-red);
+}
+
+button.nara-session-import-result {
+  cursor: pointer;
+}
+
+button.nara-session-import-result:hover {
+  background: var(--nara-hover);
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  /* The button goes below a text that is too long to stand beside it. */
+  .nara-session-import .nara-action-modal-footer {
+    flex-wrap: wrap;
+  }
+
+  .nara-session-import-note {
+    flex-basis: auto;
+  }
+
+  .nara-session-import-row {
+    flex-wrap: wrap;
+    min-height: 44px;
+    row-gap: 0;
+  }
+
+  /* The tool goes under the title, which needs the width. */
+  .nara-session-import-row:not(.is-group) > .nara-session-import-title {
+    flex-basis: calc(100% - 28px);
+  }
+
+  .nara-session-import-row:not(.is-group) > .nara-session-import-meta {
+    margin-left: 28px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nara-session-import-bar > span {
+    transition: none;
+  }
+}

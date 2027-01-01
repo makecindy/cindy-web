@@ -254,6 +254,8 @@ export interface AppSidebarSwitchProps {
   onSelectThreadsNav: () => void;
   onSelectBotGroup: (group: UnifiedBotGroup) => void;
   onOpenBuddySettings: (buddy: BuddyProfile, deviceId?: string) => void;
+  onToggleBuddyPin: (buddy: BuddyProfile) => void;
+  pinningBuddyId: string | null;
   onOpenNewThread: (executorId?: string | null, workingDir?: string | null) => void;
   onOpenNewProject: () => void;
   onSelectSearchResult: (target: SearchResultNavigationTarget) => void;
@@ -320,6 +322,8 @@ export function AppSidebarSwitch({
   onSelectThreadsNav,
   onSelectBotGroup,
   onOpenBuddySettings,
+  onToggleBuddyPin,
+  pinningBuddyId,
   onOpenNewThread,
   onOpenNewProject,
   onSelectSearchResult,
@@ -564,6 +568,8 @@ export function AppSidebarSwitch({
             closeSearchAndDrawerOnMobile();
           }}
           onOpenBuddySettings={onOpenBuddySettings}
+          onTogglePin={onToggleBuddyPin}
+          pinningId={pinningBuddyId}
           onThreadContextMenu={(thread, position, isMain, buddyId) =>
             onSetThreadContextMenu({
               threadId: thread.id,

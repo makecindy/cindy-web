@@ -351,6 +351,7 @@ function MailPreviewFrame({
       ref={frameRef}
       title={t('ghostCard.mailPreview')}
       sandbox="allow-same-origin"
+      allow="microphone 'none'"
       className="nara-gcard-mail-iframe"
       aria-busy="true"
       style={{

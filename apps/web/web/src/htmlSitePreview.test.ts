@@ -6,6 +6,10 @@ import { api } from './api';
 import { FilePreviewPane } from './components/FilePreviewPane';
 import { resolveFilePreviewTarget, type FilePreviewTarget } from './filePreview';
 import {
+  getLastHtmlParseStatsForTest,
+  resetLastHtmlParseStatsForTest,
+} from './htmlHeadInsert';
+import {
   HTML_SITE_MAX_FILES,
   bundleHtmlSiteForPreview,
   hasHtmlLocalAssetRefs,
@@ -721,5 +725,513 @@ describe('FilePreviewPane multi-file HTML site integration', () => {
     });
     expect(repeatedCssResult.html).toBe(repeatedCssHtml);
     expect(repeatedCssResult.bundledCount).toBe(0);
+  });
+
+  it('handles unquoted apostrophe attributes and inline SVG script CDATA when scanning and bundling assets', async () => {
+    const svgScript = '<svg><script><![CDATA[const prefix = "<!--<script>";]]></script></svg>';
+    const html = [
+      '<!doctype html>',
+      "<html data-owner=Bob's><head>",
+      "<link data-owner=O'Brien rel=\"stylesheet\" href=\"./site.css\">",
+      '</head><body>',
+      svgScript,
+      "<img data-owner=Bob's src=\"./logo.svg\"><p>It's ok</p>",
+      '</body></html>',
+    ].join('');
+
+    expect(hasHtmlLocalAssetRefs(html, '/workspace/site')).toBe(true);
+    const { fetcher } = makeMemoryFetcher({
+      'site.css': 'body{color:red}',
+      'logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    });
+    const bundled = await bundleHtmlSiteForPreview({
+      html,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundled.bundledCount).toBe(2);
+    expect(bundled.html).toContain(svgScript);
+    expect(bundled.html).toContain('href="data:text/css;base64,');
+    expect(bundled.html).toContain('src="data:image/svg+xml;base64,');
+    expect(bundled.html).not.toContain('./site.css');
+    expect(bundled.html).not.toContain('./logo.svg');
+  });
+
+  it('ignores apparent asset tags inside SVG CDATA, SVG script CDATA, and double-escaped scripts', async () => {
+    const cases = [
+      `<svg><text><![CDATA[<img alt=Bob's src=a.png>]]></text></svg>`,
+      `<svg><text>AT&T<![CDATA[<img alt=Bob's src="a.png">]]></text></svg>`,
+      `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg>`,
+      `<svg><script><![CDATA[const x="</script>";]]></script><text><![CDATA[<!--${'x'.repeat(6_000)}<img src=a.png>-->]]></text></svg>`,
+      `<svg><script><![CDATA[const x="</script>";]]></script><text><![CDATA[<!--${'word '.repeat(1_200)}<img src=a.png>-->]]></text></svg>`,
+      `<svg><script><![CDATA[const x="</script>";]]></script><text><![CDATA[${'word <![CDATA[ '.repeat(400)}<img src=a.png>]]></text></svg>`,
+      `<svg><style><!-- </style> .a{background:url(a.png)} --></style></svg>`,
+      `<svg><style><!-- .a{background:url(a.png)} --></style></svg>`,
+      `<svg><style>/* a <!--note--> background:url(a.png) */</style></svg>`,
+      `<svg><script type="module"><!-- import "./a.js"; --></script></svg>`,
+      `<svg><script type="module">/* <!--note--> import "./a.js"; */</script></svg>`,
+      `<svg><foreignObject><table><img>x</table></foreignObject><text><![CDATA[Hi]]></text></svg>`,
+      `<script>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
+      `<script data-dir=assets/>const s="<!--<script></script><img alt=Bob's src=a.png>-->";</script>`,
+    ];
+    const { fetcher } = makeMemoryFetcher({
+      'a.png': 'PNG',
+      'logo.svg': '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+    });
+    for (const sample of cases) {
+      expect(hasHtmlLocalAssetRefs(sample, '/workspace/site')).toBe(false);
+      const bundled = await bundleHtmlSiteForPreview({
+        html: sample,
+        baseDir: '/workspace/site',
+        executorId: 'dev-1',
+        signal: new AbortController().signal,
+        fetchFile: fetcher,
+      });
+      expect(bundled.bundledCount).toBe(0);
+      expect(bundled.html).toBe(sample);
+    }
+
+    // Implicitly closed foreign SVG `<script>` (broken out by `<br>`) must not consume trailing assets.
+    const implicitCloseHtml =
+      '<svg><script><![CDATA[let x=1;]]><br></script></svg><img src="./logo.svg">';
+    expect(hasHtmlLocalAssetRefs(implicitCloseHtml, '/workspace/site')).toBe(true);
+    const bundledImplicit = await bundleHtmlSiteForPreview({
+      html: implicitCloseHtml,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledImplicit.bundledCount).toBe(1);
+    expect(bundledImplicit.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
+    // `hasHtmlLocalAssetRefs` short-circuits on the first asset without parsing trailing RCDATA/tables.
+    const hugeTableTrailingTextarea =
+      '<link rel="stylesheet" href="./a.css"><table>' +
+      '<tr><td>1</td><td>val</td></tr>'.repeat(60_000) +
+      '</table><textarea>1 < 2</textarea>';
+    resetLastHtmlParseStatsForTest();
+    expect(hasHtmlLocalAssetRefs(hugeTableTrailingTextarea, '/workspace/site')).toBe(true);
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
+
+    // Local `<script src>` also short-circuits before parsing trailing SVG CDATA/tables.
+    const scriptFirstHugeTable =
+      '<script src="./app.js"></script><table>' +
+      '<tr><td>1</td><td>val</td></tr>'.repeat(60_000) +
+      '</table><svg><text><![CDATA[ok]]></text></svg>';
+    resetLastHtmlParseStatsForTest();
+    expect(hasHtmlLocalAssetRefs(scriptFirstHugeTable, '/workspace/site')).toBe(true);
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
+
+    // Ordinary `<style>` / inline `<script>` ahead of an image short-circuits without parsing trailing CDATA or comments.
+    const bigTable = `<table>${'<tr><td>1</td><td>val</td></tr>'.repeat(60_000)}</table>`;
+    for (const sample of [
+      `<style>body{color:red}</style><img src="a.png">${bigTable}<svg><text><![CDATA[ok]]></text></svg>`,
+      `<script>const x=1;</script><img src="a.png">${bigTable}<script>const text="<!-- hello -->";</script>`,
+      `<script>const s="<!--";</script><img src="a.png">${bigTable}<script>const t="<!--";</script>`,
+      `<script>const html="<div>hi</div>";</script><img src="a.png">${bigTable}<svg><text><![CDATA[ok]]></text></svg>`,
+    ]) {
+      resetLastHtmlParseStatsForTest();
+      expect(hasHtmlLocalAssetRefs(sample, '/workspace/site')).toBe(true);
+      expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
+    }
+
+    // Closed `<svg></svg>` (including nested `<svg>` inside `<foreignObject>`) ahead of a huge
+    // table and ordinary HTML `<script>` containing `&&` / `<` must stay on the fast path.
+    resetLastHtmlParseStatsForTest();
+    expect(
+      hasHtmlLocalAssetRefs(
+        `<svg><foreignObject><svg></svg></foreignObject></svg>${bigTable}<script>if (a < b && c > d) render();</script>`,
+        '/workspace/site',
+      ),
+    ).toBe(false);
+    expect(getLastHtmlParseStatsForTest().protectedRan).toBe(false);
+
+    // Self-closing, implicitly closed, breakout-exited, and commented SVG `<script>`/`<style>`
+    // plus self-closing/integration-point SVG `<title>`/`<textArea>` work independently of CDATA.
+    for (const sample of [
+      '<svg><script href="lib.js"/></svg><img src="./logo.svg">',
+      '<svg><style/><image href="./logo.svg"/></svg>',
+      '<svg data-dir=assets/><style/><image href="./logo.svg"/></svg>',
+      '<svg><style/><title/></svg><style>.x{color:red}</style><img src="./logo.svg">',
+      '<svg><textArea/></svg><img src="./logo.svg">',
+      '<svg><title><img src="./logo.svg"></title></svg>',
+      '<svg><title><![CDATA[<script>]]></title></svg><img src="./logo.svg">',
+      '<svg><title><!-- note --!>Title</title></svg><img src="./logo.svg">',
+      '<svg><title><noscript><script></noscript></title></svg><img src="./logo.svg">',
+      '<svg><title><xmp><script></xmp></title></svg><img src="./logo.svg">',
+      '<svg><title><iframe><script></iframe></title></svg><img src="./logo.svg">',
+      '<svg><noscript/><img src="./logo.svg"></svg>',
+      '<svg><plaintext/><img src="./logo.svg"></svg>',
+      '<app-test_box data-contents="<iframe>"></app-test_box><img src="./logo.svg">',
+      '<select><iframe></select><img src="./logo.svg">',
+      '<select><xmp></select><img src="./logo.svg">',
+      '<select><iframe></select><img src="./logo.svg"></iframe>',
+      '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style></svg>',
+      '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style><style/></svg>',
+      '<svg><g data-x="</svg>"><style>.x{background:url(&quot;./logo.svg&quot;)}</style></g></svg>',
+      '<math><annotation-xml encoding="text/html"><![CDATA[x > <img src="./logo.svg">]]></annotation-xml></math>',
+      '<svg><style><desc><style>p{color:red;background:url(./logo.svg)}</style></desc></style></svg><p>Hi</p>',
+      '<!--><img src="./logo.svg">',
+      '<svg><script href="lib.js"></svg><img src="./logo.svg">',
+      '<svg><script>foo<br><img src="./logo.svg"></script></svg>',
+      '<svg><g><script>foo</g><image href="./logo.svg"/></script></svg>',
+      '<svg><style><!-- </style> --></style><image href="./logo.svg"/></svg>',
+      '<svg><style>.a:before{content:"<!--note-->";background:url(./logo.svg)}</style></svg>',
+    ]) {
+      expect(hasHtmlLocalAssetRefs(sample, '/workspace/site')).toBe(true);
+      const bundledSample = await bundleHtmlSiteForPreview({
+        html: sample,
+        baseDir: '/workspace/site',
+        executorId: 'dev-1',
+        signal: new AbortController().signal,
+        fetchFile: fetcher,
+      });
+      expect(bundledSample.bundledCount).toBe(1);
+      expect(bundledSample.html).toContain('data:image/svg+xml;base64,');
+    }
+
+    // Rewriting foreign `<style>` text whose HTML comment split `<` and `b>` must escape `<`
+    // so re-parsing never turns `<<!--x-->b>` into an HTML `<b>` breakout element.
+    const splitBreakoutStyle =
+      '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>';
+    const bundledSplitBreakout = await bundleHtmlSiteForPreview({
+      html: splitBreakoutStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledSplitBreakout.bundledCount).toBe(1);
+    const parsedSplitBreakout = new DOMParser().parseFromString(
+      bundledSplitBreakout.html,
+      'text/html',
+    );
+    expect(parsedSplitBreakout.querySelector('b')).toBeNull();
+    expect(parsedSplitBreakout.querySelector('svg > style')?.textContent).toContain(
+      '.a:before{content:"<b>"}.b{background:url("data:image/svg+xml;base64,',
+    );
+
+    // HTML `<textarea>` with named entities on unrelated attributes is preserved verbatim.
+    const textareaEntitiesHtml =
+      '<textarea placeholder="Type&hellip;" style="background:url(./logo.svg)">hello</textarea>';
+    const bundledTextareaEntities = await bundleHtmlSiteForPreview({
+      html: textareaEntitiesHtml,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledTextareaEntities.html).toContain('placeholder="Type&hellip;"');
+    expect(bundledTextareaEntities.html).not.toContain('placeholder="Type&amp;hellip;"');
+
+    // Apparent `<textarea>`/`<title>` tags inside RAWTEXT containers (`<noscript>`, `<xmp>`)
+    // after `<svg>` are not foreign tags and must not expose nested `<img>` as site assets.
+    for (const rawtextSample of [
+      '<svg></svg><noscript><textarea><img src="./logo.svg"></textarea></noscript>',
+      '<svg></svg><xmp><textarea><img src="./logo.svg"></textarea></xmp>',
+      '<svg></svg><noscript><title><img src="./logo.svg"></title></noscript>',
+      '<svg><title><plaintext><img src="./logo.svg"></title></svg><img src="./logo.svg">',
+      '<math><annotation-xml encoding="application/xml"><![CDATA[x > <img src="./logo.svg">]]></annotation-xml></math>',
+    ]) {
+      expect(hasHtmlLocalAssetRefs(rawtextSample, '/workspace/site')).toBe(false);
+    }
+
+    // Already entity-decoded `foreignText` from parse5 must not be entity-decoded a second time
+    // when resolving CSS `url(...)` or JS module specifiers in comment-bearing SVG tags.
+    const fetchedPaths: string[] = [];
+    const entityFetcher: SiteFileFetcher = async ({ relPath }) => {
+      fetchedPaths.push(relPath);
+      if (relPath === 'a&amp;b.png') return new Uint8Array([1, 2, 3]);
+      if (relPath === 'a&amp;b.js') return new TextEncoder().encode('export const ok = 1;');
+      return null;
+    };
+    const svgEntityCss =
+      '<svg><style><!-- note -->.x{background:url(a&amp;amp;b.png)}</style></svg>';
+    const bundledEntityCss = await bundleHtmlSiteForPreview({
+      html: svgEntityCss,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledEntityCss.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.png']);
+    expect(bundledEntityCss.html).toContain('data:image/png;base64,');
+
+    fetchedPaths.length = 0;
+    const svgEntityJs =
+      '<svg><script type="module"><!-- note -->import "./a&amp;amp;b.js";</script></svg>';
+    const bundledEntityJs = await bundleHtmlSiteForPreview({
+      html: svgEntityJs,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledEntityJs.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.js']);
+    expect(bundledEntityJs.html).toContain('data:text/javascript;base64,');
+
+    // CDATA-backed foreign `<style>` and `<script>` also use parse5-decoded `foreignText`
+    // so literal `&amp;` inside CDATA is never entity-decoded a second time.
+    fetchedPaths.length = 0;
+    const svgCdataEntityCss =
+      '<svg><style><![CDATA[/* </style> */ .x{background:url(a&amp;b.png)}]]></style></svg>';
+    const bundledCdataEntityCss = await bundleHtmlSiteForPreview({
+      html: svgCdataEntityCss,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledCdataEntityCss.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.png']);
+    const parsedCdataEntityCss = new DOMParser().parseFromString(
+      bundledCdataEntityCss.html,
+      'text/html',
+    );
+    expect(parsedCdataEntityCss.querySelector('svg > style')?.textContent).toContain(
+      '/* </style> */ .x{background:url("data:image/png;base64,',
+    );
+
+    fetchedPaths.length = 0;
+    const svgCdataEntityJs =
+      '<svg><script type="module"><![CDATA[/* </script> */ import "./a&amp;b.js";]]></script></svg>';
+    const bundledCdataEntityJs = await bundleHtmlSiteForPreview({
+      html: svgCdataEntityJs,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledCdataEntityJs.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.js']);
+    const parsedCdataEntityJs = new DOMParser().parseFromString(
+      bundledCdataEntityJs.html,
+      'text/html',
+    );
+    expect(parsedCdataEntityJs.querySelector('svg > script')?.textContent).toContain(
+      '/* </script> */ import "data:text/javascript;base64,',
+    );
+
+    // Foreign `<style>` containing child SVG markup (`<desc>`, nested `<style>`) preserves child
+    // elements verbatim and still skips commented-out URLs in active segments.
+    const svgStyleWithDesc =
+      '<svg><style><!-- .y{background:url(./logo.svg)} -->.x{background:url(./logo.svg)}<desc id="source">Origin</desc></style></svg>';
+    const bundledStyleWithDesc = await bundleHtmlSiteForPreview({
+      html: svgStyleWithDesc,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledStyleWithDesc.bundledCount).toBe(1);
+    expect(bundledStyleWithDesc.html).toContain('data:image/svg+xml;base64,');
+    expect(bundledStyleWithDesc.html).toContain('<desc id="source">Origin</desc>');
+    expect(bundledStyleWithDesc.html).not.toContain('.y{background:url(');
+
+    const nestedForeignStyle = '<svg><style><style>.a{fill:red}</style></style><path/></svg>';
+    expect(hasHtmlLocalAssetRefs(nestedForeignStyle, '/workspace/site')).toBe(false);
+    const bundledNestedForeignStyle = await bundleHtmlSiteForPreview({
+      html: nestedForeignStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledNestedForeignStyle.html).toBe(nestedForeignStyle);
+
+    // Foreign `<style>` and `<script>` preserve CSS/JS lexer state (strings and block comments)
+    // across interspersed SVG child elements while keeping those child elements in the output.
+    const cssStringAcrossChild =
+      '<svg><style>.a::before{content:"<g/>";background:url(./logo.svg)}</style></svg>';
+    expect(hasHtmlLocalAssetRefs(cssStringAcrossChild, '/workspace/site')).toBe(true);
+    const bundledCssAcrossChild = await bundleHtmlSiteForPreview({
+      html: cssStringAcrossChild,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledCssAcrossChild.bundledCount).toBe(1);
+    expect(bundledCssAcrossChild.html).toContain('<g/>');
+    expect(bundledCssAcrossChild.html).toContain('data:image/svg+xml;base64,');
+
+    const cssCommentAcrossChild = '<svg><style>/* <g/> url(./logo.svg) */</style></svg>';
+    expect(hasHtmlLocalAssetRefs(cssCommentAcrossChild, '/workspace/site')).toBe(false);
+
+    const jsAcrossChild =
+      '<svg><script type="module">const s = "<g/>"; import("./a&amp;amp;b.js");</script></svg>';
+    fetchedPaths.length = 0;
+    const bundledJsAcrossChild = await bundleHtmlSiteForPreview({
+      html: jsAcrossChild,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: entityFetcher,
+    });
+    expect(bundledJsAcrossChild.bundledCount).toBe(1);
+    expect(fetchedPaths).toEqual(['a&amp;b.js']);
+    expect(bundledJsAcrossChild.html).toContain('<g/>');
+    expect(bundledJsAcrossChild.html).toContain('data:text/javascript;base64,');
+
+    // Simple foreign `<style>` with `@import` must still escape `<` / `&` introduced by the
+    // inlined CSS so re-parsing never breaks out of the `<svg>`.
+    const importBreakoutFetcher: SiteFileFetcher = async ({ relPath }) => {
+      if (relPath === 'a.css') {
+        return new TextEncoder().encode('.x::after{content:"<b>"}');
+      }
+      return null;
+    };
+    const svgImportStyle = '<svg><style>@import "a.css";</style><circle/></svg>';
+    const bundledSvgImport = await bundleHtmlSiteForPreview({
+      html: svgImportStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: importBreakoutFetcher,
+    });
+    expect(bundledSvgImport.bundledCount).toBe(1);
+    const parsedSvgImport = new DOMParser().parseFromString(bundledSvgImport.html, 'text/html');
+    expect(parsedSvgImport.querySelector('b')).toBeNull();
+    expect(parsedSvgImport.querySelector('svg > circle')).not.toBeNull();
+    expect(parsedSvgImport.querySelector('svg > style')?.textContent).toContain(
+      '.x::after{content:"<b>"}',
+    );
+
+    // A trailing HTML bogus comment `<![CDATA[...]]>` must not invalidate an earlier SVG CDATA
+    // span cached during the discovery pass when the rewrite pass runs.
+    const svgCdataThenBogusCdata =
+      '<svg><text><![CDATA[<img src="./logo.svg">]]></text></svg><![CDATA[xyz]]><img src="./logo.svg">';
+    const bundledMixedCdata = await bundleHtmlSiteForPreview({
+      html: svgCdataThenBogusCdata,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledMixedCdata.bundledCount).toBe(1);
+    expect(bundledMixedCdata.html).toContain('<text><![CDATA[<img src="./logo.svg">]]></text>');
+    expect(bundledMixedCdata.html).toContain('xyz]]><img src="data:image/svg+xml;base64,');
+
+    // Large SVG drawing with a leading CDATA `<style>` and trailing paths pauses
+    // protected-span parsing immediately after `</style>` instead of parsing the SVG tail.
+    const largeSvgWithCdataStyle =
+      '<svg><style><![CDATA[.a {fill: red}]]></style><image href="a.png"/>' +
+      '<path d="M0 0"/>'.repeat(100_000) +
+      '</svg>';
+    resetLastHtmlParseStatsForTest();
+    expect(hasHtmlLocalAssetRefs(largeSvgWithCdataStyle, '/workspace/site')).toBe(true);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
+
+    // Direct SVG CDATA ahead of a 4 MB inlined image stops at `<![CDATA[` without tokenizing the image.
+    const directSvgCdataImg = `<svg><![CDATA[foo]]><image href="data:image/png;base64,${'A'.repeat(4_000_000)}"/></svg>`;
+    resetLastHtmlParseStatsForTest();
+    expect(hasHtmlLocalAssetRefs(directSvgCdataImg, '/workspace/site')).toBe(false);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(64);
+
+    // Leading SVG CDATA `<style>` ahead of a local image, a 60k-row table, and a second
+    // SVG CDATA `<style>` short-circuits right after the first `</style>` without parsing the table.
+    const twoSvgCdataAroundTable =
+      '<svg><style><![CDATA[.a {fill: red}]]></style></svg>' +
+      '<img src="a.png">' +
+      bigTable +
+      '<svg><style><![CDATA[.b {fill: blue}]]></style></svg>';
+    resetLastHtmlParseStatsForTest();
+    expect(hasHtmlLocalAssetRefs(twoSvgCdataAroundTable, '/workspace/site')).toBe(true);
+    expect(getLastHtmlParseStatsForTest().protectedCharsConsumed).toBeLessThan(128);
+
+    // Self-closing SVG `<script/>` before CDATA containing `</script>` still discovers and bundles trailing assets.
+    const selfClosingSvgScript =
+      '<svg><script href="lib.js"/><text><![CDATA[</script>]]></text></svg><img src="./logo.svg">';
+    expect(hasHtmlLocalAssetRefs(selfClosingSvgScript, '/workspace/site')).toBe(true);
+    const bundledSelfClosing = await bundleHtmlSiteForPreview({
+      html: selfClosingSvgScript,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledSelfClosing.bundledCount).toBe(1);
+    expect(bundledSelfClosing.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
+    // Repeated self-closing SVG `<script/>` and implicitly closed SVG `<script>` elements parse once.
+    const manySelfClosingSvgScripts = `<svg>${'<script/>'.repeat(8_000)}<text><![CDATA[ok]]></text></svg>`;
+    expect(hasHtmlLocalAssetRefs(manySelfClosingSvgScripts, '/workspace/site')).toBe(false);
+
+    const manyImplicitSvgScripts = '<svg><script><![CDATA[let x=1;]]></svg>'.repeat(8_000);
+    expect(hasHtmlLocalAssetRefs(manyImplicitSvgScripts, '/workspace/site')).toBe(false);
+
+    // Implicitly closed foreign scripts ahead of a distant explicit `</script>` do not rescan overlapping bodies.
+    const overlappingForeignScripts = `${'<svg><script></svg>'.repeat(8_000)}<script></script>`;
+    expect(hasHtmlLocalAssetRefs(overlappingForeignScripts, '/workspace/site')).toBe(false);
+
+    // Deeply nested foreign `<style>` elements traverse iteratively without call-stack overflow
+    // and still discover and rewrite nested assets.
+    const deepNestedForeignStyle =
+      `<svg>${'<style>'.repeat(4_000)}<image href="./logo.svg"/>${'</style>'.repeat(4_000)}</svg>`;
+    expect(hasHtmlLocalAssetRefs(deepNestedForeignStyle, '/workspace/site')).toBe(true);
+    const bundledDeepNested = await bundleHtmlSiteForPreview({
+      html: deepNestedForeignStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledDeepNested.bundledCount).toBe(1);
+    expect(bundledDeepNested.html).toContain('<image href="data:image/svg+xml;base64,');
+
+    const deepNestedCssForeignStyle =
+      `<svg>${'<style>.a{background:url(./logo.svg)}'.repeat(1_500)}${'</style>'.repeat(1_500)}</svg>`;
+    const bundledDeepNestedCss = await bundleHtmlSiteForPreview({
+      html: deepNestedCssForeignStyle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledDeepNestedCss.bundledCount).toBe(1);
+    expect(bundledDeepNestedCss.html).toContain('data:image/svg+xml;base64,');
+
+    // Malformed `<annotation-xml =="x>y">` must not stall attribute parsing, and `<mglyph>` /
+    // `<malignmark>` inside MathML text integration points must still protect foreign CDATA.
+    const malformedMathMlPreview =
+      '<math><annotation-xml =="x>y"></annotation-xml></math><img src="./logo.svg">';
+    expect(hasHtmlLocalAssetRefs(malformedMathMlPreview, '/workspace/site')).toBe(true);
+
+    const mathMglyphCdata =
+      '<math><mi><mglyph><![CDATA[<!-- example > <img src="./logo.svg"> -->]]></mglyph></mi></math>';
+    expect(hasHtmlLocalAssetRefs(mathMglyphCdata, '/workspace/site')).toBe(false);
+    const bundledMathMglyph = await bundleHtmlSiteForPreview({
+      html: `${mathMglyphCdata}<img src="./logo.svg">`,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledMathMglyph.bundledCount).toBe(1);
+    expect(bundledMathMglyph.html).toContain(mathMglyphCdata);
+    expect(bundledMathMglyph.html).toContain('</math><img src="data:image/svg+xml;base64,');
+
+    // Truncated opaque-text close tags (`</iframe ` with no `>`) stay linear O(n).
+    const truncatedIframeClose = `<iframe>${'</iframe '.repeat(8_000)}`;
+    expect(hasHtmlLocalAssetRefs(truncatedIframeClose, '/workspace/site')).toBe(false);
+
+    // Unclosed `<title>` inside `<svg><style><desc>` triggers parse5 `onEof` re-entry
+    // and must still discover and inline assets from the outer foreign `<style>`.
+    const unclosedDescTitle = '<svg><style>p{background:url(./logo.svg)}<desc><title>foo';
+    expect(hasHtmlLocalAssetRefs(unclosedDescTitle, '/workspace/site')).toBe(true);
+    const bundledUnclosedDescTitle = await bundleHtmlSiteForPreview({
+      html: unclosedDescTitle,
+      baseDir: '/workspace/site',
+      executorId: 'dev-1',
+      signal: new AbortController().signal,
+      fetchFile: fetcher,
+    });
+    expect(bundledUnclosedDescTitle.bundledCount).toBe(1);
+    expect(bundledUnclosedDescTitle.html).toContain('background:url("data:image/svg+xml;base64,');
   });
 });

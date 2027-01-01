@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Ellipsis } from 'lucide-react';
 import { useI18n } from '../../i18n';
@@ -9,29 +9,61 @@ export interface HeaderMenuItem {
   icon: ReactNode;
   label: string;
   shortcut?: string;
+  danger?: boolean;
   disabled?: boolean;
   separated?: boolean;
   onSelect: () => void;
 }
 
-export function HeaderMoreMenu({ items }: { items: readonly HeaderMenuItem[] }) {
+export function handleMenuKeys(event: KeyboardEvent<HTMLElement>, close: () => void): void {
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    close();
+    return;
+  }
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  const edge = { Home: 0, End: -1 }[event.key];
+  if (step === undefined && edge === undefined) return;
+  event.preventDefault();
+  const rows = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'),
+  );
+  const at = rows.indexOf(document.activeElement as HTMLElement);
+  const next = edge !== undefined ? rows.at(edge) : rows[(at + step! + rows.length) % rows.length];
+  next?.focus();
+}
+
+export function HeaderMoreMenu({
+  items,
+  icon,
+  label: ownLabel,
+  className = '',
+  disabled = false,
+}: {
+  items: readonly HeaderMenuItem[];
+  icon?: ReactNode;
+  label?: string;
+  className?: string;
+  disabled?: boolean;
+}) {
   const { t } = useI18n();
   const { menuOpen, setMenuOpen, triggerRef, menuRef, menuStyle } = useAnchoredMenu('right');
-  const label = t('nav.moreActions');
+  const label = ownLabel ?? t('nav.moreActions');
 
   return (
     <>
       <button
         ref={triggerRef}
         type="button"
-        className={`nara-icon-btn nara-header-more${menuOpen ? ' active' : ''}`}
+        className={`nara-icon-btn nara-header-more ${className}${menuOpen ? ' active' : ''}`}
+        disabled={disabled}
         title={label}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={menuOpen}
         onClick={() => setMenuOpen((value) => !value)}
       >
-        <Ellipsis size={14} />
+        {icon ?? <Ellipsis size={14} />}
       </button>
       {menuOpen &&
         createPortal(
@@ -42,27 +74,12 @@ export function HeaderMoreMenu({ items }: { items: readonly HeaderMenuItem[] }) 
             aria-label={label}
             className="nara-ctx-menu"
             style={menuStyle}
-            onKeyDown={(event) => {
-              if (event.key === 'Tab') {
-                event.preventDefault();
+            onKeyDown={(event) =>
+              handleMenuKeys(event, () => {
                 setMenuOpen(false);
                 triggerRef.current?.focus();
-                return;
-              }
-              const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-              const edge = { Home: 0, End: -1 }[event.key];
-              if (step === undefined && edge === undefined) return;
-              event.preventDefault();
-              const rows = Array.from(
-                event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                  '[role="menuitem"]:not(:disabled)',
-                ),
-              );
-              const at = rows.indexOf(document.activeElement as HTMLButtonElement);
-              const next =
-                edge !== undefined ? rows.at(edge) : rows[(at + step! + rows.length) % rows.length];
-              next?.focus();
-            }}
+              })
+            }
           >
             {items.map((item) => (
               <Fragment key={item.id}>
@@ -70,7 +87,7 @@ export function HeaderMoreMenu({ items }: { items: readonly HeaderMenuItem[] }) 
                 <button
                   type="button"
                   role="menuitem"
-                  className="nara-ctx-item"
+                  className={`nara-ctx-item${item.danger ? ' danger' : ''}`}
                   disabled={item.disabled}
                   onClick={() => {
                     setMenuOpen(false);

@@ -192,6 +192,24 @@ export function demoPrRefs(sessionId: string, now: number): SessionPrRef[] {
   });
 }
 
+/** A link an older version noted in the pair task without checking it. */
+export function demoUnconfirmedPrRefs(sessionId: string, now: number): SessionPrRef[] {
+  if (sessionId !== DEMO_PR_PAIR_SESSION_ID) return [];
+  const id = { owner: 'example-org', repo: 'atlas', prNumber: 87 };
+  return [
+    {
+      ...id,
+      id: `${sessionId}-unconfirmed`,
+      sessionId,
+      url: sessionPrUrl(id),
+      firstSeenAt: now - 86_400_000,
+      lastSeenAt: now - 86_400_000,
+      associationSource: 'legacy',
+      manuallyAdded: true,
+    },
+  ];
+}
+
 export function allDemoPrRefs(now: number): SessionPrRef[] {
   return Object.keys(CASES).flatMap((sessionId) => demoPrRefs(sessionId, now));
 }

@@ -1,4 +1,4 @@
-import { providerShareFavoriteWireKey } from '@cindy/device-link';
+import { agentDeviceFavoriteSource, providerShareFavoriteWireKey } from '@cindy/device-link';
 import {
   UNIFIED_AGENT_PRIORITY,
   remoteInvocationModels,
@@ -39,6 +39,7 @@ export interface CompiledRemoteCatalog {
   offline: boolean;
   providerLabel?: string;
   favoriteSourceWireKey?: string;
+  favoriteSourceProviderId?: string;
   providerNameById: Map<string, string>;
   providerSourceById: Map<string, ProviderView['source']>;
   providers: ProviderView[];
@@ -182,12 +183,29 @@ function compileSingleRemoteCatalog(remote: NaraRemoteRunnerCatalog): CompiledRe
     offline: remote.offline === true,
     ...(remote.providerLabel ? { providerLabel: remote.providerLabel } : {}),
     ...(favoriteSourceWireKey ? { favoriteSourceWireKey } : {}),
+    ...(remote.favoriteSource ? { favoriteSourceProviderId: remote.favoriteSource.providerId } : {}),
     providerNameById,
     providerSourceById,
     providers,
     unifiedEntries,
     pluginEngines,
   };
+}
+
+export function remoteFavoriteProviderId(
+  remote: CompiledRemoteCatalog,
+  providerId: string,
+): string | null {
+  if (remote.isShare) {
+    return remote.favoriteSourceProviderId === providerId
+      ? (remote.favoriteSourceWireKey ?? null)
+      : null;
+  }
+  try {
+    return agentDeviceFavoriteSource({ deviceId: remote.deviceId, providerId });
+  } catch {
+    return null;
+  }
 }
 
 export function compileRemoteCatalogs(meta: RunnerMetaResponse): {

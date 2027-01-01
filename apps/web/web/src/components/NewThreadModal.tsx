@@ -23,13 +23,18 @@ import {
   formatShortcutForAria,
 } from '../shortcuts';
 import type { RunnerMetaResponse, RunnerProjectAliasesSnapshot } from '../types';
+import { usePluginCommands } from '../usePluginCommands';
 import { useSlashCommands } from '../useSlashCommands';
+import { useTaskLinks } from '../useTaskLinks';
 import {
   ImageLightbox,
   useComposerAttachments,
   type LightboxImageTarget,
 } from './ComposerAttachments';
 import { useVirtualKeyboardActive } from './MarkdownComposer';
+import { GoalDialog } from './composer/GoalDialog';
+import type { GoalDraft } from './thread/useThreadGoal';
+import { PluginCommandPalette } from './composer/AtMentionPalette';
 import { SlashCommandPalette } from './SlashCommandPalette';
 import { useFileDropZone } from './useFileDropZone';
 import { useIdempotentSend } from './useIdempotentSend';
@@ -37,6 +42,7 @@ import { useModalFocusScope } from './useModalFocusScope';
 import { useRecordRunnerModelNames } from './useRecordRunnerModelNames';
 import { NewThreadAttachButton, NewThreadModalBody } from './newThread/NewThreadModalBody';
 import { NewThreadModalFooter } from './newThread/NewThreadModalFooter';
+import { newThreadDraftStore } from '../newThreadDraftStore';
 import { isRunnerReachable, selectableRunners } from '../runnerSelection';
 import { createNewThreadPickerHandlers } from './newThread/pickerHandlers';
 import {
@@ -74,12 +80,14 @@ export function NewThreadModal({
   threads = [],
   preferredExecutorId,
   preferredWorkingDir,
+  addedPrompt,
   restoreDraft,
   sendShortcut,
   sendMode = DEFAULT_COMPOSER_SEND_MODE,
   defaultPermissionMode = DEFAULT_PERMISSION_MODE,
   onRefreshRunners,
   onDraftBusyChange,
+  onConsumeAddedPrompt,
   onConsumeRestoreDraft,
   onClose,
   onCreated,
@@ -117,6 +125,33 @@ export function NewThreadModal({
   const [error, setError] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<LightboxImageTarget | null>(null);
   const [parkedProjectDraftCount, setParkedProjectDraftCount] = useState(0);
+  const [goalDraft, setGoalDraft] = useState<(GoalDraft & { executorId: string }) | null>(null);
+  const [goalRestoreNonce, setGoalRestoreNonce] = useState<number | null>(null);
+  if (open && restoreDraft && restoreDraft.nonce !== goalRestoreNonce) {
+    setGoalRestoreNonce(restoreDraft.nonce);
+    setGoalDraft(
+      restoreDraft.goal
+        ? {
+            objective: restoreDraft.prompt ?? '',
+            maxTurns: restoreDraft.goal.maxTurns,
+            executorId: restoreDraft.executorId,
+          }
+        : null,
+    );
+  } else if (!open && goalDraft) {
+    setGoalDraft(null);
+  }
+  // Behind the goal dialog, a draft synced from elsewhere can replace the text, computer, folder or model.
+  const goalLaunchRef = useRef('');
+  const goalSyncedOverRef = useRef<string | null>(null);
+  const writingGoal = goalDraft !== null;
+  useEffect(() => {
+    goalSyncedOverRef.current = null;
+    if (!writingGoal || !accountScope) return undefined;
+    return newThreadDraftStore.subscribe(accountScope, () => {
+      goalSyncedOverRef.current ??= goalLaunchRef.current;
+    });
+  }, [writingGoal, accountScope]);
 
   const snapshot = {
     executorId,
@@ -328,7 +363,9 @@ export function NewThreadModal({
 
   const launch = useThreadLaunchOptions({
     open,
+    accountScope,
     executorId: awaitingTargetExecutor ? '' : executorId,
+    online: targetReachable,
     workingDir,
     resolvedModel,
     runnerMeta,
@@ -336,12 +373,17 @@ export function NewThreadModal({
     refs,
   });
 
+  const targetReady =
+    open && Boolean(executorId) && !awaitingTargetExecutor && !awaitingTargetWorkingDir;
+  const plugins = usePluginCommands({
+    enabled: targetReady,
+    accountScope,
+    executorId,
+    workingDir,
+    composerRef: refs.composerRef,
+  });
   const slash = useSlashCommands({
-    enabled:
-      open &&
-      Boolean(executorId) &&
-      !awaitingTargetExecutor &&
-      !awaitingTargetWorkingDir,
+    enabled: targetReady,
     accountScope,
     executorId,
     agentKind: resolvedModel?.harness.id ?? 'claude-code',
@@ -372,6 +414,8 @@ export function NewThreadModal({
         setLightboxImage(null);
       } else if (slash.open) {
         slash.onClosePalette();
+      } else if (plugins.open) {
+        plugins.onClose();
       } else if (openPicker) {
         setOpenPicker(null);
       } else {
@@ -380,7 +424,7 @@ export function NewThreadModal({
     },
     undefined,
     {
-      enabled: modalOpen && !lightboxImage,
+      enabled: modalOpen && !lightboxImage && !goalDraft,
       initialFocus: 'none',
       restoreFocus: false,
       capture: false,
@@ -427,6 +471,7 @@ export function NewThreadModal({
     attachmentScopeKey,
     awaitingTargetExecutor,
     preferredExecutorId,
+    keepPreferredExecutor: Boolean(addedPrompt),
     restoreDraft,
     attachments,
     resetDropZone: dropZone.reset,
@@ -436,6 +481,12 @@ export function NewThreadModal({
     refs,
     setters,
   });
+
+  useEffect(() => {
+    if (!addedPrompt || !isProjectLaunch) return;
+    applyExternalPrompt(addedPrompt(refs.prompt));
+    onConsumeAddedPrompt?.();
+  }, [addedPrompt, isProjectLaunch, applyExternalPrompt, onConsumeAddedPrompt, refs]);
 
   useEffect(() => {
     if (inline && focusRequest > 0) refs.composerRef.current?.focus('end');
@@ -496,6 +547,8 @@ export function NewThreadModal({
     }
   }, [showPermissionMenu, openPicker]);
 
+  const taskLinks = useTaskLinks(open ? prompt : '', { deviceId: executorId, online: targetReachable });
+
   if (!open) return null;
 
   const deferrable = Boolean(onSubmitDraft);
@@ -504,13 +557,33 @@ export function NewThreadModal({
   const hasSendableInput =
     Boolean(prompt.trim()) ||
     (deferrable ? attachments.count > 0 : attachments.readyAttachments.length > 0);
-  const canSubmit =
+  const targetSettled =
     Boolean(executorId) &&
-    (hasSendableInput || (!launch.worktree && targetReachable)) &&
     !(rosterPending && (rosterLoadError || loadingRoster)) &&
     !submitting &&
-    (deferrable ? attachments.sendable : !attachments.hasUploading && !attachments.hasFailed) &&
+    !launch.busy &&
     Boolean(resolvedModel);
+  const canSubmit =
+    targetSettled &&
+    (hasSendableInput || (!launch.worktree && targetReachable)) &&
+    (deferrable ? attachments.sendable : !attachments.hasUploading && !attachments.hasFailed);
+  const goalBlocked =
+    attachments.count > 0
+      ? t('newThread.goalNoFiles')
+      : launch.worktree
+        ? t('newThread.goalNoWorktree')
+        : launch.planMode
+          ? t('newThread.goalNoPlan')
+          : null;
+
+  const goalLaunch = JSON.stringify([
+    prompt,
+    executorId,
+    workingDir,
+    effectivePermissionMode,
+    modelSelection,
+  ]);
+  goalLaunchRef.current = goalLaunch;
 
   const useModEnterShortcut = !plainEnterSends || isTouchOnly || !hasSendableInput;
   const activeSendShortcut = useModEnterShortcut ? sendShortcut : 'Enter';
@@ -518,7 +591,9 @@ export function NewThreadModal({
     ? formatShortcutForAria('Mod+Enter', detectIsMac())
     : 'Enter';
 
-  const submitTooltip: NewThreadSubmitTooltip = attachments.hasUploading && !deferrable
+  const submitTooltip: NewThreadSubmitTooltip = launch.busy
+    ? { label: t(launch.busy), shortcut: null, ariaShortcut: null }
+    : attachments.hasUploading && !deferrable
     ? { label: t('composer.attachPendingSend'), shortcut: null, ariaShortcut: null }
     : (deferrable ? !attachments.sendable : attachments.hasFailed)
       ? { label: t('composer.attachFailedSend'), shortcut: null, ariaShortcut: null }
@@ -560,6 +635,7 @@ export function NewThreadModal({
     attachments,
     pendingSend,
     slash,
+    taskLinks,
     isRetainedAttachmentExpired,
     launch,
     t,
@@ -569,6 +645,30 @@ export function NewThreadModal({
     onCreated,
     onSubmitDraft,
   });
+
+  const closeGoal = (objective: string) => {
+    setGoalDraft(null);
+    const synced = goalSyncedOverRef.current !== null && prompt.trim() !== goalDraft?.objective.trim();
+    const text = synced
+      ? [...new Set([objective, prompt.trim()])].filter(Boolean).join('\n\n')
+      : objective;
+    if (text === prompt.trim()) return;
+    applyExternalPrompt(text);
+    pickerHandlers.handlePromptChange(text);
+  };
+  const startGoal = async (draft: GoalDraft) => {
+    refs.lastSubmitAccepted = false;
+    if (goalBlocked) setError(goalBlocked);
+    else if (
+      goalDraft?.executorId !== executorId ||
+      (goalSyncedOverRef.current ?? goalLaunch) !== goalLaunch
+    ) {
+      setError(t('automationEditor.conflict'));
+    } else await handleSubmit(draft);
+    if (refs.lastSubmitAccepted) setGoalDraft(null);
+    else closeGoal(draft.objective);
+    return false;
+  };
 
   const card = (
     <div
@@ -590,6 +690,9 @@ export function NewThreadModal({
           maxHeight={300}
         />
       )}
+      {!slash.open && plugins.open && (
+        <PluginCommandPalette plugins={plugins} composerContainerRef={refs.composerCardRef} />
+      )}
       {isDragOver && (
         <div className="nara-composer-drop-overlay is-card" aria-hidden="true">
           <Paperclip size={16} />
@@ -610,6 +713,8 @@ export function NewThreadModal({
         activeSendShortcut={activeSendShortcut}
         attachments={attachments}
         slash={slash}
+        plugins={plugins}
+        taskLinks={taskLinks.items}
         fileInputRef={refs.fileInputRef}
         composerRef={refs.composerRef}
         onClose={inline ? undefined : dismiss}
@@ -669,21 +774,55 @@ export function NewThreadModal({
             />
           ) : undefined
         }
+        goalReady={targetSettled}
+        goalBlocked={goalBlocked}
+        onOpenGoal={
+          deferrable
+            ? () => {
+                if (goalBlocked) setError(goalBlocked);
+                else setGoalDraft({ objective: prompt.trim(), executorId });
+              }
+            : undefined
+        }
         contextKey={`${attachmentScopeKey}\0${open ? 'open' : 'closed'}\0${promptVersion}\0${executorId}\0${workingDir}\0${effectivePermissionMode}\0${JSON.stringify(modelSelection)}\0${attachments.items.map((item) => item.localId).join('|')}`}
         blurContextKey={`${attachmentScopeKey}\0${open ? 'open' : 'closed'}`}
         isComposing={() => Boolean(refs.composerRef.current?.isComposing())}
         shouldBlurEditableAfterPress={() => refs.lastSubmitAccepted && !refs.prompt.trim()}
-        onSubmit={handleSubmit}
+        onSubmit={() => handleSubmit()}
       />
     </div>
   );
-  const lightbox = <ImageLightbox target={lightboxImage} onClose={() => setLightboxImage(null)} />;
+  const lightbox = (
+    <ImageLightbox
+      target={lightboxImage}
+      onClose={() => setLightboxImage(null)}
+      onAnnotated={
+        executorId && !submitting
+          ? (file) => {
+              if (!attachments.hasRoomFor(1)) return false;
+              invalidatePendingSend();
+              attachments.addFiles([file]);
+              return true;
+            }
+          : undefined
+      }
+    />
+  );
+  const goalDialog = goalDraft && (
+    <GoalDialog
+      goal={null}
+      initial={goalDraft}
+      control={{ busy: !targetSettled, start: startGoal, update: startGoal }}
+      onClose={closeGoal}
+    />
+  );
 
   if (inline) {
     return (
       <>
         {createPortal(card, inlineHost)}
         {lightbox}
+        {goalDialog}
       </>
     );
   }
@@ -713,6 +852,7 @@ export function NewThreadModal({
       {card}
 
       {lightbox}
+      {goalDialog}
     </div>
   );
 }

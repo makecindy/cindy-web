@@ -73,14 +73,6 @@
   border-radius: 9px;
 }
 
-.nara-sidebar.is-mobile .nara-thread-title {
-  font-size: 0.875rem;
-}
-
-.nara-sidebar.is-mobile .nara-thread-preview {
-  font-size: 0.75rem;
-}
-
 .nara-sidebar.is-mobile .nara-sidebar-footer {
   padding: 4px 12px 8px;
 }
@@ -867,6 +859,8 @@
   .nara-msg-attach-chip.is-downloadable,
   .nara-lightbox-action,
   .nara-lightbox-close,
+  .nara-lightbox-page,
+  .nara-lightbox-img,
   .nara-input-queue-item,
   .nara-queue-item-actions,
   .nara-queue-action-btn,

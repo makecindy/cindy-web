@@ -5,7 +5,8 @@ import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../ime';
 import type { ThreadGoal } from '../../sessionControl';
 import { ActionModal } from '../ActionModal';
-import type { ThreadGoalControl } from '../thread/useThreadGoal';
+import { Spinner } from '../Spinner';
+import type { GoalDraft, ThreadGoalControl } from '../thread/useThreadGoal';
 
 const TURN_CHOICES: readonly number[] = [10, 25, 50];
 
@@ -19,29 +20,33 @@ export function goalTurnChoices(current: number | null): Array<number | null> {
 
 export function GoalDialog({
   goal,
+  initial = goal,
   control,
   onClose,
 }: {
-  goal: ThreadGoal | null;
-  control: ThreadGoalControl;
-  onClose: () => void;
+  goal: Pick<ThreadGoal, 'objective' | 'maxTurns'> | null;
+  initial?: GoalDraft | null;
+  control: Pick<ThreadGoalControl, 'busy' | 'start' | 'update'>;
+  onClose: (objective: string) => void;
 }) {
   const { t } = useI18n();
   const titleId = useId();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
-  const [objective, setObjective] = useState(goal?.objective ?? '');
-  const [maxTurns, setMaxTurns] = useState<number | null>(goal?.maxTurns ?? null);
-  const [choices] = useState(() => goalTurnChoices(goal?.maxTurns ?? null));
+  const [objective, setObjective] = useState(initial?.objective ?? '');
+  const [maxTurns, setMaxTurns] = useState<number | null>(initial?.maxTurns ?? null);
+  const [choices] = useState(() => goalTurnChoices(initial?.maxTurns ?? null));
   const trimmed = objective.trim();
   const unchanged = goal !== null && trimmed === goal.objective && maxTurns === goal.maxTurns;
+  const saving = goal !== null && control.busy;
+  const close = () => onClose(trimmed);
   const submit = async () => {
     if (!trimmed || control.busy) return;
     if (unchanged) {
-      onClose();
+      close();
       return;
     }
     const draft = { objective: trimmed, maxTurns };
-    if (await (goal ? control.update(draft) : control.start(draft))) onClose();
+    if (await (goal ? control.update(draft) : control.start(draft))) close();
   };
 
   return createPortal(
@@ -52,7 +57,7 @@ export function GoalDialog({
       closeOnBackdrop={!trimmed || unchanged}
       closeLabel={t('overlay.close')}
       initialFocusRef={inputRef}
-      onClose={onClose}
+      onClose={close}
       footer={
         <button
           type="button"
@@ -60,6 +65,7 @@ export function GoalDialog({
           disabled={!trimmed || control.busy}
           onClick={() => void submit()}
         >
+          {saving && <Spinner size={12} />}
           {t(goal ? 'common.save' : 'goal.start')}
         </button>
       }
@@ -69,6 +75,7 @@ export function GoalDialog({
         className="nara-goal-input"
         rows={3}
         value={objective}
+        readOnly={saving}
         aria-labelledby={titleId}
         placeholder={t('goal.placeholder')}
         onChange={(event) => setObjective(event.target.value)}
@@ -90,6 +97,7 @@ export function GoalDialog({
             role="radio"
             className="nara-goal-limit-chip"
             aria-checked={maxTurns === choice}
+            disabled={saving}
             aria-label={choice === null ? t('goal.noLimit') : undefined}
             title={choice === null ? t('goal.noLimit') : undefined}
             onClick={() => setMaxTurns(choice)}

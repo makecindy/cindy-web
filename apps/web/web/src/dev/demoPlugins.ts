@@ -12,6 +12,7 @@ import {
   type PluginPageConfirm,
   type PluginPageFile,
   type PluginSettingsRequest,
+  type PluginUsageSummary,
   type RemoteActionInvokeRequest,
   type RemoteActionInvokeResponse,
   type RemoteCollectionDescriptor,
@@ -21,6 +22,9 @@ import {
   type RemoteResourceGetRequest,
 } from '@cindy/device-link';
 import { uint8ArrayToBase64 } from '../net/browserCrypto';
+import { createDemoPluginMarket } from './demoPluginMarket';
+import { createDemoPluginTaskSettings } from './demoPluginTaskSettings';
+import { createDemoPluginOperations, type DemoPluginUpdate } from './demoPluginOperations';
 import {
   NaraOauthBox,
   encodeOauthBytes,
@@ -55,14 +59,83 @@ const DEPLOY_ICON_URL =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0f766e"/><path fill="#ffffff" d="M32 15l15 26H17l15-26zm0 9l-7 12h14l-7-12z"/></svg>',
   );
 
+// The badge is not part of the package, so the page shows its name only.
+const GITHUB_README = {
+  path: 'docs/README.md',
+  markdown: `# GitHub for Cindy
+
+[![Build status](https://img.example.com/build.svg)](https://example.com/build)
+
+Follow pull requests and their checks without leaving the session.
+
+![Pull requests next to a session](../assets/overview.png)
+
+## Getting started
+
+1. Connect your account in the settings above.
+2. Type \`$github\` in a session, then say what you need.
+
+| Question | Tool |
+| --- | --- |
+| What is waiting for me? | \`github_list_pulls\` |
+| Why is it red? | \`github_get_checks\` |
+
+See the [guide](https://example.com/guide) and the [change log](CHANGELOG.md).
+`,
+  images: {
+    'assets/overview.png':
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAAAUCAMAAAAKqMsNAAAACVBMVEUfIyhbY26Cqv+DyHe3AAAALElEQVR42mNgpBAwUMEABgrAIDKAiQRAGwNGRCDS2oARlhKRw2SQeGGASyQAVJMC3Z0Jq54AAAAASUVORK5CYII=',
+  },
+};
+
+const GITHUB_UPDATE: DemoPluginUpdate = {
+  pluginId: 'market-github',
+  releaseId: 'rel-gh-250',
+  version: '2.5.0',
+  consent: {
+    initiator: 'user',
+    origin: 'market',
+    runningEngineTurnCount: 1,
+    facts: {
+      kind: 'update',
+      ghostId: 'cindy-github',
+      name: 'GitHub',
+      previousVersion: '2.4.0',
+      version: '2.5.0',
+      added: [
+        { key: 'network:host:uploads.github.com', kind: 'network', labelKey: 'networkHost', labelArgs: { host: 'uploads.github.com' } },
+        { key: 'node:execute', kind: 'node', labelKey: 'nodeRuntime', detailKey: 'nodeRuntimeDetail' },
+        {
+          key: 'network:secret:github',
+          kind: 'network',
+          labelKey: 'networkSecretOauth',
+          labelArgs: { name: 'GitHub', host: 'github.com' },
+          detailKey: 'networkSecretOauthDetail',
+          detail: 'repo, workflow',
+        },
+      ],
+      removed: [{ key: 'notify', kind: 'notify', labelKey: 'notify', detailKey: 'notifyDetail' }],
+      unchangedCount: 6,
+      builtinOauthClientChanged: false,
+    },
+  },
+};
+
 interface DemoPluginRecord {
   id: string;
   manifestId: string;
+  namespace?: string | null;
   name: string;
+  command?: string;
   version: string;
   description: string;
   author: string;
   enabled: boolean;
+  builtin?: boolean;
+  update?: DemoPluginUpdate;
+  marketId?: string;
+  /** The entry it was installed from. */
+  marketItem?: Record<string, unknown>;
   approvalRevision: string;
   iconDataUrl: string;
   statusLabel?: string;
@@ -74,6 +147,11 @@ interface DemoPluginRecord {
   oauthConnected: boolean;
   oauthAccount?: string;
   directoryPath?: string;
+  /** It creates tasks on its own. */
+  tasks?: true;
+  readme?: { path: string; markdown: string; images: Record<string, string> };
+  tools?: { name: string; description: string }[];
+  permissions?: { title: string; description: string }[];
 }
 
 interface DemoOpenPage {
@@ -544,11 +622,13 @@ export function createDemoPluginsHost(opts?: {
           id: 'cindy-github',
           manifestId: 'cindy-github',
           name: 'GitHub',
+          command: 'github',
           version: '2.4.0',
           description: 'Pull requests, checks, and repository automation.',
           author: 'Cindy',
           enabled: true,
           approvalRevision: 'rev-gh-240',
+          update: GITHUB_UPDATE,
           iconDataUrl: GITHUB_ICON_URL,
           statusLabel: 'Connected',
           statusTone: 'positive',
@@ -563,15 +643,32 @@ export function createDemoPluginsHost(opts?: {
           oauthConnected: true,
           oauthAccount: '@alexchen',
           directoryPath: '/workspace/cindy',
+          tasks: true,
+          readme: GITHUB_README,
+          tools: [
+            { name: 'github_list_pulls', description: 'List pull requests of a repository, newest first.' },
+            { name: 'github_get_checks', description: 'Read the checks of a commit, with the end of the log of each one that failed.' },
+            { name: 'github_comment', description: 'Comment on an issue or a pull request.' },
+          ],
+          permissions: [
+            { title: 'Accesses the network target api.github.com', description: '' },
+            {
+              title: 'Authorize GitHub or use a connected account at github.com',
+              description: 'Cindy manages sign-in and tokens. Reused accounts retain their existing permissions.\n\nrepo, read:org',
+            },
+            { title: 'Can show system tips (light banner at the top of the screen)', description: '' },
+          ],
         },
         {
           id: 'cindy-feishu',
           manifestId: 'cindy-feishu',
           name: 'Feishu',
+          command: 'feishu',
           version: '1.8.2',
           description: 'Bridge group chats, docs, and bot commands.',
           author: 'Cindy',
           enabled: true,
+          builtin: true,
           approvalRevision: 'rev-fs-182',
           iconDataUrl: FEISHU_ICON_URL,
           statusLabel: 'Online',
@@ -586,11 +683,13 @@ export function createDemoPluginsHost(opts?: {
           id: 'cindy-linear',
           manifestId: 'cindy-linear',
           name: 'Linear',
+          command: 'linear',
           version: '1.2.0',
           description: 'Track issues and sync sprint status.',
           author: 'Cindy',
           enabled: false,
           approvalRevision: 'rev-ln-120',
+          update: { pluginId: 'market-linear', releaseId: 'rel-ln-130', version: '1.3.0' },
           iconDataUrl: LINEAR_ICON_URL,
           hasSettingsHtml: true,
           surfaces: ['mainView'],
@@ -607,6 +706,7 @@ export function createDemoPluginsHost(opts?: {
           id: 'cindy-deploy',
           manifestId: 'cindy-deploy',
           name: 'Deploy CLI',
+          command: 'deploy',
           version: '0.9.4',
           description: 'Headless staging rollout hooks.',
           author: 'Cindy',
@@ -640,9 +740,84 @@ export function createDemoPluginsHost(opts?: {
   const authTxs = new Map<string, DemoAuthTx>();
   let seq = 1;
 
+  const operations = createDemoPluginOperations({
+    find: (deviceId, pluginId) => {
+      const plugin = listFor(deviceId).find((p) => p.id === pluginId);
+      return plugin && { ...plugin, approval: `approved:${plugin.approvalRevision}` };
+    },
+    update: (deviceId, pluginId) => {
+      const plugin = listFor(deviceId).find((p) => p.id === pluginId);
+      if (!plugin?.update) return;
+      const { releaseId, version, pluginId: marketId } = plugin.update;
+      Object.assign(plugin, { version, approvalRevision: releaseId, update: undefined, marketId });
+      opts?.onCollectionChanged?.(deviceId);
+    },
+    offer: (deviceId, marketId) => market.offer(deviceId, marketId),
+    install: (deviceId, item) => {
+      const manifestId = String(item.ghostId);
+      const namespace = item.namespace ? String(item.namespace) : null;
+      const plugin: DemoPluginRecord = {
+        id: namespace ? `${namespace}:${manifestId}` : manifestId,
+        manifestId,
+        namespace,
+        name: String(item.name),
+        version: String(item.version),
+        description: String(item.description),
+        author: String(item.author ?? ''),
+        enabled: true,
+        approvalRevision: String(item.releaseId),
+        marketItem: item,
+        iconDataUrl: '',
+        hasSettingsHtml: false,
+        surfaces: [],
+        kv: {},
+        secretsConfigured: {},
+        oauthConnected: false,
+      };
+      pluginsByDevice.set(deviceId, [...listFor(deviceId), plugin]);
+      opts?.onCollectionChanged?.(deviceId);
+    },
+    uninstall: (deviceId, pluginId) => {
+      pluginsByDevice.set(deviceId, listFor(deviceId).filter((p) => p.id !== pluginId));
+      opts?.onCollectionChanged?.(deviceId);
+    },
+  });
+
   const isHeadlessDevice = (deviceId: string) => deviceId === 'runner-linux';
 
   const listFor = (deviceId: string): DemoPluginRecord[] => pluginsByDevice.get(deviceId) ?? [];
+
+  const toMarketItem = (plugin: DemoPluginRecord) => {
+    if (plugin.marketItem) return { ...plugin.marketItem, installState: 'installed', enabled: plugin.enabled };
+    const release =
+      plugin.update ??
+      (plugin.marketId && { pluginId: plugin.marketId, releaseId: plugin.approvalRevision, version: plugin.version });
+    return (
+      release && {
+        pluginId: release.pluginId,
+        ghostId: plugin.manifestId,
+        namespace: null,
+        name: plugin.name,
+        description: plugin.description,
+        author: plugin.author,
+        publisherKind: 'official',
+        scope: 'public',
+        organizationId: null,
+        defaultInstall: false,
+        releaseId: release.releaseId,
+        version: release.version,
+        publishedAt: '2026-12-28T08:00:00.000Z',
+        icon: null,
+        installState: plugin.update ? 'update-available' : 'installed',
+        enabled: plugin.enabled,
+        sourceType: 'server',
+        sourceMarketName: null,
+      }
+    );
+  };
+
+  const taskSettingsByPlugin = createDemoPluginTaskSettings();
+  const market = createDemoPluginMarket((deviceId) => listFor(deviceId).flatMap((plugin) => toMarketItem(plugin) || []));
 
   const toCollectionItem = (deviceId: string, plugin: DemoPluginRecord): RemoteCollectionItem => {
     const headless = isHeadlessDevice(deviceId);
@@ -681,6 +856,14 @@ export function createDemoPluginsHost(opts?: {
       : [{ id: 'management:snapshot', label: 'Snapshot' }],
   });
 
+  const listForComposer = (deviceId: string) =>
+    pluginsByDevice.get(deviceId)?.map(({ manifestId, name, command, description, enabled, iconDataUrl }) => ({
+      manifest: { id: manifestId, name, command, tools: [{ name: 'run', description }] },
+      enabled,
+      namespace: null,
+      iconDataUrl,
+    }));
+
   const handleList = (deviceId: string): RemoteCollectionListResponse => ({
     collectionId: PLUGIN_COLLECTION,
     revision: `demo-${Date.now()}`,
@@ -689,7 +872,32 @@ export function createDemoPluginsHost(opts?: {
 
   const handleGet = (deviceId: string, req: RemoteResourceGetRequest): RemoteResource | null => {
     const plugin = listFor(deviceId).find((p) => p.id === req.ref.id);
-    return plugin ? toCollectionItem(deviceId, plugin) : null;
+    if (!plugin) return null;
+    const usage: PluginUsageSummary = {
+      taskUsable: true,
+      hasSettings: plugin.hasSettingsHtml,
+      approvalRequired: false,
+      builtin: plugin.builtin === true,
+      retired: false,
+      setup: { state: 'ready', missing: [], expired: [] },
+    };
+    return {
+      ...toCollectionItem(deviceId, plugin),
+      blocks: [
+        {
+          id: 'capabilities',
+          primitive: 'plugin-capabilities',
+          fallbackMarkdown: '',
+          data: {
+            usage,
+            tools: plugin.tools ?? [],
+            permissions: plugin.permissions ?? [],
+            tasks: plugin.tasks === true && !isHeadlessDevice(deviceId),
+            ...(plugin.readme ? { readme: true } : {}),
+          },
+        },
+      ],
+    };
   };
 
   const bundleFor = (pluginId: string, surface: 'mainView' | 'panel' | 'settings') => {
@@ -1032,6 +1240,11 @@ export function createDemoPluginsHost(opts?: {
     const input = request.input ?? {};
     const plugins = listFor(deviceId);
 
+    if (request.actionId === 'management:snapshot' && input.read === 'catalog') {
+      const query = (input.query ?? {}) as Record<string, unknown>;
+      return { effects: [], result: isHeadlessDevice(deviceId) ? null : market.query(deviceId, query) };
+    }
+
     if (request.actionId === 'management:snapshot') {
       return {
         effects: [],
@@ -1043,25 +1256,39 @@ export function createDemoPluginsHost(opts?: {
               schemaVersion: 3,
               id: p.manifestId,
               name: p.name,
+              ...(p.command ? { command: p.command } : {}),
               version: p.version,
               description: p.description,
               author: p.author,
               ...(p.hasSettingsHtml ? { settingsHtml: 'settings/index.html' } : {}),
             },
+            namespace: p.namespace ?? null,
             enabled: p.enabled,
+            ...(p.builtin ? { builtin: true } : {}),
             approval: { state: 'approved', revision: p.approvalRevision },
             iconDataUrl: p.iconDataUrl,
           })),
           market: {
-            items: [],
-            unavailableReason: null,
+            items: plugins.flatMap((p) => toMarketItem(p) || []),
+            unavailableReason: isHeadlessDevice(deviceId) ? 'UNSUPPORTED_CAPABILITY' : null,
             customSourceNames: [],
             unavailableCustomSourceNames: [],
           },
-          ...(isHeadlessDevice(deviceId) ? {} : { settingsPage: true as const }),
+          ...(isHeadlessDevice(deviceId) ? {} : { settingsPage: true as const, uiCapabilityApproval: true as const }),
         },
       };
     }
+
+    if (request.actionId === 'management:market-detail') {
+      const detail = market.detail(deviceId, input.pluginId);
+      if (!detail || isHeadlessDevice(deviceId)) {
+        throw Object.assign(new Error('[IPC_ERROR] [NOT_FOUND] Plugin not found'), { code: 'IPC_ERROR', deviceAnswered: true });
+      }
+      return { effects: [], result: detail };
+    }
+
+    const operation = operations.invoke(deviceId, request);
+    if (operation) return operation;
 
     const pluginId = request.resourceRef?.id ?? '';
     const plugin = plugins.find((p) => p.id === pluginId);
@@ -1074,6 +1301,11 @@ export function createDemoPluginsHost(opts?: {
         effects: [{ kind: 'refresh-collection', collectionId: PLUGIN_COLLECTION }],
       };
     }
+
+    const taskSettings = plugin.tasks && taskSettingsByPlugin.invoke(deviceId, request);
+    if (taskSettings) return taskSettings;
+
+    if (request.actionId === 'readme:get') return { effects: [], result: plugin.readme ?? null };
 
     if (request.actionId === 'settings:open') {
       if (isHeadlessDevice(deviceId) || !plugin.enabled || !plugin.hasSettingsHtml) {
@@ -1272,6 +1504,7 @@ export function createDemoPluginsHost(opts?: {
 
   return {
     pluginCollectionDescriptor,
+    listForComposer,
     handleList,
     handleGet,
     handleInvoke,

@@ -143,8 +143,14 @@ export function prChecksLabel(checks: PrChecksSummary | null | undefined, t: Tra
     .join(' · ');
 }
 
+/** The repository, with its host when that is not one of the two public ones. */
+export function prRepoName(ref: SessionPrRef): string {
+  const isPublic = !ref.host || ref.host === 'github.com' || ref.host === 'gitlab.com';
+  return `${isPublic ? '' : `${ref.host}/`}${ref.owner}/${ref.repo}`;
+}
+
 export function prFullName(ref: SessionPrRef): string {
-  return `${ref.owner}/${ref.repo}${prNumberLabel(ref)}`;
+  return `${prRepoName(ref)}${prNumberLabel(ref)}`;
 }
 
 export function prEntryTitle(entry: ThreadPrEntry): string {

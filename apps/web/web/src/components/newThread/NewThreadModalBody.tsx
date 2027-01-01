@@ -4,7 +4,10 @@ import { localizeCodedError } from '../../codedError';
 import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../ime';
 import type { ComposerSendMode } from '../../shortcuts';
+import type { UsePluginCommandsResult } from '../../usePluginCommands';
 import type { UseSlashCommandsResult } from '../../useSlashCommands';
+import type { TaskLinkItem } from '../../useTaskLinks';
+import { TaskLinkStrip } from '../TaskLinkStrip';
 import { ComposerAttachmentTray, type LightboxImageTarget } from '../ComposerAttachments';
 import {
   MarkdownComposer,
@@ -50,6 +53,8 @@ export function NewThreadModalBody({
   activeSendShortcut,
   attachments,
   slash,
+  plugins,
+  taskLinks,
   fileInputRef,
   composerRef,
   onClose,
@@ -76,6 +81,8 @@ export function NewThreadModalBody({
   activeSendShortcut: string;
   attachments: ComposerAttachmentsController;
   slash: UseSlashCommandsResult;
+  plugins: UsePluginCommandsResult;
+  taskLinks: readonly TaskLinkItem[];
   fileInputRef: RefObject<HTMLInputElement | null>;
   composerRef: RefObject<MarkdownComposerHandle | null>;
   onClose?: () => void;
@@ -91,6 +98,7 @@ export function NewThreadModalBody({
   onSubmit: () => void;
 }) {
   const { locale } = useI18n();
+  const menu = [slash, plugins].find((entry) => entry.open);
   return (
     <div className="nara-command-body">
       {onClose && (
@@ -134,13 +142,14 @@ export function NewThreadModalBody({
         disabled={submitting}
         sendMode={sendMode}
         hasAttachments={attachments.count > 0 && attachments.sendable}
-        ariaExpanded={slash.open}
-        ariaControls={slash.open ? slash.listboxId : undefined}
-        ariaActiveDescendant={slash.activeOptionId}
+        ariaExpanded={Boolean(menu)}
+        ariaControls={menu?.listboxId}
+        ariaActiveDescendant={menu?.activeOptionId}
         slashCommands={slash.availableCommands}
         onSlashTriggerChange={slash.onTriggerChange}
+        onAtTriggerChange={plugins.onTriggerChange}
         onKeyDownIntercept={(event) => {
-          if (slash.onKeyDownIntercept(event)) return true;
+          if (slash.onKeyDownIntercept(event) || plugins.onKeyDownIntercept(event)) return true;
           if (event.key !== 'Escape' || !onClose || isImeComposing(event)) return false;
           onClose();
           return true;
@@ -155,6 +164,8 @@ export function NewThreadModalBody({
         }}
         onSubmit={onSubmit}
       />
+
+      <TaskLinkStrip items={taskLinks} />
 
       <ComposerAttachmentTray
         items={attachments.items}

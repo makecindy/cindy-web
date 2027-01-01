@@ -165,7 +165,7 @@ const SHARE_LIMIT_ERROR_KEYS: ReadonlyArray<readonly [marker: string, key: Messa
 const REMOTE_INVOKE_PREFIX = 'Error invoking remote method ';
 const REMOTE_INVOKE_SEPARATOR = ': Error:';
 
-function stripTransportPrefix(raw: string): string {
+export function stripTransportPrefix(raw: string): string {
   let current = raw.trim().replace(/^\[IPC_ERROR\]\s*/, '');
   if (current.startsWith(REMOTE_INVOKE_PREFIX)) {
     const sepIndex = current.indexOf(REMOTE_INVOKE_SEPARATOR, REMOTE_INVOKE_PREFIX.length);

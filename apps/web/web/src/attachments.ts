@@ -13,6 +13,11 @@ import {
   parseAttachmentOssRef,
   parsePeerAttachmentRef,
 } from '@cindy/device-link';
+import type { ChatReplyQuote } from '@cindy/maker-shared/chat-reply-quote';
+import {
+  sanitizeAnnotationRegions,
+  type AnnotationRegion,
+} from '@cindy/maker-shared/image-annotation';
 
 export type NaraAttachmentCategory = 'image' | 'pdf' | 'text' | 'office' | 'file';
 
@@ -33,6 +38,32 @@ export interface NaraSerializedAttachment {
   url?: string;
   originalName: string;
   pathOrigin?: 'desktop-host';
+  /** Marks were drawn on the picture; the computer tells the model so, and where they are. */
+  annotated?: boolean;
+  annotationRegions?: AnnotationRegion[];
+}
+
+export type AnnotationFields = Pick<NaraSerializedAttachment, 'annotated' | 'annotationRegions'>;
+
+// Kept on the file itself: the draft store can outlive the UI bundle that drew the marks.
+const FILE_ANNOTATION = Symbol.for('nara.fileAnnotation');
+type AnnotatedFile = File & { [FILE_ANNOTATION]?: AnnotationFields };
+
+export function markFileAnnotated(file: File, regions: readonly AnnotationRegion[] = []): void {
+  (file as AnnotatedFile)[FILE_ANNOTATION] = { annotated: true, annotationRegions: [...regions] };
+}
+
+/** What an uploaded copy of this file has to say about marks drawn on it. */
+export const annotationOfFile = (file: File | null): AnnotationFields =>
+  (file as AnnotatedFile | null)?.[FILE_ANNOTATION] ?? {};
+
+export function annotationFields(raw: {
+  annotated?: unknown;
+  annotationRegions?: unknown;
+}): AnnotationFields {
+  if (raw.annotated !== true) return {};
+  const annotationRegions = sanitizeAnnotationRegions(raw.annotationRegions);
+  return { annotated: true, ...(annotationRegions ? { annotationRegions } : {}) };
 }
 
 export interface NaraPersistImageRef {
@@ -286,11 +317,12 @@ export function stringifyPersistedUserContent(
   text: string,
   attachments: readonly NaraSerializedAttachment[],
   slashCommandRanges?: readonly { start: number; end: number }[],
+  replyQuote?: ChatReplyQuote | null,
 ): string {
   // Distinguish an explicit empty `[]` ("confirmed no slash command", e.g. `/tmp/build.log`)
   // from `undefined` (not evaluated / ordinary non-slash text).
   const hasRanges = Array.isArray(slashCommandRanges);
-  if (attachments.length === 0 && !hasRanges) return text;
+  if (attachments.length === 0 && !hasRanges && !replyQuote) return text;
   return JSON.stringify({
     text,
     images: buildPersistImageRefs(attachments),
@@ -298,6 +330,7 @@ export function stringifyPersistedUserContent(
     ...(hasRanges
       ? { slashCommandRanges: slashCommandRanges.map((r) => ({ start: r.start, end: r.end })) }
       : {}),
+    ...(replyQuote ? { replyQuote } : {}),
   });
 }
 
@@ -343,4 +376,8 @@ import type { SupportedLocale } from './i18n/locales';
 
 export function formatAttachmentBytes(bytes: number, locale: SupportedLocale = 'en'): string {
   return formatLocalizedBytes(bytes, locale);
+}
+
+export function isAbsoluteDevicePath(path: string): boolean {
+  return path.startsWith('/') || path.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(path);
 }
