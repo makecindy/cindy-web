@@ -255,7 +255,8 @@ export class BrowserAuth {
   private hydratedFromCacheOnly = false;
   private refreshRetryAfterAt = 0;
   private lastError: string | null = null;
-  private accountDeletionRestored = false;
+  /** The account whose deletion the last sign-in canceled. */
+  private restoredAccountId: string | null = null;
   private readonly refreshFlight = new SingleFlight<string, string | null>();
   private sessionGeneration = 0;
   private pendingLogins = new Map<string, PendingAuthInternal>();
@@ -381,7 +382,9 @@ export class BrowserAuth {
       deviceName: this.deviceName,
       user: projectUser(this.membership),
       error: this.lastError,
-      ...(this.accountDeletionRestored && this.membership ? { accountDeletionRestored: true } : {}),
+      ...(this.membership && this.membership.id === this.restoredAccountId
+        ? { accountDeletionRestored: true }
+        : {}),
     };
   }
 
@@ -911,8 +914,8 @@ export class BrowserAuth {
       this.accessToken = outcome.accessToken;
       this.refreshToken = outcome.refreshToken;
       this.adoptMembership(outcome.membership);
-      this.accountDeletionRestored = entry.accountDeletionRestored === true;
-      this.clearAccountDeletionReceipt();
+      this.restoredAccountId = entry.accountDeletionRestored ? outcome.membership.id : null;
+      this.forgetDeletionEndedBySignIn(outcome.membership.id);
       this.hydratedFromCacheOnly = false;
       this.refreshRetryAfterAt = 0;
       this.lastError = null;
@@ -1050,6 +1053,17 @@ export class BrowserAuth {
 
   clearAccountDeletionReceipt(): void {
     localStorage.removeItem(STORAGE_DELETION_RECEIPT);
+  }
+
+  /** Another person's deletion goes on, so the sign-in page must still tell about it later. */
+  private forgetDeletionEndedBySignIn(userId: string): void {
+    const receipt = parseAccountDeletionReceiptRecord(
+      localStorage.getItem(STORAGE_DELETION_RECEIPT),
+    );
+    const isSameAccount = receipt?.version === 2 && receipt.authIdentity === userId;
+    if (receipt?.realm === this.region && (isSameAccount || this.restoredAccountId === userId)) {
+      this.clearAccountDeletionReceipt();
+    }
   }
 
   /**

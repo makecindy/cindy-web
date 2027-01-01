@@ -74,6 +74,19 @@ describe('account deletion', () => {
     );
   });
 
+  async function signInAs(auth: BrowserAuth, userId: string, restored = false): Promise<void> {
+    replies['/email/verify-code'] = [
+      json({
+        status: 'ok',
+        accessToken: 'access-3',
+        refreshToken: 'refresh-4',
+        membership: membership(userId),
+        ...(restored ? { accountDeletionRestored: true } : {}),
+      }),
+    ];
+    await auth.verifyLoginCode('email', 'b@example.com', '111111');
+  }
+
   async function signedIn(userId = 'user-a'): Promise<BrowserAuth> {
     const auth = new BrowserAuth();
     localStorage.setItem('nara_region_v1', 'global');
@@ -256,5 +269,40 @@ describe('account deletion', () => {
     await auth.selectAccount(pending.loginId, 'user-a');
     expect(auth.getState().accountDeletionRestored).toBe(true);
     await expect(auth.getAccountDeletionStatus()).resolves.toBeNull();
+  });
+
+  it.each([
+    ['another account', 'global', 'user-b', false],
+    ['another account that was waiting for deletion too, in another region', 'cn', 'user-b', true],
+  ] as const)('keeps the receipt when %s signs in', async (_who, region, userId, restored) => {
+    const auth = await signedIn();
+    await auth.confirmAccountDeletion(ACCOUNT, CHALLENGE, CODE);
+    auth.clearLocalSession();
+    await auth.setRegion(region);
+    await signInAs(auth, userId, restored);
+    expect(auth.getState().user?.id).toBe(userId);
+    await expect(auth.getAccountDeletionStatus()).resolves.toMatchObject({ status: 'pending' });
+  });
+
+  it('says nothing about a restored account in the session of another one', async () => {
+    const auth = await signedIn();
+    await signInAs(auth, 'user-a', true);
+    expect(auth.getState().accountDeletionRestored).toBe(true);
+    localStorage.setItem(
+      'nara_auth_session_v1_cn',
+      JSON.stringify({
+        version: 1,
+        region: 'cn',
+        deviceId: auth.deviceId,
+        refreshToken: 'refresh-b',
+        membership: membership('user-b'),
+      }),
+    );
+    replies['/auth/refresh'] = [
+      json({ accessToken: 'access-b', refreshToken: 'refresh-c', membership: membership('user-b') }),
+    ];
+    await auth.setRegion('cn');
+    expect(auth.getState().user?.id).toBe('user-b');
+    expect(auth.getState()).not.toHaveProperty('accountDeletionRestored');
   });
 });
