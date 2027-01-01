@@ -14,6 +14,7 @@ import { beginAccountStoreSignOut, endAccountStoreSignOut } from '../scopedStora
 import type { RawMessage, StreamingState, ThreadInputProjection, UnifiedThread } from '../types';
 import { dispatchTouchTap, stubTouchButtonRect } from '../../../test/touchTap';
 import { ThreadView } from './ThreadView';
+import { dispatchToActiveApplyWithdrawn } from './thread/withdrawalStorage';
 
 function installJsdomPolyfills(): void {
   if (!Range.prototype.getClientRects) {
@@ -783,6 +784,31 @@ describe('ThreadView optimistic send', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(2 * SEND_RECEIPT_DELAY_MS); });
     expect(pendingRow()).toBeNull();
     expect(onSend).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a file that is still being checked when an earlier message comes back', async () => {
+    vi.spyOn(api, 'uploadAttachment').mockReturnValue(new Promise(() => undefined));
+    renderView({ onSend: vi.fn(async () => undefined) });
+    await flushMicrotasks();
+
+    let finish!: (value: unknown) => void;
+    const file = new File(['x'], 'slow.txt');
+    file.slice = () =>
+      ({ arrayBuffer: () => new Promise((resolve) => (finish = resolve)) }) as unknown as Blob;
+    const input = container.querySelector<HTMLInputElement>('.nara-dock-body input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [file], configurable: true });
+    await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })));
+    act(() => {
+      dispatchToActiveApplyWithdrawn({
+        threadId: THREAD_A, executorId: 'dev-1', scope: SCOPE, text: 'comes back', attachments: [],
+      });
+    });
+    expect(threadDraftSync.getDraft(SCOPE, THREAD_A).stashedDrafts.map(({ text }) => text)).toEqual([
+      'comes back',
+    ]);
+    await act(async () => finish(new ArrayBuffer(1)));
+    await flushMicrotasks();
+    expect(container.querySelector('.nara-attach-tray')!.textContent).toContain('slow.txt');
   });
 
   it('rechecks after reconnecting without a new queue projection', async () => {

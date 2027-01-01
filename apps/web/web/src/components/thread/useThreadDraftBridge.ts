@@ -171,6 +171,8 @@ export function useThreadDraftBridge({
 
   const attachmentsItemsRef = useRef(attachments.items);
   attachmentsItemsRef.current = attachments.items;
+  const isCheckingFilesRef = useRef(attachments.isChecking);
+  isCheckingFilesRef.current = attachments.isChecking;
   const syncReadyAttachmentsRef = useRef(attachments.syncReadyAttachments);
   syncReadyAttachmentsRef.current = attachments.syncReadyAttachments;
   const restoreReadyAttachmentsRef = useRef(attachments.restoreReadyAttachments);
@@ -308,9 +310,9 @@ export function useThreadDraftBridge({
       if (stillViewingTarget) {
         const currentText = draftRef.current;
         const currentQuote = getDraftQuote(opts.scope ?? '', opts.threadId);
-        const hasNonReadyAttachments = attachmentsItemsRef.current.some(
-          (entry) => entry.status !== 'ready',
-        );
+        const hasNonReadyAttachments =
+          isCheckingFilesRef.current() ||
+          attachmentsItemsRef.current.some((entry) => entry.status !== 'ready');
         const hasAnyActiveComposerWork = hasDraftContent(
           currentText,
           attachmentsItemsRef.current,

@@ -640,6 +640,7 @@ export function useComposerAttachments({
     count: items.length,
     notice,
     checking,
+    isChecking,
     unreadable,
     dismissUnreadable,
     clearNotice: () => {
