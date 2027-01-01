@@ -322,12 +322,23 @@
  * send button keeps its yellow in the glyph instead. */
 :root[data-palette="saffron"] {
   --nara-accent-text: var(--nara-ring);
+
+  /* A deeper gold, so a focused field stands out from a light page. */
+  --nara-composer-outline-focus: #b87e00;
+  --nara-shadow-card-focus:
+    0 0 0 1px #b87e00,
+    0 10px 30px -14px rgb(var(--nara-shade) / 0.18);
 }
 
 :root[data-theme="dark"][data-palette="saffron"] {
   --nara-cta-idle-bg: #3a3022;
   --nara-cta-idle-fg: #ffcc3d;
   --nara-cta-idle-hover: #4a3c26;
+
+  --nara-composer-outline-focus: rgb(var(--nara-glow) / 0.6);
+  --nara-shadow-card-focus:
+    0 0 0 1px rgb(var(--nara-glow) / 0.55),
+    0 10px 30px -14px rgb(var(--nara-shade) / 0.6);
 }
 
 /* ─── Paper & Ink: the ivory surfaces, graphite buttons and blue accent of Cindy desktop and mobile ─── */
