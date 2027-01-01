@@ -1,3 +1,4 @@
+import { isClosedAppSyncError } from '../../diagnosticsClassifiers';
 import type { RunnerDevice, RunnerSyncError } from '../../types';
 import { extractErrorCode } from '../channelErrors';
 import { hasPendingPatchForRunner } from './livePatches';
@@ -133,7 +134,10 @@ function handleRunnerSyncError(
   const failedAt = ctx.nowFn();
   const prevFailures = ctx.runnerBackoff.get(runner.deviceId)?.failures ?? 0;
   const failures = prevFailures + 1;
-  const retryAt = failedAt + computeBackoffDelayMs(failures);
+  // A reachable daemon can outlive the app. Probe less often until it returns.
+  const closed = isClosedAppSyncError({ errorCode, error: message });
+  const delay = computeBackoffDelayMs(failures);
+  const retryAt = failedAt + (closed ? Math.max(60_000, delay) : delay);
   ctx.runnerBackoff.set(runner.deviceId, {
     executorName: runner.name,
     failures,

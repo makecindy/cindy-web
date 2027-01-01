@@ -3,7 +3,13 @@ import { expect, it } from 'vitest';
 import { localizeCodedError } from './codedError';
 import { translate } from './i18n';
 import { isPeerAppUnavailableError, markClosedApps } from './peerApp';
-import { INITIAL_SYNC_DIAGNOSTICS, pushSyncRun, type SyncRunRecord } from './syncDiagnostics';
+import {
+  getActiveRunnerErrors,
+  getActiveSyncErrorCount,
+  INITIAL_SYNC_DIAGNOSTICS,
+  pushSyncRun,
+  type SyncRunRecord,
+} from './syncDiagnostics';
 import type { RunnerDevice, RunnerSyncError } from './types';
 
 const CLOSED = 'CINDY_UPSTREAM_DISCONNECTED';
@@ -63,6 +69,19 @@ it('says which computer needs the app opened instead of showing the code', () =>
     t('thread.error.agentAppNotRunning'),
   );
   expect(localizeCodedError(`Cannot open ${CLOSED}.txt`, t)).toBe(`Cannot open ${CLOSED}.txt`);
+});
+
+it('keeps closed peers visible on devices without masking other sync warnings', () => {
+  const closed = failure('a', `[IPC_ERROR] ${CLOSED}`);
+  const state = pushSyncRun(INITIAL_SYNC_DIAGNOSTICS, run(1, { unhealthyRunners: [closed] }));
+  expect(closedIds([runner('a')], state.lastRunnerErrors)).toEqual(['a']);
+  expect(getActiveSyncErrorCount(state)).toBe(0);
+
+  const timeout = failure('b', 'timeout');
+  const agent = failure('c', `[REMOTE_AGENT_UNAVAILABLE] ${CLOSED}`);
+  const mixed = pushSyncRun(state, run(2, { unhealthyRunners: [closed, timeout, agent] }));
+  expect(getActiveRunnerErrors(mixed)).toEqual([timeout, agent]);
+  expect(getActiveSyncErrorCount(mixed)).toBe(2);
 });
 
 it('marks only online computers whose app is closed', () => {
