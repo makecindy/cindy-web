@@ -33,7 +33,7 @@ export interface BuddyWaits {
   count: number;
 }
 
-const waitsForAnswer = (thread: UnifiedThread): boolean =>
+export const waitsForAnswer = (thread: UnifiedThread): boolean =>
   hasBlockingPendingInteraction(thread) || awaitsAnswer(thread);
 
 export function buddyWaitSources(

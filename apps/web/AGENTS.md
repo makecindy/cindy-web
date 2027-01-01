@@ -29,6 +29,6 @@
 
 ## 演示模式
 
-- 开发服务器（`pnpm --filter @cindy/nara dev:web`）的地址加 `?demo=1` 时，由 [demoRuntime.ts](web/src/dev/demoRuntime.ts) 代替真实宿主；实例挂在 `window.__naraDemo`，浏览器脚本可用它的 `emit()` 推送宿主事件，用 `setOnline(false)` / `setOnline(true)`（或开发者工具的离线开关）断开和恢复连接，用 `withdrawQuestion(requestId, reason)` 撤回待答问题，用 `revokeDesktopPermissions()` 收回远程桌面所需的系统权限，用 `removeRemoteDesktop()` 让电脑不再提供远程桌面，用 `loseEncryption()` 让连接退回明文（终端随即关闭，且不能再打开），用 `setBusy(deviceId, true)` 让该设备暂时读不出模型。发送内容含 `#offline` 时首次投递会断线重试，含 `#refused` 时首次投递会被拒绝。附件文件名含 `#slow` 时上传要等 8 秒。新建 Worker 的初始任务含 `#offline` 时，Worker 会建好但答复丢失；含 `#lost` 时 Worker 没有建好，答复也丢失；含 `#refused` 时因达到上限被拒绝。新建群聊的名称含 `#offline` 时，群会建好但答复丢失。
-- 新增运行时方法时，同时在 demoRuntime 与 [browserRuntime.ts](web/src/net/browserRuntime.ts) 的跟随标签页代理里实现，并补上能展示新界面的演示数据。
+- 开发服务器（`pnpm --filter @cindy/nara dev:web`）的地址加 `?demo=1`（或 [demoScenario.ts](web/src/dev/demoScenario.ts) 定义的 `empty` / `offline` / `login` / `legacy`）时，由 [demoRuntime.ts](web/src/dev/demoRuntime.ts) 代替真实宿主并挂载到 `window.__naraDemo`；宿主控制方法（如 `emit`、`setOnline`、`setBusy` 等）见 `demoRuntime.ts`，各类 `#offline` / `#refused` / `#lost` 等演示触发标记见 `web/src/dev/` 下对应模块（如 [demoSendFailure.ts](web/src/dev/demoSendFailure.ts)、[demoFork.ts](web/src/dev/demoFork.ts)、[demoMakerMemory.ts](web/src/dev/demoMakerMemory.ts)）。
+- 新增宿主端点或运行时方法时，按对应分层补齐声明式端点与超时配置（[endpoints.ts](web/src/net/endpoints.ts)）或自定义跨标签页 RPC 契约与派发（[rpcContract.ts](web/src/net/rpcContract.ts)、[rpcDispatch.ts](web/src/net/runtime/rpcDispatch.ts)），并同步在 `web/src/dev/` 对应通道处理器与演示数据中落地。
 - 界面改动在开 PR 前，于演示模式的真实浏览器里检查浅色与深色、桌面宽度与约 380px 窄屏。

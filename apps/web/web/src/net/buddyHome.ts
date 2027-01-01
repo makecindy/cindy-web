@@ -8,7 +8,7 @@ import {
 import { api } from '../api';
 import { isDeviceMissingChannelError } from './channelErrors';
 import { botRef, minimalClient } from './buddySettings';
-import { isUncertainDeliveryError } from './uncertainDelivery';
+import { isAnswerLost } from './uncertainDelivery';
 
 export type BuddyHomeTarget = CompanionCloudRemoteTarget;
 export type BuddyBusyChoice = 'wait' | 'stop';
@@ -106,10 +106,9 @@ function readOutcome(
 }
 
 function readThrown(error: unknown): BuddyHandOverOutcome {
-  const flags = (error ?? {}) as { inFlight?: unknown; deviceAnswered?: unknown };
+  const flags = (error ?? {}) as { deviceAnswered?: unknown };
   if (flags.deviceAnswered === true) return { kind: 'failed', code: 'FAILED' };
-  if (flags.inFlight === true) return { kind: 'unconfirmed' };
-  if (flags.inFlight !== false && isUncertainDeliveryError(error)) return { kind: 'unconfirmed' };
+  if (isAnswerLost(error)) return { kind: 'unconfirmed' };
   return { kind: 'failed', code: 'OFFLINE' };
 }
 

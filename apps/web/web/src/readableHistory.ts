@@ -8,6 +8,7 @@ import { formatTabCallError } from './components/thread/types';
 import type { MessageKey } from './i18n/en';
 import { isDeviceMissingChannelError, readHostErrorCode } from './net/channelErrors';
 import { isAnswerLost } from './net/uncertainDelivery';
+import { isOrcaTeamWorkerThread } from './orca';
 import type { UnifiedThread } from './types';
 
 /** The provider refused the encrypted reasoning that another account or model left in the history. */
@@ -30,8 +31,7 @@ export function canContinueInNewTask(
 ): boolean {
   if (!thread.executorOnline || isSharedTaskPeer(thread.executorId)) return false;
   // A copy of a Worker's task would leave its team without telling the Lead.
-  if (thread.isBuddyThread || thread.orcaRole === 'worker') return false;
-  if (thread.orcaRemoteLead && thread.orcaRemoteLead.releasedAt == null) return false;
+  if (thread.isBuddyThread || isOrcaTeamWorkerThread(thread)) return false;
   if (thread.agentKind !== 'codex' || thread.remoteHostId || thread.agentDeviceId) return false;
   // The computer recovers from a failed remote compaction by itself on the next Retry.
   if (isRemoteCompactEncryptedContentError(error.text, error.reason)) return false;

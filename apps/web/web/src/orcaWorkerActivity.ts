@@ -1,3 +1,4 @@
+import { isOrcaTeamWorkerThread } from './orca';
 import type { UnifiedThread } from './types';
 
 export function isOrcaWorkerActivityThread(
@@ -7,9 +8,8 @@ export function isOrcaWorkerActivityThread(
 ): boolean {
   if (rosterWorkerThreadIds.has(threadKey)) return true;
   if (!thread) return false;
-  if (thread.orcaRole === 'worker') return true;
-  if (thread.orcaRole !== 'lead' && thread.orcaLeadSessionId) return true;
-  return thread.orcaRemoteLead != null && thread.orcaRemoteLead.releasedAt == null;
+  if (isOrcaTeamWorkerThread(thread)) return true;
+  return thread.orcaRole !== 'lead' && Boolean(thread.orcaLeadSessionId);
 }
 
 export function countsTowardAppBadge(

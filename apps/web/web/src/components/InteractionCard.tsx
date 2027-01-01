@@ -1,9 +1,10 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { Monitor } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { interactionSubmissionStore } from '../interactionQuestionModel';
 import type { WebPluginAuthIdentity } from '../net/pluginOauthClient';
 import type { InteractionRequest, PendingInteractionEntry } from '../types';
+import { useDocumentVisible } from '../useDocumentVisible';
 import { withdrawnQuestionStore } from '../withdrawnQuestionStore';
 import type { MarkdownMediaContext } from './MarkdownProse';
 import { AskUserInteractionCard } from './interactions/AskUserInteractionCard';
@@ -16,6 +17,7 @@ import type { InteractionQueueMeta } from './interactions/helpers';
 import { PermissionInteractionCard } from './interactions/PermissionInteractionCard';
 import { PlanReviewInteractionCard } from './interactions/PlanReviewInteractionCard';
 import { WithdrawnQuestionCard } from './interactions/WithdrawnQuestionCard';
+import { trackInteractionCardMount } from './thread/useBuddyWaits';
 
 export { CollapsedInteractionBar } from './interactions/CollapsedInteractionBar';
 export {
@@ -79,6 +81,12 @@ export function InteractionCard({
     () => interactionSubmissionStore.get(submissionKey),
   );
   const { submitting, error } = submissionState;
+  const documentVisible = useDocumentVisible();
+
+  useEffect(() => {
+    if (!threadId || !requestId || !active || !documentVisible || !submitting) return undefined;
+    return trackInteractionCardMount(threadId, requestId);
+  }, [active, documentVisible, requestId, submitting, threadId]);
 
   if (!requestId) return null;
 

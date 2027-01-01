@@ -62,6 +62,12 @@ describe('rewind errors', () => {
     expect(rewindErrorKey(coded('REWIND_TARGET_NOT_LATEST'))).toBe('rewind.error.moved');
     expect(rewindErrorKey(new Error('[REWIND_GIT_CONFLICT] a.ts'))).toBe('rewind.error.conflict');
     expect(rewindErrorKey(coded('RPC_TIMEOUT'))).toBe('rewind.error.uncertain');
+    expect(rewindErrorKey(Object.assign(coded('INVOKE_TIMEOUT'), { inFlight: false }))).toBe(
+      'rewind.error.failed',
+    );
+    expect(rewindErrorKey(Object.assign(coded('RPC_TIMEOUT'), { uncertainDelivery: false }))).toBe(
+      'rewind.error.failed',
+    );
     expect(rewindErrorKey(new Error('boom'))).toBe('rewind.error.failed');
     expect(isUncertainDeliveryError(coded('SESSION_RUNNING'))).toBe(false);
   });

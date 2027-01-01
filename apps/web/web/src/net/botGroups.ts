@@ -55,6 +55,7 @@ import {
 } from '@cindy/maker-shared/botGroupChat';
 import { isPayloadDesktopLocalMediaUrl } from '@cindy/maker-shared/payload-summary';
 import { api } from '../api';
+import { isRunnerReachable } from '../runnerSelection';
 import { createScopedStore } from '../scopedStorage';
 import type { BuddyProfile, RunnerDevice } from '../types';
 import { randomUuid } from './browserCrypto';
@@ -1119,10 +1120,6 @@ export function resolveBotGroupErrorKey(
   return 'botGroup.error.actionFailed';
 }
 
-function isRunnerConnectable(runner: RunnerDevice | undefined): boolean {
-  return Boolean(runner && runner.online && runner.remoteControlEnabled);
-}
-
 function platformRank(platform: string | undefined): number {
   if (platform === 'darwin' || platform === 'win32') return 2;
   if (platform === 'linux') return 1;
@@ -1136,7 +1133,7 @@ export function compareBotGroupHosts(
 ): number {
   const runnerA = runnerById.get(a.deviceId);
   const runnerB = runnerById.get(b.deviceId);
-  const onlineDiff = Number(isRunnerConnectable(runnerB)) - Number(isRunnerConnectable(runnerA));
+  const onlineDiff = Number(isRunnerReachable(runnerB)) - Number(isRunnerReachable(runnerA));
   if (onlineDiff !== 0) return onlineDiff;
 
   const tierA = a.executionTier ?? (platformRank(runnerA?.platform) >= 2 ? 2 : 1);
@@ -1192,7 +1189,7 @@ export function buildUnifiedBotGroups(
     for (const entry of sorted) {
       hosts[entry.deviceId] = entry;
     }
-    const hasOnlineHost = sorted.some((entry) => isRunnerConnectable(runnerById.get(entry.deviceId)));
+    const hasOnlineHost = sorted.some((entry) => isRunnerReachable(runnerById.get(entry.deviceId)));
     out.push({
       id: groupId,
       primaryDeviceId: primary.deviceId,

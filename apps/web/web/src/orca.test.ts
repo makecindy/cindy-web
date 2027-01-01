@@ -6,6 +6,9 @@ import {
   teamNeedsYou,
   buildRosterWorkerThreads,
   buildSyntheticWorkerThread,
+  hasActiveOrcaRemoteLead,
+  isOrcaTeamWorkerThread,
+  isOrcaWorkerThread,
   listSyncedWorkerThreads,
   parseNaraOrcaTeamWorkers,
   parseOrcaRemoteLead,
@@ -301,6 +304,20 @@ describe('Orca collaboration projection and routing helpers', () => {
         orcaRemoteLead: parsedRemote,
       }),
     ).toBe('dev-a::lead-1');
+
+    const activeRemote = makeThread({ id: 'dev-b::w-remote', orcaRemoteLead: parsedRemote });
+    const releasedRemote = makeThread({
+      id: 'dev-b::w-released',
+      orcaRemoteLead: { ...parsedRemote!, releasedAt: 100 },
+    });
+    const localWorkerThread = makeThread({ id: 'dev-a::w-local', orcaRole: 'worker' });
+    expect(isOrcaWorkerThread(localWorkerThread)).toBe(true);
+    expect(isOrcaWorkerThread(activeRemote)).toBe(false);
+    expect(hasActiveOrcaRemoteLead(activeRemote)).toBe(true);
+    expect(hasActiveOrcaRemoteLead(releasedRemote)).toBe(false);
+    expect(isOrcaTeamWorkerThread(localWorkerThread)).toBe(true);
+    expect(isOrcaTeamWorkerThread(activeRemote)).toBe(true);
+    expect(isOrcaTeamWorkerThread(releasedRemote)).toBe(false);
   });
   // Test value:
   // - Production entry & observable result: `resolveMessageSenderTarget`, which decides whether the link on a message another agent sent opens a Worker under its Lead, opens a thread, or is not shown.

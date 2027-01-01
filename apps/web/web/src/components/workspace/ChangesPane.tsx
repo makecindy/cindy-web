@@ -22,7 +22,6 @@ import {
   GitCommitHorizontal,
 } from 'lucide-react';
 import { formatCompactAge } from '../../compactTime';
-import { registerAccountCacheReset } from '../../accountCacheReset';
 import type { DesktopMediaContext } from '../../desktopMedia';
 import { resolveFilePreviewTarget, type FilePreviewTarget } from '../../filePreview';
 import { useI18n, type MessageKey } from '../../i18n';
@@ -45,6 +44,7 @@ import { Reveal } from '../Reveal';
 import { BasePicker } from './BasePicker';
 import { ChangeStats, ChangeStatusMark, SplitPath } from './ChangeMarks';
 import { FileDiffBody } from './DiffLines';
+import { createPaneMemoryStore } from './paneMemory';
 import { WorkspaceLoading, WorkspaceNotice } from './WorkspaceNotice';
 
 type ChangesView = 'uncommitted' | 'branch' | 'commits';
@@ -64,7 +64,6 @@ const UNAVAILABLE_LABELS: Record<ChangesUnavailable, MessageKey> = {
 };
 
 const AUTO_OPEN_LINES = 240;
-const MAX_PANE_MEMORY = 64;
 
 interface PaneMemory {
   view: ChangesView;
@@ -73,61 +72,14 @@ interface PaneMemory {
   scrollTop: number;
 }
 
-const DEFAULT_MEMORY: Readonly<PaneMemory> = {
+const paneMemoryStore = createPaneMemoryStore<PaneMemory>(() => ({
   view: 'uncommitted',
   baseRef: null,
   toggled: new Map(),
   scrollTop: 0,
-};
+}));
 
-const paneMemory = new Map<string, PaneMemory>();
-const memoryResetListeners = new Set<() => void>();
-let memoryResetEpoch = 0;
-
-function subscribeMemoryReset(listener: () => void): () => void {
-  memoryResetListeners.add(listener);
-  return () => {
-    memoryResetListeners.delete(listener);
-  };
-}
-
-function getMemoryResetEpoch(): number {
-  return memoryResetEpoch;
-}
-
-function readMemory(threadKey: string): Readonly<PaneMemory> {
-  return paneMemory.get(threadKey) ?? DEFAULT_MEMORY;
-}
-
-function writeMemory(threadKey: string): PaneMemory {
-  const existing = paneMemory.get(threadKey);
-  if (existing) {
-    paneMemory.delete(threadKey);
-    paneMemory.set(threadKey, existing);
-    return existing;
-  }
-  const memory: PaneMemory = {
-    view: 'uncommitted',
-    baseRef: null,
-    toggled: new Map(),
-    scrollTop: 0,
-  };
-  paneMemory.set(threadKey, memory);
-  while (paneMemory.size > MAX_PANE_MEMORY) {
-    const oldest = paneMemory.keys().next().value;
-    if (oldest === undefined) break;
-    paneMemory.delete(oldest);
-  }
-  return memory;
-}
-
-export function clearChangesPaneMemory(): void {
-  memoryResetEpoch += 1;
-  paneMemory.clear();
-  for (const listener of [...memoryResetListeners]) listener();
-}
-
-registerAccountCacheReset(clearChangesPaneMemory);
+export const clearChangesPaneMemory = paneMemoryStore.clear;
 
 export interface ChangesPaneProps {
   deviceId: string;
@@ -361,10 +313,13 @@ export function ChangesPane({
   onOpenFile,
 }: ChangesPaneProps) {
   const { t, tp } = useI18n();
-  const resetEpoch = useSyncExternalStore(subscribeMemoryReset, getMemoryResetEpoch);
+  const resetEpoch = useSyncExternalStore(
+    paneMemoryStore.subscribeReset,
+    paneMemoryStore.getResetEpoch,
+  );
   const threadKey = `${deviceId}:${sessionId}`;
   const stateKey = `${resetEpoch}\0${threadKey}`;
-  const memory = readMemory(threadKey);
+  const memory = paneMemoryStore.read(threadKey);
   const [paneState, setPaneState] = useState<{
     key: string;
     view: ChangesView;
@@ -383,7 +338,7 @@ export function ChangesPane({
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const selectView = (nextView: ChangesView) => {
-    const nextMemory = writeMemory(threadKey);
+    const nextMemory = paneMemoryStore.write(threadKey);
     nextMemory.view = nextView;
     nextMemory.scrollTop = 0;
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
@@ -395,7 +350,7 @@ export function ChangesPane({
   };
 
   const selectBaseRef = (nextBaseRef: string | null) => {
-    const nextMemory = writeMemory(threadKey);
+    const nextMemory = paneMemoryStore.write(threadKey);
     nextMemory.baseRef = nextBaseRef;
     setPaneState((prev) => ({
       key: stateKey,
@@ -434,12 +389,12 @@ export function ChangesPane({
   const openByDefault = useMemo(() => autoOpened(files ?? []), [files]);
 
   useLayoutEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = readMemory(threadKey).scrollTop;
+    if (scrollRef.current) scrollRef.current.scrollTop = paneMemoryStore.read(threadKey).scrollTop;
   }, [threadKey, resetEpoch]);
 
   const isOpen = (key: string, fallback: boolean) => memory.toggled.get(key) ?? fallback;
   const setOpen = (key: string, open: boolean) => {
-    writeMemory(threadKey).toggled.set(key, open);
+    paneMemoryStore.write(threadKey).toggled.set(key, open);
     setToggleRevision((value) => value + 1);
   };
 
@@ -554,7 +509,7 @@ export function ChangesPane({
                 title={t(anyOpen ? 'workspace.changes.collapseAll' : 'workspace.changes.expandAll')}
                 aria-label={t(anyOpen ? 'workspace.changes.collapseAll' : 'workspace.changes.expandAll')}
                 onClick={() => {
-                  const targetMemory = writeMemory(threadKey);
+                  const targetMemory = paneMemoryStore.write(threadKey);
                   for (const file of files) targetMemory.toggled.set(file.key, !anyOpen);
                   setToggleRevision((value) => value + 1);
                 }}
@@ -592,7 +547,7 @@ export function ChangesPane({
           ref={scrollRef}
           className="nara-ws-scroll"
           onScroll={(event) => {
-            writeMemory(threadKey).scrollTop = event.currentTarget.scrollTop;
+            paneMemoryStore.write(threadKey).scrollTop = event.currentTarget.scrollTop;
           }}
         >
           {unavailable ? (

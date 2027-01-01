@@ -6,11 +6,16 @@ import {
   EMPTY_CONFIRM_MS,
   nextBuddyWaitRead,
   projectBuddyWaits,
+  waitsForAnswer,
   type BuddyWait,
   type BuddyWaitRead,
   type BuddyWaits,
 } from '../../buddyWaits';
-import { shouldOptimisticallyDropInteraction, unwrapInteractionRequest } from '../../interactionQuestionModel';
+import {
+  interactionSubmissionStore,
+  shouldOptimisticallyDropInteraction,
+  unwrapInteractionRequest,
+} from '../../interactionQuestionModel';
 import { BuddyLookupContext } from '../../messageLinks';
 import type { PendingInteractionEntry, UnifiedThread } from '../../types';
 import { useDocumentVisible } from '../../useDocumentVisible';
@@ -19,30 +24,171 @@ import { useBuddyTasks } from '../BuddyStrip';
 const REFRESH_MS = 15_000;
 const RECHECK_MIN_MS = 2_000;
 
+interface BuddyWaitWatcher {
+  knownIds: ReadonlySet<string>;
+  resolvedIds: ReadonlySet<string>;
+  active: boolean;
+  settle: (threadId: string, dropRequestId?: string) => void;
+}
+
+type StillWaitsState = 'poll' | 'pause' | 'stop';
+
 let accountEpoch = 0;
+const watchers = new Set<BuddyWaitWatcher>();
+const cardWatchers = new Map<string, number>();
+const wakeListeners = new Set<() => void>();
+const settledInteractionListeners = new Set<(threadId: string, requestId: string) => void>();
+
+function notifyWatchersChanged(): void {
+  for (const listener of [...wakeListeners]) listener();
+}
+
+/** Keeps lost-answer reconciliation active while the task's own InteractionCard is shown. */
+export function trackInteractionCardMount(threadId: string, requestId: string): () => void {
+  const key = `${threadId}\0${requestId}`;
+  cardWatchers.set(key, (cardWatchers.get(key) ?? 0) + 1);
+  notifyWatchersChanged();
+  return () => {
+    const next = (cardWatchers.get(key) ?? 1) - 1;
+    if (next <= 0) cardWatchers.delete(key);
+    else cardWatchers.set(key, next);
+    notifyWatchersChanged();
+  };
+}
+
+/** Notifies mounted task session stores when Buddy-wait reconciliation confirms an interaction is dismissed or gone. */
+export function subscribeSettledBuddyWaitInteraction(
+  listener: (threadId: string, requestId: string) => void,
+): () => void {
+  settledInteractionListeners.add(listener);
+  return () => {
+    settledInteractionListeners.delete(listener);
+  };
+}
+
+function mayStillWait(thread: UnifiedThread): boolean {
+  if (thread.status !== 'active') return false;
+  if (waitsForAnswer(thread)) return true;
+  if (thread.waitingOn === 'user') return true;
+  return thread.needsYou && thread.unreadAttention !== true && thread.hasError !== true;
+}
+
+function computeWatcherSets(
+  sources: readonly UnifiedThread[],
+  threads: readonly UnifiedThread[],
+): { knownIds: Set<string>; resolvedIds: Set<string> } {
+  const knownIds = new Set(sources.map(({ id }) => id));
+  const waitingIds = new Set(knownIds);
+  const seenIds = new Set<string>();
+  const visit = (thread: UnifiedThread) => {
+    seenIds.add(thread.id);
+    if (mayStillWait(thread)) waitingIds.add(thread.id);
+    for (const worker of thread.orcaWorkers ?? []) visit(worker);
+  };
+  for (const thread of threads) visit(thread);
+  const resolvedIds = new Set<string>();
+  for (const id of seenIds) {
+    if (!waitingIds.has(id)) resolvedIds.add(id);
+  }
+  return { knownIds, resolvedIds };
+}
+
+function settleWatchersFor(threadId: string, dropRequestId?: string): void {
+  for (const watcher of [...watchers]) {
+    if (watcher.knownIds.has(threadId)) watcher.settle(threadId, dropRequestId);
+  }
+  if (dropRequestId) {
+    for (const listener of [...settledInteractionListeners]) {
+      listener(threadId, dropRequestId);
+    }
+  }
+}
+
+function watchState(
+  epoch: number,
+  threadId: string,
+  requestId: string,
+): StillWaitsState {
+  if (epoch !== accountEpoch) return 'stop';
+  const submissionKey = interactionSubmissionStore.makeKey(threadId, requestId, 'interaction');
+  if (!interactionSubmissionStore.get(submissionKey).submitting) return 'stop';
+  let sawWatching = false;
+  let sawResolved = false;
+  for (const watcher of watchers) {
+    if (watcher.knownIds.has(threadId)) {
+      sawWatching = true;
+      if (watcher.active) return 'poll';
+    } else if (watcher.resolvedIds.has(threadId)) {
+      sawResolved = true;
+    }
+  }
+  if (cardWatchers.has(`${threadId}\0${requestId}`)) return 'poll';
+  if (sawWatching) return 'pause';
+  return sawResolved ? 'stop' : 'pause';
+}
+
+function waitUntilWakeOrDelay(
+  ms: number | null,
+  submissionKey: string,
+  shouldWake: () => boolean,
+): Promise<void> {
+  return new Promise((resolve) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let unsubSubmission: () => void = () => undefined;
+    const done = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      wakeListeners.delete(onChange);
+      unsubSubmission();
+      resolve();
+    };
+    const onChange = () => {
+      if (shouldWake()) done();
+    };
+    wakeListeners.add(onChange);
+    unsubSubmission = interactionSubmissionStore.subscribe(submissionKey, onChange);
+    if (shouldWake()) {
+      done();
+      return;
+    }
+    if (ms !== null) timer = setTimeout(done, ms);
+  });
+}
+
 registerAccountCacheReset(() => {
   accountEpoch += 1;
+  notifyWatchersChanged();
 });
 
 function hasRequest(entries: readonly PendingInteractionEntry[], requestId: string): boolean {
   return entries.some((entry) => unwrapInteractionRequest(entry)?.requestId === requestId);
 }
 
-/** Asks until the computer says whether the request still waits; null once nobody needs to know. */
+/** Asks while a visible buddy chat or task card watches this request; pauses while hidden/unmounted and stops once cleared or signed out. */
 async function stillWaits(
   threadId: string,
   requestId: string,
-  isNeeded: () => boolean,
+  getState: () => StillWaitsState,
 ): Promise<boolean | null> {
-  for (let delay = RECHECK_MIN_MS; isNeeded(); delay = Math.min(delay * 2, REFRESH_MS)) {
+  const submissionKey = interactionSubmissionStore.makeKey(threadId, requestId, 'interaction');
+  let delay = RECHECK_MIN_MS;
+  for (;;) {
+    const state = getState();
+    if (state === 'stop') return null;
+    if (state === 'pause') {
+      await waitUntilWakeOrDelay(null, submissionKey, () => getState() !== 'pause');
+      if (getState() === 'stop') return null;
+      delay = RECHECK_MIN_MS;
+      await waitUntilWakeOrDelay(delay, submissionKey, () => getState() !== 'poll');
+      continue;
+    }
     try {
       const entries = await api.listPendingInteractions(threadId);
       return hasRequest(entries, requestId);
     } catch {
-      await new Promise((resolve) => setTimeout(resolve, delay));
+      await waitUntilWakeOrDelay(delay, submissionKey, () => getState() !== 'poll');
+      delay = Math.min(delay * 2, REFRESH_MS);
     }
   }
-  return null;
 }
 
 export type BuddyWaitOutcome = 'answered' | 'gone';
@@ -77,10 +223,6 @@ export function useBuddyWaits(
 
   const [reads, setReads] = useState<ReadonlyMap<string, BuddyWaitRead>>(() => new Map());
   const appliedRef = useRef(new Map<string, number>());
-  const knownIdsRef = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    knownIdsRef.current = new Set(sources.map(({ id }) => id));
-  }, [sources]);
   const seqRef = useRef(0);
   const documentVisible = useDocumentVisible();
   const active = visible && documentVisible;
@@ -98,6 +240,49 @@ export function useBuddyWaits(
       return;
     }
   }, []);
+
+  const settleThread = useCallback(
+    (threadId: string, dropRequestId?: string) => {
+      appliedRef.current.set(threadId, seqRef.current);
+      if (dropRequestId) {
+        setReads((previous) => {
+          const known = previous.get(threadId);
+          if (!known) return previous;
+          const entries = known.entries.filter((entry) => !hasRequest([entry], dropRequestId));
+          return new Map(previous).set(threadId, nextBuddyWaitRead(undefined, entries, Date.now()));
+        });
+      }
+      void read(threadId);
+    },
+    [read],
+  );
+
+  const watcherSets = useMemo(() => computeWatcherSets(sources, threads), [sources, threads]);
+  const watcherRef = useRef<BuddyWaitWatcher | null>(null);
+  useEffect(() => {
+    const watcher: BuddyWaitWatcher = watcherRef.current ?? {
+      knownIds: watcherSets.knownIds,
+      resolvedIds: watcherSets.resolvedIds,
+      active,
+      settle: settleThread,
+    };
+    watcherRef.current = watcher;
+    watchers.add(watcher);
+    notifyWatchersChanged();
+    return () => {
+      watchers.delete(watcher);
+      notifyWatchersChanged();
+    };
+  }, []);
+  useEffect(() => {
+    const watcher = watcherRef.current;
+    if (!watcher) return;
+    watcher.knownIds = watcherSets.knownIds;
+    watcher.resolvedIds = watcherSets.resolvedIds;
+    watcher.active = active;
+    watcher.settle = settleThread;
+    notifyWatchersChanged();
+  }, [active, settleThread, watcherSets]);
 
   const waiting = JSON.stringify(
     sources.map(({ id, executorOnline, updatedAt, pendingInteractionCount }) => [
@@ -160,32 +345,23 @@ export function useBuddyWaits(
       try {
         await api.resolveInteraction(thread.executorId, requestId, decision, { requireAccepted: true });
       } catch (err) {
-        const waits = await stillWaits(
-          thread.id,
-          requestId,
-          () => epoch === accountEpoch && knownIdsRef.current.has(thread.id),
+        const waits = await stillWaits(thread.id, requestId, () =>
+          watchState(epoch, thread.id, requestId),
         );
         if (epoch !== accountEpoch || waits === null) throw err;
         if (waits) {
-          void read(thread.id);
+          settleWatchersFor(thread.id);
           throw err;
         }
         outcome = 'gone';
       }
       if (epoch !== accountEpoch) return outcome;
-      appliedRef.current.set(thread.id, seqRef.current);
-      if (outcome === 'gone' || shouldOptimisticallyDropInteraction(decision)) {
-        setReads((previous) => {
-          const known = previous.get(thread.id);
-          if (!known) return previous;
-          const entries = known.entries.filter((entry) => !hasRequest([entry], requestId));
-          return new Map(previous).set(thread.id, nextBuddyWaitRead(undefined, entries, Date.now()));
-        });
-      }
-      void read(thread.id);
+      const dropRequestId =
+        outcome === 'gone' || shouldOptimisticallyDropInteraction(decision) ? requestId : undefined;
+      settleWatchersFor(thread.id, dropRequestId);
       return outcome;
     },
-    [read],
+    [],
   );
 
   const waits = useMemo(() => projectBuddyWaits(sources, (id) => reads.get(id)), [sources, reads]);

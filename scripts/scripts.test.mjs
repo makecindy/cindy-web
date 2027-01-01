@@ -149,6 +149,114 @@ test('layers local overrides without duplicating upstream overrides', () => {
     renderWorkspaceFile(inlineCompact, [], { 'vitest@<4.1.12': '^4.1.12' }),
     /overrides:\n {2}"zod": "4\.6\.7"\n {2}"foo": ">=1\.0\.0"\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
   );
+
+  // Preserves valid compound semver ranges that already satisfy the minimum version.
+  for (const safeRange of [
+    '>=4.1.12 <5.0.0',
+    '^4.2.0 || ^5.0.0',
+    '4.1.12 - 4.9.0',
+    '>4.1.11 <5.0.0',
+    '~>4.1.12',
+  ]) {
+    const yaml = `packages:\n  - apps/*\noverrides:\n  vitest: "${safeRange}" # keep safe\n`;
+    const rendered = renderWorkspaceFile(yaml, [], { 'vitest@<4.1.12': '^4.1.12' });
+    assert.match(rendered, new RegExp(`overrides:\\n {2}vitest: "${safeRange.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`), safeRange);
+    assert.doesNotMatch(rendered, /vitest@<4\.1\.12/);
+  }
+  // Overrides compound/prerelease ranges that allow versions below the minimum.
+  for (const unsafeRange of [
+    '^3.2.0 || ^5.0.0',
+    '>=4.1.12-rc.1 <5.0.0',
+    '>4.1.11 >=4.1.12-rc.1',
+    '~>3.2.4',
+    '<5.0.0',
+  ]) {
+    const yaml = `packages:\n  - apps/*\noverrides:\n  vitest: "${unsafeRange}"\n`;
+    assert.match(
+      renderWorkspaceFile(yaml, [], { 'vitest@<4.1.12': '^4.1.12' }),
+      /overrides:\n {2}vitest: \^4\.1\.12\n$/,
+      unsafeRange,
+    );
+  }
+
+  // Handles competing versioned selectors for the same package.
+  const broaderSafe = 'packages:\n  - apps/*\noverrides:\n  vitest@<4.2.0: ^4.2.0\n';
+  const renderedBroaderSafe = renderWorkspaceFile(broaderSafe, [], { 'vitest@<4.1.12': '^4.1.12' });
+  assert.match(renderedBroaderSafe, /overrides:\n {2}vitest@<4\.2\.0: \^4\.2\.0\n$/);
+  assert.doesNotMatch(renderedBroaderSafe, /vitest@<4\.1\.12/);
+
+  const broaderVulnerable = 'packages:\n  - apps/*\noverrides:\n  vitest@<4.2.0: ^3.2.4\n';
+  assert.match(
+    renderWorkspaceFile(broaderVulnerable, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest@<4\.2\.0: \^4\.1\.12\n$/,
+  );
+
+  const narrowerVulnerable = 'packages:\n  - apps/*\noverrides:\n  vitest@<4.0.0: ^3.2.4\n';
+  assert.match(
+    renderWorkspaceFile(narrowerVulnerable, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest@<4\.0\.0: \^4\.1\.12\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
+
+  const disjointSelector = 'packages:\n  - apps/*\noverrides:\n  vitest@^5.0.0: ^5.1.0\n';
+  assert.match(
+    renderWorkspaceFile(disjointSelector, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest@\^5\.0\.0: \^5\.1\.0\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
+
+  // Preserves parent-scoped overrides targeting unrelated child packages (e.g. vitest@4.0.0>esbuild)
+  // and dependency removals ("-"), while recognizing semver comparators (> / >=) in selectors.
+  const parentScopedChild =
+    'packages:\n  - apps/*\noverrides:\n  "vitest@4.0.0>esbuild": 0.28.1\n  "vitest@>=3.0.0>esbuild": 0.28.1\n  "vitest@>=3.0.0 <4.0.0": ^3.2.4\n  "vitest@>3.x": ^4.0.0\n  foo>vitest: "-"\n  bar>vitest: ^5.0.0\n';
+  assert.match(
+    renderWorkspaceFile(parentScopedChild, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}"vitest@4\.0\.0>esbuild": 0\.28\.1\n {2}"vitest@>=3\.0\.0>esbuild": 0\.28\.1\n {2}"vitest@>=3\.0\.0 <4\.0\.0": \^4\.1\.12\n {2}"vitest@>3\.x": \^4\.1\.12\n {2}foo>vitest: "-"\n {2}bar>vitest: \^5\.0\.0\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
+
+  // Exact or broader unscoped removal directives are preserved without emitting duplicate keys.
+  const exactRemoval = 'packages:\n  - apps/*\noverrides:\n  vitest@<4.1.12: "-"\n';
+  assert.match(
+    renderWorkspaceFile(exactRemoval, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest@<4\.1\.12: "-"\n$/,
+  );
+
+  // Preserves '#' inside quoted values while stripping trailing comments outside quotes.
+  const quotedHash = 'packages:\n  - apps/*\noverrides: {"pkg":"https://example.com/p.tgz#v1 #keep"} # {note}\n';
+  assert.match(
+    renderWorkspaceFile(quotedHash, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}"pkg": "https:\/\/example\.com\/p\.tgz#v1 #keep"\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
+
+  // Parses unquoted compound YAML keys containing spaces and bumps overlapping ranges in place.
+  const unquotedCompound = 'packages:\n  - apps/*\noverrides:\n  vitest@>=3.0.0 <4.0.0: ^3.2.4\n';
+  assert.match(
+    renderWorkspaceFile(unquotedCompound, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest@>=3\.0\.0 <4\.0\.0: \^4\.1\.12\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
+
+  // Preserves non-default sibling indentation (e.g. 4 spaces) when rewriting or appending entries.
+  const fourSpaceIndented =
+    'packages:\n  - apps/*\noverrides:\n    foo: 1.2.3\n    vitest@<4.0.0: ^3.0.0\n';
+  assert.match(
+    renderWorkspaceFile(fourSpaceIndented, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {4}foo: 1\.2\.3\n {4}vitest@<4\.0\.0: \^4\.1\.12\n {4}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
+
+  // Preserves safe npm aliases, aliases to other packages, Git shorthand, and non-semver sources; bumps unsafe same-package aliases.
+  const aliasAndNonSemver = [
+    'packages:',
+    '  - apps/*',
+    'overrides:',
+    '  foo>vitest: npm:vitest@^5.0.0',
+    '  bar>vitest: npm:vitest@^3.2.4',
+    '  baz>vitest: npm:other-vitest@^1.0.0',
+    '  qux>vitest: file:../local-vitest',
+    '  fork>vitest: org/vitest#fix',
+    '',
+  ].join('\n');
+  assert.match(
+    renderWorkspaceFile(aliasAndNonSemver, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}foo>vitest: npm:vitest@\^5\.0\.0\n {2}bar>vitest: npm:vitest@\^4\.1\.12\n {2}baz>vitest: npm:other-vitest@\^1\.0\.0\n {2}qux>vitest: file:\.\.\/local-vitest\n {2}fork>vitest: org\/vitest#fix\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
 });
 
 test('accepts permissive licenses and stops at the rest', () => {

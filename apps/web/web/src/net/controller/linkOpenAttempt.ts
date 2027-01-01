@@ -63,6 +63,7 @@ export async function openLinkAcrossReplacedConnections(
     anyLinkOpenDispatched
       ? Object.assign(new Error('Control link open timed out'), {
           code: 'INVOKE_TIMEOUT',
+          inFlight: false,
         })
       : Object.assign(new Error('not connected to relay'), {
           code: 'NOT_CONNECTED',

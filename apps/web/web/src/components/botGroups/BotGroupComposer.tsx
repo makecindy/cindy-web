@@ -258,7 +258,10 @@ export const BotGroupComposer = forwardRef<
     const draftText = draft?.text ?? '';
     const mentions = [...(draft?.mentions ?? [])];
     const items = (draft?.files ?? []).map((item): DraftAttachmentItem => {
-      const moved = item.file !== null && item.deviceId !== executorIdRef.current;
+      const moved =
+        executorIdRef.current !== null &&
+        item.file !== null &&
+        item.deviceId !== executorIdRef.current;
       if (moved && item.uploaded && !item.protectedUpload) {
         void api.discardUploadedAttachment(item.uploaded).catch(() => undefined);
       }
@@ -369,8 +372,7 @@ export const BotGroupComposer = forwardRef<
       !group.dissolvedAt &&
       !group.archived &&
       group.supportsGroupExecution !== false &&
-      group.supportsAttachments === true &&
-      executorId,
+      group.supportsAttachments === true,
   );
   const canStopRound = Boolean(canSend && hostOnline && group && canStopBotGroupRound(group));
 
@@ -379,15 +381,19 @@ export const BotGroupComposer = forwardRef<
     if (!groupLoaded) return;
     const canRetain = (item: DraftAttachmentItem) =>
       canRetainAttachments &&
-      (item.deviceId === executorId || (!item.uploaded && !item.uploading && item.file !== null));
+      (executorId === null ||
+        item.deviceId === executorId ||
+        (!item.uploaded && !item.uploading && item.file !== null));
+    const current = attachmentsRef.current;
+    if (current.length === 0) return;
+    const incompatible = current.filter((item) => !canRetain(item));
+    if (incompatible.length === 0) return;
+    const dropIds = new Set(incompatible.map((item) => item.localId));
+    disposeAttachmentItems(incompatible, true);
+    attachmentsRef.current = current.filter((item) => !dropIds.has(item.localId));
     setAttachments((prev) => {
-      if (prev.length === 0) return prev;
-      const incompatible = prev.filter(
-        (item) => !canRetain(item),
-      );
-      if (incompatible.length === 0) return prev;
-      disposeAttachmentItems(incompatible, true);
-      return prev.filter(canRetain);
+      const next = prev.filter((item) => !dropIds.has(item.localId));
+      return next.length === prev.length ? prev : next;
     });
   }, [groupLoaded, canRetainAttachments, executorId, disposeAttachmentItems]);
 
@@ -642,20 +648,19 @@ export const BotGroupComposer = forwardRef<
       setCaret(body.length);
       setTrackedMentions(nextTracked);
       setMentionDismissedAt(null);
-      setAttachments((prev) => [
-        ...files.map(({ file, uploaded }, index) => ({
-          localId: `${entry.clientId}-${index}`,
-          file,
-          fileName: uploaded.originalName || uploaded.name,
-          deviceId: executorId ?? entry.deviceId,
-          previewUrl: null,
-          uploading: false,
-          uploaded: file && entry.deviceId !== executorId ? null : uploaded,
-          failed: false,
-          protectedUpload: entry.uncertain,
-        })),
-        ...prev,
-      ]);
+      const restoredFiles: DraftAttachmentItem[] = files.map(({ file, uploaded }, index) => ({
+        localId: `${entry.clientId}-${index}`,
+        file,
+        fileName: uploaded.originalName || uploaded.name,
+        deviceId: executorId ?? entry.deviceId,
+        previewUrl: null,
+        uploading: false,
+        uploaded: executorId !== null && file && entry.deviceId !== executorId ? null : uploaded,
+        failed: false,
+        protectedUpload: entry.uncertain,
+      }));
+      attachmentsRef.current = [...restoredFiles, ...attachmentsRef.current];
+      setAttachments((prev) => [...restoredFiles, ...prev]);
       if (quote && !titleRef.current.hasField) onRestoreQuote(quote);
       if (quotes.length > 0) onSelectionQuotesChange((present) => [...quotes, ...present]);
       requestAnimationFrame(() => {
@@ -698,12 +703,16 @@ export const BotGroupComposer = forwardRef<
           .uploadAttachment(targetDeviceId, file, { signal: ac.signal })
           .then((uploaded) => ({ ...uploaded, ...annotationOfFile(file) }));
         uploadsRef.current.set(localId, upload);
-        const settle = (patch: Partial<DraftAttachmentItem>) =>
+        const settle = (patch: Partial<DraftAttachmentItem>) => {
+          attachmentsRef.current = attachmentsRef.current.map((item) =>
+            item.localId === localId ? { ...item, uploading: false, ...patch } : item,
+          );
           setAttachments((prev) =>
             prev.map((item) =>
               item.localId === localId ? { ...item, uploading: false, ...patch } : item,
             ),
           );
+        };
         void upload
           .then((uploaded) => {
             if (handedOffRef.current.delete(localId)) return;
@@ -720,6 +729,7 @@ export const BotGroupComposer = forwardRef<
             if (!code) return settle({ failed: true });
             liveDraftIdsRef.current.delete(localId);
             if (previewUrl) URL.revokeObjectURL(previewUrl);
+            attachmentsRef.current = attachmentsRef.current.filter((item) => item.localId !== localId);
             setAttachments((prev) => prev.filter((item) => item.localId !== localId));
             rejectUnreadable(file, code);
           })
@@ -794,10 +804,14 @@ export const BotGroupComposer = forwardRef<
 
   const removeAttachment = useCallback(
     (localId: string) => {
+      const target = attachmentsRef.current.find((item) => item.localId === localId);
+      if (target) {
+        attachmentsRef.current = attachmentsRef.current.filter((item) => item.localId !== localId);
+        disposeAttachmentItems([target], true);
+      }
       setAttachments((prev) => {
-        const target = prev.find((item) => item.localId === localId);
-        if (target) disposeAttachmentItems([target], true);
-        return prev.filter((item) => item.localId !== localId);
+        const next = prev.filter((item) => item.localId !== localId);
+        return next.length === prev.length ? prev : next;
       });
     },
     [disposeAttachmentItems],

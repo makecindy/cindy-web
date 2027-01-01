@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronUp, Inbox } from 'lucide-react';
 import type { BuddyWait } from '../../buddyWaits';
 import { formatThreadDisplayTitle, useI18n } from '../../i18n';
@@ -48,6 +48,15 @@ export function BuddyWaitStrip({
 }) {
   const { t, tp } = useI18n();
   const { cards, links, count, answer } = useBuddyWaits(activeThread, useContext(ActiveThreadsContext), visible);
+  const toastGuardRef = useRef({ mounted: false, visible, threadId: activeThread.id });
+  toastGuardRef.current.visible = visible;
+  toastGuardRef.current.threadId = activeThread.id;
+  useEffect(() => {
+    toastGuardRef.current.mounted = true;
+    return () => {
+      toastGuardRef.current.mounted = false;
+    };
+  }, []);
   const [expanded, setExpanded] = useState(false);
   const open = expanded && !ownCardOpen;
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -93,8 +102,13 @@ export function BuddyWaitStrip({
   const showDevice =
     new Set([activeThread.executorId, ...[...cards.map(({ thread }) => thread), ...links].map((thread) => thread.executorId)])
       .size > 1;
+  const originThreadId = activeThread.id;
   const resolve = async (target: BuddyWait, decision: unknown) => {
-    if ((await answer(target, decision)) === 'gone') onToast?.(t('thread.waits.noLongerPending'), 'info');
+    const outcome = await answer(target, decision);
+    const guard = toastGuardRef.current;
+    if (outcome === 'gone' && guard.mounted && guard.visible && guard.threadId === originThreadId) {
+      onToast?.(t('thread.waits.noLongerPending'), 'info');
+    }
   };
   return (
     <div className="nara-buddy-waits is-open" role="region" aria-label={label}>

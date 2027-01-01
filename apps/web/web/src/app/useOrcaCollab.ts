@@ -14,6 +14,7 @@ import {
   attachOrcaWorkers,
   buildRosterWorkerThreads,
   isOrcaLeadThread,
+  isOrcaTeamWorkerThread,
   isOrcaWorkerThread,
   listSyncedWorkerThreads,
   resolveOrcaLeadThreadKeyForWorker,
@@ -137,9 +138,7 @@ export function useOrcaCollab({
   useEffect(() => {
     if (!activeThread || !authenticated) return;
     if (activeThread.status !== 'active') return;
-    const isDirectWorker =
-      isOrcaWorkerThread(activeThread) ||
-      Boolean(activeThread.orcaRemoteLead && activeThread.orcaRemoteLead.releasedAt == null);
+    const isDirectWorker = isOrcaTeamWorkerThread(activeThread);
     if (!isDirectWorker) return;
     let cancelled = false;
     const canOpenLeadCollab = (leadThreadKey: string): boolean => {

@@ -168,23 +168,7 @@ function copySanitizedRpcErrorExtra(
   }
 }
 
-/**
- * Returns true when an RPC/send error leaves Desktop delivery status uncertain
- * (e.g. request timeout or leader tab closed/changed while the write was already in flight).
- * Callers must keep uploaded attachments protected and preserve the original `clientId`.
- */
-export function isUncertainDeliveryError(err: unknown): boolean {
-  if (err && typeof err === 'object') {
-    const rec = err as { code?: unknown; uncertainDelivery?: unknown; inFlight?: unknown };
-    if (rec.uncertainDelivery === true) return true;
-    if (rec.uncertainDelivery === false) return false;
-    if (typeof rec.inFlight === 'boolean') return rec.inFlight;
-    if (rec.code === 'INVOKE_TIMEOUT') return false;
-    if (rec.code === 'RPC_TIMEOUT' || rec.code === 'LEADER_CHANGED') return true;
-  }
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  return /timed?\s*out|timeout/i.test(msg);
-}
+export { isUncertainDeliveryError } from './uncertainDelivery';
 
 type HubMessage<TEvent> =
   | {

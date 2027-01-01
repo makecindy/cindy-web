@@ -72,7 +72,14 @@ export async function invokeController<T = unknown>(
     }
     accepted = existing.accepted;
   } else {
-    accepted = await ctx.ensureLink(deviceId);
+    try {
+      accepted = await ctx.ensureLink(deviceId);
+    } catch (error) {
+      if (error && typeof error === 'object' && Object.isExtensible(error)) {
+        Object.assign(error, { inFlight: false });
+      }
+      throw error;
+    }
   }
   if (
     HISTORY_VIEW_CHANNELS.has(channel) &&

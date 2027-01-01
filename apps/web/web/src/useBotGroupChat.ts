@@ -47,6 +47,7 @@ import {
   type BotGroupUserErrorKey,
   type UnifiedBotGroup,
 } from './net/botGroups';
+import { isRunnerReachable } from './runnerSelection';
 import type { RunnerDevice } from './types';
 import { useDocumentVisible } from './useDocumentVisible';
 
@@ -156,10 +157,6 @@ interface ActionOptions {
   settle?: (deviceId: string, error: unknown) => Promise<boolean | BotGroupUserErrorKey>;
 }
 
-function isRunnerConnectable(runner: RunnerDevice | undefined): boolean {
-  return Boolean(runner && runner.online && runner.remoteControlEnabled);
-}
-
 export function useBotGroupChat({
   authenticated,
   accountScope,
@@ -241,7 +238,7 @@ export function useBotGroupChat({
       seen.add(id);
       ordered.push(id);
     };
-    if (preferredDeviceId && isRunnerConnectable(runnerById.get(preferredDeviceId))) {
+    if (preferredDeviceId && isRunnerReachable(runnerById.get(preferredDeviceId))) {
       push(preferredDeviceId);
     }
     if (unifiedGroup) {
@@ -251,7 +248,7 @@ export function useBotGroupChat({
     if (preferredDeviceId) push(preferredDeviceId);
     if (ordered.length === 0) {
       for (const runner of runners) {
-        if (isRunnerConnectable(runner)) push(runner.deviceId);
+        if (isRunnerReachable(runner)) push(runner.deviceId);
       }
     }
     return ordered;
@@ -259,19 +256,19 @@ export function useBotGroupChat({
 
   const activeDeviceId = useMemo(() => {
     for (const id of orderedCandidateDeviceIds) {
-      if (!activeFailedHosts.has(id) && isRunnerConnectable(runnerById.get(id))) {
+      if (!activeFailedHosts.has(id) && isRunnerReachable(runnerById.get(id))) {
         return id;
       }
     }
     for (const id of orderedCandidateDeviceIds) {
-      if (isRunnerConnectable(runnerById.get(id))) return id;
+      if (isRunnerReachable(runnerById.get(id))) return id;
     }
     return orderedCandidateDeviceIds[0] ?? null;
   }, [orderedCandidateDeviceIds, activeFailedHosts, runnerById]);
 
   activeDeviceIdRef.current = activeDeviceId;
 
-  const hostOnline = Boolean(activeDeviceId && isRunnerConnectable(runnerById.get(activeDeviceId)));
+  const hostOnline = Boolean(activeDeviceId && isRunnerReachable(runnerById.get(activeDeviceId)));
 
   useEffect(() => {
     groupEpochRef.current += 1;
@@ -299,7 +296,7 @@ export function useBotGroupChat({
   const loadFromHost = useCallback(
     async (targetDeviceId: string | null, allowFailover: boolean) => {
       if (!authenticated || !groupId || !targetDeviceId) return;
-      if (!isRunnerConnectable(runnerById.get(targetDeviceId))) return;
+      if (!isRunnerReachable(runnerById.get(targetDeviceId))) return;
       const startEpoch = groupEpochRef.current;
       const startSeq = (loadSeqRef.current += 1);
       setLoading(true);
@@ -338,7 +335,7 @@ export function useBotGroupChat({
             (id) =>
               id !== targetDeviceId &&
               !activeFailedHosts.has(id) &&
-              isRunnerConnectable(runnerById.get(id)),
+              isRunnerReachable(runnerById.get(id)),
           );
           if (fallbackId) {
             setFailedHosts((prev) => new Set([...prev, targetDeviceId]));
@@ -509,7 +506,7 @@ export function useBotGroupChat({
       unifiedGroup &&
         (deviceId === unifiedGroup.primaryDeviceId ||
           unifiedGroup.hostDeviceIds.includes(deviceId)),
-    ) && isRunnerConnectable(runnerById.get(deviceId));
+    ) && isRunnerReachable(runnerById.get(deviceId));
   const routeRef = useRef({ loadFromHost, canHost, messages: ownGroup?.messages ?? [] });
   routeRef.current = { loadFromHost, canHost, messages: ownGroup?.messages ?? [] };
   const sendDeviceId = authenticated && hostOnline ? activeDeviceId : null;

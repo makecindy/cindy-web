@@ -14,6 +14,22 @@ function unquote(value) {
   return value.trim().replace(/^(['"])(.*)\1$/, '$2');
 }
 
+function stripYamlComment(text) {
+  let quote = '';
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') i += 1;
+      else if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '#' && (i === 0 || /\s/.test(text[i - 1]))) {
+      return text.slice(0, i).trim();
+    }
+  }
+  return text.trim();
+}
+
 export function listPatches(upstreamYaml) {
   const block = topLevelBlocks(upstreamYaml).find(({ key }) => key === 'patchedDependencies');
   return (block?.lines.slice(1) ?? [])
@@ -41,29 +57,188 @@ export const LOCAL_OVERRIDES = {
   'vitest@<4.1.12': '^4.1.12',
 };
 
-function overrideBaseName(spec) {
-  const at = spec.indexOf('@', 1);
-  return at === -1 ? spec : spec.slice(0, at);
+function findLastParentSeparator(spec) {
+  let last = -1;
+  let inSelector = false;
+  for (let i = 0; i < spec.length; i += 1) {
+    const ch = spec[i];
+    if (ch === '@' && i > 0 && !/[\s>]/.test(spec[i - 1])) {
+      inSelector = true;
+    } else if (ch === '>') {
+      const rest = spec.slice(i + 1);
+      const isComparator =
+        inSelector &&
+        /^\s*(?:=|v?\d+(?:\.(?:\d+|x|X|\*))?(?:\.(?:\d+|x|X|\*))?(?:[-+][^\s>]+)?(?=\s|>|$|\|\|))/.test(
+          rest,
+        );
+      if (!isComparator) {
+        last = i;
+        inSelector = false;
+      }
+    }
+  }
+  return last;
 }
 
-function formatOverrideLine(spec, range) {
+function splitOverrideSpec(spec) {
+  const gt = findLastParentSeparator(spec);
+  const scoped = gt !== -1;
+  const leaf = (scoped ? spec.slice(gt + 1) : spec).trim();
+  const at = leaf.indexOf('@', 1);
+  return at === -1
+    ? { scoped, name: leaf, selector: null }
+    : { scoped, name: leaf.slice(0, at), selector: leaf.slice(at + 1).trim() };
+}
+
+function formatOverrideLine(spec, range, indent = '  ') {
   const key = /^[@"'`]|\s|:/.test(spec) ? JSON.stringify(spec) : spec;
-  return `  ${key}: ${range}`;
+  return `${indent}${key}: ${range}`;
+}
+
+function compareTriples(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
+function compareBounds(a, b) {
+  const diff = compareTriples(a.version, b.version);
+  if (diff !== 0) return diff;
+  return Number(b.prerelease) - Number(a.prerelease);
+}
+
+function parseVersionToken(token) {
+  const match =
+    /^v?(\d+)(?:\.(\d+|x|X|\*))?(?:\.(\d+|x|X|\*))?(-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.exec(token);
+  if (!match) return null;
+  const major = Number(match[1]);
+  const minorWild = !match[2] || /^[xX*]$/.test(match[2]);
+  const patchWild = minorWild || !match[3] || /^[xX*]$/.test(match[3]);
+  return {
+    version: [major, minorWild ? 0 : Number(match[2]), patchWild ? 0 : Number(match[3])],
+    minorWild,
+    patchWild,
+    prerelease: Boolean(match[4]),
+  };
+}
+
+function parseComparatorSet(set) {
+  const trimmed = set.trim();
+  if (!trimmed) return { valid: false, floor: null };
+  const hyphen = /^(\S+)\s+-\s+(\S+)$/.exec(trimmed);
+  if (hyphen) {
+    const left = parseVersionToken(hyphen[1]);
+    const right = parseVersionToken(hyphen[2]);
+    return left && right
+      ? { valid: true, floor: { version: left.version, prerelease: left.prerelease } }
+      : { valid: false, floor: null };
+  }
+  const tokens = trimmed.replace(/([<>]=?|\^|~>?|=)\s+/g, '$1').split(/\s+/);
+  const comparators = [];
+  const prereleaseTuples = new Set();
+  for (const token of tokens) {
+    if (token === '*' || token === 'x' || token === 'X') continue;
+    const match = /^(<=|<|>=|>|\^|~>|~|=)?(.+)$/.exec(token);
+    if (!match) return { valid: false, floor: null };
+    const op = match[1] ?? '';
+    const parsed = parseVersionToken(match[2]);
+    if (!parsed) return { valid: false, floor: null };
+    if (parsed.prerelease) prereleaseTuples.add(parsed.version.join('.'));
+    comparators.push({ op, parsed });
+  }
+  let floor = null;
+  for (const { op, parsed } of comparators) {
+    if (op === '<' || op === '<=') continue;
+    let bound;
+    if (op === '>') {
+      if (parsed.prerelease) {
+        bound = { version: parsed.version, prerelease: true };
+      } else {
+        const next = parsed.minorWild
+          ? [parsed.version[0] + 1, 0, 0]
+          : parsed.patchWild
+            ? [parsed.version[0], parsed.version[1] + 1, 0]
+            : [parsed.version[0], parsed.version[1], parsed.version[2] + 1];
+        bound = { version: next, prerelease: prereleaseTuples.has(next.join('.')) };
+      }
+    } else {
+      bound = { version: parsed.version, prerelease: parsed.prerelease };
+    }
+    if (!floor || compareBounds(bound, floor) > 0) floor = bound;
+  }
+  return { valid: true, floor };
+}
+
+function parseSemverRange(range) {
+  const text = unquote(range).trim();
+  if (!text) return null;
+  const branches = text.split(/\s*\|\|\s*/);
+  let minFloor = null;
+  let unbounded = false;
+  for (const branch of branches) {
+    const { valid, floor } = parseComparatorSet(branch);
+    if (!valid) return null;
+    if (!floor) unbounded = true;
+    else if (!minFloor || compareBounds(floor, minFloor) < 0) minFloor = floor;
+  }
+  return { floor: unbounded ? null : minFloor };
 }
 
 function parseStableFloor(range) {
-  const match = /^(?:>=|\^|~|=)?\s*(\d+)\.(\d+)\.(\d+)$/.exec(unquote(range));
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+  return parseSemverRange(range)?.floor ?? null;
 }
 
-function meetsMinVersion(candidateRange, requiredRange) {
-  const candidate = parseStableFloor(candidateRange);
+function parseUpperBoundOnly(selector) {
+  if (!selector) return null;
+  const match = /^(<=|<)\s*(\S+)$/.exec(selector.trim());
+  if (!match) return null;
+  const parsed = parseVersionToken(match[2]);
+  if (!parsed || parsed.prerelease) return null;
+  return { version: parsed.version, inclusive: match[1] === '<=' };
+}
+
+function selectorCovers(existingKey, existingSpec, localSpec, localParsed) {
+  if (existingSpec.scoped && !localParsed.scoped) return false;
+  if (existingKey === localSpec || existingSpec.selector === null) return true;
+  if (localParsed.selector === null) return false;
+  const existingUpper = parseUpperBoundOnly(existingSpec.selector);
+  const localUpper = parseUpperBoundOnly(localParsed.selector);
+  if (!existingUpper || !localUpper) return false;
+  const diff = compareTriples(existingUpper.version, localUpper.version);
+  if (diff !== 0) return diff > 0;
+  return existingUpper.inclusive || !localUpper.inclusive;
+}
+
+function selectorOverlaps(existingSelector, localSelector) {
+  if (existingSelector === null || localSelector === null) return true;
+  const localUpper = parseUpperBoundOnly(localSelector);
+  if (!localUpper) return true;
+  const existingFloor = parseStableFloor(existingSelector);
+  if (!existingFloor) return true;
+  const diff = compareBounds(existingFloor, { version: localUpper.version, prerelease: false });
+  return localUpper.inclusive ? diff <= 0 : diff < 0;
+}
+
+function analyzeOverrideValue(rawRange, packageName) {
+  const text = unquote(rawRange).trim();
+  if (!text) return { kind: 'skip' };
+  const alias = /^npm:((?:@[^/\s@]+\/)?[^/\s@]+)@(.+)$/.exec(text);
+  const candidate = alias ? (alias[1] === packageName ? alias[2].trim() : null) : text;
+  if (!candidate) return { kind: 'skip' };
+  const parsed = parseSemverRange(candidate);
+  if (!parsed) return { kind: 'skip' };
+  return {
+    kind: 'semver',
+    floor: parsed.floor,
+    aliasPrefix: alias ? `npm:${alias[1]}@` : '',
+  };
+}
+
+function floorMeetsMinVersion(candidateFloor, requiredRange) {
   const required = parseStableFloor(requiredRange);
-  if (!candidate || !required) return false;
-  for (let i = 0; i < 3; i += 1) {
-    if (candidate[i] !== required[i]) return candidate[i] > required[i];
-  }
-  return true;
+  if (!candidateFloor || !required) return false;
+  return compareBounds(candidateFloor, required) >= 0;
 }
 
 function splitFlowEntries(inner) {
@@ -87,13 +262,19 @@ function splitFlowEntries(inner) {
 }
 
 function parseOverrideEntry(text) {
-  const match = /^\s*('[^']+'|"[^"]+"|[^'":\s]+)\s*:\s*(.+?)\s*$/.exec(text);
+  const match =
+    /^(\s*)('(?:''|[^'])*'|"[^"\\]*(?:\\.[^"\\]*)*"|[^'"#\s][^:]*?)\s*:\s*(.+?)\s*$/.exec(text);
   if (!match) return null;
-  return { rawKey: match[1], key: unquote(match[1]), range: match[2].replace(/\s+#.*$/, '').trim() };
+  const indent = match[1];
+  const rawKey = match[2].trimEnd();
+  const range = stripYamlComment(match[3]);
+  if (!rawKey || !range) return null;
+  return { indent, rawKey, key: unquote(rawKey), range };
 }
 
 function normalizeInlineOverrides(block) {
-  const inline = /^overrides:\s*\{(.*)\}\s*(?:#.*)?$/.exec(block.lines[0]);
+  const header = stripYamlComment(block.lines[0]);
+  const inline = /^overrides:\s*\{(.*)\}$/.exec(header);
   if (!inline) return;
   const inner = inline[1].trim();
   const entries = inner
@@ -120,18 +301,33 @@ function mergeLocalOverrides(blocks, localOverrides) {
     return result;
   }
   normalizeInlineOverrides(overridesBlock);
-  const existingLines = new Map();
+  const existingEntries = [];
   for (let i = 1; i < overridesBlock.lines.length; i += 1) {
     const parsed = parseOverrideEntry(overridesBlock.lines[i]);
-    if (parsed) existingLines.set(parsed.key, { index: i, ...parsed });
+    if (parsed && parsed.indent.length > 0) existingEntries.push({ index: i, ...parsed });
   }
+  const mappingIndent = existingEntries[0]?.indent || '  ';
   const toAppend = [];
   for (const [spec, range] of entries) {
-    const match = existingLines.get(spec) ?? existingLines.get(overrideBaseName(spec));
-    if (!match) {
-      toAppend.push(formatOverrideLine(spec, range));
-    } else if (!meetsMinVersion(match.range, range)) {
-      overridesBlock.lines[match.index] = `  ${match.rawKey}: ${range}`;
+    const localParsed = splitOverrideSpec(spec);
+    const matching = existingEntries.filter(
+      (entry) => splitOverrideSpec(entry.key).name === localParsed.name,
+    );
+    let covered = false;
+    for (const entry of matching) {
+      const existingParsed = splitOverrideSpec(entry.key);
+      const covers = selectorCovers(entry.key, existingParsed, spec, localParsed);
+      const overlaps = covers || selectorOverlaps(existingParsed.selector, localParsed.selector);
+      if (!overlaps) continue;
+      if (covers) covered = true;
+      const analyzed = analyzeOverrideValue(entry.range, localParsed.name);
+      if (analyzed.kind === 'skip') continue;
+      if (!floorMeetsMinVersion(analyzed.floor, range)) {
+        overridesBlock.lines[entry.index] = `${entry.indent}${entry.rawKey}: ${analyzed.aliasPrefix}${range}`;
+      }
+    }
+    if (!covered) {
+      toAppend.push(formatOverrideLine(spec, range, mappingIndent));
     }
   }
   if (toAppend.length > 0) {

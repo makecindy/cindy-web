@@ -1168,5 +1168,21 @@ describe('demoRuntime', () => {
     const copy = await rt.getThreadMessages(made.threadId);
     expect(copy.messages).toHaveLength((await rt.getThreadMessages(source)).messages.length);
     expect(resolveTailNotice(readTurnTail(made.threadId, copy)!, copy.messages as RawMessage[])).toBeNull();
+    rt.dispose();
+  });
+
+  it('clears thread context in demo mode including closing the live session', async () => {
+    const rt = createDemoRuntime('default');
+    try {
+      await rt.bootstrap();
+      const threadId = 'runner-studio::sess-stream';
+      expect((await rt.getThreadMessages(threadId)).messages.length).toBeGreaterThan(0);
+      await rt.clearThreadContext(threadId);
+      const after = await rt.getThreadMessages(threadId);
+      expect(after.messages).toHaveLength(0);
+      expect(after.inTurn).toBe(false);
+    } finally {
+      rt.dispose();
+    }
   });
 });

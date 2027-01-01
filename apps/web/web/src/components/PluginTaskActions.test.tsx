@@ -185,6 +185,12 @@ describe('PluginTaskActions', () => {
         thread('elsewhere', { executorId: 'runner-linux' }),
         thread('buddy', { isBuddyThread: true }),
         thread('worker', { orcaRole: 'worker' }),
+        thread('remote-worker', {
+          orcaRemoteLead: { leadDeviceId: 'runner-other', leadSessionId: 'lead-1', releasedAt: null },
+        }),
+        thread('released-worker', {
+          orcaRemoteLead: { leadDeviceId: 'runner-other', leadSessionId: 'lead-1', releasedAt: 100 },
+        }),
         thread('page', { source: 'plugin-page' }),
         thread('old', { status: 'archived' }),
       ]),
@@ -193,7 +199,7 @@ describe('PluginTaskActions', () => {
     await click('Use in an existing task');
     expect(api.listThreads).toHaveBeenCalledWith('active', 500, DEVICE);
     const rows = () => [...document.querySelectorAll('.nara-popover-row-title')].map((row) => row.textContent);
-    expect(rows()).toEqual(['Task one', 'Task two']);
+    expect(rows()).toEqual(['Task one', 'Task two', 'Task released-worker']);
     const search = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
     act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'NARA');

@@ -291,6 +291,30 @@ describe('pastedTableToMarkdown', () => {
     ]);
   });
 
+  it('parses links without URL.canParse and degrades invalid HTTP hrefs to plain text', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(URL, 'canParse');
+    Object.defineProperty(URL, 'canParse', { value: undefined, configurable: true, writable: true });
+    try {
+      const html = [
+        '<table><tr><th>Name</th><th>Link</th></tr>',
+        '<tr><td>Valid</td><td><a href="https://example.com/ok">Open</a></td></tr>',
+        '<tr><td>Broken</td><td><a href="https://[invalid">Fallback</a></td></tr>',
+        '</table>',
+      ].join('');
+      expect(pastedTableToMarkdown(html)).toBe(
+        [
+          '| Name | Link |',
+          '| --- | --- |',
+          '| Valid | [Open](https://example.com/ok) |',
+          '| Broken | Fallback |',
+        ].join('\n'),
+      );
+    } finally {
+      if (descriptor) Object.defineProperty(URL, 'canParse', descriptor);
+      else delete (URL as { canParse?: unknown }).canParse;
+    }
+  });
+
   it('keeps whitespace at the edges of a web link label between adjacent cell text', () => {
     const html =
       '<table><tr><th>Name</th><th>Link</th></tr>' +

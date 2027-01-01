@@ -478,6 +478,7 @@ export async function openOnPrimaryWithSessionGrace(
     if (remaining !== undefined && remaining <= 0) {
       throw Object.assign(new Error('Control link open timed out'), {
         code: 'INVOKE_TIMEOUT',
+        inFlight: false,
       });
     }
     return remaining;

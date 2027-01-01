@@ -62,6 +62,24 @@ export function isOrcaWorkerThread(
   return thread?.orcaRole === 'worker';
 }
 
+export function hasActiveOrcaRemoteLead<
+  T extends Pick<UnifiedThread, 'orcaRemoteLead'>,
+>(thread: T | null | undefined): thread is T & { orcaRemoteLead: NonNullable<T['orcaRemoteLead']> } {
+  return thread?.orcaRemoteLead != null && thread.orcaRemoteLead.releasedAt == null;
+}
+
+/**
+ * True for any thread currently acting as an Orca team Worker, whether same-device
+ * (`orcaRole === 'worker'`) or actively bound to a cross-device Lead (`orcaRemoteLead`
+ * without `releasedAt`). Sidebar filters keep using `isOrcaWorkerThread` so online
+ * cross-device Workers stay visible when their Lead device is offline.
+ */
+export function isOrcaTeamWorkerThread(
+  thread: Pick<UnifiedThread, 'orcaRole' | 'orcaRemoteLead'> | null | undefined,
+): boolean {
+  return isOrcaWorkerThread(thread) || hasActiveOrcaRemoteLead(thread);
+}
+
 export function isArchivedOrcaWorkerThread(
   thread: Pick<UnifiedThread, 'orcaRole' | 'status'> | null | undefined,
 ): boolean {
@@ -81,7 +99,7 @@ export function isSearchableThread(
 export function resolveOrcaLeadThreadKeyForWorker(
   thread: Pick<UnifiedThread, 'executorId' | 'orcaRole' | 'orcaLeadSessionId' | 'orcaRemoteLead'>,
 ): string | null {
-  if (thread.orcaRemoteLead && thread.orcaRemoteLead.releasedAt == null) {
+  if (hasActiveOrcaRemoteLead(thread)) {
     return makeThreadKey(thread.orcaRemoteLead.leadDeviceId, thread.orcaRemoteLead.leadSessionId);
   }
   if (thread.orcaRole === 'worker' && thread.orcaLeadSessionId) {
@@ -130,7 +148,7 @@ export function projectSidebarThreadsWithOrca(
   const hiddenRemoteWorkerIds = new Set<string>();
 
   for (const t of threads) {
-    if (t.orcaRemoteLead && t.orcaRemoteLead.releasedAt == null) {
+    if (hasActiveOrcaRemoteLead(t)) {
       const leadKey = makeThreadKey(t.orcaRemoteLead.leadDeviceId, t.orcaRemoteLead.leadSessionId);
       const lead = byId.get(leadKey);
       // Only hide an online remote Worker when its owning Lead is also online and able to host
@@ -472,12 +490,8 @@ export function resolveWorkerViewThread(
   const req = requestedWorkerId?.trim();
   if (!req || !leadUnreachable) return null;
   return (
-    workerThreads.find(
-      (thread) =>
-        thread.sessionId === req &&
-        thread.orcaRemoteLead != null &&
-        thread.orcaRemoteLead.releasedAt == null,
-    ) ?? null
+    workerThreads.find((thread) => thread.sessionId === req && hasActiveOrcaRemoteLead(thread)) ??
+    null
   );
 }
 
