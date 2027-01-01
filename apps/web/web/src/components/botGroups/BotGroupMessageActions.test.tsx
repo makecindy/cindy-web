@@ -3,6 +3,7 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { formatBotGroupSelectionQuotes } from '@cindy/maker-shared/botGroupChat';
 import { createBotGroupHost } from '../../../../test/botGroupHost';
+import { dispatchTouchTap, stubTouchButtonRect } from '../../../../test/touchTap';
 import { DEMO_CLUB_GROUP_ID, DEMO_SQUAD_GROUP_ID } from '../../dev/demoBotGroups';
 import { parseBotGroupChatData } from '../../net/botGroups';
 import { groupConversationId, listOutbox } from '../../outbox';
@@ -181,6 +182,33 @@ describe('group message actions', () => {
       text: 'Who brings what?',
       title: 'Snacks for all',
     });
+  });
+
+  it('sends the title only once the keyboard has finished it', async () => {
+    await host.show(DEMO_CLUB_GROUP_ID);
+    const title = host.container.querySelector<HTMLInputElement>('.nara-bg-topic-title-input')!;
+    const send = host.container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+    stubTouchButtonRect(send);
+    await host.type(host.container.querySelector<HTMLTextAreaElement>('textarea')!, 'Who brings what?');
+    title.focus();
+    await act(async () => {
+      title.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+    });
+    await host.type(title, 'dianxin');
+    // Keyboards can commit their text a moment after the field lost the focus.
+    title.addEventListener('blur', () => {
+      setTimeout(() => {
+        void host.type(title, '点心').then(() =>
+          act(async () => {
+            title.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+          }),
+        );
+      }, 20);
+    });
+    await act(async () => void dispatchTouchTap(send));
+    expect(host.calls).toEqual([]);
+    await vi.waitFor(() => expect(host.calls).toHaveLength(1));
+    expect(host.calls[0]!.input).toMatchObject({ title: '点心', text: 'Who brings what?' });
   });
 
   it('keeps a title that is being written when the group stops having topics', async () => {

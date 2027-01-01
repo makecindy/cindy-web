@@ -11,6 +11,8 @@ import { ActionModal } from '../ActionModal';
 export function BotGroupTopicTitleInput({
   value,
   onValueChange,
+  onCompositionStart,
+  onCompositionEnd,
   ...rest
 }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
   value: string;
@@ -27,14 +29,16 @@ export function BotGroupTopicTitleInput({
         const composing = (event.nativeEvent as Partial<InputEvent>).isComposing;
         onValueChange(composing ? next : limitBotGroupTopicTitleEdit(next, value));
       }}
-      onCompositionStart={() => {
+      onCompositionStart={(event) => {
         composedOverRef.current = value;
+        onCompositionStart?.(event);
       }}
-      onCompositionEnd={(event) =>
+      onCompositionEnd={(event) => {
         onValueChange(
           limitBotGroupTopicTitleEdit(event.currentTarget.value, composedOverRef.current),
-        )
-      }
+        );
+        onCompositionEnd?.(event);
+      }}
     />
   );
 }

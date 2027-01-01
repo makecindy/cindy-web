@@ -170,12 +170,14 @@ it('does not take another topic with the same words for the one being sent', () 
   const sending = entry({
     group: { mentions: { all: false, botIds: [] }, quote: null, title: 'Snacks', afterSequence: 0, placedAfter: 0 },
   });
-  const left = (title?: string) => {
+  const left = (title?: string, acked = false) => {
     const arrived = makeMessage({ authorKind: 'user', isSelf: true, content: 'hi', title });
-    const outbox = { pendingSends: [pendingGroupSend('s', sending, undefined)], messageKeys: new Map() };
+    const outbox = { pendingSends: [{ ...pendingGroupSend('s', sending, undefined), acked }], messageKeys: new Map() };
     return reconcileGroupSends(outbox, [arrived]).pendingSends.length;
   };
   expect(left('Drinks')).toBe(1);
   expect(left('Snacks')).toBe(0);
   expect(left()).toBe(0);
+  // Renamed by somebody before the sent topic was read back.
+  expect(left('Drinks', true)).toBe(0);
 });

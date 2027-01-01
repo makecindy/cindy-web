@@ -41,18 +41,21 @@ export function reconcileGroupSends(
     const key = outbox.messageKeys.get(message.id);
     if (key) messageKeys.set(message.id, key);
   }
-  const pendingSends = outbox.pendingSends.filter(({ message, afterSequence }) => {
-    const echo = messages.find((candidate) =>
+  const pendingSends = outbox.pendingSends.filter(({ message, afterSequence, acked }) => {
+    const echoes = messages.filter((candidate) =>
       candidate.sequence > afterSequence &&
       (!messageKeys.has(candidate.id) || messageKeys.get(candidate.id) === message.id) &&
       !candidate.threadRootId &&
       candidate.authorKind === 'user' &&
       candidate.isSelf !== false &&
       candidate.content.trim() === message.content &&
-      (!candidate.title || candidate.title === message.title) &&
       (!candidate.quote || candidate.quote.messageId === message.quote?.messageId) &&
       candidate.attachments.length === message.attachments.length,
     );
+    // Somebody can have renamed the topic already, but only once it has arrived.
+    const echo =
+      echoes.find(({ title }) => !title || title === message.title) ??
+      (acked ? echoes[0] : undefined);
     if (!echo) return true;
     messageKeys.set(echo.id, message.id);
     return false;

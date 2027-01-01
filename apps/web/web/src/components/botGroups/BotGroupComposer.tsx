@@ -9,7 +9,9 @@ import {
   Fragment,
   forwardRef,
   type ClipboardEvent,
+  type CompositionEvent,
   type DragEvent,
+  type FocusEvent,
   type KeyboardEvent,
 } from 'react';
 import {
@@ -187,6 +189,7 @@ export const BotGroupComposer = forwardRef<
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const composingRef = useRef(false);
+  const composingFieldRef = useRef<HTMLElement | null>(null);
   const imeRecoveryVersionRef = useRef(0);
   const blurCompositionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearBlurCompositionTimer = useCallback(() => {
@@ -833,6 +836,33 @@ export const BotGroupComposer = forwardRef<
     clearBlurCompositionTimer,
   ]);
 
+  // The title and the text share one state, as a send must wait for either of them.
+  const compositionHandlers = {
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      if (event.currentTarget === composingFieldRef.current) clearBlurCompositionTimer();
+    },
+    onBlur: (event: FocusEvent<HTMLElement>) => {
+      const el = event.currentTarget;
+      if (!composingRef.current || el !== composingFieldRef.current) return;
+      clearBlurCompositionTimer();
+      blurCompositionTimerRef.current = setTimeout(() => {
+        blurCompositionTimerRef.current = null;
+        if (el.ownerDocument.activeElement === el || !composingRef.current) return;
+        imeRecoveryVersionRef.current += 1;
+        composingRef.current = false;
+      }, BLUR_COMPOSITION_FALLBACK_MS);
+    },
+    onCompositionStart: (event: CompositionEvent<HTMLElement>) => {
+      clearBlurCompositionTimer();
+      composingFieldRef.current = event.currentTarget;
+      composingRef.current = true;
+    },
+    onCompositionEnd: () => {
+      clearBlurCompositionTimer();
+      composingRef.current = false;
+    },
+  };
+
   const composerContextKey = `${scopeKey}\0${groupId}`;
   const sendContextKey = `${composerContextKey}\0${executorId ?? ''}\0${attachments.map((item) => item.localId).join('|')}`;
   const sendPress = useTouchSafePress(
@@ -1112,6 +1142,7 @@ export const BotGroupComposer = forwardRef<
                 aria-label={t('botGroup.topic.titlePlaceholder')}
                 placeholder={t('botGroup.topic.titlePlaceholder')}
                 onValueChange={setTitle}
+                {...compositionHandlers}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter' || isImeComposing(event)) return;
                   event.preventDefault();
@@ -1180,31 +1211,10 @@ export const BotGroupComposer = forwardRef<
                 selectionRef.current = { start, end };
                 setCaret(start);
               }}
-              onFocus={() => {
-                clearBlurCompositionTimer();
+              {...compositionHandlers}
+              onFocus={(event) => {
+                compositionHandlers.onFocus(event);
                 preloadBotGroupMentionSearch();
-              }}
-              onBlur={() => {
-                clearBlurCompositionTimer();
-                if (!composingRef.current) return;
-                blurCompositionTimerRef.current = setTimeout(() => {
-                  blurCompositionTimerRef.current = null;
-                  const el = textareaRef.current;
-                  if (!el || el.ownerDocument?.activeElement !== el) {
-                    if (composingRef.current) {
-                      imeRecoveryVersionRef.current += 1;
-                      composingRef.current = false;
-                    }
-                  }
-                }, BLUR_COMPOSITION_FALLBACK_MS);
-              }}
-              onCompositionStart={() => {
-                clearBlurCompositionTimer();
-                composingRef.current = true;
-              }}
-              onCompositionEnd={() => {
-                clearBlurCompositionTimer();
-                composingRef.current = false;
               }}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
