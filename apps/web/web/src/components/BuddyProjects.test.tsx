@@ -135,6 +135,19 @@ describe('BuddyProjects', () => {
     expect(remoteResourceInvoke).toHaveBeenCalledTimes(2);
   });
 
+  it('tells the mark of a linked project from a name that starts like it', async () => {
+    projects = [
+      { id: 'done', name: '✓ Done', linked: false },
+      { id: 'old', name: '✓ Old', linked: true },
+    ];
+    await render();
+    expect(linkedNames()).toEqual(['✓ Old']);
+    await choose('done');
+    expect(select().selectedOptions[0]!.textContent).toBe('✓ Done');
+    await click(addButton());
+    expect(linkedNames()).toEqual(['✓ Done', '✓ Old']);
+  });
+
   it('does not touch a project that is gone or a buddy that cannot be changed', async () => {
     await render();
     await choose('site');
