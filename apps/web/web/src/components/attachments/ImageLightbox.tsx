@@ -47,6 +47,27 @@ function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
   });
 }
 
+function imageLoaded(url: string, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const image = new Image();
+    signal.addEventListener(
+      'abort',
+      () => {
+        image.onload = null;
+        image.onerror = null;
+        image.removeAttribute('src');
+        reject(signal.reason);
+      },
+      { once: true },
+    );
+    image.referrerPolicy = 'no-referrer';
+    image.onload = () => resolve();
+    image.onerror = () => reject(new Error('IMAGE_LOAD_FAILED'));
+    image.src = url;
+  });
+}
+
 async function readImage(url: string, signal: AbortSignal): Promise<Blob> {
   const response = await fetch(url, { signal, referrerPolicy: 'no-referrer' });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -77,6 +98,7 @@ export function ImageLightbox({
   const [src, setSrc] = useState<string | null>(null);
   const [fullResSrc, setFullResSrc] = useState<{ url: string; mimeType?: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refining, setRefining] = useState(false);
   const [failed, setFailed] = useState(false);
   const [downloadStatus, setDownloadStatus] = useState<'idle' | 'downloading' | 'done' | 'error'>(
     'idle',
@@ -193,6 +215,7 @@ export function ImageLightbox({
   useEffect(() => {
     if (!target) return;
     setFullResSrc(null);
+    setRefining(false);
     inFlightFullResRef.current = null;
 
     const cached = lookupSentMediaPreview(target.url, target.sha256);
@@ -261,43 +284,61 @@ export function ImageLightbox({
         }
         revoke = res.revoke;
         const resolved = { url: res.url, mimeType: res.mimeType };
-        setSrc(res.url);
         setFullResSrc(resolved);
-        setLoading(false);
-        setFailed(false);
         return resolved;
       });
 
     inFlightFullResRef.current = fullResWork;
 
-    void fullResWork
-      .catch(() => {
+    const previewController = new AbortController();
+    const showFullRes = async () => {
+      const { url } = await fullResWork;
+      await imageLoaded(url, controller.signal);
+      if (!active) return;
+      previewController.abort();
+      setSrc(url);
+      setLoading(false);
+      setFailed(false);
+    };
+
+    let revokeThumbnail: (() => void) | undefined;
+    const thumbnailWork = hasPreview
+      ? Promise.resolve(true)
+      : api
+          .fetchRemoteMedia(target.executorId, applyBrowserDownloadSizeCap(target.url), {
+            thumbnail: true,
+            previewOnly: true,
+            sha256: target.sha256,
+            signal: previewController.signal,
+          })
+          .then(async (thumb) => {
+            try {
+              await imageLoaded(thumb.url, previewController.signal);
+            } catch (error) {
+              thumb.revoke?.();
+              throw error;
+            }
+            revokeThumbnail = thumb.revoke;
+            setSrc(thumb.url);
+            setLoading(false);
+            setFailed(false);
+            return true;
+          })
+          .catch(() => false);
+    setRefining(true);
+
+    void showFullRes()
+      .catch(async () => {
         if (!active || controller.signal.aborted) return;
-        if (!hasPreview) {
-          void api
-            .fetchRemoteMedia(target.executorId!, applyBrowserDownloadSizeCap(target.url), {
-              thumbnail: true,
-              sha256: target.sha256,
-              signal: controller.signal,
-            })
-            .then((thumb) => {
-              if (!active) {
-                thumb.revoke?.();
-                return;
-              }
-              revoke = thumb.revoke;
-              setSrc(thumb.url);
-              setLoading(false);
-              setFailed(false);
-            })
-            .catch(() => {
-              if (active && !controller.signal.aborted) {
-                setLoading(false);
-                setFailed(true);
-              }
-            });
-        }
+        if ((await thumbnailWork) || !active) return;
+        setLoading(false);
+        setFailed(true);
       })
+      .finally(() => {
+        if (active) setRefining(false);
+      });
+    void fullResWork
+      .catch(() => undefined)
       .finally(() => {
         if (inFlightFullResRef.current === fullResWork) {
           inFlightFullResRef.current = null;
@@ -310,7 +351,9 @@ export function ImageLightbox({
         inFlightFullResRef.current = null;
       }
       controller.abort();
+      previewController.abort();
       revoke?.();
+      revokeThumbnail?.();
     };
   }, [target]);
 
@@ -589,6 +632,11 @@ export function ImageLightbox({
             referrerPolicy={HTTP_URL_RE.test(src) ? 'no-referrer' : undefined}
             onError={() => setFailed(true)}
           />
+        )}
+        {refining && !loading && !failed && (
+          <span className="nara-lightbox-refining" role="status" aria-label={t('composer.imageLoading')}>
+            <Spinner size={14} />
+          </span>
         )}
         {paged && (
           <>

@@ -153,6 +153,7 @@ export interface RemoteMediaFetchOptions {
   cacheVersion?: string;
   maxBytes?: number;
   requireBoundedPreflight?: boolean;
+  previewOnly?: boolean;
   videoCompat?: FilePeerVideoCompat;
   signal?: AbortSignal;
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { hasVideoCover } from '@cindy/maker-shared/attachment-preview';
 import { AlertCircle, Check, Download, Play, RotateCw } from 'lucide-react';
 import { api } from '../../api';
 import { formatAttachmentBytes, isFetchableDesktopMediaUrl } from '../../attachments';
@@ -15,6 +16,7 @@ import {
 import { useI18n } from '../../i18n';
 import { isCompatibleCachedMediaMime, resolveBrowserVideoCompat } from '../../videoCompat';
 import { Spinner } from '../Spinner';
+import { useRemoteDesktopImage } from './DesktopMarkdownImage';
 import {
   VIDEO_AUTO_PREVIEW_MAX_BYTES,
   isManagedVideoUrl,
@@ -435,6 +437,19 @@ export function DesktopVideoPreview({
     triggerRetry();
   }, [resetRetryCount, triggerRetry]);
 
+  const sentPreview = lookupSentMediaPreview(fetchUrl);
+  const wantsCover = !sentPreview && hasVideoCover(fetchUrl);
+  const cover = useRemoteDesktopImage({
+    fetchUrl: wantsCover ? fetchUrl : null,
+    executorId,
+    executorOnline,
+    visible: effectivelyVisible && inView,
+    enabled: wantsCover,
+    cacheVersion,
+    hostRef,
+  });
+  const coverUrl = cover.failed ? null : cover.resolvedUrl;
+
   const reusableDownloadEntry = videoCompat ? null : resolved;
   const hasCachedOriginal = Boolean(
     reusableDownloadEntry ||
@@ -523,6 +538,7 @@ export function DesktopVideoPreview({
           playsInline
           preload="metadata"
           autoPlay={autoPlay}
+          poster={coverUrl ?? undefined}
           src={resolved.url}
           aria-label={displayLabel}
           onLoadedMetadata={(e) => {
@@ -568,7 +584,6 @@ export function DesktopVideoPreview({
 
   const isLoading = phase === 'loading';
   const isError = phase === 'error';
-  const sentPreview = lookupSentMediaPreview(fetchUrl);
   const hasCompatibleSentPreview = Boolean(
     sentPreview && isCompatibleCachedMediaMime(sentPreview.mimeType, videoCompat),
   );
@@ -578,8 +593,18 @@ export function DesktopVideoPreview({
   return (
     <div
       ref={hostRef}
-      className={`nara-video-placeholder ${isError ? 'is-error' : ''} ${!executorOnline ? 'is-offline' : ''} ${className ?? ''}`}
+      className={`nara-video-placeholder ${coverUrl ? 'has-cover' : ''} ${isError ? 'is-error' : ''} ${!executorOnline ? 'is-offline' : ''} ${className ?? ''}`}
     >
+      {coverUrl && (
+        <img
+          src={coverUrl}
+          alt=""
+          className="nara-video-cover"
+          draggable={false}
+          onLoad={cover.markLoaded}
+          onError={cover.markFailed}
+        />
+      )}
       <button
         type="button"
         className="nara-video-play-btn"

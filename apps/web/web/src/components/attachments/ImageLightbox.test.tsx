@@ -202,3 +202,138 @@ it('leaves the arrow keys to another dialog that has the focus', async () => {
   input.remove();
   expect(title()).toBe('aaaa.png1 / 3');
 });
+
+const remoteTarget: LightboxImageTarget = {
+  url: 'xdt-file://open?path=%2Fw%2Fnight.png',
+  name: 'night.png',
+  executorId: 'dev-1',
+  executorOnline: true,
+  isLocalPreview: false,
+};
+const loadedPictures = () => {
+  const images: HTMLImageElement[] = [];
+  vi.stubGlobal('Image', function () {
+    const image = document.createElement('img');
+    images.push(image);
+    return image;
+  });
+  const find = (url: string) => images.find((image) => image.getAttribute('src') === url);
+  const finish = async (url: string, event: 'load' | 'error' = 'load') =>
+    act(async () => void find(url)!.dispatchEvent(new Event(event)));
+  return { find, finish };
+};
+const openRemote = async () => {
+  const settle = {} as Record<'small' | 'full', { resolve(value: object): void; reject(error: Error): void }>;
+  vi.spyOn(api, 'fetchRemoteMedia').mockImplementation(
+    (_device, _url, opts) =>
+      new Promise((resolve, reject) => {
+        settle[opts?.thumbnail ? 'small' : 'full'] = { resolve: resolve as (value: object) => void, reject };
+      }),
+  );
+  await act(async () =>
+    root.render(
+      <I18nProvider>
+        <ImageLightbox target={remoteTarget} onClose={() => undefined} />
+      </I18nProvider>,
+    ),
+  );
+  return settle;
+};
+const shown = () => host.querySelector('.nara-lightbox-img')?.getAttribute('src') ?? null;
+const refining = () => host.querySelector('.nara-lightbox-refining') !== null;
+
+it('shows the small picture until the full one has arrived', async () => {
+  const { finish } = loadedPictures();
+  const revoke = vi.fn();
+  const settle = await openRemote();
+  expect(shown()).toBeNull();
+  await act(async () => settle.small.resolve({ url: 'blob:small', mimeType: 'image/webp', size: 1, revoke }));
+  expect(shown()).toBeNull();
+  await finish('blob:small');
+  expect([shown(), refining()]).toEqual(['blob:small', true]);
+  await act(async () => settle.full.resolve({ url: 'blob:full', mimeType: 'image/png', size: 9 }));
+  await finish('blob:full');
+  expect([shown(), refining()]).toEqual(['blob:full', false]);
+  act(() => root.render(null));
+  expect(revoke).toHaveBeenCalledOnce();
+  vi.unstubAllGlobals();
+});
+
+it('never puts a late small picture over the full one', async () => {
+  const { find, finish } = loadedPictures();
+  const revoke = vi.fn();
+  const settle = await openRemote();
+  const preview = vi.mocked(api.fetchRemoteMedia).mock.calls.find(([, , opts]) => opts?.thumbnail)![2]!;
+  expect(preview.previewOnly).toBe(true);
+  await act(async () => settle.full.resolve({ url: 'blob:full', mimeType: 'image/png', size: 9 }));
+  await finish('blob:full');
+  expect(preview.signal!.aborted).toBe(true);
+  await act(async () => settle.small.resolve({ url: 'blob:small', mimeType: 'image/webp', size: 1, revoke }));
+  expect(find('blob:small')).toBeUndefined();
+  expect([shown(), refining()]).toEqual(['blob:full', false]);
+  expect(revoke).toHaveBeenCalledOnce();
+  vi.unstubAllGlobals();
+});
+
+it('keeps the small picture when the full one fails, and says so only when both do', async () => {
+  const { finish } = loadedPictures();
+  const settle = await openRemote();
+  await act(async () => settle.full.reject(new Error('gone')));
+  expect(host.querySelector('.nara-lightbox-status')!.textContent).toBe('');
+  await act(async () => settle.small.resolve({ url: 'blob:small', mimeType: 'image/webp', size: 1 }));
+  await finish('blob:small');
+  expect([shown(), refining()]).toEqual(['blob:small', false]);
+  act(() => root.render(null));
+  const again = await openRemote();
+  await act(async () => again.small.reject(new Error('gone')));
+  expect(shown()).toBeNull();
+  await act(async () => again.full.reject(new Error('gone')));
+  expect(host.querySelector('.nara-lightbox-status')!.textContent).toBe('Failed to load image');
+  vi.unstubAllGlobals();
+});
+
+it('waits for the full picture to load, and stays on the small one when it does not', async () => {
+  const { find, finish } = loadedPictures();
+  const small = { url: 'blob:small', mimeType: 'image/webp', size: 1 };
+  for (const [url, event, picture] of [
+    ['https://store.example/full', 'load', 'https://store.example/full'],
+    ['https://store.example/full', 'error', 'blob:small'],
+    ['blob:broken', 'error', 'blob:small'],
+  ] as const) {
+    const settle = await openRemote();
+    await act(async () => settle.full.resolve({ url, mimeType: 'image/png', size: 9 }));
+    await act(async () => settle.small.resolve(small));
+    await finish('blob:small');
+    expect([shown(), refining()]).toEqual(['blob:small', true]);
+    await finish(url, event);
+    expect([shown(), refining()]).toEqual([picture, false]);
+    act(() => root.render(null));
+    find('blob:small')?.removeAttribute('src');
+    find(url)?.removeAttribute('src');
+  }
+  vi.unstubAllGlobals();
+});
+
+it('ignores a broken small picture while the full one is on its way', async () => {
+  const { finish } = loadedPictures();
+  const revoke = vi.fn();
+  const settle = await openRemote();
+  await act(async () => settle.small.resolve({ url: 'blob:small', mimeType: 'image/webp', size: 1, revoke }));
+  await finish('blob:small', 'error');
+  expect(revoke).toHaveBeenCalledOnce();
+  expect([shown(), host.querySelector('.nara-lightbox-status')!.textContent]).toEqual([null, '']);
+  await act(async () => settle.full.resolve({ url: 'blob:full', mimeType: 'image/png', size: 9 }));
+  await finish('blob:full');
+  expect(shown()).toBe('blob:full');
+  vi.unstubAllGlobals();
+});
+
+it('stops loading the full picture when it is closed', async () => {
+  const { find } = loadedPictures();
+  const settle = await openRemote();
+  await act(async () => settle.full.resolve({ url: 'https://store.example/full', mimeType: 'image/png', size: 9 }));
+  expect(find('https://store.example/full')).toBeDefined();
+  act(() => root.render(null));
+  expect(find('https://store.example/full')).toBeUndefined();
+  vi.unstubAllGlobals();
+});

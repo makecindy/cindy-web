@@ -238,7 +238,7 @@ it('asks the computer again when the link to its picture has run out', async () 
     .mockResolvedValueOnce({ url: 'https://store.example/old', mimeType: 'image/png', size: 8 })
     .mockResolvedValueOnce({ url: 'https://store.example/new', mimeType: 'image/png', size: 8, revoke });
   await show({
-    picture: { url: 'cindy-media://blobs/shot.png', name: 'shot.png', executorId: 'dev-1', executorOnline: true },
+    picture: { url: 'cindy-media://blobs/shot.png', previewUrl: 'blob:small', name: 'shot.png', executorId: 'dev-1', executorOnline: true },
   });
   await openEditor();
   expect(revoke).toHaveBeenCalledOnce();
