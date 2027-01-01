@@ -68,6 +68,7 @@ import { useI18n, type MessageKey } from './i18n';
 import { isImeComposing } from './ime';
 import { preloadLazyViews } from './lazyView';
 import {
+  ActiveThreadsContext,
   ArchivedThreadLookupContext,
   BuddyLookupContext,
   KnownThreadLookupContext,
@@ -2275,6 +2276,7 @@ export function App() {
         <BuddyLookupContext.Provider value={buddies}>
         <ViewerAccountContext.Provider value={auth?.user?.id ?? null}>
           <KnownThreadLookupContext.Provider value={actions.lookupKnownThread}>
+          <ActiveThreadsContext.Provider value={threads}>
           <SessionDeviceLookupContext.Provider value={actions.lookupSessionDevice}>
             <InternalLinkCatalogProvider catalog={internalLinkCatalog}>
               <ExecutorPresenceContext.Provider value={resolvePresence}>
@@ -3077,6 +3079,7 @@ export function App() {
               </ExecutorPresenceContext.Provider>
             </InternalLinkCatalogProvider>
           </SessionDeviceLookupContext.Provider>
+          </ActiveThreadsContext.Provider>
           </KnownThreadLookupContext.Provider>
         </ViewerAccountContext.Provider>
         </BuddyLookupContext.Provider>

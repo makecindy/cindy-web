@@ -144,6 +144,7 @@ import {
   useTurnPolicyFailedRoute,
 } from './thread/errorModelRecovery';
 import { ComposerReplyQuote } from './ReplyQuote';
+import { BuddyWaitStrip } from './thread/BuddyWaitStrip';
 import { ThreadComposerDock, ThreadInteractionDock } from './thread/ThreadComposerDock';
 import { BuddyTopicRoot } from './BuddyTopics';
 import { BuddyTopicsContext } from './buddyTopicsContext';
@@ -1371,15 +1372,16 @@ export function ThreadView({
     (key: string) => Boolean(generatedFilesByKey.get(key)?.length || turnChangeSetsByKey.get(key)?.length),
     [generatedFilesByKey, turnChangeSetsByKey],
   );
+  const isBuddyMainChat =
+    !embedded &&
+    Boolean(activeThread.companionId) &&
+    isBuddyPersonalThread(activeThread) &&
+    activeThread.companionRole !== 'history' &&
+    activeThread.companionRole !== 'thread' &&
+    !topics.root &&
+    !isScopedPeer(activeThread.executorId);
   const silentTurns = useSilentTurns({
-    enabled:
-      !embedded &&
-      Boolean(activeThread.companionId) &&
-      isBuddyPersonalThread(activeThread) &&
-      activeThread.companionRole !== 'history' &&
-      activeThread.companionRole !== 'thread' &&
-      !topics.root &&
-      !isScopedPeer(activeThread.executorId),
+    enabled: isBuddyMainChat,
     threadId: activeThread.id,
     rows: timelineRows,
     messages: visibleMessages,
@@ -2769,6 +2771,17 @@ export function ThreadView({
               onToast={onToast}
             />
           )}
+
+        {isBuddyMainChat && (
+          <BuddyWaitStrip
+            key={`waits:${activeThread.id}`}
+            activeThread={activeThread}
+            visible={chatSurfaceVisible}
+            ownCardOpen={canCollapseInteractions && !interactionsCollapsed}
+            onCollapseOwnCard={() => setInteractionsCollapsed(true)}
+            onToast={onToast}
+          />
+        )}
 
         <ThreadComposerDock
           activeThread={activeThread}

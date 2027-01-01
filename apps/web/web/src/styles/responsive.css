@@ -704,6 +704,14 @@
     padding: 0 8px;
     font-size: 0.8125rem;
   }
+  .nara-buddy-waits {
+    flex-shrink: 1;
+    min-height: 0;
+    padding: 0 max(10px, var(--nara-safe-right)) 8px max(10px, var(--nara-safe-left));
+  }
+  .nara-buddy-waits:not(.is-open) {
+    flex-shrink: 0;
+  }
   .nara-interactions-wrap {
     flex-shrink: 1;
     min-height: 0;

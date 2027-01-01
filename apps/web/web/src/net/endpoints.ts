@@ -169,6 +169,7 @@ import type {
   OrcaWorkerProjectContext,
   OrcaWorkerProjectInfo,
   PendingSsoLogin,
+  PendingInteractionEntry,
   RawMessage,
   RunnerDirectoryListing,
   RunnerMetaResponse,
@@ -766,6 +767,15 @@ export const HOST_ENDPOINTS = {
         return null;
       }
       throw err;
+    },
+  }),
+  listPendingInteractions: threadEndpoint<[threadId: string], PendingInteractionEntry[], unknown>({
+    channel: 'maker:get-pending-interactions',
+    retryOnFailover: true,
+    invokeOptions: () => ({ noResultCache: true }),
+    parse: (raw) => {
+      if (!Array.isArray(raw)) throw new Error('Pending interactions not available');
+      return raw as PendingInteractionEntry[];
     },
   }),
   setThreadPlanMode: threadEndpoint<[threadId: string, enabled: boolean], void, unknown>({
