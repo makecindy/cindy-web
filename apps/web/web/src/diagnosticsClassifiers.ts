@@ -1,3 +1,7 @@
+import {
+  PEER_APP_UNAVAILABLE_REMOTE_ERROR_MARKERS,
+  appNotRunningTarget,
+} from '@cindy/maker-shared/device-link-contract';
 import { unreadableFileCode } from './fileReadability';
 
 const STRUCTURED_SYNC_ERROR_CODES: ReadonlyMap<string, string> = new Map([
@@ -156,6 +160,49 @@ function classifyWrappedErrorText(normalizedCode: string, text: string): string 
   return null;
 }
 
+const PEER_APP_UNAVAILABLE_MARKERS: ReadonlySet<string> = new Set(
+  PEER_APP_UNAVAILABLE_REMOTE_ERROR_MARKERS,
+);
+
+function stripIpcEnvelope(raw: string): string {
+  let current = raw.trim().replace(/^Error:\s*/, '').replace(/^\[IPC_ERROR\]\s*/, '');
+  const prefix = "Error invoking remote method '";
+  const sep = "': Error: ";
+  if (current.startsWith(prefix)) {
+    const sepIndex = current.indexOf(sep, prefix.length);
+    const lineBreak = current.indexOf('\n');
+    if (sepIndex >= 0 && (lineBreak < 0 || sepIndex < lineBreak)) {
+      current = current.slice(sepIndex + sep.length).trimStart();
+    }
+  }
+  return current.replace(/^\[IPC_ERROR\]\s*/, '');
+}
+
+function classifyPeerAppSyncError(
+  rawError: string | undefined,
+  normalizedCode: string,
+): string | null {
+  if (!rawError && !normalizedCode) return null;
+  const errorObj = Object.assign(
+    new Error(rawError ?? ''),
+    normalizedCode ? { code: normalizedCode } : {},
+  );
+  if (appNotRunningTarget(errorObj) === 'peer') {
+    return 'SYNC_APP_NOT_RUNNING';
+  }
+  const token = rawError ? stripIpcEnvelope(rawError) : normalizedCode;
+  if (token && PEER_APP_UNAVAILABLE_MARKERS.has(token)) {
+    return 'SYNC_APP_UNAVAILABLE';
+  }
+  return null;
+}
+
+export function runnerSyncDiagnosticLevel(errorCode: string): 'error' | 'warn' | null {
+  if (errorCode === 'SYNC_APP_NOT_RUNNING') return null;
+  if (errorCode === 'SYNC_APP_UNAVAILABLE') return 'warn';
+  return 'error';
+}
+
 export function classifySyncErrorCode(
   rawError: string | undefined,
   rawCode?: string | undefined,
@@ -168,6 +215,9 @@ export function classifySyncErrorCode(
     const mapped = STRUCTURED_SYNC_ERROR_CODES.get(normalizedCode);
     if (mapped) return mapped;
   }
+
+  const peerAppCode = classifyPeerAppSyncError(rawError, normalizedCode);
+  if (peerAppCode) return peerAppCode;
 
   if (!text) return normalizedCode ? 'SYNC_FAILED' : 'SYNC_UNKNOWN';
   if (

@@ -899,7 +899,7 @@ export function App() {
   const botGroupsState = useBotGroups({
     authenticated: Boolean(auth?.authenticated),
     accountScope: authScopeKey || null,
-    runners,
+    runners: shownRunners,
   });
   const activeBotGroup = useMemo(
     () =>

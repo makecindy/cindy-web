@@ -282,3 +282,54 @@ it('cancels a pending coalesced refresh on sign-out and account switch', async (
   await advance(500);
   expect(calls('a')).toBe(3);
 });
+
+it('recovers via bounded retry if a closed peer app reopens before appNotRunning is marked, without logging exhaustion when still closed', async () => {
+  const record = vi.spyOn(diagnosticsReporter, 'record').mockImplementation(() => undefined);
+  list.mockImplementationOnce(async (id) => listed(id));
+  await render();
+  expect(groupIds()).toEqual(['group-a']);
+  expect(calls('a')).toBe(1);
+
+  // Brief closure: list fails with CINDY_UPSTREAM_DISCONNECTED while runner.appNotRunning stays false,
+  // then app reopens before the bounded 5s retry fires -> recovers automatically.
+  list.mockImplementationOnce(() =>
+    Promise.reject(Object.assign(new Error('CINDY_UPSTREAM_DISCONNECTED'), { code: 'IPC_ERROR' })),
+  );
+  list.mockImplementationOnce(async (id) => listed(id));
+  await changed();
+  expect(calls('a')).toBe(2);
+  await advance(5_000);
+  expect(calls('a')).toBe(3);
+  expect(record).not.toHaveBeenCalled();
+  expect(groupIds()).toEqual(['group-a']);
+
+  // Prolonged closure without appNotRunning: bounded retries exhaust silently without BOT_GROUP_LIST_RETRY_EXHAUSTED.
+  list.mockImplementation(() =>
+    Promise.reject(Object.assign(new Error('CINDY_UPSTREAM_DISCONNECTED'), { code: 'IPC_ERROR' })),
+  );
+  await changed();
+  await advance(600_000);
+  expect(calls('a')).toBe(6);
+  expect(record).not.toHaveBeenCalled();
+  expect(groupIds()).toEqual(['group-a']);
+});
+
+it('skips reading while appNotRunning is true, cancels pending retries, and reads when the app reopens', async () => {
+  const record = vi.spyOn(diagnosticsReporter, 'record').mockImplementation(() => undefined);
+  list.mockImplementation(() =>
+    Promise.reject(Object.assign(new Error('CINDY_UPSTREAM_DISCONNECTED'), { code: 'IPC_ERROR' })),
+  );
+  await render();
+  expect(calls('a')).toBe(1);
+
+  // Once thread sync marks appNotRunning: true, pending retries are cancelled immediately (0 wasted retries).
+  await render([{ ...runner('a'), appNotRunning: true }]);
+  await advance(600_000);
+  expect(calls('a')).toBe(1);
+  expect(record).not.toHaveBeenCalled();
+
+  list.mockImplementation(async (id) => listed(id));
+  await render([runner('a')]);
+  expect(calls('a')).toBe(2);
+  expect(groupIds()).toEqual(['group-a']);
+});

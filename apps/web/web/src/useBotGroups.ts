@@ -3,6 +3,7 @@ import {
   BOT_GROUP_REMOTE_COLLECTION_ID,
   type BotGroupRemoteChatData,
 } from '@cindy/maker-shared/botGroupChat';
+import { appNotRunningTarget } from '@cindy/maker-shared/device-link-contract';
 import { api } from './api';
 import { classifySyncErrorCode, diagnosticsReporter } from './diagnosticsReporter';
 import { useI18n } from './i18n';
@@ -50,9 +51,13 @@ export interface UseBotGroupsResult {
   forgetGroup: (groupId: string) => void;
 }
 
+function isGroupReadableRunner(runner: RunnerDevice | undefined): runner is RunnerDevice {
+  return Boolean(runner && runner.online && runner.remoteControlEnabled && !runner.appNotRunning);
+}
+
 function canReadGroups(runners: readonly RunnerDevice[], deviceId: string): boolean {
   return runners.some(
-    (runner) => runner.deviceId === deviceId && runner.online && runner.remoteControlEnabled,
+    (runner) => runner.deviceId === deviceId && isGroupReadableRunner(runner),
   );
 }
 
@@ -98,7 +103,7 @@ export function useBotGroups({
   const onlineRunnerKey = useMemo(
     () =>
       runners
-        .filter((runner) => runner.online && runner.remoteControlEnabled)
+        .filter((runner) => isGroupReadableRunner(runner))
         .map((runner) => runner.deviceId)
         .sort()
         .join('\u0000'),
@@ -195,11 +200,11 @@ export function useBotGroups({
         targetDeviceIds
           ? targetDeviceIds
           : currentRunners
-              .filter((r) => r.online && r.remoteControlEnabled)
+              .filter((r) => isGroupReadableRunner(r))
               .map((r) => r.deviceId)
       ).filter((deviceId) => {
         const runner = runnerById.get(deviceId);
-        if (!runner || !runner.online || !runner.remoteControlEnabled) return false;
+        if (!isGroupReadableRunner(runner)) return false;
         const unsupportedVersion = unsupportedDeviceVersionRef.current.get(deviceId);
         const currentVersion = runner.appVersion ?? '';
         if (unsupportedVersion !== undefined && unsupportedVersion === currentVersion) {
@@ -225,6 +230,7 @@ export function useBotGroups({
           const attempts = retryByDeviceRef.current.get(deviceId)?.attempts ?? 0;
           const delay = RETRY_DELAYS_MS[attempts];
           if (delay === undefined) {
+            if (appNotRunningTarget(error) === 'peer') return;
             diagnosticsReporter.record({
               level: 'warn',
               category: 'sync-error',
@@ -371,12 +377,16 @@ export function useBotGroups({
 
   useEffect(() => {
     if (!authenticated || !accountScope) return;
+    const readableIds = new Set(stableOnlineRunnerIds);
+    for (const deviceId of [...retryByDeviceRef.current.keys()]) {
+      if (!readableIds.has(deviceId)) clearRetry(deviceId);
+    }
     if (stableOnlineRunnerIds.length === 0) {
       recomputeUnified();
       return;
     }
     void refreshGroups(stableOnlineRunnerIds);
-  }, [authenticated, accountScope, stableOnlineRunnerIds, refreshGroups, recomputeUnified]);
+  }, [authenticated, accountScope, stableOnlineRunnerIds, clearRetry, refreshGroups, recomputeUnified]);
 
   useEffect(() => {
     const wasVisible = wasDocumentVisibleRef.current;

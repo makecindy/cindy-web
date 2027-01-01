@@ -11,6 +11,7 @@ import type { ThreadViewProps } from './types';
 const retryable = new Set([
   'SYNC_OFFLINE', 'SYNC_LINK_CLOSED', 'SYNC_NOT_CONNECTED', 'SYNC_TIMEOUT',
   'SYNC_PEER_RESET', 'SYNC_NETWORK_ERROR', 'SYNC_BACKPRESSURE',
+  'SYNC_APP_NOT_RUNNING', 'SYNC_APP_UNAVAILABLE',
 ]);
 
 const retryableRawCodes = new Set(['LEADER_CHANGED_BEFORE_DISPATCH', 'LEADER_CHANGED']);
@@ -127,7 +128,8 @@ export function queueEditUnlock(
     } catch (error) {
       inFlight = false;
       const rawCode = extractErrorCode(error);
-      const code = classifySyncErrorCode(String(error), rawCode);
+      const message = error instanceof Error ? error.message : String(error);
+      const code = classifySyncErrorCode(message, rawCode);
       if (
         !acknowledged ||
         (!isUncertainDeliveryError(error) &&
