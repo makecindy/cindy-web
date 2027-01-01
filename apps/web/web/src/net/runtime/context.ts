@@ -39,6 +39,7 @@ import type { TabConnectionLeader, TabLeadershipState } from '../tabLeader';
 import type { RpcCallOptions, RpcHandlerContext, TabSyncHub } from '../tabSyncHub';
 import type { ThreadLiveStateStore } from '../threadLiveState';
 import type { BrowserThreadAggregator } from '../threads';
+import type { VoicePushListener } from './voice';
 import type {
   BrowserAuthPort,
   BrowserControllerPort,
@@ -117,6 +118,7 @@ export function createRuntimeState(deps: RuntimeStateDeps) {
       return stateRef.tabLeader.getState();
     },
     leadershipTerm: 0,
+    voiceListeners: new Map<string, VoicePushListener>(),
     cachedRunners: [] as RunnerDevice[],
     cachedRunnersVersion: 0,
     cachedRunnersReplaceSeq: 0,

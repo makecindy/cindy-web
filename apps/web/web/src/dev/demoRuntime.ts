@@ -4,6 +4,7 @@ import {
   COMPANION_CLOUD_HAND_OVER_CHANNEL,
   COMPANION_CLOUD_TARGETS_CHANNEL,
   COMPANION_CLOUD_VERSION,
+  DL_VOICE_CALL_CHANNEL,
   DEVICE_LINK_CAPABILITY_HISTORY_VIEW_V1,
   DEVICE_REMOTE_SETTINGS_CHANNEL,
   MODEL_FAVORITES_APPLY,
@@ -39,6 +40,7 @@ import {
   type RemoteModelFavorite,
   type RemoteResourceGetRequest,
   type RemoteTerminalRequest,
+  type RemoteVoiceCallRequest,
   type SharedTaskHostCommand,
   type Topic,
   type UnsentInputMutation,
@@ -227,6 +229,7 @@ import {
 import { createDemoProviderShares } from './demoProviderShares';
 import { createDemoSessionImports } from './demoSessionImports';
 import { createDemoMakerMemory } from './demoMakerMemory';
+import { createDemoVoice } from './demoVoice';
 import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
 
 export { parseDemoScenario, type DemoScenario };
@@ -1089,6 +1092,9 @@ function createDemoController(
       demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
   );
   const codexResets = createDemoCodexResets();
+  const voice = createDemoVoice((deviceId, payload) =>
+    emit({ type: 'voice-push', data: { deviceId, payload } }),
+  );
   const sessionImports = createDemoSessionImports({
     taskOn: (deviceId) =>
       [...records.values()].find(({ thread }) => thread.executorId === deviceId)?.thread.sessionId ?? null,
@@ -3356,6 +3362,8 @@ function createDemoController(
         const read = Math.max(0, (prReads.get(makeThreadKey(deviceId, DEMO_WORK_FOLD_SESSION_ID)) ?? 1) - 1);
         return demoPrDetailAnswer(prNumber, String(req.args?.kind ?? ''), read, Date.now());
       }
+      case DL_VOICE_CALL_CHANNEL:
+        return voice(deviceId, args[0] as RemoteVoiceCallRequest);
       case REMOTE_DESKTOP_CHANNEL:
         return handleRemoteDesktop(deviceId, args[0] as RemoteDesktopRequest);
       case DL_REMOTE_TERMINAL_CHANNEL:

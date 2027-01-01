@@ -14,6 +14,7 @@ import {
   COMPANION_CLOUD_CAPS_CHANNEL,
   COMPANION_CLOUD_HAND_OVER_CHANNEL,
   COMPANION_CLOUD_TARGETS_CHANNEL,
+  DL_VOICE_CALL_CHANNEL,
   MACHINE_STATUS_CHANNEL,
   ORCA_EXECUTION_DEVICES_CHANNEL,
   ORCA_WORKER_PERMISSION_PREFERENCE,
@@ -57,6 +58,7 @@ import {
   type RemoteCollectionListResponse,
   type RemoteDesktopRequest,
   type RemoteResource,
+  type RemoteVoiceCallRequest,
   type RemoteResourceGetRequest,
   type RemoteResourceManifestRequest,
   type RemoteResourceManifestResponse,
@@ -265,7 +267,8 @@ export type EndpointTimeoutKey =
   | 'projectDirectoryRpc'
   | 'projectImportRpc'
   | 'botGroupSendRpc'
-  | 'buddyHandOverRpc';
+  | 'buddyHandOverRpc'
+  | 'voiceRpc';
 
 export type EndpointTimeoutTable = Readonly<Record<EndpointTimeoutKey, number>>;
 
@@ -1870,6 +1873,11 @@ export const HOST_ENDPOINTS = {
     timeout: (_deviceId, request) => (request.op === 'heartbeat' ? undefined : 'remoteDesktopRpc'),
     invokeOptions: (_deviceId, request) =>
       request.op === 'heartbeat' ? { maxTimeoutMs: REMOTE_DESKTOP_HEARTBEAT_TIMEOUT_MS } : undefined,
+  }),
+  voiceRequest: deviceEndpoint<[deviceId: string, request: RemoteVoiceCallRequest], unknown>({
+    channel: DL_VOICE_CALL_CHANNEL,
+    timeout: 'voiceRpc',
+    invokeOptions: () => ({ noResultCache: true }),
   }),
   remoteResourceManifest: deviceEndpoint<
     [deviceId: string, request: RemoteResourceManifestRequest],

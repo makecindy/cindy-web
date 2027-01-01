@@ -1,6 +1,7 @@
 import { PR_REFS_CHANGED_CHANNEL, PR_STATUS_CHANGED_CHANNEL } from '@cindy/device-link';
 import { buddyAvatarCache } from '../avatarCache';
 import type { BrowserRuntimeContext } from './context';
+import { deliverVoicePush } from './voice';
 import { sanitizePendingCreationsForBroadcast } from './helpers';
 import { invalidateAccountStores } from '../../scopedStorage';
 import {
@@ -670,6 +671,10 @@ export function handleRemoteHubEvent(
       runtime.overflowRecoveryLeaderTabId = null;
       runtime.clearOverflowRecoveryRetry(true);
     }
+  }
+  if (ev.type === 'voice-push') {
+    deliverVoicePush(runtime, ev.data);
+    return;
   }
   if (ev.type === 'auth') {
     const prevScope = runtime.activeScope;

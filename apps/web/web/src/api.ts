@@ -224,6 +224,8 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   invokeSharedTaskHost: 1,
   remoteDesktopRequest: 1,
   remoteDesktopIce: 1,
+  voiceRequest: 1,
+  onVoicePush: 1,
   remoteResourceManifest: 1,
   remoteResourceList: 1,
   remoteResourceGet: 1,
