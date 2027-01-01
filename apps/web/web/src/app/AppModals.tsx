@@ -276,6 +276,7 @@ export function AppModals(props: AppModalsProps) {
             sync.handleRefreshRunners();
           }}
           onOpenThread={(threadId) => actions.handleOpenThreadById(threadId)}
+          onOpenTerminal={(deviceId) => navigate({ kind: 'terminal', deviceId })}
           onForceSync={props.onForceSync}
           onClearSyncDiag={() => setSyncDiag(INITIAL_SYNC_DIAGNOSTICS)}
           onSendDiagnosticsNow={async () => {

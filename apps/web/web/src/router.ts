@@ -242,6 +242,9 @@ function isValidInternalNaraPathSegments(segments: readonly string[]): boolean {
   if (head === 'projects' || head === 'project') {
     return segments.length === 1 || segments.length === 3;
   }
+  if (head === 'terminal') {
+    return segments.length === 2;
+  }
   if (head === 'buddies' || head === 'buddy') {
     if (segments.length === 1) return true;
     if (segments[1] === 'cindy' || segments[1] === BUILTIN_CINDY_BUDDY_ID) {
@@ -449,6 +452,8 @@ export type NaraRoute =
       threadId?: string;
     }
   | { kind: 'projects'; projectId?: string }
+  /** A terminal on a computer, without a task. */
+  | { kind: 'terminal'; deviceId: string }
   | {
       kind: 'plugin-page';
       runnerId: string;
@@ -468,7 +473,9 @@ export type NaraRoute =
 
 export type WorkspaceRoute = Extract<
   NaraRoute,
-  { kind: 'buddy' | 'bot-group' | 'threads' | 'automations' | 'projects' | 'plugin-page' }
+  {
+    kind: 'buddy' | 'bot-group' | 'threads' | 'automations' | 'projects' | 'terminal' | 'plugin-page';
+  }
 >;
 export type OverlayRoute = Extract<
   NaraRoute,
@@ -493,6 +500,7 @@ export function isWorkspaceRoute(route: NaraRoute): route is WorkspaceRoute {
     route.kind === 'threads' ||
     route.kind === 'automations' ||
     route.kind === 'projects' ||
+    route.kind === 'terminal' ||
     route.kind === 'plugin-page'
   );
 }
@@ -763,6 +771,11 @@ export function parseNaraUrl(pathname: string, search = ''): NaraRoute {
     return { kind: 'projects' };
   }
 
+  // /terminal/:deviceId
+  if (head === 'terminal' && segments[1]) {
+    return { kind: 'terminal', deviceId: segments[1] };
+  }
+
   // /status | /status/:tab
   if (head === 'status') {
     const rawTab = (segments[1] ?? '').toLowerCase();
@@ -942,6 +955,9 @@ export function formatNaraUrl(route: NaraRoute, currentSearch = ''): string {
       }
       break;
     }
+    case 'terminal':
+      pathname = `/terminal/${encodeSeg(route.deviceId)}`;
+      break;
     case 'plugin-page':
       pathname = `/plugins/${encodeSeg(route.runnerId)}/${encodeSeg(route.pluginId)}/${encodeSeg(route.surface)}`;
       break;
@@ -1025,6 +1041,8 @@ export function routesEqual(a: NaraRoute, b: NaraRoute): boolean {
       );
     case 'projects':
       return b.kind === 'projects' && (a.projectId ?? null) === (b.projectId ?? null);
+    case 'terminal':
+      return b.kind === 'terminal' && a.deviceId === b.deviceId;
     case 'plugin-page':
       return (
         b.kind === 'plugin-page' &&

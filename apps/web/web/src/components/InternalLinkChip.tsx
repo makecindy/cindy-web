@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Puzzle,
   Settings,
+  Terminal,
 } from 'lucide-react';
 import {
   formatAutomationDisplayName,
@@ -783,6 +784,16 @@ function describeInternalLink(
         meta: null,
         tooltip: buildTooltip(label, null, fallback, project?.deviceId ?? parsed?.executorId),
         fallback,
+      };
+    }
+    case 'terminal': {
+      const label = t('thread.tab.terminal');
+      return {
+        icon: renderGlyph(<Terminal size={13} strokeWidth={1.85} />),
+        label,
+        meta: null,
+        tooltip: buildTooltip(label, null, false, route.deviceId),
+        fallback: false,
       };
     }
     case 'plugin-page': {

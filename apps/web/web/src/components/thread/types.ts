@@ -274,6 +274,11 @@ export function isDesktopPlatform(platform: string | undefined): boolean {
   );
 }
 
+/** Whether a computer's own page may open a terminal on it. */
+export function canHaveTerminal(device: Pick<RunnerDevice, 'deviceId' | 'platform'>): boolean {
+  return isDesktopPlatform(device.platform) && !isScopedPeer(device.deviceId);
+}
+
 /** Like Cindy Mobile: not in a shared task, and not in one whose folder is on an SSH host. */
 export function canOpenTerminal(
   thread: Pick<UnifiedThread, 'executorId' | 'remoteHostId'>,

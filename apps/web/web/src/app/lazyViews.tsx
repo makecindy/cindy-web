@@ -116,6 +116,10 @@ export const NewProjectModal = lazyView(
   () => import('../components/NewProjectModal'),
   (mod) => mod.NewProjectModal,
 );
+export const DeviceTerminalView = lazyView(
+  () => import('../components/DeviceTerminalView'),
+  (mod) => mod.DeviceTerminalView,
+);
 export const PluginPageView = lazyView(
   () => import('../components/PluginPageView'),
   (mod) => mod.PluginPageView,
@@ -180,6 +184,7 @@ export const LAZY_VIEWS = [
   ProjectsSidebar,
   ProjectsView,
   NewProjectModal,
+  DeviceTerminalView,
   PluginPageView,
   LoginView,
 ];
