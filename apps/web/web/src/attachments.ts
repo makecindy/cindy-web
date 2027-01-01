@@ -208,10 +208,13 @@ export function categorizeAttachment(name: string, mimeType?: string): NaraAttac
   return 'file';
 }
 
+const hasPreviewType = (name: string): boolean =>
+  categorizeAttachment(name) !== 'file' || /\.(?:glb|gltf|drawio|dio)$/i.test(name);
+
 export function attachmentTypeName(name: string, sourcePath: string): string {
-  if (categorizeAttachment(name) !== 'file') return name;
+  if (hasPreviewType(name)) return name;
   const sourceName = sourcePath.split(/[\\/]/).pop() ?? '';
-  return categorizeAttachment(sourceName) === 'file' ? name : sourceName;
+  return hasPreviewType(sourceName) ? sourceName : name;
 }
 
 export function mimeTypeForAttachment(ext: string, category: NaraAttachmentCategory): string {
