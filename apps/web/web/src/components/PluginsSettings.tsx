@@ -207,6 +207,8 @@ export function PluginsSettings({
     Record<string, { loading: boolean; state: RunnerPluginCatalogState | null }>
   >({});
   const [reconcilingRunners, setReconcilingRunners] = useState<ReadonlySet<string>>(() => new Set());
+  /** The plugin page that is known to have no settings for tasks either. */
+  const [withoutTaskSettings, setWithoutTaskSettings] = useState<string | null>(null);
   const [togglingKeys, setTogglingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const scopeGenRef = useRef(0);
   const prevAuthScopeKeyRef = useRef(authScopeKey);
@@ -592,6 +594,7 @@ export function PluginsSettings({
     const catalog = entry?.state ?? null;
     const plugin = catalog?.plugins.find((p) => p.id === selectedPluginId) ?? null;
     const toggleKey = `${selectedRunnerId}::${selectedPluginId}`;
+    const aboutKey = `${toggleKey}:${plugin?.version}:${plugin?.approvalToken}`;
     const operation = operationOf(selectedRunnerId, selectedPluginId);
     const busy = operation?.phase === 'running';
     const problem = problemOf(operation, plugin?.version);
@@ -857,9 +860,9 @@ export function PluginsSettings({
                     <span className="nara-working-light" aria-hidden="true" />
                     <span>{t('plugins.loading')}</span>
                   </div>
-                ) : (
+                ) : withoutTaskSettings === aboutKey ? (
                   <div className="nara-plugin-state-note">{t('plugins.settings.noSettingsUi')}</div>
-                )}
+                ) : null}
               </>
             );
           })()}
@@ -867,9 +870,11 @@ export function PluginsSettings({
 
         {plugin && runnerOnline && !busy && (
           <PluginAbout
-            key={`${toggleKey}:${plugin.version}:${plugin.approvalToken}`}
+            key={aboutKey}
             deviceId={selectedRunnerId}
             pluginId={plugin.id}
+            running={plugin.enabled && plugin.approval.state === 'approved'}
+            onKnown={(hasTaskSettings) => setWithoutTaskSettings(hasTaskSettings ? null : aboutKey)}
           />
         )}
       </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AlertCircle, ChevronRight, RotateCcw } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { isRemotePluginsUnsupportedError } from '../plugins/pluginClient';
@@ -10,6 +10,7 @@ import {
   type PluginReadme,
 } from '../plugins/pluginDetails';
 import { MarkdownProse } from './MarkdownProse';
+import { PluginTaskSettings } from './PluginTaskSettings';
 
 function useLoaded<T>(load: () => Promise<T>) {
   const [state, setState] = useState<{ value?: T; failed?: boolean }>({});
@@ -101,8 +102,19 @@ export const Entries = ({ items }: { items: { title: string; description: string
   </ul>
 );
 
-/** The introduction of a plugin, its tools, and what it may do. */
-export function PluginAbout({ deviceId, pluginId }: { deviceId: string; pluginId: string }) {
+/** The settings for the tasks of a plugin, its introduction, its tools, and what it may do. */
+export function PluginAbout({
+  deviceId,
+  pluginId,
+  running,
+  onKnown,
+}: {
+  deviceId: string;
+  pluginId: string;
+  running: boolean;
+  /** Tells whether there are settings for its tasks, once the computer answered. */
+  onKnown?: (hasTaskSettings: boolean) => void;
+}) {
   const { t, locale } = useI18n();
   const { value, failed, retry } = useLoaded<PluginDetails | null>(
     useCallback(
@@ -114,6 +126,13 @@ export function PluginAbout({ deviceId, pluginId }: { deviceId: string; pluginId
       [deviceId, pluginId, locale],
     ),
   );
+  const known = value !== undefined;
+  const hasTaskSettings = value?.hasTaskSettings === true;
+  const onKnownRef = useRef(onKnown);
+  onKnownRef.current = onKnown;
+  useEffect(() => {
+    if (known) onKnownRef.current?.(hasTaskSettings);
+  }, [hasTaskSettings, known]);
   if (failed) {
     return (
       <section className="nara-settings-card">
@@ -121,24 +140,29 @@ export function PluginAbout({ deviceId, pluginId }: { deviceId: string; pluginId
       </section>
     );
   }
-  if (!value || (!value.hasReadme && value.tools.length === 0 && value.permissions.length === 0)) return null;
+  if (!value) return null;
   return (
-    <section className="nara-settings-card nara-plugin-about" data-testid="nara-plugin-about">
-      {value.hasReadme && (
-        <Fold title={t('plugins.about')}>
-          <Readme deviceId={deviceId} pluginId={pluginId} />
-        </Fold>
+    <>
+      {running && hasTaskSettings && <PluginTaskSettings deviceId={deviceId} pluginId={pluginId} />}
+      {(value.hasReadme || value.tools.length > 0 || value.permissions.length > 0) && (
+        <section className="nara-settings-card nara-plugin-about" data-testid="nara-plugin-about">
+          {value.hasReadme && (
+            <Fold title={t('plugins.about')}>
+              <Readme deviceId={deviceId} pluginId={pluginId} />
+            </Fold>
+          )}
+          {value.tools.length > 0 && (
+            <Fold title={t('plugins.tools')} count={value.tools.length}>
+              <Entries items={value.tools.map(({ name, description }) => ({ title: name, description }))} />
+            </Fold>
+          )}
+          {value.permissions.length > 0 && (
+            <Fold title={t('plugins.permissions')} count={value.permissions.length}>
+              <Entries items={value.permissions} />
+            </Fold>
+          )}
+        </section>
       )}
-      {value.tools.length > 0 && (
-        <Fold title={t('plugins.tools')} count={value.tools.length}>
-          <Entries items={value.tools.map(({ name, description }) => ({ title: name, description }))} />
-        </Fold>
-      )}
-      {value.permissions.length > 0 && (
-        <Fold title={t('plugins.permissions')} count={value.permissions.length}>
-          <Entries items={value.permissions} />
-        </Fold>
-      )}
-    </section>
+    </>
   );
 }
