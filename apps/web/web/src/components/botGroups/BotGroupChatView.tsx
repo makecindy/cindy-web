@@ -97,6 +97,7 @@ import { BotGroupLiveStrip } from './BotGroupLiveStrip';
 import { BotGroupMessageRow } from './BotGroupMessageRow';
 import { botGroupNoticeText } from './botGroupNoticeText';
 import { BotGroupPlanFollowUpRow } from './BotGroupPlanCard';
+import { BotGroupRenameTopicDialog } from './BotGroupTopic';
 import {
   dismissBotGroupUnread,
   resolveBotGroupUnreadBoundary,
@@ -206,6 +207,7 @@ export function BotGroupChatView({
   onDetailLoaded,
   onReadRecorded,
   selfName,
+  onOpenTask,
   onToast,
 }: {
   authenticated: boolean;
@@ -226,6 +228,7 @@ export function BotGroupChatView({
   ) => void;
   onReadRecorded?: (groupId: string, patch: BotGroupLocalReadState) => void;
   selfName?: string;
+  onOpenTask?: (threadId: string) => void;
   onToast?: (message: string, kind: 'info' | 'error') => void;
 }) {
   const { t, locale } = useI18n();
@@ -256,6 +259,10 @@ export function BotGroupChatView({
     retryPlan,
     setPlanAutoContinue,
     skipPlanStep,
+    reassignPlanStep,
+    removePlanStep,
+    setTopicLocked,
+    renameTopic,
   } = useBotGroupChat({
     authenticated,
     accountScope,
@@ -268,6 +275,11 @@ export function BotGroupChatView({
   });
 
   const [quoteState, setQuoteState] = useState<{
+    accountScope: string | null;
+    groupId: string;
+    message: BotGroupMessageView;
+  } | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{
     accountScope: string | null;
     groupId: string;
     message: BotGroupMessageView;
@@ -328,6 +340,7 @@ export function BotGroupChatView({
   useLayoutEffect(() => {
     clearAutoScrollTimer();
     setQuoteState(null);
+    setRenameTarget(null);
     setHighlightedId(null);
     setLightboxTarget(null);
     setFilePreviewTarget(null);
@@ -1592,6 +1605,12 @@ export function BotGroupChatView({
                         setQuoteState({ accountScope, groupId, message: msg });
                         composerRef.current?.focus();
                       }}
+                      onCopyFailed={() => onToast?.(t('ghostCard.copyFailed'), 'error')}
+                      onLockTopic={(messageId, locked) => void setTopicLocked(messageId, locked)}
+                      onRenameTopic={(msg) =>
+                        setRenameTarget({ accountScope, groupId, message: msg })
+                      }
+                      onOpenTask={onOpenTask}
                       onJumpToMessage={handleJumpToMessage}
                       onMentionAuthor={handleMentionMember}
                       onContinueRound={() => void continueRound()}
@@ -1603,6 +1622,10 @@ export function BotGroupChatView({
                       onSkipPlanStep={(planId, pos, executionId) =>
                         void skipPlanStep(planId, pos, executionId)
                       }
+                      onReassignPlanStep={(planId, pos, botId) =>
+                        void reassignPlanStep(planId, pos, botId)
+                      }
+                      onRemovePlanStep={(planId, pos) => void removePlanStep(planId, pos)}
                       onOpenLightbox={setLightboxTarget}
                       onOpenFile={setFilePreviewTarget}
                     />
@@ -1697,6 +1720,21 @@ export function BotGroupChatView({
         onReply={handleAddSelection}
         onCopied={handleSelectionCopied}
       />
+
+      {renameTarget?.accountScope === accountScope && renameTarget.groupId === groupId && (
+        <BotGroupRenameTopicDialog
+          message={
+            group?.messages.find((item) => item.id === renameTarget.message.id) ??
+            renameTarget.message
+          }
+          errorKey={actionErrorKey}
+          onRename={(title) => renameTopic(renameTarget.message.id, title)}
+          onClose={() => {
+            clearActionError();
+            setRenameTarget(null);
+          }}
+        />
+      )}
 
       <ImageLightbox
         target={lightboxTarget}

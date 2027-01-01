@@ -2392,6 +2392,9 @@ export function App() {
                         onDetailLoaded={botGroupsState.recordGroupDetail}
                         onReadRecorded={botGroupsState.recordGroupRead}
                         selfName={auth?.user?.displayName}
+                        onOpenTask={(threadId) =>
+                          routing.navigate({ kind: 'threads', statusMode: 'active', threadId })
+                        }
                         onToast={actions.showToast}
                       />
                     ) : workspaceNavSection === 'projects' ? (

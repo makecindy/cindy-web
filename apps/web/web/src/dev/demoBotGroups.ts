@@ -29,12 +29,15 @@ import {
 } from '@cindy/maker-shared/botGroupChat';
 import { DEMO_CLARA_AVATAR_URL } from './demoBuddySettings';
 import { DEMO_MAIL_BANNER_URL } from './demoFiles';
+import { runDemoGroupAction } from './demoBotGroupActions';
 import { failDemoSendOnce } from './demoSendFailure';
+import { DEMO_WORK_FOLD_SESSION_ID } from './demoWorkFold';
 
 export const DEMO_HOUSEHOLD_GROUP_ID = '11111111-1111-4111-8111-111111111111';
 export const DEMO_SQUAD_GROUP_ID = '22222222-2222-4222-8222-222222222222';
 export const DEMO_HIKERS_GROUP_ID = '44444444-4444-4444-8444-444444444444';
 export const DEMO_TRIP_GROUP_ID = '33333333-3333-4333-8333-333333333333';
+export const DEMO_CLUB_GROUP_ID = '55555555-5555-4555-8555-555555555555';
 export const DEMO_HOUSEHOLD_MSG_1_ID = '11111111-1111-4111-8111-000000000001';
 export const DEMO_HOUSEHOLD_MSG_2_ID = '11111111-1111-4111-8111-000000000002';
 export const DEMO_HOUSEHOLD_MSG_3_ID = '11111111-1111-4111-8111-000000000003';
@@ -184,6 +187,50 @@ function buildTripGroup(now: number, members: BotGroupMemberView[]): BotGroupDet
     supportsScopedStop: true,
     supportsNotificationSettings: true,
     revision: 1,
+  };
+}
+
+function buildClubGroup(now: number, base: BotGroupDetail): BotGroupDetail {
+  const topic = (
+    sequence: number,
+    title: string | undefined,
+    content: string,
+    author: Partial<BotGroupMessageView>,
+  ): BotGroupMessageView => ({
+    ...base.messages[0]!,
+    id: `club-topic-${sequence}`,
+    sequence,
+    serverSequence: String(100 + sequence),
+    ...(title ? { title } : {}),
+    content,
+    canLock: true,
+    canRenameTopic: true,
+    createdAt: now - (60 - sequence) * 86_400_000,
+    ...author,
+  });
+  const self = { isSelf: true, authorBotId: 'human-self', authorName: 'Alex Chen' };
+  const messages = [
+    topic(1, 'October pick', 'Votes are in: *The Left Hand of Darkness* it is.', { locked: true }),
+    topic(2, 'Where do we meet?', 'The café closes at six now. Any other place near the river?', self),
+    topic(3, undefined, 'Has anybody read the new translation yet?', {}),
+  ];
+  const last = messages.at(-1)!;
+  return {
+    ...base,
+    id: DEMO_CLUB_GROUP_ID,
+    name: 'Reading club',
+    readSequence: '103',
+    serverUnread: { count: 0, mentioned: false },
+    supportsTopicMode: true,
+    supportsTopicLock: true,
+    supportsTopicRename: true,
+    chatMode: 'topic',
+    topicPostPermission: 'all',
+    lastMessage: { authorKind: 'user', isSelf: false, authorName: last.authorName, preview: last.content, createdAt: last.createdAt },
+    lastReplyAt: last.createdAt,
+    createdAt: now - 90 * 86_400_000,
+    updatedAt: last.createdAt,
+    messages,
   };
 }
 
@@ -613,7 +660,9 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
       planId: null,
       files: [],
       liveTask: {
-        taskId: 'task-preflight',
+        taskId: DEMO_WORK_FOLD_SESSION_ID,
+        openable: true,
+        here: true,
         deviceId: 'runner-studio',
         title: 'Nara preflight checks',
         state: 'idle',
@@ -623,7 +672,9 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
       },
       liveTasks: [
         {
-          taskId: 'task-preflight',
+          taskId: DEMO_WORK_FOLD_SESSION_ID,
+          openable: true,
+          here: true,
           deviceId: 'runner-studio',
           title: 'Nara preflight checks',
           state: 'idle',
@@ -804,12 +855,14 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
     hasMoreBefore: false,
   };
   const trip = buildTripGroup(now, householdMembers);
+  const club = buildClubGroup(now, trip);
 
   return new Map<string, DemoGroupState>([
     [household.id, { detail: household, devices: ['runner-studio', 'runner-linux'], localReadAt: 0, revision: 1 }],
     [hikers.id, { detail: hikers, devices: ['runner-studio'], localReadAt: 0, revision: 1 }],
     [squad.id, { detail: squad, devices: ['runner-studio'], localReadAt: now - 40 * 60_000, revision: 1 }],
     [trip.id, { detail: trip, devices: ['runner-studio'], localReadAt: 0, revision: 1 }],
+    [club.id, { detail: club, devices: ['runner-studio'], localReadAt: 0, revision: 1 }],
   ]);
 }
 
@@ -867,6 +920,8 @@ function toRemoteChatData(detail: BotGroupDetail, deviceId: string): BotGroupRem
     supportsPersonalMask: isDesktop && detail.serverBacked === true,
     supportsMemberRemoval: detail.serverBacked === true,
     supportsSettingsManagement: detail.serverBacked === true,
+    supportsTopicLockManagement: detail.supportsTopicLock === true,
+    supportsTopicRenameManagement: detail.supportsTopicRename === true,
   };
 }
 
@@ -1084,6 +1139,8 @@ export function createDemoBotGroups(
           authorBotId: 'human-self',
           authorName: 'Alex Chen',
           content: textValue,
+          ...(typeof input.title === 'string' ? { title: input.title } : {}),
+          ...(detail.chatMode === 'topic' ? { canLock: true, canRenameTopic: true } : {}),
           mentions,
           ...(quotedMsg
             ? {
@@ -1240,7 +1297,7 @@ export function createDemoBotGroups(
           } else if (request.actionId === 'plan-dismiss') {
             plan.status = 'dismissed';
             detail.openPlan = null;
-          } else if (request.actionId === 'plan-start') {
+          } else if (request.actionId === 'plan-start' && plan.steps.length > 1) {
             plan.status = 'waiting';
             plan.currentStep = 1;
             if (plan.steps[0]) plan.steps[0].status = 'done';
@@ -1252,7 +1309,7 @@ export function createDemoBotGroups(
               currentBotName: plan.steps[1]?.botName ?? null,
               currentStepStatus: 'pending',
             };
-          } else if (request.actionId === 'plan-continue' || request.actionId === 'plan-retry') {
+          } else {
             for (const step of plan.steps) step.status = 'done';
             plan.status = 'done';
             plan.currentStep = null;
@@ -1261,6 +1318,11 @@ export function createDemoBotGroups(
           plan.updatedAt = Date.now();
           notify(state);
         }
+        return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
+      }
+
+      if (runDemoGroupAction(detail, request.actionId, input)) {
+        notify(state);
         return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
       }
 
