@@ -6,6 +6,8 @@ import {
   type RemoteTerminalRequest,
 } from '@cindy/device-link';
 import type { RemoteTerminalEvent } from '../net/remoteTerminal';
+import { isRecord } from '../record';
+import { clearPageHandoff, savePageHandoff, takePageHandoff } from '../remoteTerminal/pageHandoff';
 
 interface DemoShell {
   deviceId: string;
@@ -24,14 +26,34 @@ const MAX_KEPT_CHUNKS = 200;
 const KEY = 'nara_demo_shells';
 
 /** The demo computers live in the page, so their shells are handed on when it reloads. */
-function shellsOfLastPage(): Array<[string, DemoShell]> {
-  try {
-    const kept = sessionStorage.getItem(KEY);
-    sessionStorage.removeItem(KEY);
-    return kept ? (JSON.parse(kept) as Array<[string, DemoShell]>) : [];
-  } catch {
-    return [];
-  }
+function isDemoShell(value: unknown): value is DemoShell {
+  return (
+    isRecord(value) &&
+    typeof value.deviceId === 'string' &&
+    typeof value.sessionId === 'string' &&
+    typeof value.generation === 'string' &&
+    typeof value.cwd === 'string' &&
+    typeof value.cols === 'number' &&
+    typeof value.rows === 'number' &&
+    typeof value.line === 'string' &&
+    Array.isArray(value.output) &&
+    value.output.every(
+      (chunk) => isRecord(chunk) && typeof chunk.seq === 'number' && typeof chunk.data === 'string',
+    ) &&
+    (value.exit === null || isRecord(value.exit))
+  );
+}
+
+function parseDemoShells(raw: unknown): Array<[string, DemoShell]> {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (entry): entry is [string, DemoShell] =>
+      Array.isArray(entry) &&
+      entry.length === 2 &&
+      typeof entry[0] === 'string' &&
+      isDemoShell(entry[1]) &&
+      entry[0] === entry[1].sessionId,
+  );
 }
 
 /** A pretend shell with `ls`, `pwd`, `echo`, `colors`, `seq`, `clear`, `exit` and `idle`, which ends it as the idle limit does. */
@@ -39,9 +61,15 @@ export function createDemoTerminals(
   emit: (data: RemoteTerminalEvent) => void,
   refuse: (code: string, message: string) => Error,
 ) {
-  const shells = new Map<string, DemoShell>(shellsOfLastPage());
-  const keepShells = () => sessionStorage.setItem(KEY, JSON.stringify([...shells]));
-  if (typeof window !== 'undefined') window.addEventListener('pagehide', keepShells);
+  const shells = new Map<string, DemoShell>(takePageHandoff(KEY, parseDemoShells));
+  const keepShells = () => savePageHandoff(KEY, [...shells]);
+  const onPageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) clearPageHandoff(KEY);
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', keepShells);
+    window.addEventListener('pageshow', onPageShow);
+  }
 
   const newest = (shell: DemoShell) => shell.output.at(-1)?.seq ?? 0;
   const push = (shell: DemoShell, event: RemoteTerminalPushEvent) => {
@@ -218,7 +246,10 @@ export function createDemoTerminals(
   return {
     handle,
     dispose: () => {
-      if (typeof window !== 'undefined') window.removeEventListener('pagehide', keepShells);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', keepShells);
+        window.removeEventListener('pageshow', onPageShow);
+      }
     },
     loseEncryption: () => {
       for (const { deviceId, sessionId } of shells.values()) {

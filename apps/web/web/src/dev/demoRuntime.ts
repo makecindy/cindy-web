@@ -3530,7 +3530,7 @@ function createDemoController(
         return demoPrDetailAnswer(prNumber, String(req.args?.kind ?? ''), read, Date.now());
       }
       case DL_VOICE_CALL_CHANNEL:
-        return voice(deviceId, args[0] as RemoteVoiceCallRequest);
+        return voice.handle(deviceId, args[0] as RemoteVoiceCallRequest);
       case REMOTE_DESKTOP_CHANNEL:
         return handleRemoteDesktop(deviceId, args[0] as RemoteDesktopRequest);
       case DL_REMOTE_TERMINAL_CHANNEL:
@@ -4039,12 +4039,14 @@ function createDemoController(
       desktopVideo.stop();
       demoAgents.dispose();
       terminals.dispose();
+      voice.clear();
       pluginOauthHost.dispose();
       buddySettings.dispose();
       clearAllTimers();
     },
     start: async () => undefined,
     stop: async () => {
+      voice.clear();
       clearAllTimers();
     },
     onEvent: (listener) => {

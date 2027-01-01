@@ -36,7 +36,7 @@ function hum(seconds: number, seed: number): Int16Array {
 
 /** Studio reads aloud and takes calls, the Linux box has no quota left, and the others have no voice. */
 export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCallPushPayload) => void) {
-  let active: string | null = null;
+  const activeByDevice = new Map<string, string>();
   const settings = new Map([
     ['runner-studio', createDemoVoiceSettings(undefined, true)],
     ['runner-linux', createDemoVoiceSettings([], true)],
@@ -46,7 +46,7 @@ export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCal
     const size = SAMPLE_RATE / 2;
     for (let seq = 0; seq * size < samples.length; seq += 1) {
       await wait(60);
-      if (active !== callId) throw refusal('VOICE_CALL_ENDED');
+      if (activeByDevice.get(deviceId) !== callId) throw refusal('VOICE_CALL_ENDED');
       push(deviceId, {
         callId,
         event: {
@@ -63,7 +63,7 @@ export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCal
 
   /** You ask, Studio thinks and answers, as often as you let it. */
   const converse = async (deviceId: string, callId: string, sessionId: string) => {
-    const isOn = () => active === callId;
+    const isOn = () => activeByDevice.get(deviceId) === callId;
     const turns: RemoteVoiceCallRecord['turns'] = [];
     const startedAt = Date.now();
     const say = (role: 'user' | 'assistant', text: string) => {
@@ -83,7 +83,7 @@ export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCal
     }
   };
 
-  return async (deviceId: string, request: RemoteVoiceCallRequest): Promise<unknown> => {
+  const handle = async (deviceId: string, request: RemoteVoiceCallRequest): Promise<unknown> => {
     switch (request.op) {
       case 'probe':
         return {
@@ -100,10 +100,10 @@ export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCal
         throw Object.assign(new Error('[CHANNEL_NOT_ALLOWED] demo'), { code: 'CHANNEL_NOT_ALLOWED' });
       }
       case 'start':
-        active = request.callId;
+        activeByDevice.set(deviceId, request.callId);
         await wait(700);
         if (deviceId === 'runner-linux') {
-          active = null;
+          if (activeByDevice.get(deviceId) === request.callId) activeByDevice.delete(deviceId);
           throw refusal('VOICE_QUOTA_EXCEEDED');
         }
         void converse(deviceId, request.callId, request.sessionId);
@@ -112,37 +112,44 @@ export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCal
         return { inputGeneration: 0 };
       case 'audio':
       case 'ping':
-        if (active !== request.callId) throw refusal('VOICE_CALL_ENDED');
+        if (activeByDevice.get(deviceId) !== request.callId) throw refusal('VOICE_CALL_ENDED');
         return { ok: true };
       case 'open-reply':
-        if (active) throw refusal('VOICE_CONVERSATION_BUSY');
-        active = request.callId;
+        if (activeByDevice.has(deviceId)) throw refusal('VOICE_CONVERSATION_BUSY');
+        activeByDevice.set(deviceId, request.callId);
         await wait(700);
         if (deviceId === 'runner-linux') {
-          active = null;
+          if (activeByDevice.get(deviceId) === request.callId) activeByDevice.delete(deviceId);
           throw refusal('VOICE_QUOTA_EXCEEDED');
         }
         return { count: REPLY_PARTS };
       case 'preview-voice':
-        if (active) throw refusal('VOICE_CONVERSATION_BUSY');
-        active = request.callId;
+        if (activeByDevice.has(deviceId)) throw refusal('VOICE_CONVERSATION_BUSY');
+        activeByDevice.set(deviceId, request.callId);
         await wait(700);
         try {
           if (deviceId === 'runner-linux') throw refusal('VOICE_QUOTA_EXCEEDED');
           const seed = [...request.selection.voice].reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
           await speak(deviceId, request.callId, request.callId, hum(3, seed));
         } finally {
-          if (active === request.callId) active = null;
+          if (activeByDevice.get(deviceId) === request.callId) activeByDevice.delete(deviceId);
         }
         return { ok: true };
       case 'read-segment':
         await speak(deviceId, request.callId, String(request.index), hum(4, request.index));
         return { ok: true };
       case 'end':
-        if (active === request.callId) active = null;
+        if (activeByDevice.get(deviceId) === request.callId) activeByDevice.delete(deviceId);
         return { ok: true };
       default:
         return { ok: true };
     }
+  };
+
+  return {
+    handle,
+    clear: () => {
+      activeByDevice.clear();
+    },
   };
 }

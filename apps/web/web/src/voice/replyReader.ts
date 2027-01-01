@@ -1,15 +1,11 @@
 import {
   REMOTE_REPLY_SEGMENT_TIMEOUT_MS,
   REMOTE_VOICE_CALL_PING_INTERVAL_MS,
-  type RemoteVoiceCallPushPayload,
 } from '@cindy/device-link';
 import { api } from '../api';
-import { base64ToUint8Array, randomUuid } from '../net/browserCrypto';
-import { PcmPlayer } from './pcmPlayer';
-import { pushedVoiceError } from './voiceErrors';
-import { losesDevice } from './voiceLink';
+import { createVoicePlaybackStore } from './voicePlayback';
 import { stopVoicePreview } from './voicePreview';
-import { releaseVoice, voiceReleased } from './voiceRelease';
+import { releasePendingVoice, voiceReleased } from './voiceRelease';
 
 export interface ReplyAddress {
   deviceId: string;
@@ -24,134 +20,65 @@ export interface ReplyReading {
   playing: boolean;
 }
 
-interface Run {
-  address: ReplyAddress;
-  stop: () => void;
-}
-
 /** The computer is asked for the next part when this much is left to hear. */
 const NEXT_PART_S = 5;
 
-let current: Run | null = null;
-let reading: ReplyReading | null = null;
-const listeners = new Set<() => void>();
+const store = createVoicePlaybackStore<ReplyReading>();
 
-function publish(next: ReplyReading | null): void {
-  reading = next;
-  for (const listener of [...listeners]) listener();
-}
-
-export function subscribeReplyReading(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export const getReplyReading = (): ReplyReading | null => reading;
+export const subscribeReplyReading = store.subscribe;
+export const getReplyReading = store.get;
 
 /** Stops what is read aloud in this tab, or only this reply. */
 export function stopReplyReading(address?: ReplyAddress): void {
-  if (current && (!address || current.address === address)) current.stop();
+  store.stop(address ? (reading) => reading.address === address : undefined);
 }
 
 /** Reads a reply aloud instead of the one before. Call it in the click, or the browser stays silent. */
 export function startReplyReading(address: ReplyAddress, onFailed: (error: unknown) => void): void {
-  const player = new PcmPlayer();
-  stopReplyReading();
   stopVoicePreview();
-
   const { deviceId, sessionId, botId, messageId } = address;
-  const callId = randomUuid();
-  const end = () => api.voiceRequest(deviceId, { op: 'end', callId }).catch(() => undefined);
-  let opening: Promise<unknown> | null = null;
-  let opened = false;
-  let onPush: ((event: RemoteVoiceCallPushPayload['event']) => void) | null = null;
 
-  const fail = (error: unknown) => {
-    if (current !== run) return;
-    run.stop();
-    onFailed(error);
-  };
-  const unlisten = [
-    api.onVoicePush(deviceId, callId, ({ event }) => {
-      if (event.type === 'error') fail(pushedVoiceError(event.text));
-      else if (event.type === 'ended') fail(new Error('The computer stopped reading'));
-      else onPush?.(event);
-    }),
-    api.subscribeEvents((event) => {
-      if (losesDevice(event, deviceId)) fail(new Error('The connection was lost'));
-    }),
-  ];
-  const ping = window.setInterval(() => {
-    if (opened) void api.voiceRequest(deviceId, { op: 'ping', callId }).catch(fail);
-  }, REMOTE_VOICE_CALL_PING_INTERVAL_MS);
-  const run: Run = {
-    address,
-    stop: () => {
-      if (current !== run) return;
-      current = null;
-      window.clearInterval(ping);
-      window.removeEventListener('pagehide', run.stop);
-      for (const off of unlisten) off();
-      player.close();
-      if (opening) {
-        const ended = end();
-        // It may have come too early for the computer to have anything to end.
-        releaseVoice(opened ? ended : opening.then(end, () => ended));
-      }
-      publish(null);
-    },
-  };
-  current = run;
-  window.addEventListener('pagehide', run.stop);
-  publish({ address, playing: false });
+  store.start(deviceId, { address, playing: false }, onFailed, async (run) => {
+    let opening: Promise<unknown> | null = null;
+    let opened = false;
 
-  const isCurrent = () => current === run;
-  const readPart = async (index: number): Promise<void> => {
-    let timer = 0;
-    const heard = new Promise<void>((resolve, reject) => {
-      let seq = 0;
-      timer = window.setTimeout(
-        () => reject(new Error('The sound did not arrive')),
-        REMOTE_REPLY_SEGMENT_TIMEOUT_MS,
-      );
-      onPush = (event) => {
-        if (event.type !== 'realtime-audio-chunk' || event.itemId !== String(index)) return;
-        if (event.seq !== seq++) return reject(new Error('A part of the sound is missing'));
-        try {
-          player.enqueue(base64ToUint8Array(event.pcmBase64), event.sampleRate);
-        } catch (error) {
-          return reject(error);
-        }
-        if (!reading?.playing) publish({ address, playing: true });
-        if (event.done) resolve();
-      };
+    run.onEvent((event) => {
+      if (event.type === 'ended') run.fail(new Error('The computer stopped reading'));
     });
-    try {
-      await Promise.all([api.voiceRequest(deviceId, { op: 'read-segment', callId, index }), heard]);
-    } finally {
-      window.clearTimeout(timer);
-    }
-  };
 
-  void (async () => {
-    await voiceReleased();
-    if (!isCurrent()) return;
+    const ping = window.setInterval(() => {
+      if (opened) void api.voiceRequest(deviceId, { op: 'ping', callId: run.callId }).catch(run.fail);
+    }, REMOTE_VOICE_CALL_PING_INTERVAL_MS);
+
+    run.onCleanup((release) => {
+      window.clearInterval(ping);
+      if (release && opening) releasePendingVoice(deviceId, opening, opened, run.end);
+    });
+
+    await voiceReleased(deviceId);
+    if (!run.isCurrent()) return;
+
     opening = api.voiceRequest(deviceId, {
       op: 'open-reply',
-      callId,
+      callId: run.callId,
       sessionId,
       ...(botId ? { botId } : {}),
       messageId,
     });
     const answer = (await opening) as { count?: unknown } | null;
-    if (!isCurrent()) return;
+    if (!run.isCurrent()) return;
     opened = true;
+
     const count = Number(answer?.count);
     if (!Number.isSafeInteger(count) || count < 1) throw new Error('Nothing to read');
-    for (let index = 0; index < count && isCurrent(); index += 1) {
-      await readPart(index);
-      await player.playedDownTo(index + 1 < count ? NEXT_PART_S : 0);
+
+    for (let index = 0; index < count && run.isCurrent(); index += 1) {
+      await run.awaitAudio(String(index), REMOTE_REPLY_SEGMENT_TIMEOUT_MS, () =>
+        api.voiceRequest(deviceId, { op: 'read-segment', callId: run.callId, index }),
+      );
+      if (!run.isCurrent()) return;
+      await run.player.playedDownTo(index + 1 < count ? NEXT_PART_S : 0);
     }
     run.stop();
-  })().catch(fail);
+  });
 }
