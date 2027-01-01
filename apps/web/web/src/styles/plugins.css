@@ -144,6 +144,18 @@
   border-color: color-mix(in srgb, var(--nara-amber) 36%, transparent);
 }
 
+.nara-plugin-row-title-line:has(> .is-wrapping) {
+  flex-wrap: wrap;
+}
+
+.nara-settings-pill.is-wrapping {
+  height: auto;
+  min-height: 28px;
+  padding-block: 4px;
+  border-radius: 14px;
+  white-space: normal;
+}
+
 .nara-plugin-detail {
   gap: 10px;
 }

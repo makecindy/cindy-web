@@ -237,6 +237,43 @@ describe('PluginsSettings', () => {
     expect(container.textContent).toContain('Settings UI isn’t supported on headless devices');
   });
 
+  it('says where an account has to be reconnected, in the list and on the plugin', async () => {
+    const show = (selected?: [string, string]) =>
+      act(() => {
+        root.render(
+          <I18nProvider>
+            <PluginsSettings
+              runners={RUNNERS}
+              auth={AUTH}
+              selectedRunnerId={selected?.[0]}
+              selectedPluginId={selected?.[1]}
+              onSelectPlugin={vi.fn()}
+              onOpenMarket={vi.fn()}
+              onClearSelection={vi.fn()}
+              onOpenPluginSurface={vi.fn()}
+            />
+          </I18nProvider>,
+        );
+      });
+    const pill = (within: Element | null) => within?.querySelector('.is-wrapping') ?? null;
+    show();
+    await settle();
+    const row = (id: string) => container.querySelector(`[data-testid="nara-plugin-row-${id}"]`);
+    const studio = RUNNERS.find(({ deviceId }) => deviceId === 'runner-studio')!.name;
+    const linux = RUNNERS.find(({ deviceId }) => deviceId === 'runner-linux')!.name;
+    expect(pill(row('cindy-feishu'))?.textContent).toBe('Account may need to be reconnected');
+    expect(pill(row('cindy-feishu'))?.getAttribute('title')).toContain(studio);
+    expect(pill(row('cindy-github'))).toBeNull();
+    show(['runner-studio', 'cindy-feishu']);
+    await settle();
+    expect(pill(container)?.textContent).toBe(`Account may need to be reconnected on ${studio}`);
+    show(['runner-linux', 'cindy-deploy']);
+    await settle();
+    expect(pill(container)?.textContent).toBe(
+      `Account may need to be reconnected in the plugin that provides it on ${linux}`,
+    );
+  });
+
   describe('uninstalling', () => {
     const onToast = vi.fn();
     const onClearSelection = vi.fn();

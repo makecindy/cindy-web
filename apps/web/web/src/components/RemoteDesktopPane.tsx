@@ -60,6 +60,7 @@ const FAILURE_KEYS: Record<ViewerFailure, MessageKey> = {
   remoteDisabled: 'remoteDesktop.error.remoteDisabled',
   connectionBusy: 'remoteDesktop.error.connectionBusy',
   upgrade: 'remoteDesktop.error.upgrade',
+  unsupported: 'remoteDesktop.error.unsupported',
   disabled: 'remoteDesktop.error.disabled',
   permissionHint: 'remoteDesktop.error.permissionHint',
   controlUnavailable: 'remoteDesktop.error.controlUnavailable',

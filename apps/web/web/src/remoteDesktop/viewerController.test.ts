@@ -236,6 +236,27 @@ describe('NaraDesktopViewer', () => {
     viewer.dispose();
   });
 
+  it('does not ask again when the computer has no remote desktop, until the user does', async () => {
+    let missing = true;
+    const { viewer, sent, last } = mountViewer((request) => {
+      if (missing) throw deviceError('[NOT_SUPPORTED] requestRemoteDesktop is not available on this Host');
+      if (request.op === 'capabilities') return CAPS;
+      if (request.op === 'start') return { lease: 'lease-1', display: CAPS.displays[0], controlling: true };
+      return { ok: true };
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(last().error).toBe('unsupported');
+    const asked = sent.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(sent).toHaveLength(asked);
+    expect(last().error).toBe('unsupported');
+    missing = false;
+    viewer.retry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(last().error).toBeNull();
+    viewer.dispose();
+  });
+
   it('retries without takeover when a scoped handoff live view receives DESKTOP_BUSY', async () => {
     let starts = 0;
     const { viewer, sent, last } = mountViewer(

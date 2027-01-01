@@ -56,7 +56,7 @@ vi.mock('@xterm/xterm', () => ({
     input(data: string) {
       emulator.type(data);
     }
-    buffer = { active: { viewportY: 7 } };
+    buffer = { active: { viewportY: 7, baseY: 0, getLine: () => undefined } };
     scrollLines = (lines: number) => emulator.scrolled.push(lines);
     hasSelection = () => emulator.selection;
     attachCustomKeyEventHandler(handler: typeof emulator.key) {

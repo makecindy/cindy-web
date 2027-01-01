@@ -86,6 +86,9 @@ const AGENT_ERROR_CODE_KEYS: ReadonlyMap<string, MessageKey> = new Map([
 const ATTACHMENT_SOURCE_UNAVAILABLE_RE =
   /^(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?\[ATTACHMENT_SOURCE_UNAVAILABLE\](?:\s|$)/;
 
+const ATTACHMENT_UNSUPPORTED_RE =
+  /^\[UNSUPPORTED_CAPABILITY\] .*\b(?:attachments?|encrypted media)\b/i;
+
 const MODEL_CONTEXT_USAGE_UNKNOWN_RE =
   /^(?:(?:LAZY_CREATE_FAILED|REHYDRATE_FAILED):\s*)?\[MODEL_CONTEXT_USAGE_UNKNOWN\](?:\s|$)/;
 const MODEL_RESELECT_MARKER = 'choose the model again';
@@ -384,6 +387,9 @@ export function localizeCodedError(
     }
     if (ATTACHMENT_SOURCE_UNAVAILABLE_RE.test(unwrapped)) {
       return t('thread.error.attachmentSourceUnavailable');
+    }
+    if (ATTACHMENT_UNSUPPORTED_RE.test(unwrapped)) {
+      return t('thread.error.attachmentUnsupported');
     }
     const parsed = parseAgentErrorCode(unwrapped);
     const transferReason =

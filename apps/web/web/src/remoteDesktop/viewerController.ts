@@ -47,6 +47,7 @@ export type ViewerFailure =
   | 'remoteDisabled'
   | 'connectionBusy'
   | 'upgrade'
+  | 'unsupported'
   | 'disabled'
   | 'permissionHint'
   | 'controlUnavailable'
@@ -225,6 +226,7 @@ function isLeaseSessionClosedError(error: unknown): boolean {
 }
 
 function failureOf(code: string): ViewerFailure | null {
+  if (code === 'NOT_SUPPORTED') return 'unsupported';
   const key =
     remoteDesktopFailureKey(code) ??
     (/DESKTOP_(VIEW_ONLY|INPUT_(BUSY|UNAVAILABLE|TIMEOUT))/.test(code) ? 'controlUnavailable' : null);

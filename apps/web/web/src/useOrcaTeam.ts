@@ -19,6 +19,7 @@ import {
   type OrcaTeamWorker,
 } from '@cindy/maker-shared/orca-team';
 import { api } from './api';
+import { createOrcaTeamWorker, startOrcaTeam } from './orcaWorkerCreation';
 import { KeyedSerialQueue } from './asyncPrimitives';
 import { isOrcaLeadThread, resolveSelectedWorker } from './orca';
 import type {
@@ -247,7 +248,7 @@ export function useOrcaTeam({
 
   const enableTeam = useCallback(
     async (targetLeadThreadId: string, options: OrcaEnableTeamOptions) => {
-      const result = await api.enableOrcaTeam(targetLeadThreadId, options);
+      const result = await startOrcaTeam(targetLeadThreadId, options);
       if (leadIdRef.current === targetLeadThreadId) {
         await fetchWorkersCoalesced(targetLeadThreadId, { silent: true });
         if (result.workerSessionId && leadIdRef.current === targetLeadThreadId) {
@@ -272,7 +273,7 @@ export function useOrcaTeam({
 
   const createWorker = useCallback(
     async (targetLeadThreadId: string, options: OrcaCreateWorkerOptions) => {
-      const result = await api.createOrcaWorker(targetLeadThreadId, options);
+      const result = await createOrcaTeamWorker(targetLeadThreadId, options);
       if (leadIdRef.current === targetLeadThreadId) {
         await fetchWorkersCoalesced(targetLeadThreadId, { silent: true });
         if (result.workerSessionId && leadIdRef.current === targetLeadThreadId) {

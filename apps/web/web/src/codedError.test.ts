@@ -332,6 +332,14 @@ describe('localizeCodedError', () => {
       [transfer('local_storage_failed'), 'thread.error.attachmentLocalStorageFailed'],
       [transfer('source_unavailable'), 'thread.error.attachmentSourceUnavailable'],
       [transfer('something_new'), 'thread.error.attachmentTransferFailed'],
+      [
+        '[IPC_ERROR] [UNSUPPORTED_CAPABILITY] Direct peer attachments are not supported on this Host; retry to send via relay',
+        'thread.error.attachmentUnsupported',
+      ],
+      [
+        '[UNSUPPORTED_CAPABILITY] Agent-Net encrypted media is not supported on this Host',
+        'thread.error.attachmentUnsupported',
+      ],
       ['[DEVICE_LINK_MEDIA_TRANSFER_FAILED] x', 'thread.error.attachmentTransferFailed'],
       ['[DEVICE_LINK_MEDIA_ACCESS_DENIED] Cannot read the source attachment.', 'thread.error.attachmentAccessDenied'],
       ['LAZY_CREATE_FAILED: [DEVICE_LINK_MEDIA_ACCESS_DENIED] denied', 'thread.error.attachmentAccessDenied'],

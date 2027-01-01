@@ -1,5 +1,5 @@
 import type { BrowserRuntimeContext } from './context';
-import { RUNNER_INVOKE_RPC_TIMEOUT_MS } from './constants';
+import { ORCA_WORKER_CREATE_RPC_TIMEOUT_MS, RUNNER_INVOKE_RPC_TIMEOUT_MS } from './constants';
 import { DEVICE_REMOTE_SETTINGS_CHANNEL } from '@cindy/device-link';
 import { normalizeMobileAgentCapabilities } from '@cindy/maker-shared/agent-capabilities';
 import {
@@ -217,7 +217,7 @@ export async function enableOrcaTeam(runtime: BrowserRuntimeContext, leadThreadI
       workerSessionId: typeof raw?.workerSessionId === 'string' ? raw.workerSessionId : undefined,
       ...extractDispatchReceipt(raw, Boolean(options.delegateTask?.trim())),
     };
-  });
+  }, { timeoutMs: ORCA_WORKER_CREATE_RPC_TIMEOUT_MS });
 }
 
 export async function createOrcaWorker(runtime: BrowserRuntimeContext, leadThreadId: string, options: OrcaCreateWorkerOptions): Promise<OrcaTeamMutationResult> {
@@ -245,5 +245,5 @@ export async function createOrcaWorker(runtime: BrowserRuntimeContext, leadThrea
       softLimitExceeded: raw?.softLimitExceeded === true,
       ...extractDispatchReceipt(raw, Boolean(options.initialTask?.trim())),
     };
-  });
+  }, { timeoutMs: ORCA_WORKER_CREATE_RPC_TIMEOUT_MS });
 }
