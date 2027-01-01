@@ -314,6 +314,7 @@ export interface OrcaTeamMutationResult {
   softLimitExceeded?: boolean;
   dispatched?: boolean;
   dispatchError?: string | null;
+  dispatchUnconfirmed?: boolean;
 }
 
 export interface UnifiedThread {

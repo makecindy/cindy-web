@@ -33,6 +33,7 @@ import { api } from '../api';
 import { formatEffortLabel } from '../effortLabel';
 import { useI18n } from '../i18n';
 import { listedModelCatalog } from '../modelPicker';
+import { orcaWorkerErrorKey } from '../orcaWorkerCreation';
 import { orcaWorkerRoleName } from '../orcaWorkerName';
 import {
   BUILTIN_ORCA_ROLE_ENTRIES,
@@ -139,6 +140,10 @@ export function OrcaWorkerModal({
   const [executionDevices, setExecutionDevices] = useState<OrcaExecutionDeviceOption[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const errorText = (error: unknown): string => {
+    const key = orcaWorkerErrorKey(error);
+    return key ? t(key) : error instanceof Error ? error.message : String(error);
+  };
   const [step, setStep] = useState<'main' | 'directory' | 'folder'>('main');
   const [modelGroupsSupported, setModelGroupsSupported] = useState<boolean | null>(null);
   const [projectSupport, setProjectSupport] = useState<OrcaWorkerProjectSupport | null>(null);
@@ -571,7 +576,7 @@ export function OrcaWorkerModal({
         await onUpdateWorker(mode.leadThreadId, mode.worker.workerId, patch);
         onClose();
       } catch (err) {
-        setErrorMsg(err instanceof Error ? err.message : String(err));
+        setErrorMsg(errorText(err));
       } finally {
         setSubmitting(false);
       }
@@ -682,9 +687,7 @@ export function OrcaWorkerModal({
       setErrorMsg(
         refusal
           ? t(ORCA_WORKER_DIRECTORY_REFUSAL_KEYS[refusal])
-          : err instanceof Error
-            ? err.message
-            : String(err),
+          : errorText(err),
       );
     } finally {
       setSubmitting(false);

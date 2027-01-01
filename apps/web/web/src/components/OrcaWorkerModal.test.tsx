@@ -412,6 +412,21 @@ describe('OrcaWorkerModal Worker directory', () => {
     await submit();
     expect(sentOptions(onCreateWorker)).toMatchObject({ workerDialogue: true });
   });
+
+  it('tells a refusal from an outcome that is not known', async () => {
+    const { onCreateWorker } = setup({ project: true, dialogue: true });
+    await flush();
+    onCreateWorker.mockRejectedValueOnce(new Error('[IPC_ERROR] [WORKER_LIMIT_HARD_EXCEEDED] worker limit reached'));
+    await submit();
+    expect(q('[role="alert"]')?.textContent).toBe('The Worker hard limit is reached. Archive a Worker first.');
+    onCreateWorker.mockRejectedValueOnce(
+      Object.assign(new Error('[ORCA_CREATE_UNCONFIRMED] no answer'), { code: 'ORCA_CREATE_UNCONFIRMED' }),
+    );
+    await submit();
+    expect(q('[role="alert"]')?.textContent).toBe(
+      "Couldn't confirm that the Worker was created. Check the team before trying again.",
+    );
+  });
 });
 
 describe('OrcaWorkerModal model choices', () => {

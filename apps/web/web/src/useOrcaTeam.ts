@@ -19,6 +19,7 @@ import {
   type OrcaTeamWorker,
 } from '@cindy/maker-shared/orca-team';
 import { api } from './api';
+import { createOrcaTeamWorker, startOrcaTeam } from './orcaWorkerCreation';
 import { KeyedSerialQueue } from './asyncPrimitives';
 import { isOrcaLeadThread, resolveSelectedWorker } from './orca';
 import type {
@@ -245,9 +246,23 @@ export function useOrcaTeam({
     return fetchWorkersCoalesced(leadThreadId, { silent: true });
   }, [leadThreadId, isLead, fetchWorkersCoalesced]);
 
+  const refreshOnFailure = useCallback(
+    async <T,>(targetLeadThreadId: string, change: Promise<T>): Promise<T> => {
+      try {
+        return await change;
+      } catch (error) {
+        if (leadIdRef.current === targetLeadThreadId) {
+          void fetchWorkersCoalesced(targetLeadThreadId, { silent: true });
+        }
+        throw error;
+      }
+    },
+    [fetchWorkersCoalesced],
+  );
+
   const enableTeam = useCallback(
     async (targetLeadThreadId: string, options: OrcaEnableTeamOptions) => {
-      const result = await api.enableOrcaTeam(targetLeadThreadId, options);
+      const result = await refreshOnFailure(targetLeadThreadId, startOrcaTeam(targetLeadThreadId, options));
       if (leadIdRef.current === targetLeadThreadId) {
         await fetchWorkersCoalesced(targetLeadThreadId, { silent: true });
         if (result.workerSessionId && leadIdRef.current === targetLeadThreadId) {
@@ -256,7 +271,7 @@ export function useOrcaTeam({
       }
       return result;
     },
-    [fetchWorkersCoalesced, onSyncRouteWorkerId],
+    [fetchWorkersCoalesced, refreshOnFailure, onSyncRouteWorkerId],
   );
 
   const disableTeam = useCallback(
@@ -272,7 +287,7 @@ export function useOrcaTeam({
 
   const createWorker = useCallback(
     async (targetLeadThreadId: string, options: OrcaCreateWorkerOptions) => {
-      const result = await api.createOrcaWorker(targetLeadThreadId, options);
+      const result = await refreshOnFailure(targetLeadThreadId, createOrcaTeamWorker(targetLeadThreadId, options));
       if (leadIdRef.current === targetLeadThreadId) {
         await fetchWorkersCoalesced(targetLeadThreadId, { silent: true });
         if (result.workerSessionId && leadIdRef.current === targetLeadThreadId) {
@@ -281,17 +296,17 @@ export function useOrcaTeam({
       }
       return result;
     },
-    [fetchWorkersCoalesced, onSyncRouteWorkerId],
+    [fetchWorkersCoalesced, refreshOnFailure, onSyncRouteWorkerId],
   );
 
   const updateWorker = useCallback(
     async (targetLeadThreadId: string, workerId: string, patch: OrcaUpdateWorkerOptions) => {
-      await api.updateOrcaWorker(targetLeadThreadId, workerId, patch);
+      await refreshOnFailure(targetLeadThreadId, api.updateOrcaWorker(targetLeadThreadId, workerId, patch));
       if (leadIdRef.current === targetLeadThreadId) {
         await fetchWorkersCoalesced(targetLeadThreadId, { silent: true });
       }
     },
-    [fetchWorkersCoalesced],
+    [fetchWorkersCoalesced, refreshOnFailure],
   );
 
   const archiveWorker = useCallback(

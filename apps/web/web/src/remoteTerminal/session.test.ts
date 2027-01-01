@@ -42,7 +42,7 @@ function setup(kept: string | null = null) {
       if (!lost) host.push({ type: 'data', seq: host.output.length, chunk: text });
     },
     lose(event: RemoteTerminalEvent['event']) {
-      listener({ deviceId: 'dev-1', sessionId, event });
+      listener({ deviceId: 'dev-1', sessionId, generation: `g-${host.shell}`, event });
     },
   };
   const opened = (reattached: boolean) => ({
@@ -114,7 +114,9 @@ function setup(kept: string | null = null) {
         shown += data;
         return new Promise((resolve) => reading.push(resolve));
       },
-      reset: (note) => (shown = note ? `<${note}>` : ''),
+      reset: (note) => {
+        shown = `${note === 'new-shell' ? shown : ''}${note ? `<${note}>` : ''}`;
+      },
     },
     request: async (request) => {
       requests.push(request);
@@ -395,7 +397,36 @@ describe('remote terminal session', () => {
     };
     await vi.advanceTimersByTimeAsync(REMOTE_TERMINAL_PING_INTERVAL_MS);
     expect(terminal.state()).toEqual({ phase: 'running' });
-    expect(terminal.shown()).toBe('<new-shell>');
+    expect(terminal.shown()).toBe('old<new-shell>');
+  });
+
+  it('keeps the output of an idle shell above the new one, even after a failed try', async () => {
+    const { session, host } = terminal;
+    await session.connect();
+    host.print('old');
+    host.lose({ type: 'closed', reason: 'idle-timeout' });
+    terminal.forget();
+    expect(terminal.state()).toEqual({ phase: 'ended', reason: 'idle-timeout' });
+    host.before = () => {
+      throw refusal('REMOTE_TERMINAL_LIMIT');
+    };
+    await session.restart();
+    expect(terminal.state()).toEqual({ phase: 'failed', failure: 'limit' });
+    host.before = null;
+    await session.restart();
+    host.print('new');
+    expect(terminal.shown()).toBe('old<new-shell>new');
+  });
+
+  it('starts with an empty screen after the user closed the shell', async () => {
+    const { session, host } = terminal;
+    await session.connect();
+    host.print('old');
+    host.lose({ type: 'closed', reason: 'closed' });
+    terminal.forget();
+    await session.restart();
+    host.print('new');
+    expect(terminal.shown()).toBe('new');
   });
 
   it('ends for good when the connection is no longer encrypted', async () => {

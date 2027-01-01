@@ -51,6 +51,32 @@ describe('pluginClient', () => {
     expect(plugins[0]?.update?.version).toBe(isOffered ? '1.1.0' : undefined);
   });
 
+  it.each([
+    [{ accountReconnect: 'here' }, 'here'],
+    [{ accountReconnect: 'source' }, 'source'],
+    [{ accountReconnect: 'elsewhere' }, undefined],
+    [{}, undefined],
+    [{ accountReconnect: 'here', enabled: false }, undefined],
+  ])('reads from %j where the account has to be reconnected', async (reported, expected) => {
+    const port: PluginApiPort = {
+      remoteResourceGet: vi.fn(async () => null),
+      remoteResourceList: vi.fn(async () => {
+        throw new Error('offline');
+      }),
+      remoteResourceInvoke: vi.fn(async () => ({
+        effects: [],
+        result: {
+          version: 1,
+          ghosts: [
+            { instanceKey: 'notes', manifest: { id: 'notes', name: 'Notes' }, enabled: true, approval: { state: 'approved', revision: 'a' }, ...reported },
+          ],
+        },
+      })),
+    };
+    const { plugins } = await listRunnerPlugins('runner', { port });
+    expect(plugins[0]!.accountReconnect).toBe(expected);
+  });
+
   it('merges remoteResourceList and management:snapshot, detects headless runners, partial loads, and source conflicts', async () => {
     const conflictPort: PluginApiPort = {
       remoteResourceGet: vi.fn(async () => null),

@@ -43,7 +43,7 @@ export type TerminalState =
   | { phase: 'ended'; reason: TerminalEnd }
   | { phase: 'failed'; failure: TerminalFailure };
 
-/** Why the screen starts over: output was skipped, or the shell is a new one. */
+/** Why the screen changes: output was skipped, or a new shell follows the output of an idle one. */
 export type TerminalScreenNote = 'truncated' | 'new-shell';
 
 export interface TerminalScreen {
@@ -120,6 +120,8 @@ export class RemoteTerminalSession {
   private generation: string | null = null;
   /** The shell was running before, in this page or an earlier one. */
   private returning = false;
+  /** The last shell ended by the idle limit, and its output is still on the screen. */
+  private idled = false;
   /** Number of the last output shown, and of the last one known to exist. */
   private shown = 0;
   private known = 0;
@@ -178,8 +180,9 @@ export class RemoteTerminalSession {
         return;
       }
       const opened = readable(parseRemoteTerminalOpenReply(reply));
-      if (this.returning && !opened.reattached) screen.reset('new-shell');
+      if (!opened.reattached && (this.returning || this.idled)) screen.reset('new-shell');
       else if (this.used && opened.generation !== this.generation) screen.reset();
+      this.idled = false;
       await this.adopt(opened, attempt);
       if (attempt === this.attempt) this.retries = 0;
     } catch (error) {
@@ -437,6 +440,7 @@ export class RemoteTerminalSession {
 
   private end(reason: TerminalEnd): void {
     this.forget();
+    this.idled = reason === 'idle-timeout';
     this.setState({ phase: 'ended', reason });
   }
 

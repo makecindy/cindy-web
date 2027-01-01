@@ -133,6 +133,11 @@ function mergeSilentCatalogRefresh(
       approvalToken: preserveSnapshot ? prev.approvalToken : plugin.approvalToken,
       builtin: preserveSnapshot ? prev.builtin : plugin.builtin,
       update: preserveSnapshot ? prev.update : plugin.update,
+      accountReconnect: !preserveSnapshot
+        ? plugin.accountReconnect
+        : plugin.enabled
+          ? prev.accountReconnect
+          : undefined,
       composer: preserveSnapshot && plugin.enabled ? prev.composer : plugin.composer,
       hasSettingsHtml,
       hasSettingsPage: supportsSettingsWebview && hasSettingsHtml && plugin.enabled,
@@ -535,6 +540,9 @@ export function PluginsSettings({
       : t('plugins.uninstall.failed');
   };
 
+  const reconnectText = (plugin: NaraInstalledPlugin, device: string): string =>
+    t(plugin.accountReconnect === 'source' ? 'plugins.reconnect.source' : 'plugins.reconnect.here', { device });
+
   const surfaceLabel = (surface: NaraPluginPageSurface): string => {
     if (surface === 'panel') return t('plugins.surface.panel');
     if (surface === 'taskView') return t('plugins.surface.taskView');
@@ -749,12 +757,12 @@ export function PluginsSettings({
               plugin.approval.state === 'invalid' || plugin.approval.state === 'legacy-unapproved';
             return (
               <>
-                {(plugin.description || showApprovalBadge || displayStatus) && (
+                {(plugin.description || showApprovalBadge || displayStatus || plugin.accountReconnect) && (
                   <div className="nara-plugin-detail-meta">
                     {plugin.description && (
                       <p className="nara-plugin-detail-desc">{plugin.description}</p>
                     )}
-                    {(displayStatus || showApprovalBadge) && (
+                    {(displayStatus || showApprovalBadge || plugin.accountReconnect) && (
                       <div className="nara-plugin-badges">
                         {displayStatus && (
                           <span
@@ -771,6 +779,11 @@ export function PluginsSettings({
                         {plugin.approval.state === 'legacy-unapproved' && (
                           <span className="nara-settings-pill nara-plugin-pill-warn">
                             {t('plugins.approval.pending')}
+                          </span>
+                        )}
+                        {plugin.accountReconnect && (
+                          <span className="nara-settings-pill nara-plugin-pill-warn is-wrapping">
+                            {reconnectText(plugin, runner.name)}
                           </span>
                         )}
                       </div>
@@ -1000,6 +1013,14 @@ export function PluginsSettings({
                                   {plugin.statusLabel}
                                 </span>
                               )}
+                            {plugin.accountReconnect && (
+                              <span
+                                className="nara-settings-pill nara-plugin-pill-warn is-wrapping"
+                                title={reconnectText(plugin, runner.name)}
+                              >
+                                {t('plugins.reconnect')}
+                              </span>
+                            )}
                           </span>
                           {plugin.description && (
                             <span className="nara-plugin-row-desc">{plugin.description}</span>

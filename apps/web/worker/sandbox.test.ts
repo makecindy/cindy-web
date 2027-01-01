@@ -331,4 +331,113 @@ describe('Nara dedicated sandbox origin isolation', () => {
     });
     expect(guestFrame.contentWindow.postMessage).toHaveBeenCalledTimes(2);
   });
+
+  describe('messages a view sends as the user', () => {
+    const parentOrigin = DEPLOYMENT_VARS.PUBLIC_ORIGIN;
+    const bridgeKey = 'c'.repeat(48);
+
+    const openView = (navigator: { userActivation?: { isActive: boolean } }) => {
+      const posted: Array<{ type: string; message?: { id?: number; method?: string } }> = [];
+      const parent = { postMessage: (payload: (typeof posted)[number]) => posted.push(payload) };
+      const guest = { postMessage: vi.fn() };
+      let listener: (event: unknown) => void = () => undefined;
+      let now = 0;
+      new Function('window', 'document', 'location', 'history', 'navigator', 'performance', buildSandboxHostJs(parentOrigin))(
+        {
+          parent,
+          addEventListener: (type: string, fn: typeof listener) => {
+            if (type === 'message') listener = fn;
+          },
+        },
+        {
+          body: { appendChild: vi.fn() },
+          createElement: () => ({
+            style: {},
+            contentWindow: guest,
+            setAttribute: vi.fn(),
+            addEventListener: vi.fn(),
+          }),
+        },
+        {
+          origin: DEPLOYMENT_VARS.SANDBOX_ORIGIN,
+          pathname: '/sandbox/host.html',
+          hash: `#bridgeKey=${bridgeKey}&parentOrigin=${encodeURIComponent(parentOrigin)}`,
+        },
+        { replaceState: vi.fn() },
+        navigator,
+        { now: () => now },
+      );
+      listener({
+        source: parent,
+        origin: parentOrigin,
+        data: { bridgeKey, type: 'cindy:sandbox-render', html: '<p>View</p>' },
+      });
+      const send = (data: unknown, from: { source?: unknown; origin?: string } = {}) =>
+        listener({ source: guest, origin: 'null', ...from, data });
+      return {
+        guest,
+        send,
+        say: (id: number) => send({ jsonrpc: '2.0', id, method: 'ui/message', params: {} }),
+        wait: (ms: number) => (now += ms),
+        said: () =>
+          posted.flatMap(({ message }) => (message?.method === 'ui/message' ? [message.id] : [])),
+      };
+    };
+
+    it('refuses one sent without the user having done anything', () => {
+      const view = openView({ userActivation: { isActive: false } });
+      view.send({ type: 'cindy:resource-activation' });
+      view.say(1);
+      view.send({ jsonrpc: '2.0', method: 'ui/message', params: {} });
+      expect(view.said()).toEqual([]);
+      expect(view.guest.postMessage).toHaveBeenCalledExactlyOnceWith(
+        { jsonrpc: '2.0', id: 1, error: { code: -32000, message: 'MCP_APP_USER_ACTION_REQUIRED' } },
+        '*',
+      );
+    });
+
+    it('lets one action send once, within ten seconds', () => {
+      const activation = { isActive: true };
+      const view = openView({ userActivation: activation });
+      view.send({ type: 'cindy:resource-activation' });
+      activation.isActive = false;
+      view.wait(10_000);
+      view.say(1);
+      view.say(2);
+      expect(view.said()).toEqual([1]);
+
+      activation.isActive = true;
+      view.send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: {} });
+      activation.isActive = false;
+      view.wait(10_001);
+      view.say(4);
+      expect(view.said()).toEqual([1]);
+    });
+
+    it('forgets the action when the view starts over', () => {
+      const activation = { isActive: true };
+      const view = openView({ userActivation: activation });
+      view.send({ type: 'cindy:resource-activation' });
+      activation.isActive = false;
+      view.send({ jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: {} });
+      view.say(2);
+      expect(view.said()).toEqual([]);
+    });
+
+    it('takes an action only from the view itself', () => {
+      const activation = { isActive: true };
+      const view = openView({ userActivation: activation });
+      view.send({ type: 'cindy:resource-activation' }, { source: {} });
+      view.send({ type: 'cindy:resource-activation' }, { origin: 'https://elsewhere.example' });
+      activation.isActive = false;
+      view.say(1);
+      expect(view.said()).toEqual([]);
+    });
+
+    it('does not block browsers that cannot tell', () => {
+      const view = openView({});
+      view.say(1);
+      expect(view.said()).toEqual([1]);
+    });
+  });
 });
