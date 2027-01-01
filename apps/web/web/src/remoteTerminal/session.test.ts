@@ -19,11 +19,11 @@ const refusal = (code: string) =>
 const noAnswer = () => Object.assign(new Error('timeout'), { code: 'INVOKE_TIMEOUT' });
 
 /** A computer with one shell, which keeps its last output as Cindy Desktop does. */
-function setup() {
+function setup(kept: string | null = null) {
   const requests: RemoteTerminalRequest[] = [];
   const states: TerminalState[] = [];
   let listener: (event: RemoteTerminalEvent) => void = () => undefined;
-  let sessionId = '';
+  let sessionId = kept ?? '';
   const host = {
     shell: 0,
     output: [] as string[],
@@ -67,6 +67,7 @@ function setup() {
     host.exit = null;
   };
   let shown = '';
+  const reading: (() => void)[] = [];
   const answerTo = (request: RemoteTerminalRequest): unknown => {
     switch (request.op) {
       case 'open': {
@@ -109,7 +110,10 @@ function setup() {
     cwd: '/work',
     screen: {
       size: () => ({ cols: 80, rows: 24 }),
-      write: (data) => (shown += data),
+      write: (data) => {
+        shown += data;
+        return new Promise((resolve) => reading.push(resolve));
+      },
       reset: (note) => (shown = note ? `<${note}>` : ''),
     },
     request: async (request) => {
@@ -125,6 +129,7 @@ function setup() {
     },
     onState: (state) => states.push(state),
     isVisible: () => true,
+    takeKeptSession: () => kept,
   });
   return {
     session,
@@ -132,6 +137,8 @@ function setup() {
     requests,
     states,
     shown: () => shown,
+    /** The emulator has read everything so far. */
+    hasRead: () => reading.splice(0).forEach((done) => done()),
     state: () => states.at(-1),
     sent: (op: RemoteTerminalRequest['op']) => requests.filter((request) => request.op === op),
     /** The computer no longer knows the shell, as after its idle limit. */
@@ -312,6 +319,70 @@ describe('remote terminal session', () => {
     await settle();
     expect(terminal.state()).toEqual({ phase: 'exited', exit: { code: 3, signal: null } });
     expect(terminal.shown()).toBe('bye');
+  });
+
+  describe('after a reload', () => {
+    beforeEach(() => {
+      terminal.session.dispose();
+      terminal = setup('kept-session-1');
+      terminal.host.shell = 1;
+    });
+
+    it('returns to the shell and takes input once old output has been read', async () => {
+      const { session, host } = terminal;
+      host.print('before ', true);
+      const connecting = session.connect();
+      await settle();
+      expect(terminal.shown()).toBe('before ');
+      session.write('second answer');
+      expect(terminal.state()).toEqual({ phase: 'reconnecting' });
+      terminal.hasRead();
+      await connecting;
+      session.write('typed');
+      await settle();
+      expect(terminal.sent('write')).toMatchObject([{ data: 'typed' }]);
+      host.print('after');
+      expect(terminal.sent('open')).toMatchObject([{ sessionId: 'kept-session-1' }]);
+      expect(terminal.state()).toEqual({ phase: 'running' });
+      expect(terminal.shown()).toBe('before after');
+    });
+
+    it('misses nothing that is printed while old output is read', async () => {
+      const { session, host } = terminal;
+      host.print('1', true);
+      const connecting = session.connect();
+      await settle();
+      host.print('2', true);
+      host.print('3');
+      host.print('4');
+      terminal.hasRead();
+      await connecting;
+      expect(terminal.shown()).toBe('1234');
+      expect(terminal.state()).toEqual({ phase: 'running' });
+    });
+
+    it('says that a new shell was started when the old one is gone', async () => {
+      terminal.forget();
+      await terminal.session.connect();
+      terminal.host.print('$ ');
+      expect(terminal.shown()).toBe('<new-shell>$ ');
+    });
+
+    it('waits for a computer that does not answer yet', async () => {
+      const { session, host } = terminal;
+      host.before = () => {
+        throw noAnswer();
+      };
+      await session.connect();
+      expect(terminal.state()).toEqual({ phase: 'reconnecting' });
+      host.before = null;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(terminal.state()).toEqual({ phase: 'running' });
+      expect(terminal.sent('open')).toMatchObject([
+        { sessionId: 'kept-session-1' },
+        { sessionId: 'kept-session-1' },
+      ]);
+    });
   });
 
   it('starts over when the computer has closed the shell in the meantime', async () => {

@@ -48,13 +48,16 @@ export type TerminalScreenNote = 'truncated' | 'new-shell';
 
 export interface TerminalScreen {
   size(): { cols: number; rows: number };
-  write(data: string): void;
+  /** Settles once the emulator has read it, and given its answers to what it asks. */
+  write(data: string): Promise<void>;
   reset(note?: TerminalScreenNote): void;
 }
 
 export interface TerminalSessionPorts {
   deviceId: string;
   cwd?: string;
+  /** The shell an earlier page left running, if any. */
+  takeKeptSession?(): string | null;
   screen: TerminalScreen;
   request(request: WebTerminalRequest): Promise<unknown>;
   onEvent(listener: (event: RemoteTerminalEvent) => void): () => void;
@@ -115,9 +118,16 @@ export class RemoteTerminalSession {
   private shell: string | null = null;
   private sessionId: string | null = null;
   private generation: string | null = null;
+  /** The shell was running before, in this page or an earlier one. */
+  private returning = false;
   /** Number of the last output shown, and of the last one known to exist. */
   private shown = 0;
   private known = 0;
+  /**
+   * Number of the last output an earlier page may have shown. That page has answered what it asked
+   * the emulator, so input is taken only after it, or a second answer would be typed in.
+   */
+  private repeatedUntil = 0;
   private exit: RemoteTerminalExitInfo | null = null;
   private used = false;
   /** Pushes that overtook the answer to `open`. */
@@ -139,11 +149,19 @@ export class RemoteTerminalSession {
     this.pingTimer = setInterval(() => void this.ping(), REMOTE_TERMINAL_PING_INTERVAL_MS);
   }
 
+  get id(): string | null {
+    return this.sessionId;
+  }
+
   /** Opens a shell, or returns to the one that is still running. */
   async connect(): Promise<void> {
     const attempt = this.nextAttempt();
+    if (!this.sessionId) {
+      this.sessionId = this.ports.takeKeptSession?.() ?? null;
+      this.returning = this.sessionId !== null;
+    }
     const sessionId = (this.sessionId ??= randomUuid());
-    this.setState({ phase: this.generation ? 'reconnecting' : 'connecting' });
+    this.setState({ phase: this.returning ? 'reconnecting' : 'connecting' });
     try {
       const { cwd, screen } = this.ports;
       const reply = await this.ports.request({
@@ -158,9 +176,8 @@ export class RemoteTerminalSession {
         return;
       }
       const opened = readable(parseRemoteTerminalOpenReply(reply));
-      if (this.used && opened.generation !== this.generation) {
-        screen.reset(this.generation ? 'new-shell' : undefined);
-      }
+      if (this.returning && !opened.reattached) screen.reset('new-shell');
+      else if (this.used && opened.generation !== this.generation) screen.reset();
       await this.adopt(opened, attempt);
       if (attempt === this.attempt) this.retries = 0;
     } catch (error) {
@@ -254,6 +271,7 @@ export class RemoteTerminalSession {
     this.nextAttempt();
     this.sessionId = null;
     this.generation = null;
+    this.returning = false;
   }
 
   private setState(state: TerminalState): void {
@@ -272,8 +290,10 @@ export class RemoteTerminalSession {
       this.shown = 0;
       this.known = 0;
       this.exit = null;
+      this.repeatedUntil = opened.reattached ? opened.cursor : 0;
     }
     this.generation = opened.generation;
+    this.returning = true;
     this.known = Math.max(this.known, opened.cursor);
     if (opened.status === 'exited') this.exit = opened.exit ?? UNKNOWN_EXIT;
     this.shell = opened.shellDisplayName;
@@ -293,12 +313,12 @@ export class RemoteTerminalSession {
     }
   }
 
-  private show(chunks: readonly RemoteTerminalOutputChunk[]): void {
+  private async show(chunks: readonly RemoteTerminalOutputChunk[]): Promise<void> {
     const unseen = chunks.filter(({ seq }) => seq > this.shown);
     if (unseen.length === 0) return;
     this.used = true;
-    this.ports.screen.write(unseen.map(({ data }) => data).join(''));
     this.shown = unseen[unseen.length - 1]!.seq;
+    await this.ports.screen.write(unseen.map(({ data }) => data).join(''));
   }
 
   /** Fetches what follows the last output shown, until nothing is missing. */
@@ -320,7 +340,13 @@ export class RemoteTerminalSession {
         this.ports.screen.reset(reply.truncated ? 'truncated' : undefined);
         this.shown = 0;
       }
-      this.show(reply.chunks);
+      const { repeatedUntil } = this;
+      const repeated = this.show(reply.chunks.filter(({ seq }) => seq <= repeatedUntil));
+      if (before < repeatedUntil) {
+        await repeated;
+        if (attempt !== this.attempt) return;
+      }
+      void this.show(reply.chunks);
       this.shown = Math.max(this.shown, reply.cursor);
       if (reply.exit) this.exit = reply.exit;
       incomplete = (reply.hasMore || this.shown < this.known) && this.shown !== before;
@@ -358,7 +384,7 @@ export class RemoteTerminalSession {
         return;
       case 'data': {
         const chunks = remoteTerminalPushDataChunks(event);
-        if (chunks.length > 0 && chunks[0]!.seq <= this.shown + 1) this.show(chunks);
+        if (chunks.length > 0 && chunks[0]!.seq <= this.shown + 1) void this.show(chunks);
         this.known = Math.max(this.known, event.seq);
         if (this.shown < this.known) this.catchUp();
         return;
@@ -396,19 +422,19 @@ export class RemoteTerminalSession {
   }
 
   private fail(error: unknown, attempt: number): void {
-    const { sessionId, generation } = this;
+    const { sessionId, returning } = this;
     if (attempt !== this.attempt || !sessionId) return;
     const failure = failureOf(error);
     if (this.state.phase === 'running' && failure === 'gone') {
       void this.connect();
       return;
     }
-    if (generation && failure === 'offline') {
+    if (returning && failure === 'offline') {
       this.waitToReconnect();
       return;
     }
     this.close(sessionId);
-    if (generation && failure === 'encryption') {
+    if (this.generation && failure === 'encryption') {
       this.end('encryption-lost');
       return;
     }
