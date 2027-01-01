@@ -8,7 +8,7 @@ import { I18nProvider } from '../i18n';
 import { BuddyLookupContext } from '../messageLinks';
 import { formatNaraUrl } from '../router';
 import { EMPTY_STREAMING } from '../streamingReconcile';
-import type { BuddyProfile, RawMessage, UnifiedThread } from '../types';
+import type { BuddyProfile, BuddyReadMark, RawMessage, UnifiedThread } from '../types';
 import {
   FIRST_UNREAD_CONTEXT_PX,
   FIRST_UNREAD_DEADLINE_MS,
@@ -72,7 +72,11 @@ function replies(from: number, to: number): RawMessage[] {
 
 const readThrough = (reply: number) => HOST_T0 + reply * 1000;
 
-function buddyFor(thread: UnifiedThread, lastReadAt?: number): BuddyProfile {
+function buddyFor(
+  thread: UnifiedThread,
+  lastReadAt?: number,
+  unread?: BuddyReadMark['unread'],
+): BuddyProfile {
   return {
     id: `dev-1::${thread.sessionId}`,
     botId: thread.sessionId,
@@ -93,14 +97,18 @@ function buddyFor(thread: UnifiedThread, lastReadAt?: number): BuddyProfile {
     ...(lastReadAt !== undefined
       ? {
           readMarks: [
-            { executorId: 'dev-1', botId: thread.sessionId, threadId: thread.id, lastReadAt },
+            { executorId: 'dev-1', botId: thread.sessionId, threadId: thread.id, lastReadAt, unread },
           ],
         }
       : {}),
   };
 }
 
-type Props = Partial<ComponentProps<typeof ThreadView>> & { readAt?: number; extra?: ReactNode };
+type Props = Partial<ComponentProps<typeof ThreadView>> & {
+  readAt?: number;
+  unread?: BuddyReadMark['unread'];
+  extra?: ReactNode;
+};
 
 let rowHeight = ROW;
 let root: Root;
@@ -115,11 +123,11 @@ const topOf = (clientId: string) => {
 };
 const fromBottom = () => scroller().scrollHeight - scroller().scrollTop - VIEW;
 
-function draw({ readAt, extra, ...props }: Props) {
+function draw({ readAt, unread, extra, ...props }: Props) {
   const thread = props.activeThread ?? CLARA;
   root.render(
     <I18nProvider initialLocale="en">
-      <BuddyLookupContext.Provider value={[buddyFor(thread, readAt)]}>
+      <BuddyLookupContext.Provider value={[buddyFor(thread, readAt, unread)]}>
         <ThreadView
           activeThread={thread}
           featureTabs={[]}
@@ -199,6 +207,30 @@ describe('opening a buddy chat', () => {
     expect(fromBottom()).toBe(0);
     await render({ messages: replies(1, 12), readAt: 0 });
     expect(fromBottom()).toBe(0);
+  });
+
+  it('finds the first unread reply of a topic from the number of unread ones', async () => {
+    const unread = { count: 5, upTo: readThrough(12) };
+    const messages = replies(1, 12);
+    await render({ messages: messages.slice(-6), historyFresh: false, readAt: 0, unread });
+    expect(topOf('r10')).toBe(FIRST_UNREAD_CONTEXT_PX);
+    // One more reply came after the computer had counted.
+    await render({ messages: [...messages, ...replies(13, 13)], readAt: 0, unread });
+    expect(topOf('r8')).toBe(FIRST_UNREAD_CONTEXT_PX);
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('loads older replies of a topic until the unread ones are complete', async () => {
+    const onLoadOlder = vi.fn(async () => {
+      draw({ ...props, messages: replies(7, 12) });
+      return { loadedCount: 6, hasMoreOlder: true };
+    });
+    const unread = { count: 5, upTo: readThrough(12) };
+    const props: Props = { readAt: 0, unread, hasMoreOlder: true, onLoadOlder };
+    await render({ ...props, messages: replies(10, 12) });
+    expect(topOf('r8')).toBe(FIRST_UNREAD_CONTEXT_PX);
+    expect(onLoadOlder).toHaveBeenCalledOnce();
   });
 
   it('leaves ordinary tasks at the latest message', async () => {

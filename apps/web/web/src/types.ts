@@ -138,6 +138,8 @@ export interface BuddyReadMark {
   topicSessionId?: string;
   threadId: string;
   lastReadAt: number;
+  /** What the computer tells of a topic instead: how many replies up to this time are unread. */
+  unread?: { count: number; upTo: number | null };
 }
 
 /** A computer that can pin this buddy, and whether it does. */

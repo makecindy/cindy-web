@@ -100,6 +100,15 @@ function firstCountedReplyExceeds(
   return !first || first.at > readAt;
 }
 
+/** When the last reply before the unread ones came, or null while it is not loaded. */
+function lastReadReplyAt(
+  replies: readonly CountedMessageReply[],
+  { count, upTo }: NonNullable<BuddyReadMark['unread']>,
+): number | null {
+  const known = upTo === null ? replies : replies.filter((reply) => reply.at <= upTo);
+  return known[known.length - count - 1]?.at ?? null;
+}
+
 interface CountedReply {
   key: string;
   at: number;
@@ -241,7 +250,13 @@ export function useBuddyConversationRead(view: {
       );
     }
     if (visit.readAt === undefined) return;
-    const { readAt } = visit;
+    let { readAt } = visit;
+    if (readAt <= 0 && now.mark?.unread?.count) {
+      const at = lastReadReplyAt(now.counted, now.mark.unread);
+      if (at !== null && now.historyFresh) visit.readAt = at;
+      // Until it is loaded, all loaded replies are unread.
+      readAt = at ?? 1;
+    }
     if (readAt <= 0) {
       settle(visit);
       return;
@@ -369,6 +384,7 @@ export function useBuddyConversationRead(view: {
     threadId,
     view.isChatTabActive,
     mark?.lastReadAt,
+    mark?.unread?.count,
     messages,
     displayRows,
     view.historyFresh,

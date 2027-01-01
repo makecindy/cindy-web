@@ -9,6 +9,8 @@ export type BuddyTopicSummary = Pick<
 export interface BuddyTopicRootRef {
   rootSessionId: string;
   rootClientId: string;
+  unreadCount: number;
+  lastMessageAt: number | null;
 }
 
 /** The chat topics branch off from, and the message each one is about. */
@@ -16,6 +18,9 @@ export interface BuddyTopicHome {
   canonicalSessionId: string;
   roots: ReadonlyMap<string, BuddyTopicRootRef>;
 }
+
+const positive = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
@@ -32,7 +37,13 @@ export function parseBuddyTopicHome(raw: unknown, botId: string): BuddyTopicHome
     const root = asRecord(row.threadRoot);
     const rootSessionId = text(root?.rootSessionId);
     const rootClientId = text(root?.rootClientId);
-    if (rootSessionId && rootClientId) roots.set(text(row.id), { rootSessionId, rootClientId });
+    if (!rootSessionId || !rootClientId) continue;
+    roots.set(text(row.id), {
+      rootSessionId,
+      rootClientId,
+      unreadCount: positive(row.unreadCount),
+      lastMessageAt: positive(row.lastMessageAt) || null,
+    });
   }
   return { canonicalSessionId, roots };
 }
@@ -47,8 +58,8 @@ export function parseBuddyTopics(raw: unknown, rootSessionId: string): BuddyTopi
       {
         sessionId: text(sessionId),
         rootClientId: text(rootClientId),
-        replyCount: typeof replyCount === 'number' && replyCount > 0 ? Math.floor(replyCount) : 0,
-        lastReplyAt: typeof lastReplyAt === 'number' && lastReplyAt > 0 ? lastReplyAt : null,
+        replyCount: positive(replyCount),
+        lastReplyAt: positive(lastReplyAt) || null,
       },
     ];
   });

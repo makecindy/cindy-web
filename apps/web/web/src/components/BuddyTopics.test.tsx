@@ -33,7 +33,13 @@ const profile = {
   dmThreadsSupported: true,
   sessions: [
     { id: 'chat', role: 'canonical' },
-    { id: 'topic-1', role: 'thread', threadRoot: { rootSessionId: 'chat', rootClientId: 'm-1' } },
+    {
+      id: 'topic-1',
+      role: 'thread',
+      threadRoot: { rootSessionId: 'chat', rootClientId: 'm-1' },
+      unreadCount: 3,
+      lastMessageAt: 1_000,
+    },
     { id: 'broken', role: 'thread', threadRoot: null },
   ],
 };
@@ -277,7 +283,11 @@ describe('topics of a buddy chat', () => {
     expect(head()?.getAttribute('href')).toBe('/buddies/dev/bot/threads/dev/chat#msg=m-1');
     expect(list).not.toHaveBeenCalled();
     expect(topics.start).toBeUndefined();
-    expect(topics.readMark).toMatchObject({ botId: 'bot', topicSessionId: 'topic-1' });
+    expect(topics.readMark).toMatchObject({
+      botId: 'bot',
+      topicSessionId: 'topic-1',
+      unread: { count: 3, upTo: 1_000 },
+    });
     // Which computers keep read positions can become known later than the topic.
     await render({ thread: topicThread, buddies: [] });
     expect(topics.readMark).toBeUndefined();

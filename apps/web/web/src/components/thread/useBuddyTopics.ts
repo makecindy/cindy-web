@@ -31,7 +31,7 @@ interface BuddyTopicMessage {
 /** The message with this id, or null when the computer no longer has it. */
 async function readTopicMessage(
   executorId: string,
-  { rootSessionId, rootClientId }: BuddyTopicRootRef,
+  { rootSessionId, rootClientId }: Pick<BuddyTopicRootRef, 'rootSessionId' | 'rootClientId'>,
 ): Promise<BuddyTopicMessage | null> {
   const rows = await api.getMessagesAroundClientId(
     makeThreadKey(executorId, rootSessionId),
@@ -236,7 +236,16 @@ export function useBuddyTopics({
         ? { message, buddyName, href: `${hrefOf(ref.rootSessionId)}#msg=${encodeURIComponent(ref.rootClientId)}` }
         : null,
       ...(ref && keepsReads
-        ? { readMark: { executorId, botId: botId!, threadId, topicSessionId: sessionId, lastReadAt: 0 } }
+        ? {
+            readMark: {
+              executorId,
+              botId: botId!,
+              threadId,
+              topicSessionId: sessionId,
+              lastReadAt: 0,
+              unread: { count: ref.unreadCount, upTo: ref.lastMessageAt },
+            },
+          }
         : {}),
     }),
     [topics, hrefOf, startingId, online, acceptsInput, start, ref, keepsReads, message, buddyName, executorId, botId, threadId, sessionId],
