@@ -400,9 +400,9 @@ export function useComposerAttachments({
   useEffect(() => {
     if (!keepUnfinishedFor) return;
     const { files, putBack } = threadDraftSync.takeUnfinished(keepUnfinishedFor, scopeKey);
-    const failed = new Set(files.flatMap((entry) => (entry.failed ? entry.file : [])));
+    const failed = new Set(files.flatMap((entry) => (entry.state === 'failed' ? entry.file : [])));
     const { accepted, nextNotice } = prepareIncomingAttachments(
-      files.map(({ file }) => file),
+      files.flatMap(({ file, state }) => (state === 'checking' ? [] : file)),
       Math.max(
         itemsRef.current.length,
         threadDraftSync.getDraft(keepUnfinishedFor, scopeKey).attachments.length,
@@ -423,12 +423,13 @@ export function useComposerAttachments({
         restored.filter((item) => item.status === 'queued').map((item) => item.localId),
       );
     }
+    addPickedFiles(files.flatMap(({ file, state }) => (state === 'checking' ? file : [])));
     return () =>
       putBack([
         ...itemsRef.current.flatMap(({ file, status }) =>
-          file && status !== 'ready' ? [{ file, failed: status === 'error' }] : [],
+          file && status !== 'ready' ? [{ file, state: status === 'error' ? ('failed' as const) : ('waiting' as const) }] : [],
         ),
-        ...filesInCheck().map((file) => ({ file, failed: false })),
+        ...filesInCheck().map((file) => ({ file, state: 'checking' as const })),
       ]);
   }, [keepUnfinishedFor, scopeKey]);
 

@@ -52,7 +52,7 @@ const DEFAULT_PERSIST_DEBOUNCE_MS = 180;
 
 export interface UnfinishedAttachment {
   file: File;
-  failed: boolean;
+  state: 'checking' | 'waiting' | 'failed';
 }
 
 export class ThreadDraftSyncStore {

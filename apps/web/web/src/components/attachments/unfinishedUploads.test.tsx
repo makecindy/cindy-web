@@ -144,3 +144,20 @@ it('restores no more files than a message can hold', async () => {
   expect(shown()).toHaveLength(20);
   expect(composer.notice).toBeTruthy();
 });
+
+it('checks a selection again when its task was left before the check ended', async () => {
+  await show('task-1');
+  const locked = new File(['x'], 'locked.txt');
+  locked.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('refused', 'NotReadableError')) }) as unknown as Blob;
+  await act(async () => {
+    void composer.addPickedFiles([locked, ...Array.from({ length: 20 }, (_, i) => new File(['x'], `${i}.txt`))]);
+    root.render(
+      <I18nProvider initialLocale="en">
+        <Composer account="acct-1" task="task-2" />
+      </I18nProvider>,
+    );
+  });
+  await show('task-1');
+  expect(composer.items.map(({ name }) => name)).toEqual(Array.from({ length: 20 }, (_, i) => `${i}.txt`));
+  expect(composer.unreadable).toHaveLength(1);
+});

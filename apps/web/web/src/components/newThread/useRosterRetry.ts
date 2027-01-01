@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { api } from '../../api';
+import { describeReadError } from '../../net/channelErrors';
 import type { ApplyMetaStateFn } from './types';
 
 const RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000, 60_000];
@@ -37,7 +38,7 @@ export function useRosterRetry({
         applyMetaState(meta, executorId, { isLive: true });
         if (!meta.agentsLoadError) void api.getRunnerRemoteCatalogs(executorId).catch(() => undefined);
       } catch (err) {
-        if (active) setRosterLoadError(err instanceof Error ? err.message : String(err));
+        if (active) setRosterLoadError(describeReadError(err));
       } finally {
         reading = false;
       }

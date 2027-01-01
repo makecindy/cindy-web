@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { api } from '../../api';
+import { describeReadError } from '../../net/channelErrors';
 import {
   readSavedDirModelSelection,
   readSavedExecutorFallbackModelSelection,
@@ -237,7 +238,7 @@ export function useRunnerMetaHydration({
       .catch((err) => {
         if (!active) return;
         liveSettled = true;
-        setRosterLoadError(err instanceof Error ? err.message : String(err));
+        setRosterLoadError(describeReadError(err));
       })
       .finally(() => {
         if (active) {

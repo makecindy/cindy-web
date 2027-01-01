@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  describeReadError,
   isAgentNotRegisteredError,
   isDeviceMissingChannelError,
   isExplicitUnsupportedChannelError,
+  isTemporaryReadError,
   isUnsupportedChannelError,
   readHostErrorCode,
 } from './channelErrors';
@@ -116,4 +118,13 @@ describe('channel error classifiers', () => {
       expect(isAgentNotRegisteredError(err)).toBe(false);
     }
   });
+});
+
+it('keeps the code of a refusal in the text of a failed read', () => {
+  const refused = Object.assign(new Error('Access denied'), { code: 'PERMISSION_DENIED' });
+  const slow = Object.assign(new Error('Request timed out'), { code: 'INVOKE_TIMEOUT' });
+  expect(isTemporaryReadError(refused)).toBe(false);
+  expect(isTemporaryReadError(describeReadError(refused))).toBe(false);
+  expect(describeReadError(slow)).toBe('Request timed out');
+  expect(isTemporaryReadError(slow)).toBe(true);
 });
