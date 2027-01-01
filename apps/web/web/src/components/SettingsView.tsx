@@ -25,6 +25,7 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Sun,
   X,
 } from 'lucide-react';
@@ -54,6 +55,7 @@ import {
   type MessageKey,
 } from '../i18n';
 import { formatPluginAuthScopeKey, syncPluginCleanupContext } from '../plugins/pluginCleanupScope';
+import { setInputSuggestionsEnabled, useInputSuggestionsEnabled } from '../inputSuggestions';
 import type { InstallHintKind, NotificationCapability, ThemeMode } from '../pwa';
 import type { PluginPageRouteSurface, SettingsSection } from '../router';
 import type { DeviceManage } from '../mcpSettings';
@@ -327,6 +329,7 @@ export function SettingsView({
     },
   ];
 
+  const suggestionsEnabled = useInputSuggestionsEnabled();
   const handleLanguageSelect = (next: LanguageMenuValue) => {
     if (next === CLASSICAL_MENU_VALUE) {
       if (activeClassical) return;
@@ -510,6 +513,28 @@ export function SettingsView({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="nara-settings-row">
+                <div className="nara-shortcut-info">
+                  <div className="nara-shortcut-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Sparkles size={14} />
+                    <span>{t('settings.general.suggestionsTitle')}</span>
+                  </div>
+                  <div className="nara-shortcut-desc">{t('settings.general.suggestionsDesc')}</div>
+                </div>
+                <div className="nara-settings-control-group">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={suggestionsEnabled}
+                    aria-label={t('settings.general.suggestionsTitle')}
+                    className={`nara-switch ${suggestionsEnabled ? 'on' : ''}`}
+                    onClick={() => setInputSuggestionsEnabled(!suggestionsEnabled)}
+                  >
+                    <span className="nara-switch-thumb" />
+                  </button>
+                </div>
               </div>
 
               <div className="nara-settings-row">

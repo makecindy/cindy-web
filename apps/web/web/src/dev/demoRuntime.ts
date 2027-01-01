@@ -184,6 +184,7 @@ import { DEMO_MODEL_PRICES, buildDemoProviders } from './demoProviders';
 import { demoAutomaticProjectIcon } from './demoProjectIcons';
 import { overlapsDirectory } from '../projects';
 import { applyDemoQueueMove, applyDemoTailRecovery, applyDemoUnsentMutation } from './demoQueue';
+import { finishDemoTurns, suggestDemoInput } from './demoInputSuggestions';
 import { removeDemoQueuedInput, setDemoQueueEditLock } from './demoQueueEdit';
 import { buildDemoSchedules } from './demoSchedules';
 import { DEMO_SCHEDULE_CHANNELS, createDemoScheduleEditing } from './demoScheduleEditing';
@@ -1562,7 +1563,12 @@ function createDemoController(
         rec.thread.running = false;
         rec.thread.updatedAt = completedAt;
         rec.inTurn = false;
-        if (rec.turn) rec.turn = { ...rec.turn, lastTurnEndedAt: completedAt };
+        rec.turn = {
+          activeTurnStartedAt: now,
+          interruptedTurnStartedAt: null,
+          ...rec.turn,
+          lastTurnEndedAt: completedAt,
+        };
         buddySettings.recordReply(deviceId, sessionId, completedAt);
         const isoCompleted = new Date(completedAt).toISOString();
         pushRemote(deviceId, 'local-db:sessions:patched', {
@@ -2077,6 +2083,14 @@ function createDemoController(
             hasPendingInteraction: rec.pendingInteractions.length > 0,
             pendingInteractionCount: rec.pendingInteractions.length,
           }));
+      case 'maker:predict-prompt':
+        if (scenario === 'legacy') {
+          throw demoError(`[CHANNEL_NOT_ALLOWED] ${channel}`, { code: 'CHANNEL_NOT_ALLOWED' });
+        }
+        return suggestDemoInput(
+          recOf((args[0] as { sessionId?: unknown } | undefined)?.sessionId),
+          args[0] as { completionRevision?: number } | undefined,
+        );
       case 'local-db:sessions:get': {
         const rec = recOf(args[0]);
         return rec ? serializeSessionRow(rec) : null;
@@ -4041,6 +4055,7 @@ function buildSeededCache(
 export function createDemoRuntime(scenario: DemoScenario): DemoNaraRuntime {
   const now = Date.now();
   const seed = buildDemoSeed(scenario, now);
+  finishDemoTurns(seed.records.values());
   const count = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('buddies');
   if(count==='1'){
     for(const [id, record] of seed.records){

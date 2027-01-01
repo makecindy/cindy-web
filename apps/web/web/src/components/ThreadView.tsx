@@ -54,6 +54,7 @@ import {
 import type { StartedTask } from '../startedTaskReceipt';
 import { placeStartedTasks } from '../startedTasks';
 import type { StreamingState } from '../streamingReconcile';
+import { finishedReplyRevision } from '../inputSuggestions';
 import { isInputQuiet } from '../tailNotice';
 import { formatContinueInNewTaskError } from '../readableHistory';
 import { resolveTaskMoveFence } from '../taskMove';
@@ -1083,26 +1084,27 @@ export function ThreadView({
             locale,
           }),
     );
+  const inputBusy =
+    !acceptsInput ||
+    isSharedTaskPeer(activeThread.executorId) ||
+    creationPending ||
+    loadingMessages ||
+    inTurn ||
+    isStreaming ||
+    hasStreaming ||
+    awaitingTurnStart ||
+    activeThread.running === true ||
+    activeThread.autoContinuePending === true ||
+    !pendingInteractionsKnown ||
+    pendingInteractions.length > 0 ||
+    outboxEntries.length > 0 ||
+    !isInputQuiet(inputProjection, messages);
   const tailNotice = useTailNotice({
     threadId: activeThread.id,
     scope: accountScope ?? '',
     turnTail,
     messages,
-    blocked:
-      !acceptsInput ||
-      isSharedTaskPeer(activeThread.executorId) ||
-      creationPending ||
-      loadingMessages ||
-      inTurn ||
-      isStreaming ||
-      hasStreaming ||
-      awaitingTurnStart ||
-      activeThread.running === true ||
-      activeThread.autoContinuePending === true ||
-      !pendingInteractionsKnown ||
-      pendingInteractions.length > 0 ||
-      outboxEntries.length > 0 ||
-      !isInputQuiet(inputProjection, messages),
+    blocked: inputBusy,
     running: inTurn || inputProjection?.turnInProgress === true,
     canSendNow: submit.canDeliverNow,
     mountedRef,
@@ -2879,6 +2881,12 @@ export function ThreadView({
           sendTooltipId={sendTooltipId}
           onSubmit={submitDraft}
           onComposerKeyDown={handleComposerKeyDown}
+          accountScope={accountScope ?? ''}
+          suggestionRevision={
+            inputBusy || tailNotice.notice || tailNotice.starting || !chatSurfaceVisible || panelCovered
+              ? null
+              : finishedReplyRevision(turnTail, activeThread.id, messages)
+          }
           session={session}
           mentions={mentions}
           plugins={plugins}

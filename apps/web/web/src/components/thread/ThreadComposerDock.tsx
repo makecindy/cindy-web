@@ -37,7 +37,9 @@ import {
 } from '../../codedError';
 import type { ComposerActionButtonState } from '../../composerState';
 import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
+import { useDraftQuote } from '../../draftQuote';
 import { useI18n } from '../../i18n';
+import { useInputSuggestion } from '../../inputSuggestions';
 import type { LiveGeneration } from '../../liveGeneration';
 import type { ModelRetryProgress } from '../../modelRetry';
 import type { ThreadLiveTelemetrySource } from '../../threadSessionStore';
@@ -209,6 +211,9 @@ export interface ThreadComposerDockProps {
   sendTooltipId: string;
   onSubmit: () => Promise<void>;
   onComposerKeyDown: (event: KeyboardEvent) => boolean;
+  /** The finished reply to suggest an answer to, if any. */
+  suggestionRevision: number | null;
+  accountScope: string;
   session: SessionControls;
   mentions: UseAtMentionsResult;
   plugins: UsePluginCommandsResult;
@@ -429,6 +434,8 @@ export function ThreadComposerDock({
   sendTooltipId,
   onSubmit,
   onComposerKeyDown,
+  suggestionRevision,
+  accountScope,
   session,
   mentions,
   plugins,
@@ -457,6 +464,20 @@ export function ThreadComposerDock({
   const draftVersion = draftState.version;
   const composerHasInput = hasDraftText || attachments.items.length > 0;
   const actionButton = resolveActionButton(hasDraftText);
+  const quoted = useDraftQuote(accountScope, activeThread.id) !== null;
+  const suggestion = useInputSuggestion({
+    scope: accountScope,
+    thread: activeThread,
+    revision:
+      attachments.items.length > 0 ||
+      quoted ||
+      withdrawingEditClientId !== null ||
+      activeThread.source === 'review' ||
+      activeThread.remoteHostId
+        ? null
+        : suggestionRevision,
+    canAsk: !hasDraftText,
+  });
   const composerHasHiddenDraft =
     hideComposerForInteraction &&
     (withdrawingEditClientId !== null ||
@@ -1204,6 +1225,8 @@ export function ThreadComposerDock({
               onSubmit={() => {
                 void onSubmit();
               }}
+              suggestion={suggestion.text}
+              onDismissSuggestion={suggestion.dismiss}
             />
           </div>
           <div className="nara-dock-tools">

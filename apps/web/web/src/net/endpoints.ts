@@ -220,6 +220,7 @@ import {
   PR_LINK_EDIT_TIMEOUT_MS,
   REVIEW_START_TIMEOUT_MS,
   TURN_CHANGE_APPLY_TIMEOUT_MS,
+  SUGGEST_INPUT_TIMEOUT_MS,
   WORKTREE_RESTORE_TIMEOUT_MS,
 } from './runtime/constants';
 import { nameGoalTask } from './goalTaskTitle';
@@ -253,6 +254,7 @@ export type EndpointTimeoutKey =
   | 'turnChangeApplyRpc'
   | 'reviewStartRpc'
   | 'worktreeRestoreRpc'
+  | 'suggestInputRpc'
   | 'branchSyncRpc'
   | 'extraDirRpc'
   | 'projectDirectoryRpc'
@@ -1022,6 +1024,22 @@ export const HOST_ENDPOINTS = {
   removeThreadExtraDir: proxyEndpoint<[threadId: string, dir: string], string[]>({
     timeout: 'extraDirRpc',
     local: removeThreadExtraDir,
+  }),
+  suggestInput: threadEndpoint<
+    [threadId: string, agentKind: string, revision: number, cacheOnly: boolean],
+    { text: string | null; retryable: boolean },
+    { prompt?: unknown; retryable?: unknown } | null
+  >({
+    channel: 'maker:predict-prompt',
+    timeout: 'suggestInputRpc',
+    payload: (sessionId, agentKind, completionRevision, cacheOnly) => [
+      { sessionId, agentKind, turnGen: 0, completionRevision, cacheOnly },
+    ],
+    parse: (raw) => ({
+      text: (typeof raw?.prompt === 'string' && raw.prompt.trim()) || null,
+      retryable: raw?.retryable === true,
+    }),
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: SUGGEST_INPUT_TIMEOUT_MS }),
   }),
   getWorktreeRestoreState: threadEndpoint<[threadId: string], WorktreeRestoreState, unknown>({
     channel: 'worktree:restore-status',
