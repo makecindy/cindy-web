@@ -1,4 +1,4 @@
-import type { AuthRegion, ProviderConfig } from '@cindy/auth-client';
+import type { AccountDeletionStatus, AuthRegion, ProviderConfig } from '@cindy/auth-client';
 import {
   COMPANION_CLOUD_CAPS_CHANNEL,
   COMPANION_CLOUD_HAND_OVER_CHANNEL,
@@ -422,9 +422,13 @@ const DEMO_USER_AVATAR_URL =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="u" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#334e68"/><stop offset="100%" stop-color="#627d98"/></linearGradient></defs><rect width="64" height="64" fill="url(#u)"/><circle cx="32" cy="25" r="11" fill="#f0f4f8"/><path d="M15 55c3-10.5 10-15.5 17-15.5S46 44.5 49 55" fill="#f0f4f8"/></svg>',
   );
 
+const DEMO_DELETION_TARGET = { channel: 'email', maskedTarget: 'al***@example.com' } as const;
+
 function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
   let region: AuthRegion = 'global';
   let authenticated = scenario !== 'login';
+  let deletion: AccountDeletionStatus | null = null;
+  let accountDeletionRestored = false;
   const listeners = new Set<(state: AuthState) => void>();
 
   const getState = (): AuthState => ({
@@ -445,6 +449,7 @@ function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
         }
       : null,
     error: null,
+    ...(authenticated && accountDeletionRestored ? { accountDeletionRestored: true } : {}),
   });
 
   const notify = () => {
@@ -464,6 +469,8 @@ function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
 
   const signIn = (org = 'demo', orgName = 'Demo'): PendingSsoLogin => {
     authenticated = true;
+    accountDeletionRestored = deletion !== null;
+    deletion = null;
     notify();
     return okLogin('demo-login', org, orgName);
   };
@@ -520,6 +527,31 @@ function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
     logout: async () => {
       authenticated = false;
       notify();
+    },
+    getAccountDeletionAvailability: async () => ({
+      available: true,
+      verification: DEMO_DELETION_TARGET,
+      manualAppleRevocationRequired: false,
+    }),
+    requestAccountDeletionChallenge: async () => ({
+      challengeId: 'demo-deletion',
+      receiptToken: 'demo-receipt',
+      ...DEMO_DELETION_TARGET,
+      expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    }),
+    confirmAccountDeletion: async (_account, _challenge, code) => {
+      if (code === '000000') {
+        throw Object.assign(new Error('Wrong code'), { code: 'ACCOUNT_DELETION_CHALLENGE_INVALID' });
+      }
+      deletion = {
+        status: 'pending',
+        requestedAt: new Date().toISOString(),
+        deleteAfter: new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString(),
+      };
+    },
+    getAccountDeletionStatus: async () => deletion,
+    clearAccountDeletionReceipt: () => {
+      deletion = null;
     },
     onChange: (listener) => {
       listeners.add(listener);

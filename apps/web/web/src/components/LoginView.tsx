@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { APPLE_GLYPH_PATH } from './deviceVisuals';
-import { Building2, ExternalLink, Globe, Info, Mail, ShieldCheck, Smartphone } from 'lucide-react';
+import { Building2, ExternalLink, Globe, Info, Mail, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { Spinner } from './Spinner';
-import type { ProviderConfig, SocialProvider } from '@cindy/auth-client';
+import type { AccountDeletionStatus, ProviderConfig, SocialProvider } from '@cindy/auth-client';
 import { api } from '../api';
 import { useI18n, type MessageKey } from '../i18n';
 import { REGION_PUBLIC_ENDPOINTS } from '../regionEndpoints';
 import type { PendingSsoLogin, SsoDiscovery } from '../types';
 import { TurnstileChallengeModal } from './TurnstileChallengeModal';
+
+const DELETION_STATUS_POLL_MS = 30_000;
 
 type LoginTab = 'email' | 'phone' | 'sso';
 
@@ -76,6 +78,64 @@ function SocialProviderIcon({ provider }: { provider: SocialProvider }) {
         />
       </svg>
     </span>
+  );
+}
+
+/** What happens to the account that was deleted from this browser. */
+function AccountDeletionNotice() {
+  const { t, locale } = useI18n();
+  const [status, setStatus] = useState<AccountDeletionStatus | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    const check = async () => {
+      let again = true;
+      try {
+        const next = await api.getAccountDeletionStatus();
+        if (!active) return;
+        setStatus(next);
+        again = next !== null && next.status !== 'completed';
+      } catch {
+        // The next check tries again.
+      }
+      if (active && again) timer = window.setTimeout(() => void check(), DELETION_STATUS_POLL_MS);
+    };
+    void check();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  if (!status) return null;
+  return (
+    <div className="nara-login-notice" role="status" aria-live="polite">
+      <Info size={14} className="nara-login-notice-icon" aria-hidden="true" />
+      <span style={{ flex: 1 }}>
+        {status.status === 'completed'
+          ? t('accountDeletion.status.completed')
+          : status.status === 'processing'
+            ? t('accountDeletion.status.processing')
+            : t('accountDeletion.status.pending', {
+                date: new Date(status.deleteAfter).toLocaleDateString(locale, {
+                  dateStyle: 'medium',
+                }),
+              })}
+      </span>
+      <button
+        type="button"
+        className="nara-icon-btn"
+        aria-label={t('announcements.done')}
+        title={t('announcements.done')}
+        onClick={() => {
+          api.dismissAccountDeletion();
+          setStatus(null);
+        }}
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+    </div>
   );
 }
 
@@ -383,6 +443,8 @@ export function LoginView({
           <div className="nara-page-kicker">{t('login.kicker')}</div>
           <h1>{t('login.title')}</h1>
         </div>
+
+        <AccountDeletionNotice />
 
         <div className="nara-login-methods">
           <div className="nara-login-region-tabs" role="tablist" aria-label={t('login.regionTabsAria')}>

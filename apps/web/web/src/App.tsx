@@ -1669,6 +1669,24 @@ export function App() {
     [statusMode],
   );
 
+  // Only the tabs that showed the sign-in page tell it; the state itself stays until a reload.
+  const sawSignedOutRef = useRef(false);
+  const accountRestored = Boolean(auth?.accountDeletionRestored);
+  useEffect(() => {
+    if (!bootstrapped) return;
+    if (!authScopeKey) {
+      sawSignedOutRef.current = true;
+      return;
+    }
+    if (sawSignedOutRef.current && accountRestored) {
+      actions.showToast(t('accountDeletion.restored'), 'info', {
+        label: t('announcements.done'),
+        run: () => undefined,
+      });
+    }
+    sawSignedOutRef.current = false;
+  }, [accountRestored, actions.showToast, authScopeKey, bootstrapped, t]);
+
   const handleSignOut = useCallback(async () => {
     if (signingOut) return;
     setSigningOut(true);

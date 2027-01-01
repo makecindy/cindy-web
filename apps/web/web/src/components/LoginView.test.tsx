@@ -211,4 +211,26 @@ describe('LoginView enterprise SSO region auto-switch', () => {
     expect(regionChanges).toHaveLength(1);
     expect(container.querySelector('.nara-login-notice')).toBeNull();
   });
+
+  it('tells until when a deleted account can be kept, and forgets it once dismissed', async () => {
+    vi.spyOn(api, 'getProviders').mockRejectedValue(new Error('offline'));
+    vi.spyOn(api, 'getAccountDeletionStatus').mockResolvedValue({
+      status: 'pending',
+      requestedAt: '2030-01-01T12:00:00.000Z',
+      deleteAfter: '2030-01-31T12:00:00.000Z',
+    });
+    const dismiss = vi.spyOn(api, 'dismissAccountDeletion').mockReturnValue(undefined);
+    root.render(
+      <I18nProvider>
+        <LoginView region="global" onRegionChange={async () => undefined} onAuthenticated={() => undefined} />
+      </I18nProvider>,
+    );
+    await flushUi();
+    const notice = container.querySelector('.nara-login-notice');
+    expect(notice?.textContent).toMatch(/Jan 31, 2030.*Sign in now to keep it/);
+    notice!.querySelector('button')!.click();
+    await flushUi();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.nara-login-notice')).toBeNull();
+  });
 });
