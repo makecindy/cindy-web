@@ -223,6 +223,13 @@ import { nameGoalTask } from './goalTaskTitle';
 import { removeThreadExtraDir } from './threadExtraDirs';
 import { editProjectDirectory } from './projectDirectories';
 import { parseBuddyDirectThread } from './buddyDirect';
+import {
+  parseBuddyTopicHome,
+  parseBuddyTopics,
+  parseOpenedBuddyTopic,
+  type BuddyTopicHome,
+  type BuddyTopicSummary,
+} from './buddyTopics';
 import { previewTaskLink, type TaskLinkPreview } from './taskReferences';
 import { actOnProjectImport, cloneRunnerProject, parseProjectFolderPreview } from './projectImports';
 import type { ThreadLiveSnapshot } from './threadLiveState';
@@ -1873,6 +1880,45 @@ export const HOST_ENDPOINTS = {
       if (!isDeviceMissingChannelError(err) && readHostErrorCode(err) === 'NOT_FOUND') return null;
       throw err;
     },
+  }),
+  /** Null when the computer has no topics in buddy chats. */
+  readBuddyTopicHome: deviceEndpoint<
+    [deviceId: string, botId: string],
+    BuddyTopicHome | null,
+    unknown
+  >({
+    channel: 'local-db:bots:get',
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    invokeOptions: () => ({ noResultCache: true }),
+    parse: (raw, { args: [, botId] }) => parseBuddyTopicHome(raw, botId),
+  }),
+  listBuddyTopics: deviceEndpoint<
+    [deviceId: string, botId: string, rootSessionId: string],
+    BuddyTopicSummary[],
+    unknown
+  >({
+    channel: 'local-db:bots:dm-thread:list',
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    invokeOptions: () => ({ noResultCache: true }),
+    payload: (botId, rootSessionId) => [{ botId, rootSessionId }],
+    parse: (raw, { args: [, , rootSessionId] }) => parseBuddyTopics(raw, rootSessionId),
+  }),
+  /** The topic about a message, started when there is none; resolves to its session. */
+  openBuddyTopic: deviceEndpoint<
+    [deviceId: string, botId: string, rootSessionId: string, rootClientId: string],
+    string,
+    unknown
+  >({
+    channel: 'local-db:bots:dm-thread:ensure',
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    invokeOptions: () => ({ noResultCache: true }),
+    payload: (botId, rootSessionId, rootClientId) => [{ botId, rootSessionId, rootClientId }],
+    parse: parseOpenedBuddyTopic,
   }),
   readBuddyHomeVersion: deviceEndpoint<[deviceId: string], number, unknown>({
     channel: COMPANION_CLOUD_CAPS_CHANNEL,

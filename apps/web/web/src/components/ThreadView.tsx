@@ -140,6 +140,8 @@ import {
 } from './thread/errorModelRecovery';
 import { ComposerReplyQuote } from './ReplyQuote';
 import { ThreadComposerDock, ThreadInteractionDock } from './thread/ThreadComposerDock';
+import { BuddyTopicRoot } from './BuddyTopics';
+import { BuddyTopicsContext } from './buddyTopicsContext';
 import { AgentNetUpgradeBanner, ThreadHeader } from './thread/ThreadHeader';
 import { FailedScheduleNotice } from './thread/FailedScheduleNotice';
 import { WorktreeRestoreNotice } from './thread/WorktreeRestoreNotice';
@@ -177,6 +179,7 @@ import {
   type ModelSwitchSucceededMeta,
 } from './thread/useThreadModelSwitchQueue';
 import type { SafetyRefusalModelRoute } from '../safetyRefusalModel';
+import { useBuddyTopics, useTopicRowKeys } from './thread/useBuddyTopics';
 import { useBuddyConversationRead } from './thread/useBuddyConversationRead';
 import {
   useScrollFollowTail,
@@ -419,7 +422,17 @@ export function ThreadView({
     running: inTurn,
     onToast,
   });
+  const topics = useBuddyTopics({
+    activeThread,
+    accountScope,
+    embedded,
+    buddyId,
+    online: activeThread.executorOnline,
+    acceptsInput: !taskMoveFence && !creationPending,
+    onToast,
+  });
   const canCompose =
+    topics.root?.message !== null &&
     !taskMoveFence &&
     !isPluginPage &&
     !(sessionResources.blocked && activeThread.executorOnline);
@@ -1187,6 +1200,8 @@ export function ThreadView({
     ],
   );
   transcriptItemsRef.current = transcriptItems;
+  const topicRowKeys = useTopicRowKeys(topics, transcriptItems);
+  const topicsHost = useMemo(() => ({ ...topics, rowKeys: topicRowKeys }), [topics, topicRowKeys]);
   const threadPlan = useMemo(
     () =>
       deriveThreadPlan(visibleMessages, hasStreaming ? streaming : null, {
@@ -1788,6 +1803,7 @@ export function ThreadView({
     canLoadOlderRemote,
     onLoadOlder,
     scroll,
+    topicMark: topics.readMark,
   });
   const remoteDesktopRecoveryActive = !covered && !panelCovered && !lightboxImage && !filePreview;
   const activeRemoteDesktopScope =
@@ -2527,6 +2543,8 @@ export function ThreadView({
           />
         )}
 
+        {topics.root && <BuddyTopicRoot root={topics.root} />}
+
         {!isPluginPage && (
           <WorktreeRestoreNotice
             threadId={activeThread.id}
@@ -2589,6 +2607,7 @@ export function ThreadView({
           <>
             <AuthorizationCardHostContext.Provider value={authorizationCardHost}>
             <PastQuestionContext.Provider value={pastQuestionHost}>
+            <BuddyTopicsContext.Provider value={topicsHost}>
             {messageTools.wrap(<ThreadTranscriptPane
           activeThread={activeThread}
           accountScope={accountScope}
@@ -2649,6 +2668,7 @@ export function ThreadView({
           overlay={transcriptOverlay}
           picks={messageShare.picks}
         />)}
+            </BuddyTopicsContext.Provider>
             {messageShare.bar}
             </PastQuestionContext.Provider>
             </AuthorizationCardHostContext.Provider>

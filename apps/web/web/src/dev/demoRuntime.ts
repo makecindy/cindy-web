@@ -154,6 +154,7 @@ import type { ConversationSearchRequest } from '@cindy/maker-shared/conversation
 import { searchDemoConversations } from './demoConversationSearch';
 import { DEMO_CLARA_AVATAR_URL, createDemoBuddySettings } from './demoBuddySettings';
 import { readDemoBuddyDirect } from './demoBuddyDirect';
+import { createDemoBuddyTopics } from './demoBuddyTopics';
 import { createDemoBotGroups } from './demoBotGroups';
 import { BOT_GROUP_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/botGroupChat';
 import { MAKER_MEMORY_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/maker-memory-remote';
@@ -1110,6 +1111,9 @@ function createDemoController(
     pushRemote,
   });
 
+  const buddyTopics = createDemoBuddyTopics(records, Date.now(), (code, message) =>
+    demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR' }),
+  );
   const buddySettings = createDemoBuddySettings(
     scenario,
     Date.now(),
@@ -2171,6 +2175,15 @@ function createDemoController(
         );
       case 'maker:bot-direct-message-thread:get':
         return readDemoBuddyDirect(args[0], args[1]);
+      case 'local-db:bots:get': {
+        const bot = buddySettings.listRawBots(deviceId).find(({ id }) => id === args[0]);
+        if (!bot) throw demoError('[IPC_ERROR] [NOT_FOUND] Bot not found', { code: 'IPC_ERROR' });
+        return { ...bot, ...buddyTopics.profile(deviceId, String(bot.id)) };
+      }
+      case 'local-db:bots:dm-thread:list':
+        return buddyTopics.list(deviceId, args[0]);
+      case 'local-db:bots:dm-thread:ensure':
+        return buddyTopics.ensure(deviceId, args[0]);
       case 'local-db:bots:list':
         return buddySettings.listRawBots(deviceId);
       case 'maker:input:session-reference-capability':
@@ -2250,7 +2263,9 @@ function createDemoController(
         const cardRes = ghostCards.handleInvoke(deviceId, req);
         if (cardRes !== undefined) return cardRes;
         return (
-          demoSessionResources.invoke(deviceId, req) ?? buddySettings.handleInvoke(deviceId, req)
+          demoSessionResources.invoke(deviceId, req) ??
+          buddyTopics.read(deviceId, req) ??
+          buddySettings.handleInvoke(deviceId, req)
         );
       }
       case 'git-review:remote-op': {

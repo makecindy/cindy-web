@@ -4,6 +4,7 @@ import { isSyntheticTriggerContent } from '@cindy/maker-shared/synthetic-trigger
 import { isSharedTaskPeer } from '@cindy/device-link';
 import { createContext } from 'react';
 import { readContentQuote, type ChatReplyQuote } from '../replyQuote';
+import type { BuddyTopics } from '../components/thread/useBuddyTopics';
 import type { ThreadFeatureTab } from '../threadTabs';
 import { resolveThreadHarness } from '../threadSidebarUsage';
 import type { NaraAgentCapabilitySnapshot, RawMessage, UnifiedThread } from '../types';
@@ -57,6 +58,7 @@ export const MessageToolsContext = createContext<MessageToolsValue>(NO_MESSAGE_T
 export interface MessageToolActions {
   edit?: () => void;
   quote?: () => void;
+  topic?: () => void;
   rewind?: () => void;
   select?: () => void;
   reply?: () => void;
@@ -65,6 +67,7 @@ export interface MessageToolActions {
 export function resolveMessageToolActions(
   tools: MessageToolsValue,
   subject: MessageSubject | undefined,
+  topics?: Pick<BuddyTopics, 'start' | 'byMessage'> | null,
 ): MessageToolActions {
   if (!subject) return {};
   const { clientId } = subject;
@@ -85,6 +88,13 @@ export function resolveMessageToolActions(
       : {}),
     ...(reply ? { reply: () => tools.onReply!(subject) } : {}),
     ...(tools.canQuote && !reply && subject.text.trim() ? { quote: () => tools.onQuote(subject.text) } : {}),
+    ...(topics?.start &&
+    clientId &&
+    subject.author !== 'other-user' &&
+    (subject.text.trim() || subject.hasAttachments) &&
+    !topics.byMessage.has(clientId)
+      ? { topic: () => topics.start!(clientId) }
+      : {}),
     ...(subject.shareKey && tools.onSelect
       ? { select: () => tools.onSelect!(subject.shareKey!) }
       : {}),

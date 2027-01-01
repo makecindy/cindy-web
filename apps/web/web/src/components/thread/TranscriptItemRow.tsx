@@ -56,6 +56,7 @@ import { GhostToolCard } from '../ghostCards/GhostToolCard';
 import { McpAppCard } from '../McpAppCard';
 import { ReplyQuoteBlock } from '../ReplyQuote';
 import { EditableUserMessage } from '../../messageTools/MessageEditor';
+import { BuddyTopicLine } from '../BuddyTopics';
 import { LearnedNotes } from '../LearnedNotes';
 import { MessageActionBar } from '../MessageActionBar';
 import { FallbackRouteNotice, RouteDividerRow } from '../RouteDivider';
@@ -1000,6 +1001,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
               )}
             </div>
           )}
+          <BuddyTopicLine clientId={clientId} itemKey={item.key} />
           {actionBar}
         </EditableUserMessage>
       </div>
@@ -1394,6 +1396,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
           onOpenMemory={onOpenMemory}
         />
       )}
+      <BuddyTopicLine clientId={clientId} itemKey={item.key} />
       {showActionBar && (
         <MessageActionBar
           align="left"
