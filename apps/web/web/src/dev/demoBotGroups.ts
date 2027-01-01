@@ -36,7 +36,7 @@ import {
   endDemoGroup,
   runDemoGroupAction,
 } from './demoBotGroupActions';
-import { failDemoSendOnce } from './demoSendFailure';
+import { DEMO_LINK_DROP_MARK, failDemoSendOnce } from './demoSendFailure';
 import { DEMO_WORK_FOLD_SESSION_ID } from './demoWorkFold';
 
 export const DEMO_HOUSEHOLD_GROUP_ID = '11111111-1111-4111-8111-111111111111';
@@ -1105,6 +1105,9 @@ export function createDemoBotGroups(
         };
         states.set(id, state);
         notify(state);
+        if (name.includes(DEMO_LINK_DROP_MARK)) {
+          throw Object.assign(new Error('RPC_TIMEOUT'), { inFlight: true });
+        }
         return {
           effects: [
             { kind: 'refresh-collection', collectionId: BOT_GROUP_REMOTE_COLLECTION_ID },

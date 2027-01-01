@@ -9,11 +9,8 @@ import {
   createGroup,
   invitationStage,
 } from './buddyCreation';
-import {
-  readBuddyCreateForm,
-  retryBuddyInvitation,
-  type BuddySettingsTransport,
-} from './buddySettings';
+import { readBuddyCreateForm, retryBuddyInvitation } from './buddySettings';
+import type { RemoteCollectionItem } from '@cindy/device-link';
 import type { BuddyProfile } from '../types';
 
 const device = 'runner-studio';
@@ -24,7 +21,8 @@ function setup(scenario: 'default' | 'legacy' = 'default') {
   const conversation = vi.fn();
   const bots = createDemoBuddySettings(scenario, Date.now(), vi.fn(), undefined, conversation);
   const groups = createDemoBotGroups(scenario, vi.fn(), bots.listRawBots);
-  const transport: BuddySettingsTransport = {
+  const transport: NonNullable<Parameters<typeof createGroup>[4]> = {
+    remoteResourceList: async (id, req) => groups.handleList(id, req),
     remoteResourceManifest: async (id) => {
       const manifest = bots.handleManifest(id);
       return { ...manifest, collections: [...manifest.collections, groups.collectionDescriptor] };
@@ -153,12 +151,110 @@ describe('remote creation', () => {
         .items.find((item) => item.ref.id === id)?.display.title,
     ).toBe('Nara');
   });
-  it('does not replay an unconfirmed group creation', async () => {
+  describe('when the answer to a group creation is lost', () => {
+    const create = (transport: ReturnType<typeof setup>['transport'], name = 'Nara') =>
+      createGroup(device, locale, name, ['bot-clara', 'bot-cindy'], transport);
+    const lost = () => Object.assign(new Error('RPC_TIMEOUT'), { inFlight: true });
+    const settle = async <T>(result: Promise<T>) => {
+      const settled = result.catch((error: unknown) => error);
+      await vi.runAllTimersAsync();
+      return settled;
+    };
+
+    it('opens the group that appeared and sends nothing again', async () => {
+      vi.useFakeTimers();
+      const { transport, groups } = setup();
+      const older = await create(transport);
+      const run = transport.remoteResourceInvoke;
+      const invoke = vi.spyOn(transport, 'remoteResourceInvoke').mockImplementation(async (...args) => {
+        await run(...args);
+        throw lost();
+      });
+      const id = await settle(create(transport));
+      expect(id).not.toBe(older);
+      expect(
+        groups.handleList(device, { collectionId: BOT_GROUP_REMOTE_COLLECTION_ID } as never).items,
+      ).toContainEqual(expect.objectContaining({ ref: expect.objectContaining({ id }) }));
+      expect(invoke).toHaveBeenCalledOnce();
+    });
+
+    it('finds a group that the computer finishes late', async () => {
+      vi.useFakeTimers();
+      const { transport } = setup();
+      const run = transport.remoteResourceInvoke;
+      let id = '';
+      vi.spyOn(transport, 'remoteResourceInvoke').mockImplementation(async (...args) => {
+        setTimeout(() => {
+          void run(...args).then((answer) => {
+            const effect = answer!.effects.find((item) => item.kind === 'navigate');
+            id = (effect as { target: { ref: { id: string } } }).target.ref.id;
+          });
+        }, 3_000);
+        throw lost();
+      });
+      expect(await settle(create(transport))).toBe(id);
+      expect(id).not.toBe('');
+    });
+
+    it.each([
+      ['no group appears', () => []],
+      [
+        'the new groups do not match',
+        (item: RemoteCollectionItem) => [
+          { ...item, ref: { ...item.ref, id: 'renamed' }, display: { ...item.display, title: 'Other' } },
+          { ...item, ref: { ...item.ref, id: 'strangers' }, links: [] },
+        ],
+      ],
+      [
+        'two groups match',
+        (item: RemoteCollectionItem) =>
+          ['one', 'two'].map((id) => ({ ...item, ref: { ...item.ref, id } })),
+      ],
+      [
+        'the list is cut off',
+        (item: RemoteCollectionItem) =>
+          Array.from({ length: 200 }, (_, index) => ({ ...item, ref: { ...item.ref, id: `${index}` } })),
+      ],
+    ])('stays unconfirmed when %s', async (_case, appear) => {
+      vi.useFakeTimers();
+      const { transport } = setup();
+      const model = await create(transport);
+      const list = transport.remoteResourceList;
+      let appeared = false;
+      transport.remoteResourceList = async (...args) => {
+        const answer = (await list(...args))!;
+        const item = answer.items.find((row) => row.ref.id === model)!;
+        return appeared ? { ...answer, items: [...answer.items, ...appear(item)] } : answer;
+      };
+      const invoke = vi.spyOn(transport, 'remoteResourceInvoke').mockImplementation(async () => {
+        appeared = true;
+        throw lost();
+      });
+      expect(await settle(create(transport))).toMatchObject({ code: 'UNCONFIRMED' });
+      expect(invoke).toHaveBeenCalledOnce();
+    });
+
+    it('stays unconfirmed when an answer names no group', async () => {
+      vi.useFakeTimers();
+      const { transport } = setup();
+      vi.spyOn(transport, 'remoteResourceInvoke').mockResolvedValue({ effects: [] });
+      expect(await settle(create(transport))).toMatchObject({ code: 'UNCONFIRMED' });
+    });
+  });
+
+  it('sends no group creation that it could not check, and passes a refusal on at once', async () => {
     const { transport } = setup();
-    const invoke = vi.spyOn(transport, 'remoteResourceInvoke').mockResolvedValue({ effects: [] });
-    await expect(
-      createGroup(device, locale, 'Nara', ['bot-clara'], transport),
-    ).rejects.toMatchObject({ code: 'UNCONFIRMED' });
+    const refusal = Object.assign(new Error('[INVALID_PARAMS] MEMBER_UNAVAILABLE'), {
+      deviceAnswered: true,
+    });
+    const list = vi.spyOn(transport, 'remoteResourceList');
+    const invoke = vi.spyOn(transport, 'remoteResourceInvoke').mockRejectedValue(refusal);
+    await expect(createGroup(device, locale, 'Nara', ['bot-clara'], transport)).rejects.toBe(refusal);
+    expect(list).toHaveBeenCalledOnce();
+    list.mockRejectedValue(new Error('offline'));
+    await expect(createGroup(device, locale, 'Nara', ['bot-clara'], transport)).rejects.toThrow(
+      'offline',
+    );
     expect(invoke).toHaveBeenCalledOnce();
   });
 });

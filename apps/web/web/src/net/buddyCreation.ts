@@ -6,7 +6,7 @@ import { serializeModelRoutes, type CompanionModelRoute } from '@cindy/maker-sha
 import type { RemoteActionInvokeResponse } from '@cindy/device-link';
 import { api } from '../api';
 import type { BuddyProfile } from '../types';
-import { buildBotGroupClientDescriptor } from './botGroups';
+import { botGroupMemberLinks, buildBotGroupClientDescriptor } from './botGroups';
 import {
   BuddySettingsError,
   parseBuddySettingsError,
@@ -14,6 +14,11 @@ import {
   TEAMMATES_COLLECTION_ID as BUDDIES,
   type BuddySettingsTransport,
 } from './buddySettings';
+import { isAnswerLost } from './uncertainDelivery';
+
+const GROUP_LIST_LIMIT = 200;
+const LOST_GROUP_READS_MS = [0, 2_000, 5_000];
+type GroupCreationTransport = BuddySettingsTransport & Pick<typeof api, 'remoteResourceList'>;
 
 export type CreationKind = 'buddy' | 'group';
 export type CreationTarget = { deviceId: string; buddy: boolean; group: boolean };
@@ -108,14 +113,25 @@ export async function createBuddy(
     return submit(await readBuddyCreateForm(deviceId, locale, transport));
   }
 }
+/** The groups of a computer, or null when it did not list all of them. */
+async function listGroups(deviceId: string, locale: string, transport: GroupCreationTransport) {
+  const list = await transport.remoteResourceList(deviceId, {
+    client: buildBotGroupClientDescriptor(locale),
+    collectionId: GROUPS,
+    limit: GROUP_LIST_LIMIT,
+  });
+  if (!Array.isArray(list?.items)) throw new BuddySettingsError('INTERNAL', 'Invalid group list');
+  return list.nextCursor || list.items.length >= GROUP_LIST_LIMIT ? null : list.items;
+}
+
 export async function createGroup(
   deviceId: string,
   locale: string,
   name: string,
   botIds: string[],
-  transport: BuddySettingsTransport = api,
+  transport: GroupCreationTransport = api,
 ) {
-  name = name.trim();
+  name = name.replace(/\s+/g, ' ').trim();
   if (
     !name ||
     name.length > 40 ||
@@ -125,13 +141,35 @@ export async function createGroup(
     botIds.some((id) => !id.trim())
   )
     throw new BuddySettingsError('INVALID_PARAMS', 'Invalid group');
-  const result = await transport.remoteResourceInvoke(deviceId, {
-    client: buildBotGroupClientDescriptor(locale),
-    collectionId: GROUPS,
-    actionId: 'create',
-    input: { name, botIds },
-  });
-  return receipt(result, GROUPS, GROUP);
+  // A computer takes no request id for a group, so only a comparison with what it had before tells
+  // whether a creation whose answer was lost took place.
+  const before = await listGroups(deviceId, locale, transport);
+  try {
+    const result = await transport.remoteResourceInvoke(deviceId, {
+      client: buildBotGroupClientDescriptor(locale),
+      collectionId: GROUPS,
+      actionId: 'create',
+      input: { name, botIds },
+    });
+    return receipt(result, GROUPS, GROUP);
+  } catch (error) {
+    if (!isAnswerLost(error) && parseBuddySettingsError(error).code !== 'UNCONFIRMED') throw error;
+  }
+  const known = new Set(before?.map((item) => item.ref.id));
+  for (const delay of before ? LOST_GROUP_READS_MS : []) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    const items = await listGroups(deviceId, locale, transport).catch(() => null);
+    const created = items?.filter((item) => {
+      const members = new Set(botGroupMemberLinks(item, locale).map((member) => member.botId));
+      return (
+        !known.has(item.ref.id) &&
+        item.display.title === name &&
+        botIds.every((id) => members.has(id))
+      );
+    });
+    if (created?.length === 1) return created[0]!.ref.id;
+  }
+  throw new BuddySettingsError('UNCONFIRMED', 'No single new group to open');
 }
 export async function invitationStage(
   deviceId: string,

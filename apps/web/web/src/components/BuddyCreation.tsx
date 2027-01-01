@@ -18,6 +18,7 @@ import {
   readBuddyCreateForm,
   parseBuddySettingsError,
 } from '../net/buddySettings';
+import { resolveBotGroupErrorKey } from '../net/botGroups';
 import type { CreationActions, NewConversation } from '../useBuddyCreation';
 import type { BuddyProfile, RunnerDevice } from '../types';
 import { useRunnerModelCatalog } from '../useRunnerModelCatalog';
@@ -286,7 +287,14 @@ export function BuddyCreation({
     } catch (e) {
       if (!live.current) return;
       const { code, message } = parseBuddySettingsError(e);
-      if (!group && (code === 'MODEL_REQUIRED' || /model route unavailable/i.test(message))) {
+      if (group && code !== 'UNCONFIRMED') {
+        const reason = resolveBotGroupErrorKey(e, 'action');
+        setError(
+          reason === 'botGroup.error.actionFailed' && code === 'INVALID_PARAMS'
+            ? 'buddy.settings.err.invalidInput'
+            : reason,
+        );
+      } else if (!group && (code === 'MODEL_REQUIRED' || /model route unavailable/i.test(message))) {
         setModelStep(true);
         setModel(undefined);
         setSelection(null);
