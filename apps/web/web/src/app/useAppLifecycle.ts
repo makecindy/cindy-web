@@ -16,6 +16,7 @@ import {
 import type { SupportedLocale } from '../i18n';
 import { pressNumberTarget } from '../numberShortcutTargets';
 import { supportsStandaloneWindowShortcuts, type PwaEnvironment } from '../pwa';
+import { openTerminals } from '../remoteTerminal/openTerminals';
 import { isOverlayRoute } from '../router';
 import {
   formatShortcutForDisplay,
@@ -55,8 +56,7 @@ export function hasUnsentFormOrModal(): boolean {
   // Reloading would hang up.
   if (document.querySelector('[data-voice-call-active="true"]')) return true;
   if (document.querySelector('[data-plugin-sandbox-active="true"]')) return true;
-  // Reloading would end its shell.
-  if (document.querySelector('[data-terminal-active="true"]')) return true;
+  if (openTerminals.busy) return true;
   if (document.querySelector('[data-auth-callback-active="true"]')) return true;
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return true;
   for (const el of document.querySelectorAll<HTMLTextAreaElement>('textarea')) {

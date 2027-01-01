@@ -151,6 +151,9 @@ export function createDemoTerminals(
       const sessionId = request.sessionId ?? crypto.randomUUID();
       const running = shells.get(sessionId);
       if (running) return opened(running, true);
+      if ([...shells.values()].filter((shell) => shell.deviceId === deviceId).length >= 4) {
+        throw refuse('REMOTE_TERMINAL_LIMIT', 'too many remote terminals');
+      }
       const shell: DemoShell = {
         deviceId,
         sessionId,

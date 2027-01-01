@@ -253,11 +253,16 @@ export class RemoteTerminalSession {
 
   dispose(): void {
     const sessionId = this.sessionId;
+    this.release();
+    if (sessionId) this.close(sessionId);
+  }
+
+  /** Stops, and leaves the shell running. */
+  release(): void {
     this.forget();
     this.unsubscribe();
     clearInterval(this.pingTimer);
     clearTimeout(this.resizeTimer);
-    if (sessionId) this.close(sessionId);
   }
 
   private nextAttempt(): number {

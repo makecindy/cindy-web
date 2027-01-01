@@ -60,6 +60,7 @@ import {
   type ThreadNotificationTracker,
 } from '../pwa';
 import type { ReadReceiptGate } from '../readReceipt';
+import { openTerminals } from '../remoteTerminal/openTerminals';
 import { EMPTY_STREAMING } from '../streamingReconcile';
 import {
   INITIAL_SYNC_DIAGNOSTICS,
@@ -1327,6 +1328,7 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
         session.forgetThreadSessionState?.(threadKey);
         clearThreadInteractionDrafts(threadKey);
         withdrawnQuestionStore.releaseThread(threadKey);
+        openTerminals.end((place) => place.threadId === threadKey);
         notifications.setThreadActiveAttention(threadKey, false, { removed: true });
         void closeThreadNotifications(threadKey);
         const activeThreadsById = new Map<string, UnifiedThread>(
@@ -2213,6 +2215,7 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
           if (push.status === 'deleted') {
             applyDeletedThreadRemoval(threadKey);
           } else if (push.status === 'archived') {
+            openTerminals.end((place) => place.threadId === threadKey);
             const removedThread =
               shared.threadsRef.current.find((t) => t.id === threadKey) ??
               (shared.deepLinkThreadRef?.current?.id === threadKey

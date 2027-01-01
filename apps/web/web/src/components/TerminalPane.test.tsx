@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sharedTaskHostPeer } from '@cindy/device-link';
+import { REMOTE_TERMINAL_PING_INTERVAL_MS, sharedTaskHostPeer } from '@cindy/device-link';
 import { api } from '../api';
 import { hasUnsentFormOrModal } from '../app/useAppLifecycle';
 import {
@@ -11,7 +11,7 @@ import {
   type WebTerminalRequest,
 } from '../net/remoteTerminal';
 import type { NaraRuntimeEvent } from '../net/runtimeContract';
-import { loadKeptTerminal } from '../remoteTerminal/keptSession';
+import { OpenTerminals, openTerminals } from '../remoteTerminal/openTerminals';
 import { TerminalPane } from './TerminalPane';
 import { canOpenTerminal } from './thread/types';
 
@@ -20,7 +20,9 @@ const emulator = vi.hoisted(() => ({
   type: (_data: string) => {},
   key: (_event: KeyboardEvent): boolean => true,
   selection: false,
+  scrolled: [] as number[],
   cols: 0,
+  resized: () => {},
   link: null as null | { activate(event: unknown, url: string): void },
 }));
 vi.mock('@xterm/xterm/css/xterm.css', () => ({}));
@@ -46,6 +48,8 @@ vi.mock('@xterm/xterm', () => ({
     focus() {}
     dispose() {}
     clearSelection() {}
+    buffer = { active: { viewportY: 7 } };
+    scrollLines = (lines: number) => emulator.scrolled.push(lines);
     hasSelection = () => emulator.selection;
     attachCustomKeyEventHandler(handler: typeof emulator.key) {
       emulator.key = handler;
@@ -78,26 +82,45 @@ describe('TerminalPane', () => {
   let printed: string[];
   let emit: (event: RemoteTerminalEvent['event']) => void;
 
-  const render = async (place = 't1:terminal') => {
+  const pane = (props: Partial<ComponentProps<typeof TerminalPane>> = {}) => (
+    <TerminalPane
+      key={props.threadId}
+      threadId="t1"
+      tabId="terminal"
+      title="Fix the build"
+      deviceId="dev-1"
+      online
+      cwd="/work/cindy"
+      {...props}
+    />
+  );
+  const render = async (props?: Parameters<typeof pane>[0]) => {
     await act(async () => {
-      root.render(<TerminalPane deviceId="dev-1" online cwd="/work/cindy" place={place} />);
+      root.render(pane(props));
     });
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
   };
   const again = () => container.querySelector<HTMLButtonElement>('.nara-terminal-notice button');
 
   beforeEach(() => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(resized: () => void) {
+          emulator.resized = resized;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
     vi.stubGlobal('matchMedia', () => ({ matches: false }));
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(4_000);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
-    Object.assign(emulator, { shown: '', selection: false });
+    Object.assign(emulator, { shown: '', selection: false, scrolled: [] });
     requests = [];
     refuse = null;
     printed = [];
     sessionStorage.clear();
-    loadKeptTerminal();
     let sessionId = '';
     let listener: (event: NaraRuntimeEvent) => void = () => undefined;
     emit = (event) =>
@@ -148,13 +171,15 @@ describe('TerminalPane', () => {
     root = createRoot(container);
   });
   afterEach(async () => {
+    vi.useRealTimers();
     await act(async () => root.unmount());
+    openTerminals.end(() => true);
     container.remove();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('opens a shell in the folder of the task and closes it when the tab is left', async () => {
+  it('opens a shell in the folder of the task', async () => {
     await render();
     expect(requests[0]).toMatchObject({ op: 'open', cwd: '/work/cindy', cols: 400, rows: 30 });
     expect(emulator.cols).toBe(400);
@@ -163,67 +188,170 @@ describe('TerminalPane', () => {
     expect(emulator.shown).toBe('$ ');
     await act(async () => emulator.type('ls\r'));
     expect(requests.at(-1)).toMatchObject({ op: 'write', data: 'ls\r' });
+  });
 
+  it('keeps the shell while another tab is shown, until its own tab is closed', async () => {
+    await render();
     await act(async () => root.render(<div />));
+    await act(async () => emit({ type: 'data', seq: 1, chunk: 'meanwhile' }));
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(0);
+    emulator.cols = -1;
+    emulator.resized();
+    expect(emulator.cols).toBe(-1);
+    width.mockReturnValue(4_000);
+    await render({ cwd: '/elsewhere' });
+    expect(emulator.shown).toBe('meanwhile');
+    expect(emulator.scrolled).toEqual([-1, 1]);
+    expect(requests.map(({ op }) => op)).toEqual(['open']);
+
+    openTerminals.end(({ tabId }) => tabId === 'terminal');
+    await act(async () => root.render(<div />));
+    expect(requests.at(-1)?.op).toBe('close');
+    await render();
+    expect(requests.at(-1)?.op).toBe('open');
+  });
+
+  it('holds back automatic updates while a shell is running, also out of sight', async () => {
+    expect(hasUnsentFormOrModal()).toBe(false);
+    await render();
+    expect(hasUnsentFormOrModal()).toBe(true);
+    await act(async () => root.render(<div />));
+    expect(hasUnsentFormOrModal()).toBe(true);
+    await act(async () => emit({ type: 'exit', exit: { code: 0, signal: null }, cursor: 0 }));
+    expect(hasUnsentFormOrModal()).toBe(false);
+    await render();
+    expect(container.textContent).toContain('Process exited (0)');
+  });
+
+  it('ends a shell that is out of sight at once', async () => {
+    await render();
+    await act(async () => root.render(<div />));
+    openTerminals.end(({ threadId }) => threadId === 't2');
+    expect(requests.at(-1)?.op).toBe('open');
+    openTerminals.end(({ threadId }) => threadId === 't1');
     expect(requests.at(-1)?.op).toBe('close');
   });
 
-  it('holds back automatic updates while a shell is running', async () => {
+  it('tells about lost encryption also when it happened out of sight', async () => {
     await render();
-    expect(hasUnsentFormOrModal()).toBe(true);
-    await act(async () => emit({ type: 'exit', exit: { code: 0, signal: null }, cursor: 0 }));
-    expect(container.textContent).toContain('Process exited (0)');
-    expect(hasUnsentFormOrModal()).toBe(false);
+    await act(async () => root.render(<div />));
+    emit({ type: 'encryption-lost' });
+    await render();
+    expect(container.querySelector('[role=alert]')?.textContent).toContain(
+      'no longer end-to-end encrypted',
+    );
+    expect(requests.filter(({ op }) => op === 'open')).toHaveLength(1);
   });
 
-  it('keeps the shell when the task moves to another folder', async () => {
+  it('names the tasks with a terminal when there are too many, and tries again later', async () => {
     await render();
-    await act(async () => root.render(<TerminalPane deviceId="dev-1" online cwd="/elsewhere" place="t1:terminal" />));
-    expect(requests.map(({ op }) => op)).toEqual(['open']);
-  });
-
-  it('finds its shell again after a reload, without answering old output again', async () => {
-    await render();
-    const opened = requests[0] as { sessionId: string };
-    expect(sessionStorage).toHaveLength(0);
-    window.dispatchEvent(new Event('pagehide'));
-
-    // The next page; this one never gets to close the shell.
-    const next = document.body.appendChild(document.createElement('div'));
-    const nextRoot = createRoot(next);
-    requests = [];
-    printed = ['$ \x1b[c'];
-    loadKeptTerminal();
-    expect(sessionStorage).toHaveLength(0);
-    await act(async () => {
-      nextRoot.render(<TerminalPane deviceId="dev-1" online cwd="/work/cindy" place="t1:terminal" />);
+    refuse = Object.assign(new Error('[IPC_ERROR] [REMOTE_TERMINAL_LIMIT] no'), {
+      code: 'IPC_ERROR',
+      deviceAnswered: true,
     });
-    window.dispatchEvent(new Event('pageshow'));
-    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
-    expect(requests[0]).toMatchObject({ op: 'open', sessionId: opened.sessionId });
-    expect(emulator.shown).toContain('$ ');
-    expect(requests.some(({ op }) => op === 'write')).toBe(false);
-    expect(sessionStorage).toHaveLength(0);
+    await render({ threadId: 't2', title: 'Write the docs' });
+    const notice = container.querySelector('.nara-terminal-notice')!;
+    expect(notice.textContent).toContain('Too many terminals');
+    expect(notice.textContent).toContain('Fix the build');
+    expect(notice.textContent).not.toContain('Write the docs');
 
-    await act(async () => {
-      emit({ type: 'data', seq: 2, chunk: '\x1b[c' });
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    });
-    expect(requests.at(-1)).toMatchObject({ op: 'write', data: '\x1b[?1;2c' });
-    await act(async () => nextRoot.unmount());
-    next.remove();
+    refuse = null;
+    await act(async () => root.render(<div />));
+    await render({ threadId: 't2' });
+    expect(container.textContent).toContain('End-to-end encrypted');
   });
 
-  it('gives the shell of one task to no other task', async () => {
-    await render();
-    const opened = requests[0] as { sessionId: string };
-    window.dispatchEvent(new Event('pagehide'));
-    loadKeptTerminal();
-    expect(sessionStorage).toHaveLength(0);
-    requests = [];
-    await render('t2:terminal');
-    const other = requests.find(({ op }) => op === 'open') as { sessionId: string };
-    expect(other.sessionId).not.toBe(opened.sessionId);
+  describe('after a reload', () => {
+    /** What the next page finds. */
+    const reload = (page = openTerminals) => {
+      page.onPageHide();
+      const next = new OpenTerminals();
+      next.start();
+      return next;
+    };
+
+    it('finds the shells of all tabs again, each once', async () => {
+      await render();
+      await act(async () => root.render(<div />));
+      await render({ threadId: 't2' });
+      const [first, second] = requests
+        .filter(({ op }) => op === 'open')
+        .map((request) => (request as { sessionId: string }).sessionId);
+      expect(sessionStorage).toHaveLength(0);
+
+      const next = reload();
+      expect(sessionStorage).toHaveLength(0);
+      // One that is not looked at is handed on once more.
+      const last = reload(next);
+      expect(last.titlesOn('dev-1')).toEqual(['Fix the build']);
+      const at = (threadId: string) => ({ threadId, tabId: 'terminal' });
+      expect(last.takeKept(at('t3'), 'dev-1')).toBeNull();
+      expect(last.takeKept(at('t2'), 'dev-1')).toBe(second);
+      expect(last.takeKept(at('t2'), 'dev-1')).toBeNull();
+      last.end(({ threadId }) => threadId === 't1');
+      expect(requests.at(-1)).toEqual({ op: 'close', sessionId: first });
+      expect(last.takeKept(at('t1'), 'dev-1')).toBeNull();
+    });
+
+    it('keeps a shell alive whose tab is not shown yet, as long as the computer has it', async () => {
+      await render();
+      vi.useFakeTimers();
+      const next = reload();
+      const pings = () => requests.filter(({ op }) => op === 'ping').length;
+      refuse = Object.assign(new Error('timeout'), { code: 'INVOKE_TIMEOUT' });
+      await vi.advanceTimersByTimeAsync(REMOTE_TERMINAL_PING_INTERVAL_MS);
+      expect(pings()).toBeGreaterThan(0);
+      expect(next.busy).toBe(true);
+
+      refuse = Object.assign(new Error('[REMOTE_TERMINAL_NOT_FOUND] gone'), { deviceAnswered: true });
+      await vi.advanceTimersByTimeAsync(REMOTE_TERMINAL_PING_INTERVAL_MS);
+      expect(next.busy).toBe(false);
+      expect(next.titlesOn('dev-1')).toEqual([]);
+      const before = pings();
+      openTerminals.end(() => true);
+      await act(async () => root.render(<div />));
+      await vi.advanceTimersByTimeAsync(5 * REMOTE_TERMINAL_PING_INTERVAL_MS);
+      expect(pings()).toBe(before);
+      // Its tab still learns that there was one, and says that it was closed.
+      expect(next.takeKept({ threadId: 't1', tabId: 'terminal' }, 'dev-1')).not.toBeNull();
+    });
+
+    it('hands the shell over when only the interface is replaced', async () => {
+      await render();
+      const opened = requests[0] as { sessionId: string };
+      await act(async () => root.render(<div />));
+      openTerminals.leave();
+      expect(requests.map(({ op }) => op)).toEqual(['open']);
+      openTerminals.start();
+      expect(sessionStorage).toHaveLength(0);
+      await render();
+      expect(requests[1]).toMatchObject({ op: 'open', sessionId: opened.sessionId });
+    });
+
+    it('keeps nothing when the browser brings the same page back', async () => {
+      await render();
+      openTerminals.onPageHide();
+      openTerminals.onPageShow(new Event('pageshow') as PageTransitionEvent);
+      expect(sessionStorage).toHaveLength(1);
+      openTerminals.onPageShow(Object.assign(new Event('pageshow'), { persisted: true }));
+      expect(sessionStorage).toHaveLength(0);
+    });
+
+    it('returns to the shell without answering old output again', async () => {
+      printed = ['$ \x1b[c'];
+      vi.spyOn(openTerminals, 'takeKept').mockReturnValueOnce('kept-session-1');
+      await render();
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+      expect(requests[0]).toMatchObject({ op: 'open', sessionId: 'kept-session-1' });
+      expect(emulator.shown).toContain('$ ');
+      expect(requests.some(({ op }) => op === 'write')).toBe(false);
+
+      await act(async () => {
+        emit({ type: 'data', seq: 2, chunk: '\x1b[c' });
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(requests.at(-1)).toMatchObject({ op: 'write', data: '\x1b[?1;2c' });
+    });
   });
 
   it('warns when encryption is lost and then tells what to turn on', async () => {
