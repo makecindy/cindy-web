@@ -28,7 +28,6 @@ import {
   extractCacheScope,
   getDefaultLocalStorage,
   listStorageKeys,
-  registerAccountStorePrefix,
 } from './scopedStorage';
 import { readTaskReferences, type TaskReference } from './taskLinks';
 import type { GoalLimit } from './sessionControl';
@@ -36,7 +35,6 @@ import type { ThreadInputProjection } from './types';
 import { unsentTimelineRow, type UnsentTimelineRow } from './unsentInputs';
 
 const STORAGE_PREFIX = 'nara_outbox_v1::';
-const FAILED_SENDS_PREFIX = 'nara_failed_sends_v1::';
 const LOCAL_ATTACHMENT_PREFIX = 'nara-local:';
 const BLOB_SCOPE_PREFIX = 'outbox';
 export const ATTACHMENT_LOST = 'OUTBOX_ATTACHMENT_LOST';
@@ -178,7 +176,6 @@ const removalListeners = new Set<
 >();
 let revision = 0;
 let storageBound = false;
-let failedSendsMoved = false;
 let lastOrder = 0;
 
 function emitChange(): void {
@@ -242,7 +239,6 @@ const store = createScopedStore<OutboxEntry | null, EntryAddress>({
   decode: readEntry,
   encode: (entry) => entry,
 });
-registerAccountStorePrefix(FAILED_SENDS_PREFIX, ownsKey(FAILED_SENDS_PREFIX));
 
 function nextOrder(): number {
   lastOrder = Math.max(lastOrder + 1, Date.now() * 1_000);
@@ -265,40 +261,7 @@ function erase(scope: string, id: string, clientId: string): void {
   unsavedEntries.delete(store.keyOf(address) ?? '');
 }
 
-export function moveFailedSends(): void {
-  failedSendsMoved = true;
-  const storage = getDefaultLocalStorage();
-  for (const key of listStorageKeys(storage, (k) => k.startsWith(FAILED_SENDS_PREFIX))) {
-    const conversation = decodeScopedSubStorageKey(FAILED_SENDS_PREFIX, key);
-    try {
-      const parsed: unknown = JSON.parse(storage?.getItem(key) ?? '');
-      if (!conversation || !isRecord(parsed) || !Array.isArray(parsed.data)) {
-        storage?.removeItem(key);
-        continue;
-      }
-      const { scope, subKey: id } = conversation;
-      const unsaved = parsed.data.flatMap((raw, index) => {
-        const entry = readEntry(raw);
-        if (!entry) return [];
-        const address = { scope, id, clientId: entry.clientId };
-        if (store.get(address)) {
-          if (isOutboxEntrySaved(scope, id, entry.clientId)) return [];
-          store.remove(address);
-        }
-        const moved = { ...entry, order: raw.order ?? entry.createdAt * 1_000 + index };
-        save(scope, id, moved);
-        return isOutboxEntrySaved(scope, id, entry.clientId) ? [] : [moved];
-      });
-      if (unsaved.length === 0) storage?.removeItem(key);
-      else storage?.setItem(key, JSON.stringify({ ...parsed, data: unsaved }));
-    } catch {
-      console.warn('[nara-outbox] could not carry over older failed messages');
-    }
-  }
-}
-
 function listAddresses(matches: (key: string) => boolean): EntryAddress[] {
-  if (!failedSendsMoved) moveFailedSends();
   const keys = new Set(listStorageKeys(getDefaultLocalStorage(), matches));
   for (const key of unsavedEntries.keys()) if (matches(key)) keys.add(key);
   return [...keys].flatMap((key) => readAddress(key) ?? []);

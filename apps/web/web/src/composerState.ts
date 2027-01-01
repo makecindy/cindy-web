@@ -33,7 +33,6 @@ export interface StashedComposerDraft {
   text: string;
   attachments: readonly StashedDraftAttachment[];
   createdAt: number;
-  sendClientId?: string;
   replyQuote?: ChatReplyQuote;
 }
 

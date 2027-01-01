@@ -270,7 +270,6 @@ export function useThreadDraftBridge({
           applyExternalDraft(restored.text);
           lastSyncedAttachmentsKeyRef.current = restoredAtts.map((a) => a.path).join('\u0000');
           attachments.restoreReadyAttachments(restored.attachments, targetExecutorId);
-          if (restored.sendClientId) pendingSendClientIdRef.current = restored.sendClientId;
           if (focusAfter) focusComposerEnd();
         }
       } else {
@@ -298,7 +297,6 @@ export function useThreadDraftBridge({
       composerRef,
       focusComposerEnd,
       mountedRef,
-      pendingSendClientIdRef,
     ],
   );
 
@@ -474,7 +472,7 @@ export function useThreadDraftBridge({
       else delete next[targetThreadId];
       return next;
     });
-    pendingSendClientIdRef.current = target.sendClientId ?? null;
+    pendingSendClientIdRef.current = null;
     applyExternalDraft(target.text);
     const restoredAtts = target.attachments.map((a) => a.uploaded);
     lastSyncedAttachmentsKeyRef.current = restoredAtts.map((a) => a.path).join('\u0000');

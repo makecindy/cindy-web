@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { act, createElement, Fragment } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { invalidateAllAccountStores } from '../scopedStorage';
+import { invalidateAccountStores, invalidateAllAccountStores } from '../scopedStorage';
 import {
   answerPluginOperation,
   installKey,
@@ -9,8 +11,11 @@ import {
   lookUpPluginOperation,
   uninstallPlugin,
   updatePlugin,
+  usePluginOperations,
 } from './pluginOperations';
 import type { PluginUpdate } from './pluginConsent';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock('../api', () => ({ api: {} }));
 
@@ -433,5 +438,54 @@ describe('plugin operations', () => {
       await lookUp();
       expect(only().phase).toBe('unconfirmed');
     });
+  });
+
+  it('notifies usePluginOperations subscribers when account stores are invalidated', async () => {
+    answerWith(({ input }) => ({ operationId: input.operationId, phase: 'running' }));
+    const otherPlace = { scope: 'global:user-2:web-1', runnerId: 'mac' };
+    await uninstallPlugin(PLACE, PLUGIN, port);
+    await uninstallPlugin(otherPlace, PLUGIN, port);
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    function Probe({ scope }: { scope: string }) {
+      const operationOf = usePluginOperations({
+        scope,
+        runnerIds: ['mac'],
+        readInstalled: async () => null,
+        onEnded: () => undefined,
+      });
+      return createElement('span', { 'data-scope': scope }, operationOf('mac', PLUGIN.id)?.phase ?? 'none');
+    }
+
+    try {
+      act(() => {
+        root.render(
+          createElement(
+            Fragment,
+            null,
+            createElement(Probe, { scope: PLACE.scope }),
+            createElement(Probe, { scope: otherPlace.scope }),
+          ),
+        );
+      });
+      expect(container.querySelector(`[data-scope="${PLACE.scope}"]`)?.textContent).toBe('running');
+      expect(container.querySelector(`[data-scope="${otherPlace.scope}"]`)?.textContent).toBe('running');
+
+      act(() => {
+        invalidateAccountStores(PLACE.scope);
+      });
+      expect(container.querySelector(`[data-scope="${PLACE.scope}"]`)?.textContent).toBe('none');
+      expect(container.querySelector(`[data-scope="${otherPlace.scope}"]`)?.textContent).toBe('running');
+
+      act(() => {
+        invalidateAllAccountStores();
+      });
+      expect(container.querySelector(`[data-scope="${otherPlace.scope}"]`)?.textContent).toBe('none');
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
   });
 });

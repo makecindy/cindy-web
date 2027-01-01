@@ -222,14 +222,6 @@ export function setPrPushAuthScope(scope: string | null): void {
   currentDataOwnerId = nextOwnerId;
 }
 
-export function setPrPushDataOwnerId(dataOwnerId: string | null): void {
-  const nextOwnerId = typeof dataOwnerId === 'string' && dataOwnerId.trim() ? dataOwnerId.trim() : null;
-  if (currentDataOwnerId !== null && currentDataOwnerId !== nextOwnerId) {
-    resetPrPushOwnerFence();
-  }
-  currentDataOwnerId = nextOwnerId;
-}
-
 export function acceptPrPushOwnerStamp(
   deviceId: string,
   ownerStamp: unknown,

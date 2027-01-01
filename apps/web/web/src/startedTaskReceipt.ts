@@ -1,8 +1,10 @@
 import { allDeepLinkSchemes } from '@cindy/maker-shared/brand-identity';
 import { parseMessageToolUse } from '@cindy/maker-shared/message-normalize';
+import { isSendToSessionCall } from '@cindy/maker-shared/task-dispatch-outcome';
 
 const SESSION_LINK_PREFIXES = allDeepLinkSchemes().map((scheme) => `${scheme}://session/`);
 const ORCA_TOOL_PREFIX = /^(?:mcp__cindy_orca__|mcp:cindy_orca:)/;
+const MAX_RECEIPT_DEPTH = 5;
 
 export interface StartedTask {
   sessionId: string;
@@ -12,33 +14,22 @@ export interface StartedTask {
   created: boolean;
 }
 
-function isSendToSession(toolName: string, input: unknown): boolean {
-  if (/send_to_session$/.test(toolName)) return true;
-  if (!/call_tool$/.test(toolName)) return false;
-  let parsed = input;
-  if (typeof parsed === 'string') {
-    try {
-      parsed = JSON.parse(parsed);
-    } catch {
-      return false;
-    }
-  }
-  return Boolean(parsed && typeof parsed === 'object' && (parsed as { name?: unknown }).name === 'send_to_session');
-}
-
-function readReceipt(value: unknown): Record<string, unknown> | null {
+function readReceipt(value: unknown, depth = 0): Record<string, unknown> | null {
+  if (depth > MAX_RECEIPT_DEPTH) return null;
   if (typeof value === 'string') {
     const trimmed = value.trim();
-    if (!trimmed) return null;
+    if (!trimmed || trimmed.startsWith('<tool_use_error>')) return null;
     try {
-      return readReceipt(JSON.parse(trimmed));
+      const parsed: unknown = JSON.parse(trimmed);
+      if (typeof parsed === 'string' && parsed === trimmed) return null;
+      return readReceipt(parsed, depth + 1);
     } catch {
       if (!trimmed.includes('\n')) return null;
       for (const line of trimmed.split('\n')) {
         const candidate = line.trim();
-        if (!candidate.startsWith('{')) continue;
+        if (!candidate.startsWith('{') || candidate === trimmed) continue;
         try {
-          const found = readReceipt(JSON.parse(candidate));
+          const found = readReceipt(JSON.parse(candidate), depth + 1);
           if (found) return found;
         } catch {
           continue;
@@ -49,7 +40,7 @@ function readReceipt(value: unknown): Record<string, unknown> | null {
   }
   if (Array.isArray(value)) {
     for (const part of value) {
-      const found = readReceipt((part as { text?: unknown } | null)?.text ?? part);
+      const found = readReceipt((part as { text?: unknown } | null)?.text ?? part, depth + 1);
       if (found) return found;
     }
     return null;
@@ -78,7 +69,7 @@ export function startedTaskFromTool(
     content: { toolName: rawToolName, input: rawInput },
   });
   const projected = toolName.endsWith('call_tool') && input == null;
-  if (!projected && !isSendToSession(toolName, input)) return null;
+  if (!projected && !isSendToSessionCall(toolName, input)) return null;
   let receipt: Record<string, unknown> | null = null;
   for (const result of results) {
     receipt = readReceipt(result);

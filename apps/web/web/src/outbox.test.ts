@@ -6,7 +6,6 @@ import {
   outboxFiles,
   listOutbox,
   keepPlanChoice,
-  moveFailedSends,
   moveOutbox,
   onOutboxEntriesRemoved,
   putOutboxEntry,
@@ -69,43 +68,6 @@ describe('outbox', () => {
     const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!);
     expect(keys.filter((key) => key.startsWith('nara_outbox_v1::'))).toHaveLength(1);
     expect(listOutbox(SCOPE, THREAD).map((send) => send.clientId)).toEqual(['new']);
-  });
-
-  it('carries over messages the previous version kept as failed', () => {
-    const { state: _state, ...old } = failed('old');
-    localStorage.setItem(
-      `nara_failed_sends_v1::${encodeURIComponent(SCOPE)}::${encodeURIComponent(THREAD)}`,
-      JSON.stringify({ v: 1, data: [old, { ...old, clientId: 'older-tie' }], scopeGen: 0, globalGen: 0 }),
-    );
-    moveFailedSends();
-    expect(listOutbox(SCOPE, THREAD)).toMatchObject([
-      { clientId: 'old', state: 'failed', reason: 'Device busy' },
-      { clientId: 'older-tie', state: 'failed' },
-    ]);
-    expect(localStorage.length).toBe(2);
-  });
-
-  it('leaves behind the older messages it has no room to carry over', () => {
-    const { state: _state, ...old } = failed('old');
-    const source = `nara_failed_sends_v1::${encodeURIComponent(SCOPE)}::${encodeURIComponent(THREAD)}`;
-    localStorage.setItem(
-      source,
-      JSON.stringify({ v: 1, data: [old, { ...old, clientId: 'no-room' }], scopeGen: 0, globalGen: 0 }),
-    );
-    const setItem = localStorage.setItem.bind(localStorage);
-    const full = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
-      if (key.startsWith('nara_outbox_v1::') && key.endsWith('no-room')) throw new Error('QuotaExceededError');
-      setItem(key, value);
-    });
-    moveFailedSends();
-    expect(listOutbox(SCOPE, THREAD).map((send) => send.clientId)).toEqual(['old', 'no-room']);
-    expect(JSON.parse(localStorage.getItem(source)!).data).toMatchObject([{ clientId: 'no-room' }]);
-    full.mockRestore();
-    moveFailedSends();
-    expect(localStorage.getItem(source)).toBeNull();
-    const saved = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!);
-    expect(saved.filter((key) => key.startsWith('nara_outbox_v1::'))).toHaveLength(2);
-    expect(listOutbox(SCOPE, THREAD).map((send) => send.clientId)).toEqual(['old', 'no-room']);
   });
 
   it('leaves Plan alone when it was chosen again after the message was queued', () => {

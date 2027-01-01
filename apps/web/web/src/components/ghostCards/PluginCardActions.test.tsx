@@ -1213,6 +1213,87 @@ describe('PluginCardActions lifecycle and badges', () => {
     expect(container?.querySelectorAll('.nara-gcard-preview-bar').length).toBe(0);
   });
 
+  it('blocks loopback variants, unspecified addresses, and credentialed preview URLs', async () => {
+    vi.useFakeTimers();
+    const onToast = vi.fn();
+    const ackedIntentIds: string[] = [];
+    const blockedUrls = [
+      'http://127.0.0.2:3000/preview',
+      'http://[::ffff:127.0.0.1]:8080/preview',
+      'http://localhost.:8080/preview',
+      'http://[::]:8080/preview',
+      'https://user:pass@preview.example.com/run/secret',
+    ];
+    let polled = false;
+    vi.spyOn(api, 'remoteResourceInvoke').mockImplementation(async (_d, req) => {
+      if (req.actionId === 'open-interaction') {
+        return { effects: [], result: { pageId: 'page-sec-preview' } };
+      }
+      if (req.actionId === 'poll') {
+        if (polled) return { effects: [], result: { events: [], notifications: [], confirms: [], intents: [] } };
+        polled = true;
+        return {
+          effects: [],
+          result: {
+            events: [],
+            notifications: [],
+            confirms: [],
+            intents: [
+              ...blockedUrls.map((url, idx) => ({
+                id: `int-blocked-${idx}`,
+                pluginId: 'github',
+                ghostName: 'GitHub',
+                kind: 'preview',
+                url,
+              })),
+              {
+                id: 'int-allowed-http',
+                pluginId: 'github',
+                ghostName: 'GitHub',
+                kind: 'preview',
+                url: 'http://preview.example.com/run/ok',
+              },
+            ],
+          },
+        };
+      }
+      if (req.actionId === 'intent:ack') {
+        const intentId = (req.input as { intentId?: string } | undefined)?.intentId;
+        if (intentId) ackedIntentIds.push(intentId);
+        return { effects: [], result: { ok: true } };
+      }
+      return { effects: [] };
+    });
+
+    mount(
+      <PluginCardActions
+        data={{
+          pluginId: 'github',
+          revision: 'rev-sec-1',
+          items: [{ id: 'actions:open', label: 'Open previews', disabled: false }],
+        }}
+        deviceId="dev-1"
+        sessionId="sess-1"
+        callId="call-sec-preview"
+        online
+        visible
+        onToast={onToast}
+      />,
+    );
+
+    const btn = container?.querySelector('button') as HTMLButtonElement;
+    await act(async () => {
+      btn.click();
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    const links = [...(container?.querySelectorAll<HTMLAnchorElement>('.nara-gcard-preview-bar a') ?? [])];
+    expect(links).toHaveLength(1);
+    expect(links[0]?.getAttribute('href')).toBe('http://preview.example.com/run/ok');
+    expect(ackedIntentIds).toEqual(blockedUrls.map((_, idx) => `int-blocked-${idx}`));
+    expect(onToast).toHaveBeenCalledTimes(blockedUrls.length);
+  });
+
   it('consumes stale on fetch start so invalidating an errored card respects retry backoff without storming', async () => {
     vi.useFakeTimers();
     let emitEvent: ((ev: import('../../net/runtimeContract').NaraRuntimeEvent) => void) | null = null;
