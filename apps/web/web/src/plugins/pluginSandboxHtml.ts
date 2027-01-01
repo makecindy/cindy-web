@@ -1,6 +1,6 @@
 import type { PluginPageAsset, PluginPageDocument } from '@cindy/device-link';
 import { insertAtHtmlHeadStart } from '../htmlHeadInsert';
-import { safeJsonForScript } from '../htmlPrimitives';
+import { escapeHtmlAttr, randomHexNonce, safeJsonForScript } from '../htmlPrimitives';
 import {
   rewriteHtmlBundleToInlineHtml,
 } from '../mcpApps/packageSrcdoc';
@@ -15,10 +15,6 @@ export const PLUGIN_SANDBOX_CSP =
 
 export const PLUGIN_PAGE_SANDBOX_CSP =
   "default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'";
-
-function escapeHtmlAttr(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-}
 
 export function decodePluginAssetPath(pathname: string): string | undefined {
   if (!pathname || pathname.length > 256 * 12) return undefined;
@@ -48,16 +44,6 @@ export function decodePluginAssetPath(pathname: string): string | undefined {
   }
   const relative = segments.join('/');
   return relative.length <= 256 ? relative : undefined;
-}
-
-function randomNonce(): string {
-  const bytes = new Uint8Array(8);
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
-  }
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function insertAfterDoctype(html: string, snippet: string): string {
@@ -947,7 +933,7 @@ export function preparePluginPageSrcdoc(
     html: assets.entryHtml,
     files: assets.files,
     mimeByFile: assets.mimeByFile,
-    nonce: randomNonce(),
+    nonce: randomHexNonce(),
     includeFetchShim: false,
     stripUnsafeHeadTags: true,
     normalizeRef: createGhostRefNormalizer(allowedHosts),
@@ -984,7 +970,7 @@ export function preparePluginSettingsSrcdoc(
     html: assets.entryHtml,
     files: assets.files,
     mimeByFile: assets.mimeByFile,
-    nonce: randomNonce(),
+    nonce: randomHexNonce(),
     includeFetchShim: false,
     stripUnsafeHeadTags: true,
     normalizeRef: createGhostRefNormalizer([doc.manifestId, doc.pluginId]),
