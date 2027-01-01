@@ -1338,6 +1338,7 @@ export function StatusView({
                     key={lv}
                     type="button"
                     className={`nara-diag-level-btn ${logLevel === lv ? 'active' : ''}`}
+                    aria-pressed={logLevel === lv}
                     onClick={() => setLogLevel(lv)}
                   >
                     {logLevelLabels[lv]}

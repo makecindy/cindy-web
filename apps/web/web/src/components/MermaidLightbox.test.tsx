@@ -137,6 +137,42 @@ describe('MermaidLightbox', () => {
     }
   });
 
+  it.each([
+    { name: 'dark', open: 'data-nara-surface="dark"', fill: '#181818' },
+    { name: 'light', open: 'data-nara-surface="light"', fill: '#fffffc' },
+    { name: 'its own background', open: 'data-nara-surface="dark" style="background: ivory"', fill: null },
+  ])('downloads a sequence diagram on the surface it was drawn for: $name', async ({ open, fill }) => {
+    const blobs: Blob[] = [];
+    const { createObjectURL, revokeObjectURL } = URL;
+    URL.createObjectURL = (blob: Blob | MediaSource) => {
+      blobs.push(blob as Blob);
+      return 'blob:sequence-svg';
+    };
+    URL.revokeObjectURL = () => undefined;
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      act(() => {
+        root.render(
+          <I18nProvider>
+            <MermaidLightbox svg={`<svg id="s" ${open} viewBox="-50 -10 450 259"><text>Hi</text></svg>`} onClose={() => undefined} />
+          </I18nProvider>,
+        );
+      });
+      const dialog = document.body.querySelector<HTMLElement>('[data-mermaid-lightbox]')!;
+      act(() => dialog.querySelector<HTMLButtonElement>('button[aria-label="Download"]')!.click());
+      const saved = new DOMParser().parseFromString(await blobs[0]!.text(), 'image/svg+xml').documentElement;
+      expect(saved.hasAttribute('data-nara-surface')).toBe(false);
+      const surface = saved.querySelector('rect');
+      expect(surface?.getAttribute('fill') ?? null).toBe(fill);
+      if (fill) {
+        expect(saved.firstElementChild).toBe(surface);
+        expect(['x', 'y', 'width', 'height'].map((name) => surface!.getAttribute(name))).toEqual(['-50', '-10', '450', '259']);
+      }
+    } finally {
+      Object.assign(URL, { createObjectURL, revokeObjectURL });
+    }
+  });
+
   it('inlines resolved flowchart colors for standalone SVG export and honors toggled backdrop colors', async () => {
     const origCreate = URL.createObjectURL;
     const origRevoke = URL.revokeObjectURL;

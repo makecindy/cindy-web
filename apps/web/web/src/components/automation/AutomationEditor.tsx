@@ -16,6 +16,7 @@ import { openParameters } from '../../automationTemplates';
 import { isCronExpr } from '../../cronFires';
 import type { RemoteScheduleWriteInput } from '@cindy/maker-shared/schedule-types';
 import { useI18n } from '../../i18n';
+import { isImeComposing } from '../../ime';
 import {
   formatFallbackModelDisplay,
   matchThreadModelSelection,
@@ -443,7 +444,7 @@ function AutomationForm({
           if (ready && !saving) void save();
         }}
         onKeyDown={(event) => {
-          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
+          if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || isImeComposing(event)) return;
           event.preventDefault();
           event.currentTarget.requestSubmit();
         }}

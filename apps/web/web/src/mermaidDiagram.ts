@@ -30,6 +30,8 @@ class PictureBlockedError extends Error {
   }
 }
 
+export const DRAWN_SURFACE_ATTR = 'data-nara-surface';
+
 const NODE_FONT_SIZE = '15px';
 const BRANCH_FONT_SIZE = '13px';
 const DATABASE_CLASS = 'cindyDatabaseCard';
@@ -268,7 +270,7 @@ function databaseLayout(
           ['cylinder', 'cyl', 'db', 'database'].includes(type) &&
           !icon &&
           !img &&
-          /^[\p{L}\p{N}\p{M}_.-]+$/u.test(id),
+          /^[\p{L}\p{N}\p{M}_.:/-]+$/u.test(id),
       )
       .map(({ id }) => id);
     if (!ids.length) return source;
@@ -509,6 +511,10 @@ async function drawMermaid(
     svg = (await mermaid.render(stagingId, source)).svg;
   }
   if (isCancelled()) return null;
+  if (parsed && parsed.diagramType === 'sequence' && !parsedConfig?.themeVariables && !parsedConfig?.themeCSS) {
+    const surface = (parsedConfig?.theme ?? base.theme) === 'dark' ? 'dark' : 'light';
+    svg = svg.replace(/^<svg\b/, `<svg ${DRAWN_SURFACE_ATTR}="${surface}"`);
+  }
   if (!styled) return svg.replaceAll(stagingId, id);
   const smooth =
     !horizontal &&

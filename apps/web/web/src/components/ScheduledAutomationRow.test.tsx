@@ -8,6 +8,7 @@ import type { FallbackDispatchRoute } from '../routeDivider';
 import { buildTranscriptItems, type TranscriptItem } from '../transcriptModel';
 import type { RawMessage, UnifiedThread } from '../types';
 import { TranscriptItemRow } from './ThreadView';
+import type { MessageLocateStatus } from './thread/types';
 import { useMessageDeepLink } from './thread/useMessageDeepLink';
 
 type UserTranscriptItem = Extract<TranscriptItem, { kind: 'user' }>;
@@ -40,7 +41,15 @@ function userItemFromRaw(row: RawMessage): UserTranscriptItem {
   return item;
 }
 
-function DeepLinkHarness({ items }: { items: readonly UserTranscriptItem[] }) {
+function DeepLinkHarness({
+  items,
+  onLoad,
+  onMessageNotFound,
+}: {
+  items: readonly UserTranscriptItem[];
+  onLoad?: () => Promise<MessageLocateStatus>;
+  onMessageNotFound?: (status: 'exhausted' | 'failed') => void;
+}) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const nearBottomRef = useRef(false);
   const locatingHashTargetRef = useRef(false);
@@ -68,6 +77,8 @@ function DeepLinkHarness({ items }: { items: readonly UserTranscriptItem[] }) {
       bottomRequestsRef,
       hasScrolledThreadRef,
     } as ReturnType<typeof import('./thread/useThreadScrollPagination').useThreadScrollPagination>,
+    onLoadMessageAroundClientId: onLoad,
+    onMessageNotFound,
   });
 
   return (
@@ -198,6 +209,24 @@ describe('Scheduled automation trigger row', () => {
     expect(summaryRow?.hasAttribute('data-automation-summary')).toBe(false);
     act(() => summaryToggle.click());
     expect(summaryRow?.hasAttribute('data-automation-summary')).toBe(true);
+  });
+
+  it.each([
+    ['exhausted', ['exhausted']],
+    ['failed', ['failed']],
+    ['interrupted', []],
+  ] as const)('reports a linked message once when the search ends as %s', async (status, reported) => {
+    window.history.replaceState(null, '', '/threads/dev-1/sess-1#msg=missing');
+    const onMessageNotFound = vi.fn();
+    const onLoad = vi.fn(async () => status);
+    const items = [userItemFromRaw({ id: 'm1', clientId: 'c1', role: 'user', content: 'Hello' })];
+    for (let pass = 0; pass < 2; pass += 1) {
+      await act(async () =>
+        root.render(<DeepLinkHarness items={items} onLoad={onLoad} onMessageNotFound={onMessageNotFound} />),
+      );
+    }
+    expect(onLoad).toHaveBeenCalled();
+    expect(onMessageNotFound.mock.calls.flat()).toEqual(reported);
   });
 
   it('re-renders when an unnamed scheduler origin appears with all other props identical', () => {

@@ -13,6 +13,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
+import { stripChatQuoteMarkerLines } from '@cindy/maker-shared/chat-quotes';
 import { projectSlashCommandsInText } from '@cindy/maker-shared/composer-palette';
 import { resolveWorkdirBlockedClientId } from '../../codedError';
 import { useI18n } from '../../i18n';
@@ -200,9 +201,11 @@ export function ThreadQueuedInputsStrip({
             const isMenuOpen = openQueueMenu?.clientId === item.clientId;
             const displayText = item.synthetic
               ? t('thread.queueAutoContinue')
-              : (item.slashCommandRanges?.length
-                  ? projectSlashCommandsInText(item.text, item.slashCommandRanges)
-                  : item.text) ||
+              : stripChatQuoteMarkerLines(
+                  item.slashCommandRanges?.length
+                    ? projectSlashCommandsInText(item.text, item.slashCommandRanges)
+                    : (item.text ?? ''),
+                ) ||
                 (item.filesCount
                   ? tp(
                       item.filesCount,
@@ -410,9 +413,11 @@ export function ThreadQueuedInputsStrip({
           })}
           {queuedPendingSends.map((entry) => {
             const pendingText =
-              (entry.item.slashCommandRanges?.length
-                ? projectSlashCommandsInText(entry.item.text, entry.item.slashCommandRanges)
-                : entry.item.text) ||
+              stripChatQuoteMarkerLines(
+                entry.item.slashCommandRanges?.length
+                  ? projectSlashCommandsInText(entry.item.text, entry.item.slashCommandRanges)
+                  : entry.item.text,
+              ) ||
               (entry.item.filesCount
                 ? tp(
                     entry.item.filesCount,

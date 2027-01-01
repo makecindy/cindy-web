@@ -173,6 +173,18 @@ function findHeading(headings: Iterable<Element>, anchor: string): Element | und
   return undefined;
 }
 
+function findAnchor(body: Element, anchor: string): Element | undefined {
+  return (
+    Array.from(body.querySelectorAll('[id]')).find((el) => el.id === anchor) ??
+    findHeading(
+      Array.from(body.querySelectorAll('h1, h2, h3, h4, h5, h6')).filter(
+        (el) => !el.closest('[data-markdown-carousel]'),
+      ),
+      anchor.toLowerCase(),
+    )
+  );
+}
+
 function splitSourceLines(text: string): string[] {
   const lines = text.split(/\r\n|\r|\n/);
   // A final newline ends the last line rather than starting an empty one.
@@ -682,16 +694,20 @@ export function FilePreviewPane({
   loadRef.current = load;
   const [pdfPageCount, setPdfPageCount] = useState<number | null>(null);
   const [sourceChoice, setShowSource] = useState<boolean | null>(null);
-  const [request, setRequest] = useState({ line: target.line, key: lineRequest });
+  const [request, setRequest] = useState({ line: target.line, fragment: target.fragment, key: lineRequest });
   const requestedLine = request.line;
   const showSource = sourceChoice ?? requestedLine !== undefined;
   const pendingLineRef = useRef(target.line);
+  const pendingFragmentRef = useRef(target.fragment);
   const landedJumpRef = useRef<{ load: LoadState; scrollTop: number } | null>(null);
-  if (request.line !== target.line || request.key !== lineRequest) {
-    setRequest({ line: target.line, key: lineRequest });
+  const landedFragmentRef = useRef<{ fragment: string; load: LoadState; scrollTop: number } | null>(null);
+  if (request.line !== target.line || request.fragment !== target.fragment || request.key !== lineRequest) {
+    setRequest({ line: target.line, fragment: target.fragment, key: lineRequest });
     pendingLineRef.current = target.line;
+    pendingFragmentRef.current = target.fragment;
     landedJumpRef.current = null;
-    if (target.line !== undefined) setShowSource(null);
+    landedFragmentRef.current = null;
+    if (target.line !== undefined || target.fragment) setShowSource(null);
   }
   const [wrapChoice, setWrapChoice] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
@@ -735,9 +751,11 @@ export function FilePreviewPane({
     modelHasExternalDepsRef.current = false;
   }, [target.fetchUrl]);
   const settleLineRequest = useCallback(() => {
-    if (pendingLineRef.current === undefined || readingRef.current || !visibleRef.current) return;
+    if (readingRef.current || !visibleRef.current) return;
+    if (pendingLineRef.current === undefined && !pendingFragmentRef.current) return;
     if (loadRef.current.phase !== 'text' && !(loadRef.current.phase === 'bytes' && isGltfTarget)) return;
     if (!bodyRef.current?.querySelector('.nara-src-line.is-target')) pendingLineRef.current = undefined;
+    pendingFragmentRef.current = undefined;
   }, [isGltfTarget]);
 
   const read = useCallback(
@@ -803,7 +821,9 @@ export function FilePreviewPane({
           }
           const current = loadRef.current;
           const unchanged =
-            pendingLineRef.current !== undefined && current.phase === 'text' && sameBytes(current.bytes, content.bytes);
+            (pendingLineRef.current !== undefined || Boolean(pendingFragmentRef.current)) &&
+            current.phase === 'text' &&
+            sameBytes(current.bytes, content.bytes);
           setLoad((prev) =>
             prev.phase === 'text' && sameBytes(prev.bytes, content.bytes)
               ? prev
@@ -914,6 +934,22 @@ export function FilePreviewPane({
     landedJumpRef.current = followUp ? null : { load: current, scrollTop: body.scrollTop };
   });
 
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    const current = loadRef.current;
+    const landed = landedFragmentRef.current;
+    const followUp = landed !== null && landed.load !== current && body?.scrollTop === landed.scrollTop;
+    const fragment = pendingFragmentRef.current || (followUp ? landed.fragment : undefined);
+    if (!fragment || !active || !body) return;
+    const destination = findAnchor(body, fragment);
+    if (!destination) return;
+    const first = Boolean(pendingFragmentRef.current);
+    pendingFragmentRef.current = undefined;
+    destination.scrollIntoView({ block: 'start' });
+    scrollTopRef.current = body.scrollTop;
+    landedFragmentRef.current = first ? { fragment, load: current, scrollTop: body.scrollTop } : null;
+  });
+
   // Links and images inside the document are relative to its own folder, not the task folder.
   // Each open gets its own image cache scope, renewed whenever the files may have changed.
   const openId = useId();
@@ -939,16 +975,7 @@ export function FilePreviewPane({
     } catch {
       // Keep the anchor as written.
     }
-    const body = e.currentTarget;
-    const destination =
-      Array.from(body.querySelectorAll('[id]')).find((el) => el.id === anchor) ??
-      findHeading(
-        Array.from(body.querySelectorAll('h1, h2, h3, h4, h5, h6')).filter(
-          (el) => !el.closest('[data-markdown-carousel]'),
-        ),
-        anchor.toLowerCase(),
-      );
-    destination?.scrollIntoView({ block: 'start' });
+    findAnchor(e.currentTarget, anchor)?.scrollIntoView({ block: 'start' });
   };
 
   const isHtml = target.html === true;

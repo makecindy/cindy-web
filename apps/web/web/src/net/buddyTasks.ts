@@ -8,6 +8,7 @@ import {
 } from '@cindy/maker-shared/partner-workspace-tasks';
 import { teammateFolderName, teammateFolderOfProjectPath } from '@cindy/maker-shared/teammate-project';
 import { sessionProjectDirectory } from '@cindy/maker-shared/worktree-paths';
+import { awaitsAnswer } from '../interruptedQuestion';
 import { projectSidebarThreadsWithOrca } from '../orca';
 import { getThreadRecencyTimestamp } from '../threadFilters';
 import { makeThreadKey } from '../threadKey';
@@ -61,7 +62,7 @@ function toPartnerTaskInput(thread: UnifiedThread): PartnerTaskInput<BuddyTaskSe
   const isRunning =
     thread.executorOnline && (thread.running || thread.autoContinuePending === true);
   const workerHasPendingInteraction = workers.some(
-    (w) => w.needsYou && w.unreadAttention !== true && w.hasError !== true,
+    (w) => awaitsAnswer(w) || (w.needsYou && w.unreadAttention !== true && w.hasError !== true),
   );
   const workerHasError = workers.some(
     (w) =>
@@ -78,6 +79,7 @@ function toPartnerTaskInput(thread: UnifiedThread): PartnerTaskInput<BuddyTaskSe
     !isRunning && !hasError && (thread.unreadAttention === true || workerHasUnreadCompletion);
   const hasPendingInteraction =
     (!hasError && thread.needsYou && thread.unreadAttention !== true) ||
+    awaitsAnswer(thread) ||
     workerHasPendingInteraction;
   const lastActivityAt =
     Number.isFinite(thread.updatedAt) && thread.updatedAt > 0
@@ -107,7 +109,7 @@ function toPartnerTaskInput(thread: UnifiedThread): PartnerTaskInput<BuddyTaskSe
       lastActivityAt,
       inboxHandledAt: thread.inboxHandledAt,
       imInboxBound: thread.imInboxBound,
-      interruptedTurnStartedAt: thread.interruptedTurnStartedAt ?? null,
+      interruptedTurnStartedAt: awaitsAnswer(thread) ? null : (thread.interruptedTurnStartedAt ?? null),
       autoContinuePending: thread.executorOnline ? (thread.autoContinuePending ?? null) : null,
       archivedAt: thread.archivedAt ?? null,
     },

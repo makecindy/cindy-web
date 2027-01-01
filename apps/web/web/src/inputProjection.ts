@@ -12,6 +12,7 @@ import {
 import { readAgentInputTailRecovery } from '@cindy/maker-shared/agent-input-projection';
 import { readQueueMoveAnchor, type QueueMoveAnchor } from '@cindy/maker-shared/queue';
 import {
+  attachmentTypeName,
   categorizeAttachment,
   getManagedDesktopAttachmentUrl,
   MAX_ATTACHMENTS,
@@ -59,12 +60,13 @@ function normalizeQueuedFileRef(raw: unknown, idx: number): NaraSerializedAttach
     (typeof f.mimeType === 'string' && f.mimeType.trim()) || 'application/octet-stream';
   const size = typeof f.size === 'number' && Number.isFinite(f.size) && f.size >= 0 ? f.size : 0;
   const sha256 = typeof f.sha256 === 'string' ? f.sha256.trim() : '';
-  const dotIdx = name.lastIndexOf('.');
+  const typeName = attachmentTypeName(name, path);
+  const dotIdx = typeName.lastIndexOf('.');
   const ext =
     typeof f.ext === 'string' && f.ext.trim()
       ? f.ext.trim()
       : dotIdx > 0
-        ? name.slice(dotIdx).toLowerCase()
+        ? typeName.slice(dotIdx).toLowerCase()
         : '';
   const rawCategory = f.category;
   const category =
@@ -74,7 +76,7 @@ function normalizeQueuedFileRef(raw: unknown, idx: number): NaraSerializedAttach
     rawCategory === 'office' ||
     rawCategory === 'file'
       ? rawCategory
-      : categorizeAttachment(name, mimeType);
+      : categorizeAttachment(typeName, mimeType);
   const id = (typeof f.id === 'string' && f.id.trim()) || `queued-file-${idx}-${name}`;
   const url = typeof f.url === 'string' && f.url.trim() ? f.url.trim() : undefined;
   const isRemoteRef = path.startsWith('xdt-oss-attach://') || path.startsWith('xdt-peer-attach://');

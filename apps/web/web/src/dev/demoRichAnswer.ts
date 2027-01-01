@@ -196,4 +196,13 @@ export const DEMO_RICH_ANSWER = [
   ].join('\n'),
   '最后，在截图上标出问题：',
   block(review),
+  '分镜耗时：',
+  [
+    '```cindy-ui',
+    '{"version":1,"seq":1,"op":"create","id":"first","kind":"text","props":{"text":"开场 1.2 ms"}}',
+    '{"seq":2,',
+    '{"seq":3,"op":"create","id":"lost","parent":"missing","kind":"text","props":{"text":"火攻 4.4 ms"}}',
+    '{"seq":4,"op":"create","id":"last","kind":"table","props":{"columns":[{"key":"耗时(ms)"},{"key":"No."}],"rows":[{"耗时(ms)":3.99,"No.":1}]}}',
+    '```',
+  ].join('\n'),
 ].join('\n\n');

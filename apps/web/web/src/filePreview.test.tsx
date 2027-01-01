@@ -39,6 +39,7 @@ import {
   resolveFilePreviewTarget,
   resolveFileTabTarget,
   resolveLinkedFilePreviewTarget,
+  withFileTabLine,
   type FilePreviewTarget,
 } from './filePreview';
 import { parseDelimitedText } from './fileTable';
@@ -484,6 +485,85 @@ describe('opening a step file', () => {
     });
   }
 
+  it('opens a document at the section its link names, and again when another section is opened', async () => {
+    const landed: string[] = [];
+    HTMLElement.prototype.scrollIntoView = function scrollIntoView(this: HTMLElement) {
+      landed.push(this.textContent ?? '');
+    };
+    const { fetchMedia } = serveFile('# Guide\n\n## Set up\n\ntext\n\n## 中转 边界\n\nmore\n');
+    const open = async (href: string, opened: number, active = true) => {
+      const resolved = resolveDesktopMediaTarget(href, CTX, { kindHint: 'file', fromMarkdown: true });
+      if (resolved.kind !== 'desktop-file') throw new Error('not a file');
+      const tab = fileTabForTarget(resolveLinkedFilePreviewTarget(resolved, CTX)!, opened);
+      await act(async () => {
+        root.render(
+          <I18nProvider>
+            <FileTabPreview tab={tab} mediaContext={CTX} active={active} agentRunning={false} />
+          </I18nProvider>,
+        );
+      });
+      return tab;
+    };
+
+    await open('docs/guide.md#set-up', 1, false);
+    expect(landed).toEqual([]);
+    const first = await open('docs/guide.md#set-up', 1);
+    expect(landed).toEqual(['Set up']);
+    await open('docs/guide.md#set-up', 1);
+    expect(landed).toEqual(['Set up']);
+    await open('docs/guide.md#set-up', 2);
+    const second = await open('docs/guide.md#%E4%B8%AD%E8%BD%AC-%E8%BE%B9%E7%95%8C', 3);
+    expect(landed).toEqual(['Set up', 'Set up', '中转 边界']);
+    await open('docs/guide.md#gone', 4);
+    expect(landed).toHaveLength(3);
+    expect(second.id).toBe(first.id);
+    expect(fetchMedia).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { name: 'stays at the section when the file grew above it', moved: false, landings: 2 },
+    { name: 'leaves a reader who scrolled on where they are', moved: true, landings: 1 },
+  ])('$name', async ({ moved, landings }) => {
+    vi.useFakeTimers();
+    try {
+      const landed = vi.fn();
+      HTMLElement.prototype.scrollIntoView = landed;
+      serveFile('# Guide\n\n## Set up\n');
+      const base = fileTabForTarget(resolveFilePreviewTarget('guide.md', CTX)!);
+      const tab = { ...base, params: { ...base.params, fragment: 'set-up' } };
+      const render = (agentRunning: boolean) =>
+        act(async () => {
+          root.render(
+            <I18nProvider>
+              <FileTabPreview tab={tab} mediaContext={CTX} active agentRunning={agentRunning} />
+            </I18nProvider>,
+          );
+        });
+      await render(true);
+      expect(landed).toHaveBeenCalledTimes(1);
+      if (moved) container.querySelector('.nara-file-preview-body')!.scrollTop = 40;
+      vi.advanceTimersByTime(3_000);
+      serveFile('# Guide\n\n## New\n\ntext\n\n## Set up\n');
+      await render(false);
+      expect(container.querySelectorAll('h2')).toHaveLength(2);
+      expect(landed).toHaveBeenCalledTimes(landings);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the section only for Markdown links without a line', () => {
+    const resolve = (href: string) => resolveDesktopMediaTarget(href, CTX, { kindHint: 'file', fromMarkdown: true });
+    expect(resolve('file:///Users/alice/demo/a.md#two%20words')).toMatchObject({ fragment: 'two words' });
+    expect(resolve('docs/a.md#L12')).toMatchObject({ line: 12 });
+    expect(resolve('docs/a.md#L12')).not.toHaveProperty('fragment');
+    const script = resolve('src/a.ts#main');
+    expect(script.kind === 'desktop-file' && resolveLinkedFilePreviewTarget(script, CTX)).not.toHaveProperty('fragment');
+    const tab = { id: 'file:x', kind: 'file' as const, params: { name: 'a.md', fragment: 'set-up' } };
+    expect(withFileTabLine(tab, 3).params).toEqual({ name: 'a.md', line: '3' });
+    expect(withFileTabLine(tab, undefined).params).toEqual(tab.params);
+  });
+
   it('reads a file tab only while it is shown, and again without a spinner on return or when the turn ends', async () => {
     vi.useFakeTimers();
     try {
@@ -856,6 +936,7 @@ describe('opening a step file', () => {
               files={[
                 { name: 'contract.pdf', path: '/Users/alice/demo/contract.pdf', size: 1200 },
                 { name: 'archive.zip', path: '/Users/alice/demo/archive.zip', size: 3400 },
+                { name: 'Report', path: '/Users/alice/demo/q4.pdf' },
               ]}
               executorId={CTX.executorId}
               executorOnline={true}
@@ -884,21 +965,24 @@ describe('opening a step file', () => {
     });
 
     const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('button.nara-msg-attach-chip'));
-    expect(buttons).toHaveLength(7);
-    expect(buttons[2]!.textContent).toContain('Quarterly Report');
+    expect(buttons).toHaveLength(8);
+    expect(buttons[2]!.textContent).toContain('Report');
+    expect(buttons[3]!.textContent).toContain('Quarterly Report');
     act(() => buttons[0]!.click());
     act(() => buttons[2]!.click());
-    act(() => buttons[4]!.click());
+    act(() => buttons[3]!.click());
+    act(() => buttons[5]!.click());
     expect(onPreviewFile.mock.calls.map(([t]) => [t.fileName, t.kind])).toEqual([
       ['contract.pdf', 'pdf'],
+      ['q4.pdf', 'pdf'],
       ['output.pdf', 'pdf'],
       ['model.glb', 'model'],
     ]);
     expect(fetchMedia).not.toHaveBeenCalled();
 
     await act(async () => buttons[1]!.click());
-    await act(async () => buttons[5]!.click());
     await act(async () => buttons[6]!.click());
+    await act(async () => buttons[7]!.click());
     expect(fetchMedia).toHaveBeenCalledTimes(3);
     expect(new URL(fetchMedia.mock.calls[0]![1]).searchParams.get('path')).toBe('/Users/alice/demo/archive.zip');
     expect(new URL(fetchMedia.mock.calls[1]![1]).searchParams.get('path')).toBe('/Users/alice/demo/scene.fbx');

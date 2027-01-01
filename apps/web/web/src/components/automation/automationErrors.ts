@@ -30,3 +30,17 @@ export function automationActionErrorText(
     ? t('automationEditor.needsUpdate', { device: deviceName })
     : t('projects.actionFailed');
 }
+
+export function automationRunsLoadErrorText(
+  error: unknown,
+  t: I18nContextValue['t'],
+  deviceName: string,
+): string {
+  return isUnsupportedChannelError(error)
+    ? t('automationEditor.needsUpdate', { device: deviceName })
+    : t('automationRuns.loadFailed');
+}
+
+export function isScheduleRunGoneError(error: unknown): boolean {
+  return /schedule run not found/i.test(error instanceof Error ? error.message : String(error ?? ''));
+}

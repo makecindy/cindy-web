@@ -124,7 +124,7 @@ export function useThreadMenuLayer({
     const menuEl = menuRef.current;
     if (!menuEl) return;
     didInitialFocusRef.current = true;
-    const first = menuEl.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)');
+    const first = menuEl.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)');
     if (first) {
       first.focus();
     } else {
@@ -138,7 +138,7 @@ export function useThreadMenuLayer({
     if (!subEl) return;
     if (focusSubmenuPendingRef.current) {
       focusSubmenuPendingRef.current = false;
-      const first = subEl.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)');
+      const first = subEl.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)');
       if (first) {
         first.focus();
       } else {
@@ -147,7 +147,7 @@ export function useThreadMenuLayer({
       return;
     }
     if (openSubmenu === 'move' && !projectsLoading && document.activeElement === subEl) {
-      const first = subEl.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)');
+      const first = subEl.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)');
       first?.focus();
     }
   }, [openSubmenu, submenuCoords, projects, projectsLoading, projectsError]);
@@ -234,7 +234,7 @@ export function useThreadMenuLayer({
       const subEl = submenuRef.current;
       if (subEl) {
         focusSubmenuPendingRef.current = false;
-        const first = subEl.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)');
+        const first = subEl.querySelector<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)');
         if (first) first.focus();
         else subEl.focus();
       }
@@ -246,7 +246,7 @@ export function useThreadMenuLayer({
   const handleMenuKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     const container = e.currentTarget;
     const items = [
-      ...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)'),
+      ...container.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)'),
     ];
     if (e.key === 'ArrowLeft' && container === submenuRef.current) {
       e.preventDefault();

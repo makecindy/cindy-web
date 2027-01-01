@@ -105,8 +105,9 @@ import {
   richAnswerStillSignedIn,
   richAnswerSubmissions,
   useRichAnswerHost,
+  watchRichAnswerMemory,
 } from '../richAnswerHost';
-import { MarkdownProse, type MarkdownMediaContext } from './MarkdownProse';
+import { MarkdownProse, SourceBlock, type MarkdownMediaContext } from './MarkdownProse';
 import { RichAnnotate } from './RichAnnotate';
 import { RichDeviceMedia, RichDiagram, RichExpandable, RichMath } from './RichAnswerParts';
 import { RICH_ANSWER_PALETTE, RichVectorSvg } from './RichVectorSvg';
@@ -607,15 +608,7 @@ function RichAnswerDocument({ source, complete, stateKey, mediaContext }: {
   const stream = parser.current;
   const doc = useMemo(() => stream.update(source, complete), [stream, source, complete]);
   const edited = useSyncExternalStore(richAnswerMemory.subscribe, () => richAnswerMemory.get(stateKey));
-  useEffect(() => {
-    void richAnswerMemory.load();
-    const save = () => richAnswerMemory.flushSync();
-    window.addEventListener('pagehide', save);
-    return () => {
-      window.removeEventListener('pagehide', save);
-      void richAnswerMemory.flush();
-    };
-  }, []);
+  useEffect(watchRichAnswerMemory, []);
   const mayReadWidth = useMemo(() => source.includes(RICH_WIDTH) || source.includes('\\u'), [source]);
   const [answerWidth, measureAnswer] = useAnswerWidth();
   const rootValues = richResolvedValues(doc, mayReadWidth ? richWithWidth(edited, answerWidth) : edited);
@@ -1140,7 +1133,7 @@ function RichAnswerDocument({ source, complete, stateKey, mediaContext }: {
       {doc.roots.map((id) => (
         <Fragment key={id}>{render(id)}</Fragment>
       ))}
-      {doc.issues > 0 && (
+      {(doc.issues > 0 || doc.rejectedCount > 0) && (
         <div className="rich-answer-caption" role="status">
           {t('richAnswer.incomplete')}
           {doc.rejectedLines.map(({ line, seq, id, reason, field }, index) => (
@@ -1160,7 +1153,19 @@ function RichAnswerDocument({ source, complete, stateKey, mediaContext }: {
           )}
         </div>
       )}
+      {doc.issues > 0 && complete && <RejectedBlockSource source={source} />}
     </div>
+  );
+}
+
+function RejectedBlockSource({ source }: { source: string }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="rich-answer-source" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="rich-answer-caption">{t('richAnswer.viewSource')}</summary>
+      {open && <SourceBlock className="language-json" lang="json" source={source.trimEnd()} />}
+    </details>
   );
 }
 

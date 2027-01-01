@@ -20,7 +20,7 @@ export function useEscapeToStop(active: boolean, stop: () => void): void {
   useEffect(() => {
     if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
       if (document.querySelector('[aria-modal="true"], .nara-ctx-menu')) return;
       const target = event.target;
       if (
