@@ -23,6 +23,7 @@ import type {
   BuddyMemoryType,
   BuddyPermissionMode,
 } from '../net/buddySettings';
+import type { BuddySkillDetail } from '../net/buddySkills';
 import { makeThreadKey } from '../threadKey';
 import type { BuddyProfile, RunnerDevice } from '../types';
 import { HOUR, type DemoScenario, type DemoThreadRecord } from './demoSeed';
@@ -43,6 +44,8 @@ interface DemoBotRecord {
   home?: string;
   createdAt?: number;
   stage?: 'preparing' | 'failed' | 'ready';
+  /** Left one computer and has not shown up on the next yet. */
+  inTransit?: boolean;
   name: string;
   description: string;
   identitySource: string;
@@ -58,7 +61,20 @@ interface DemoBotRecord {
   memoryEnabled: boolean;
   permissions: BuddyPermissionMode;
   memories: DemoBotMemory[];
+  skills: BuddySkillDetail[];
+  linkedProjects: string[];
 }
+
+export interface DemoBuddyAutomations {
+  list: (deviceId: string, botId: string) => Array<{ id: string; name: string; detail: string; active: boolean; running: boolean }>;
+  setActive: (deviceId: string, id: string, active: boolean) => void;
+}
+
+const DEMO_BUDDY_PROJECTS = [
+  { id: 'runcindy', name: 'RunCindy docs' },
+  { id: 'invoices', name: 'invoices' },
+  { id: 'website', name: 'website' },
+];
 
 const DEFAULT_MODEL_ROUTE: CompanionModelRoute = {
   harness: 'claude',
@@ -85,6 +101,12 @@ const STRUCTURED_OPS = [
   'memory.read',
   'memory.update',
   'memory.delete',
+  'capabilities.catalog',
+  'skills.read',
+  'skills.save',
+  'skills.setEnabled',
+  'channels.im.list',
+  'channels.im.listLanes',
 ] as const;
 
 function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
@@ -132,6 +154,25 @@ function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
           updatedAt: iso(36 * HOUR),
         },
       ],
+      linkedProjects: ['runcindy'],
+      skills: [
+        {
+          slug: 'daily-recap',
+          name: 'Daily recap',
+          description: 'When asked what happened today or for a summary of the day',
+          body: 'Lead with blockers, then merged pull requests, then what is next.\nKeep it under ten lines.',
+          updatedAt: iso(20 * HOUR),
+          enabled: true,
+        },
+        {
+          slug: 'release-notes',
+          name: 'Release notes',
+          description: 'When preparing the notes for a new version',
+          body: 'Group changes by what the user can now do. Leave out internal refactors.',
+          updatedAt: iso(70 * HOUR),
+          enabled: false,
+        },
+      ],
     },
     {
       id: 'bot-clara',
@@ -173,6 +214,17 @@ function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
           updatedAt: iso(48 * HOUR),
         },
       ],
+      linkedProjects: ['runcindy'],
+      skills: [
+        {
+          slug: 'invoice-check',
+          name: 'Invoice check',
+          description: 'When an invoice or a vendor statement comes in',
+          body: '1. Compare the total with the order.\n2. Check the due date.\n3. Flag any difference over 1%.',
+          updatedAt: iso(26 * HOUR),
+          enabled: true,
+        },
+      ],
     },
     {
       id: 'bot-dash',
@@ -200,6 +252,8 @@ function createSeedBots(scenario: DemoScenario, now: number): DemoBotRecord[] {
           updatedAt: iso(5 * HOUR),
         },
       ],
+      linkedProjects: [],
+      skills: [],
     },
   ];
 }
@@ -262,6 +316,8 @@ export function createDemoBuddySettings(
     name: string,
     ready: boolean,
   ) => void,
+  onBotMoved?: (fromDeviceId: string, toDeviceId: string, botId: string) => void,
+  automations?: DemoBuddyAutomations,
 ) {
   let bots = createSeedBots(scenario, now);
   const count = typeof window==='undefined'?null:new URLSearchParams(window.location.search).get('buddies');
@@ -280,7 +336,8 @@ export function createDemoBuddySettings(
   });
   const supports = (id: string) =>
     id === 'runner-studio' || (id === 'runner-linux' && scenario === 'default');
-  const onDevice = (id: string) => bots.filter((bot) => (bot.home ?? 'runner-studio') === id);
+  const onDevice = (id: string) =>
+    bots.filter((bot) => !bot.inTransit && (bot.home ?? 'runner-studio') === id);
   const createGrants = new Map<string, string>();
   const scheduleReady = (bot: DemoBotRecord, fail: boolean) => {
     const device = bot.home!;
@@ -299,7 +356,7 @@ export function createDemoBuddySettings(
     string,
     {
       botId: string;
-      op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove';
+      op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove' | 'project' | 'automation';
       filename?: string;
     }
   >();
@@ -310,7 +367,7 @@ export function createDemoBuddySettings(
 
   const issueGrant = (
     botId: string,
-    op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove',
+    op: 'profile' | 'memory' | 'permissions' | 'models' | 'restart' | 'resume' | 'delete' | 'mem-entry' | 'mem-remove' | 'skill-remove' | 'project' | 'automation',
     filename?: string,
   ): string => {
     const id = `demo-grant-${nextGrantSeq++}`;
@@ -372,32 +429,93 @@ export function createDemoBuddySettings(
     records: ReadonlyMap<string, DemoThreadRecord>,
     at: number,
   ): BuddyProfile[] => {
-    const studio = runners.find((r) => r.deviceId === 'runner-studio');
-    if (!studio) return [];
-    return onDevice(studio.deviceId).map((bot) => {
-      const canonicalThreadId = makeThreadKey(studio.deviceId, bot.canonicalSessionId);
-      return {
-        id: makeThreadKey(studio.deviceId, bot.id),
-        botId: bot.id,
-        executorId: studio.deviceId,
-        executorName: studio.name,
-        executorOnline: scenario !== 'offline',
-        name: bot.name,
-        description: bot.description,
-        avatar: bot.avatar,
-        avatarColor: bot.avatarColor,
-        status: bot.status,
-        canonicalSessionId: bot.canonicalSessionId,
-        canonicalThreadId,
-        sessionIds: bot.sessions.map((s) => s.id),
-        lastReplyAt: bot.lastReplyAt,
-        pinnedAt: bot.pinnedAt ?? null,
-        lastActivityAt: records.get(canonicalThreadId)?.thread.updatedAt ?? at - 9 * HOUR,
-        running: !!count && bot.id === 'bot-dash',
-        needsYou: !!count && (bot.id === 'bot-cindy'||bot.name==='Sage'),
-      };
-    });
+    return runners
+      .filter((runner) => supports(runner.deviceId))
+      .flatMap((runner) =>
+        onDevice(runner.deviceId).map((bot) => {
+          const canonicalThreadId = makeThreadKey(runner.deviceId, bot.canonicalSessionId);
+          return {
+            id: makeThreadKey(runner.deviceId, bot.id),
+            botId: bot.id,
+            executorId: runner.deviceId,
+            executorName: runner.name,
+            executorOnline: scenario !== 'offline',
+            name: bot.name,
+            description: bot.description,
+            avatar: bot.avatar,
+            avatarColor: bot.avatarColor,
+            status: bot.status,
+            canonicalSessionId: bot.canonicalSessionId,
+            canonicalThreadId,
+            sessionIds: bot.sessions.map((s) => s.id),
+            lastReplyAt: bot.lastReplyAt,
+            pinnedAt: bot.pinnedAt ?? null,
+            ...(scenario === 'legacy'
+              ? {}
+              : { pinHosts: [{ executorId: runner.deviceId, botId: bot.id, pinned: Boolean(bot.pinnedAt) }] }),
+            lastActivityAt: records.get(canonicalThreadId)?.thread.updatedAt ?? at - 9 * HOUR,
+            running: !!count && bot.id === 'bot-dash',
+            needsYou: !!count && (bot.id === 'bot-cindy'||bot.name==='Sage'),
+          };
+        }),
+      );
   };
+
+  const listHomeTargets = (deviceId: string, runners: readonly RunnerDevice[]) =>
+    runners
+      .filter((runner) => runner.online && runner.deviceId !== deviceId)
+      .map((runner) => ({
+        deviceId: runner.deviceId,
+        name: runner.name,
+        online: true,
+        ...(supports(runner.deviceId) ? {} : { outdated: true }),
+      }));
+
+  const moveTimers = new Map<ReturnType<typeof setTimeout>, () => void>();
+  /** Resolves to false when the demo stops first. */
+  const waitForMove = (ms: number) =>
+    new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        moveTimers.delete(timer);
+        resolve(true);
+      }, ms);
+      moveTimers.set(timer, () => resolve(false));
+    });
+  const dispose = () => {
+    for (const [timer, cancel] of moveTimers) {
+      clearTimeout(timer);
+      cancel();
+    }
+    moveTimers.clear();
+  };
+
+  /** Clara is always mid-reply, and computers without buddies refuse to take one over. */
+  const handOver = async (
+    deviceId: string,
+    botId: string,
+    targetDeviceId: string,
+    whenBusy: unknown,
+  ): Promise<{ ok: true } | { ok: false; code: string }> => {
+    const bot = onDevice(deviceId).find((entry) => entry.id === botId);
+    if (!bot) return { ok: false, code: 'FAILED' };
+    if (!supports(targetDeviceId)) return { ok: false, code: 'TARGET_OUTDATED' };
+    if (bot.id === 'bot-clara' && whenBusy !== 'wait' && whenBusy !== 'stop') {
+      return { ok: false, code: 'BUSY' };
+    }
+    if (!(await waitForMove(whenBusy === 'wait' ? 4000 : 1500))) return { ok: false, code: 'OFFLINE' };
+    bot.inTransit = true;
+    onChanged(deviceId);
+    void waitForMove(3000).then((arrived) => {
+      if (!arrived) return;
+      bot.inTransit = false;
+      bot.home = targetDeviceId;
+      onBotMoved?.(deviceId, targetDeviceId, bot.id);
+      onChanged(deviceId);
+      onChanged(targetDeviceId);
+    });
+    return { ok: true };
+  };
+
 
   const handleManifest = (deviceId: string): RemoteResourceManifestResponse => ({
     protocolVersion: REMOTE_RESOURCE_PROTOCOL_VERSION,
@@ -452,6 +570,129 @@ export function createDemoBuddySettings(
       const rest = refId.slice('settings:'.length);
       const [botId, sub, entry] = rest.split('/');
       const bot = onDevice(deviceId).find((b) => b.id === botId);
+      const skill = sub === 'skills' && bot?.skills.find((item) => item.slug === entry);
+      if (bot && skill) {
+        const removeId = issueGrant(bot.id, 'skill-remove', `${skill.slug}@${skill.updatedAt}`);
+        return {
+          ref: request.ref,
+          revision: skill.updatedAt,
+          display: { title: skill.name },
+          links: [],
+          blocks: [
+            {
+              id: 'remove',
+              primitive: 'action',
+              fallbackMarkdown: 'Delete Skill',
+              data: { actionId: removeId },
+            },
+          ],
+          actions: [{ id: removeId, label: 'Delete Skill', tone: 'destructive' }],
+        };
+      }
+      if (bot && sub === 'automations') {
+        const items = automations?.list(deviceId, bot.id) ?? [];
+        const base = { ref: request.ref, revision: JSON.stringify(items), links: [] };
+        const item = items.find((candidate) => candidate.id === entry);
+        if (item) {
+          const actionId = issueGrant(bot.id, 'automation', item.id);
+          return {
+            ...base,
+            display: { title: item.name },
+            blocks: [
+              {
+                id: 'automation',
+                primitive: 'form',
+                fallbackMarkdown: item.detail,
+                data: { actionId, values: { active: item.active } },
+              },
+            ],
+            actions: [
+              {
+                id: actionId,
+                label: 'Automations',
+                fields: [{ id: 'active', label: `Turn on “${item.name}”`, kind: 'toggle' }],
+                ...(item.running
+                  ? {
+                      confirmation: {
+                        title: `Pause automation "${item.name}"?`,
+                        body: 'This automation has 1 execution(s) currently in progress. Pausing will stop them immediately and in-progress work may be lost. Continue?',
+                        confirmLabel: 'Pause',
+                      },
+                    }
+                  : {}),
+              },
+            ],
+          };
+        }
+        if (entry) throw new Error('[IPC_ERROR] [NOT_FOUND] Automation unavailable');
+        return {
+          ...base,
+          display: { title: 'Automations' },
+          blocks: items.length
+            ? [
+                {
+                  id: 'automations',
+                  primitive: 'form',
+                  fallbackMarkdown: '',
+                  data: {
+                    values: Object.fromEntries(items.map(({ id, active }) => [id, active])),
+                    entries: items.map(({ id, name, detail }) => ({
+                      id,
+                      title: name,
+                      subtitle: detail,
+                      resourceId: `${refId}/${id}`,
+                    })),
+                  },
+                },
+              ]
+            : [{ id: 'automations', primitive: 'markdown', fallbackMarkdown: `${bot.name} has no automations yet.` }],
+        };
+      }
+      if (bot && sub === 'projects') {
+        const base = { ref: request.ref, revision: bot.linkedProjects.join(), links: [] };
+        const project = DEMO_BUDDY_PROJECTS.find((item) => item.id === entry);
+        if (!project) {
+          return {
+            ...base,
+            display: { title: 'Linked Projects' },
+            blocks: [
+              {
+                id: 'projects',
+                primitive: 'list',
+                fallbackMarkdown: '',
+                data: {
+                  entries: DEMO_BUDDY_PROJECTS.map(({ id, name }) => ({
+                    id,
+                    title: bot.linkedProjects.includes(id) ? `✓ ${name}` : name,
+                    resourceId: `settings:${bot.id}/projects/${id}`,
+                  })),
+                },
+              },
+            ],
+          };
+        }
+        const actionId = issueGrant(bot.id, 'project', project.id);
+        return {
+          ...base,
+          display: { title: project.name },
+          blocks: [
+            {
+              id: 'project',
+              primitive: 'form',
+              fallbackMarkdown: '',
+              data: { actionId, values: { linked: bot.linkedProjects.includes(project.id) } },
+            },
+          ],
+          actions: [
+            {
+              id: actionId,
+              label: 'Linked Projects',
+              disabled: bot.status !== 'active',
+              fields: [{ id: 'linked', label: 'Link This Project', kind: 'toggle' }],
+            },
+          ],
+        };
+      }
       if (!bot || sub !== 'memory') return null;
       if (!entry) {
         const query = (request.query ?? '').trim().toLowerCase();
@@ -665,6 +906,38 @@ export function createDemoBuddySettings(
         },
       },
       {
+        id: 'projects',
+        primitive: 'list',
+        fallbackMarkdown: '',
+        data: {
+          entries: [
+            {
+              id: 'projects',
+              title: 'Linked Projects',
+              resourceId: `settings:${bot.id}/projects`,
+            },
+          ],
+        },
+      },
+      ...(scenario === 'legacy'
+        ? []
+        : [
+            {
+              id: 'automations',
+              primitive: 'list',
+              fallbackMarkdown: '',
+              data: {
+                entries: [
+                  {
+                    id: 'automations',
+                    title: 'Automations',
+                    resourceId: `settings:${bot.id}/automations`,
+                  },
+                ],
+              },
+            },
+          ]),
+      {
         id: 'memories',
         primitive: 'list',
         fallbackMarkdown: '',
@@ -734,6 +1007,16 @@ export function createDemoBuddySettings(
       return response;
     }
 
+    if (request.actionId === 'pin') {
+      const bot = findBot(request.resourceRef?.id ?? '');
+      if (!bot) throw Object.assign(new Error('[IPC_ERROR] [NOT_FOUND] Buddy unavailable'), { code: 'IPC_ERROR' });
+      const pinned = request.input?.pinned === true;
+      bot.pinnedAt = pinned ? Date.now() : undefined;
+      onChanged(deviceId);
+      const response = { effects: [], pinned, pinnedAt: bot.pinnedAt ?? null };
+      return response;
+    }
+
     if (request.resourceRef?.id === 'create') {
       if (createGrants.get(request.actionId) !== deviceId)
         throw new Error('[PRECONDITION_FAILED] Refresh');
@@ -767,6 +1050,8 @@ export function createDemoBuddySettings(
           identitySource: '',
           userContextSource: '',
           memories: [],
+          skills: [],
+          linkedProjects: [],
           sessions: [],
           canonicalSessionId: '',
         };
@@ -938,6 +1223,71 @@ export function createDemoBuddySettings(
           };
         }
         bot.memories.splice(idx, 1);
+        return { effects: [], result: { ok: true, value: null } };
+      }
+      if (op === 'channels.im.list') {
+        const connections =
+          bot.id === 'bot-cindy'
+            ? [
+                { id: 'im-telegram', channel: 'telegram', identity: { username: '@cindy_studio_bot' } },
+                { id: 'im-feishu', channel: 'feishu', service: 'feishu', identity: { username: null } },
+              ].map((connection) => ({ ...connection, botId: bot.id, status: { kind: 'connected' } }))
+            : [];
+        return { effects: [], result: { ok: true, value: { connections } } };
+      }
+      if (op === 'channels.im.listLanes') {
+        const lanes =
+          args.id === 'im-telegram'
+            ? [
+                { sessionId: bot.canonicalSessionId, kind: 'owner-dm', chatId: '1', name: null, lastActivityAt: bot.lastReplyAt },
+                { sessionId: 'sess-buddy-cindy-launch-crew', kind: 'group', chatId: '-100', name: 'Launch crew', lastActivityAt: now - 3 * HOUR },
+              ]
+            : [];
+        return { effects: [], result: { ok: true, value: { connectionId: args.id, lanes } } };
+      }
+      if (op === 'capabilities.catalog') {
+        return {
+          effects: [],
+          result: {
+            ok: true,
+            value: {
+              personal: bot.skills.map(({ body: _body, enabled, ...summary }) => ({
+                ...summary,
+                ...(enabled ? {} : { enabled }),
+              })),
+              entries: { skill: [], mcp: [], toolset: [] },
+            },
+          },
+        };
+      }
+      if (op.startsWith('skills.')) {
+        const skill = bot.skills.find((entry) => entry.slug === args.slug);
+        if (op === 'skills.read') {
+          return { effects: [], result: { ok: true, value: skill ? { ...skill } : null } };
+        }
+        if (!skill) {
+          return {
+            effects: [],
+            result: { ok: false, code: 'NOT_FOUND', message: 'Skill does not exist' },
+          };
+        }
+        if (op === 'skills.setEnabled') skill.enabled = args.enabled === true;
+        if (op === 'skills.save') {
+          if (args.expectedUpdatedAt !== skill.updatedAt) {
+            return {
+              effects: [],
+              result: {
+                ok: false,
+                code: 'PRECONDITION_FAILED',
+                message: 'Skill could not be saved; refresh before retrying',
+              },
+            };
+          }
+          skill.name = String(args.name);
+          skill.description = String(args.description);
+          skill.body = String(args.body);
+          skill.updatedAt = new Date().toISOString();
+        }
         return { effects: [], result: { ok: true, value: null } };
       }
       if (op === 'lifecycle.run') {
@@ -1120,6 +1470,23 @@ export function createDemoBuddySettings(
       }
       return { effects: [] };
     }
+    if (grant.op === 'automation' && grant.filename) {
+      automations?.setActive(deviceId, grant.filename, input.active === true);
+      return { effects: [] };
+    }
+    if (grant.op === 'project' && grant.filename) {
+      bot.linkedProjects = bot.linkedProjects.filter((id) => id !== grant.filename);
+      if (input.linked === true) bot.linkedProjects.push(grant.filename);
+      return { effects: [] };
+    }
+    if (grant.op === 'skill-remove') {
+      const index = bot.skills.findIndex((item) => `${item.slug}@${item.updatedAt}` === grant.filename);
+      if (index < 0) {
+        throw new Error('[IPC_ERROR] [PRECONDITION_FAILED] Resource changed; refresh before retrying');
+      }
+      bot.skills.splice(index, 1);
+      return { effects: [] };
+    }
     if (grant.op === 'mem-remove' && grant.filename) {
       bot.memories = bot.memories.filter((m) => m.filename !== grant.filename);
       return { effects: [] };
@@ -1150,6 +1517,7 @@ export function createDemoBuddySettings(
           title: bot.name,
           subtitle: bot.description,
           lastReplyAt: bot.lastReplyAt,
+          ...(scenario === 'legacy' ? {} : { pinned: Boolean(bot.pinnedAt) }),
           ...(bot.pinnedAt ? { pinnedAt: bot.pinnedAt } : {}),
           ...(scenario === 'legacy' ? {} : { lastReadAt: bot.lastReadAt ?? 0 }),
           timestamp: bot.createdAt ?? now - (index + 1) * HOUR,
@@ -1204,6 +1572,9 @@ export function createDemoBuddySettings(
     },
     listRawBots,
     listBuddyProfiles,
+    listHomeTargets,
+    handOver,
+    dispose,
     handleManifest,
     handleList,
     handleGet,

@@ -926,6 +926,55 @@ export async function loadThreadWorkDetails(
   return result;
 }
 
+const REMOTE_SCAN_PAGE_SIZE = 80;
+
+type UserMessageRef = Pick<RawMessage, 'clientId' | 'role'>;
+
+function userMessageRefs(messages: readonly RawMessage[]): UserMessageRef[] {
+  return messages.flatMap(({ clientId, role }) => (role === 'user' ? [{ clientId, role }] : []));
+}
+
+export async function fetchLatestUserMessages(
+  runtime: BrowserRuntimeContext,
+  executorId: string,
+  sessionId: string,
+): Promise<UserMessageRef[]> {
+  const size = REMOTE_SCAN_PAGE_SIZE;
+  const { messages } = await fetchLatestHistoryPage(runtime, executorId, sessionId, size, size + 1);
+  return userMessageRefs(messages);
+}
+
+/** A row and the user messages after it as the computer has them now, or null once the row is gone. */
+export async function fetchRemoteRowAndRepliesAfter(
+  runtime: BrowserRuntimeContext,
+  executorId: string,
+  sessionId: string,
+  clientId: string,
+  assertCurrent: () => void,
+): Promise<{ row: RawMessage; userMessages: UserMessageRef[] } | null> {
+  const pageSize = REMOTE_SCAN_PAGE_SIZE;
+  const userMessages: UserMessageRef[] = [];
+  const cursors = new Set<string>();
+  let page = await fetchLatestHistoryPage(runtime, executorId, sessionId, pageSize, pageSize + 1);
+  for (;;) {
+    assertCurrent();
+    userMessages.push(...userMessageRefs(page.messages));
+    const row = page.messages.find((message) => message.clientId === clientId);
+    if (row) return { row, userMessages };
+    const oldest = page.messages[0];
+    if (!page.hasMoreOlder || !oldest?.id || cursors.has(oldest.id)) return null;
+    cursors.add(oldest.id);
+    page = await fetchOlderRemotePage(runtime, {
+      executorId,
+      sessionId,
+      beforeId: oldest.id,
+      beforeTs: parseMessageTimestamp(oldest.createdAt) ?? undefined,
+      beforeRowid: typeof oldest.rowid === 'number' ? oldest.rowid : undefined,
+      pageSize,
+    });
+  }
+}
+
 async function fetchOlderRemotePage(
   runtime: BrowserRuntimeContext,
   params: {

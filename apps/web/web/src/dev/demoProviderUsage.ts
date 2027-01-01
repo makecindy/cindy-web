@@ -2,6 +2,7 @@
  * Dev fixture answers for the Settings → Usage page (`?demo=`). They are raw runner payloads
  * fed through the production readers, so the demo exercises the same parsing as a real runner.
  */
+import type { CodexResetAutoUseSettings, CodexResetAutoUseState } from '@cindy/maker-shared/device-link-contract';
 import {
   USAGE_OVERVIEW_CHANNEL,
   type UsageInvoke,
@@ -182,7 +183,24 @@ function codexMember(
   };
 }
 
-function demoInvoke(now: number): UsageInvoke {
+export interface DemoCodexResets {
+  left: number;
+  auto: CodexResetAutoUseState;
+}
+
+export function createDemoCodexResets(): DemoCodexResets {
+  return {
+    left: 2,
+    auto: {
+      accountKey: 'demo-account',
+      settings: { enabled: false, lowQuota: true, minimumDays: 3, expiring: true, expiryMinutes: 60 },
+      customized: false,
+      lastUsedAt: null,
+    },
+  };
+}
+
+function demoInvoke(now: number, resets: DemoCodexResets): UsageInvoke {
   return async (deviceId, channel, args) => {
     const request = (args[0] ?? {}) as { providerId?: string };
     if (channel === 'maker:list-plugin-engines' && deviceId === 'runner-studio') {
@@ -318,6 +336,41 @@ function demoInvoke(now: number): UsageInvoke {
       }
       throw Object.assign(new Error('[NOT_FOUND] no pool'), { code: 'NOT_FOUND' });
     }
+    if (
+      channel === 'maker:usage:codex-rate-limits' ||
+      channel === 'maker:usage:codex-rate-limit-reset' ||
+      channel === 'maker:usage:codex-reset-auto-use'
+    ) {
+      if (deviceId !== 'runner-studio') throw new Error('[NOT_FOUND] no Codex account');
+      const using = channel.endsWith('-reset');
+      if (using) {
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        resets.left = Math.max(0, resets.left - 1);
+      }
+      if (channel === 'maker:usage:codex-reset-auto-use') {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        if (args[1] !== resets.auto.accountKey) {
+          throw Object.assign(new Error('PRECONDITION_FAILED: ChatGPT account changed'), { code: 'IPC_ERROR' });
+        }
+        const settings = { ...resets.auto.settings, ...(args[0] as Partial<CodexResetAutoUseSettings>) };
+        resets.auto = { ...resets.auto, settings, customized: true };
+      }
+      const rateLimits = {
+        providerId: 'openai',
+        autoUse: resets.auto,
+        account: { email: 'de***@acme.dev', accountId: '…4f21c8', planType: 'pro' },
+        rateLimitResetCredits: { availableCount: resets.left, credits: null },
+        resetOffer:
+          resets.left > 0
+            ? {
+                idempotencyKey: `demo-reset-${resets.left}`,
+                expiresAt: (now + 6 * DAY) / 1000,
+                validUntil: now + 10 * MIN,
+              }
+            : null,
+      };
+      return using ? { providerId: 'openai', outcome: 'reset', rateLimits } : rateLimits;
+    }
     if (channel === 'maker:usage:xai-subscription') {
       return {
         planLabel: 'SuperGrok',
@@ -420,6 +473,6 @@ function demoInvoke(now: number): UsageInvoke {
   };
 }
 
-export function createDemoUsageInvoke(now: number): UsageInvoke {
-  return demoInvoke(now);
+export function createDemoUsageInvoke(now: number, resets: DemoCodexResets): UsageInvoke {
+  return demoInvoke(now, resets);
 }

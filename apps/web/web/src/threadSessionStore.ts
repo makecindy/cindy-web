@@ -3,6 +3,7 @@ import type { UnsentInputMutation } from '@cindy/device-link';
 import { createHostTurnTracker } from '@cindy/maker-shared';
 import { applyLivePlanRewrite, type LivePlanRewrite } from './agentPlan';
 import { api } from './api';
+import { forkOriginOf } from './forkOrigin';
 import {
   applyHistoryWorkPatchToMessages,
   HISTORY_WORK_ROLE,
@@ -20,6 +21,7 @@ import {
   sameBackgroundToolWaitStatus,
   type BackgroundToolWaitStatus,
 } from './backgroundToolWait';
+import { keepRestoredQuestions } from './inputProjection';
 import { sameModelRetryProgress, settlesMakerTurn, type ModelRetryProgress } from './modelRetry';
 import {
   resolveSessionPatchModelSwitchIntent,
@@ -49,6 +51,14 @@ import {
   sameStructuredValue,
   type StreamingState,
 } from './streamingReconcile';
+import {
+  markErrorDismissed,
+  pickTurnTailFields,
+  readTurnTail,
+  type TailNoticeTarget,
+  type TurnTail,
+  type TurnTailRead,
+} from './tailNotice';
 import { parsePluginPageActivityPhase, type PluginPageActivityPhase } from './pluginPageActivity';
 import { parseThreadTaskMove } from './taskMoveRecord';
 import { applyTurnCostPatchToMessages } from './transcriptModel';
@@ -104,6 +114,9 @@ export interface ThreadSessionSnapshot {
   hasMoreOlder: boolean;
   loadingOlder: boolean;
   freshHistoryThreadId: string | null;
+  turnTail: TurnTail | null;
+  /** False while the input state may be from before this connection. */
+  inputProjectionRead: boolean;
   freshHistoryRev: number;
   historyLoadsRev: number;
   workDetailsInvalidationRev: number;
@@ -241,6 +254,7 @@ export class SessionModelFieldRevisions {
       opts?.freshRead && !('taskMove' in rawPatch) ? { ...rawPatch, taskMove: null } : rawPatch;
     const presentFields = SESSION_MODEL_FIELDS.filter((field) => field in patch);
     const sideChatCreatedAt = opts?.sideChatCreatedAt;
+    const forkOrigin = forkOriginOf(patch);
     if (presentFields.length === 0 && sideChatCreatedAt === undefined) return null;
 
     let perField = this.fieldRevs.get(targetThreadId);
@@ -309,6 +323,10 @@ export class SessionModelFieldRevisions {
         next.sideChatCreatedAt = sideChatCreatedAt;
         changed = true;
       }
+      if ('forkedAtMessageId' in patch && next.forkOrigin?.sessionId !== forkOrigin?.sessionId) {
+        next.forkOrigin = forkOrigin;
+        changed = true;
+      }
       return changed ? next : thread;
     };
   }
@@ -334,6 +352,8 @@ export function createEmptyThreadSessionSnapshot(
     hasMoreOlder: false,
     loadingOlder: false,
     freshHistoryThreadId: null,
+    turnTail: null,
+    inputProjectionRead: false,
     freshHistoryRev: 0,
     historyLoadsRev: 0,
     workDetailsInvalidationRev: 0,
@@ -526,13 +546,21 @@ export function observeActivityReadReceipt(
 export function createSharedThreadInputActions(
   getActiveThreadId: () => string | null,
   applyInputProjection: (threadId: string, next: ThreadInputProjection | null) => boolean,
+  settleTailNotice: (target: TailNoticeTarget) => void,
 ) {
   return {
+    onDismissTailNotice: async (target: TailNoticeTarget) => {
+      if (target.kind === 'error') await api.dismissThreadError(target.threadId, target.clientId);
+      else await api.ackThreadInterruption(target.threadId);
+      settleTailNotice(target);
+    },
+    /** Resolves to true when the error is gone; the computer may keep a newer one. */
     onClearInputError: async (expectedTailRecoveryId?: string) => {
       const targetId = getActiveThreadId();
-      if (!targetId) return;
+      if (!targetId) return false;
       const proj = await api.clearThreadInputError(targetId, expectedTailRecoveryId);
       if (proj) applyInputProjection(targetId, proj);
+      return Boolean(proj && !proj.error);
     },
     onCancelAutoContinue: async () => {
       const targetId = getActiveThreadId();
@@ -586,8 +614,11 @@ export function createSharedThreadInputActions(
       const res = await api.steerQueuedInput(targetId, {
         clientId: item.clientId,
         text: item.text,
+        ...(item.pluginDirective ? { pluginDirective: item.pluginDirective } : {}),
         files: item.files,
         slashCommandRanges: item.slashCommandRanges,
+        ...(item.taskReferences ? { taskReferences: item.taskReferences } : {}),
+        ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
       });
       if (res.inputProjection) applyInputProjection(targetId, res.inputProjection);
       return res.steered;
@@ -619,8 +650,12 @@ export class ThreadSessionStore {
   clearedAt: number | null = null;
   liveRevision = 0;
   freshRevision = 0;
+  /** Advances when earlier reads stop counting as current: another task, or a new connection. */
+  readEpoch = 0;
+  private lostLinkDeviceId: string | null = null;
   livePlanRewrites: LivePlanRewrite[] = [];
   readonly historyLoadsInFlight = new Map<string, number>();
+  private turnTailPatches: { threadId: string; fields: Record<string, unknown> } | null = null;
 
   constructor(initialPendingInteractionsKnown = false) {
     const initial = createEmptyThreadSessionSnapshot(initialPendingInteractionsKnown);
@@ -817,8 +852,19 @@ export class ThreadSessionStore {
   ): boolean => {
     if (this.targetThreadId !== targetThreadId || !next) return false;
     if (!shouldAcceptInputProjection(this.snapshot.inputProjection, next)) return false;
-    this.patch({ inputProjection: next });
+    this.patch({ inputProjection: keepRestoredQuestions(this.snapshot.inputProjection, next) });
     return true;
+  };
+
+  /** For a projection that this connection delivered, unlike one from the live-state cache. */
+  applyReadInputProjection = (
+    targetThreadId: string,
+    next: ThreadInputProjection | null,
+    readEpoch = this.readEpoch,
+  ): boolean => {
+    if (this.readEpoch !== readEpoch || this.targetThreadId !== targetThreadId || !next) return false;
+    this.patch({ inputProjectionRead: true });
+    return this.applyInputProjection(targetThreadId, next);
   };
 
   markInputProjectionTurnIdle = (targetThreadId: string): void => {
@@ -835,6 +881,8 @@ export class ThreadSessionStore {
   }
 
   beginHistoryLoad(threadId: string): void {
+    // Only the newest read is applied, so changes from before it are already in its result.
+    this.turnTailPatches = null;
     this.historyLoadsInFlight.set(threadId, (this.historyLoadsInFlight.get(threadId) ?? 0) + 1);
     this.patch({ historyLoadsRev: this.snapshot.historyLoadsRev + 1 });
   }
@@ -850,11 +898,61 @@ export class ThreadSessionStore {
     return remaining;
   }
 
-  markFreshHistory(threadId: string): void {
+  markFreshHistory(
+    threadId: string,
+    read: TurnTailRead = {},
+    readEpoch = this.readEpoch,
+  ): void {
+    const tail = readTurnTail(threadId, read);
+    const newer = this.turnTailPatches?.threadId === threadId ? this.turnTailPatches.fields : null;
     this.patch({
       freshHistoryThreadId: threadId,
       freshHistoryRev: this.snapshot.freshHistoryRev + 1,
+      // An answer from before the connection was lost does not say how things are now.
+      ...(readEpoch === this.readEpoch && {
+        turnTail:
+          tail && { threadId, session: (tail.session || newer) && { ...tail.session, ...newer } },
+      }),
     });
+  }
+
+  /** How the turn ended and what is queued must be read again before a notice can rely on them. */
+  forgetTurnTail(): void {
+    this.readEpoch += 1;
+    this.patch({ turnTail: null, inputProjectionRead: false });
+  }
+
+  /** Returns true when the open task must be read again because its computer has a new link. */
+  followLink(type: 'link-closed' | 'link-accept', deviceId: string | undefined): boolean {
+    if (!deviceId || !this.targetThreadId || !isThreadOnDevice(this.targetThreadId, deviceId)) {
+      return false;
+    }
+    const wasLost = this.lostLinkDeviceId === deviceId;
+    this.lostLinkDeviceId = type === 'link-closed' ? deviceId : null;
+    if (type === 'link-closed' || wasLost) this.forgetTurnTail();
+    return type === 'link-accept' && wasLost;
+  }
+
+  settleTailNotice = (target: TailNoticeTarget): void => {
+    if (this.targetThreadId !== target.threadId) return;
+    if (target.kind === 'error') {
+      this.updateMessages((prev) => markErrorDismissed(prev, target.clientId) ?? prev);
+      return;
+    }
+    if (this.snapshot.turnTail?.session?.interruptedTurnStartedAt === target.startedAt) {
+      this.patchTurnTail({ interruptedTurnStartedAt: null });
+    }
+  };
+
+  private patchTurnTail(patch: unknown): void {
+    const fields = pickTurnTailFields(patch);
+    const threadId = this.targetThreadId;
+    if (!threadId || !fields || Object.keys(fields).length === 0) return;
+    const earlier = this.turnTailPatches?.threadId === threadId ? this.turnTailPatches.fields : {};
+    this.turnTailPatches = { threadId, fields: { ...earlier, ...fields } };
+    const tail = this.snapshot.turnTail;
+    if (tail?.threadId !== threadId) return;
+    this.patch({ turnTail: { ...tail, session: { ...tail.session, ...fields } } });
   }
 
   invalidateWorkDetails(): void {
@@ -1014,6 +1112,7 @@ export class ThreadSessionStore {
         if (!patch) return false;
         let shouldReloadCleared = false;
         this.batch(() => {
+          this.patchTurnTail(patch);
           const intentUpdate = resolveSessionPatchModelSwitchIntent(patch);
           if (intentUpdate.present) {
             if (callbacks.onModelSwitchIntent) {
@@ -1107,7 +1206,7 @@ export class ThreadSessionStore {
       case 'input-projection':
         if (callbacks.bumpInputProjectionLiveRev) this.liveRevision += 1;
         this.batch(() => {
-          if (push.projection && this.applyInputProjection(activeId, push.projection)) {
+          if (push.projection && this.applyReadInputProjection(activeId, push.projection)) {
             if (push.projection.turnInProgress === false) {
               callbacks.onClearAwaitingTurnStart();
               this.patch({ inTurn: false, backgroundToolWait: null });

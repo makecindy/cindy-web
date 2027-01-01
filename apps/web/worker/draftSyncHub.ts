@@ -140,8 +140,8 @@ function shouldTakeThreadField(
   return incoming.senderTabId > existing.senderTabId;
 }
 
-function isEmptyThreadRecord(rec: Pick<DraftSyncThreadRecord, 'text' | 'attachments' | 'stashedDrafts'>): boolean {
-  return !rec.text && rec.attachments.length === 0 && rec.stashedDrafts.length === 0;
+function isEmptyThreadRecord(rec: Pick<DraftSyncThreadRecord, 'text' | 'replyQuote' | 'attachments' | 'stashedDrafts'>): boolean {
+  return !rec.text && !rec.replyQuote && rec.attachments.length === 0 && rec.stashedDrafts.length === 0;
 }
 
 function closeSocketQuietly(ws: DraftSyncWebSocket, code: number, reason: string): void {
@@ -891,6 +891,7 @@ export class DraftSyncHub {
         schemaVersion: 1,
         threadId: input.threadId,
         text: input.text,
+        replyQuote: input.replyQuote,
         attachments: input.attachments,
         stashedDrafts: input.stashedDrafts,
         rev: Math.max(input.rev, serverSeq),
@@ -935,6 +936,7 @@ export class DraftSyncHub {
         schemaVersion: 1,
         threadId: input.threadId,
         text: takeText ? input.text : existing.text,
+        replyQuote: (takeText ? input : existing).replyQuote,
         attachments: takeAttachments ? input.attachments : existing.attachments,
         stashedDrafts: takeStashed ? input.stashedDrafts : existing.stashedDrafts,
         rev: nextRev,

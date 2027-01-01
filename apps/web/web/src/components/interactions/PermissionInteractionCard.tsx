@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Shield, ShieldAlert } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, Shield, ShieldAlert } from 'lucide-react';
 import {
   buildPermissionDecision,
   buildPermissionReviewPresentation,
+  hasPluginInstallAlwaysAllowForge,
+  PLUGIN_INSTALL_ALWAYS_ALLOW_FORGE,
+  PROVIDER_SHARE_CREDENTIAL_TRUST_SHARE,
   sessionScopedPermissionSuggestions,
   type InteractionRequestLike,
 } from '@cindy/maker-shared/interaction';
@@ -11,7 +14,15 @@ import { formatLocalizedNumber, useI18n, type MessageKey } from '../../i18n';
 import type { InteractionRequest } from '../../types';
 import { Spinner } from '../Spinner';
 import { CardShell } from './CardShell';
-import { inspectPluginInstallConsent, type InteractionQueueMeta } from './helpers';
+import {
+  GROUP_AVATAR_TOOL,
+  groupAvatarPreview,
+  inspectPluginInstallConsent,
+  MCP_URL_TOOL,
+  mcpRequestUrl,
+  permissionHeading,
+  type InteractionQueueMeta,
+} from './helpers';
 
 const PERMISSION_TEXT: Readonly<Record<string, MessageKey>> = {
   'interaction.presentation.permission.fileAdd': 'thread.interaction.permission.fileAdd',
@@ -41,10 +52,20 @@ export function PermissionInteractionCard({
   const pluginInstall = useMemo(() => inspectPluginInstallConsent(req), [req]);
   const safeReq = pluginInstall.sanitizedRequest;
   const [armedHighRisk, setArmedHighRisk] = useState(false);
+  const [armedTrust, setArmedTrust] = useState(false);
   const [showRawDetails, setShowRawDetails] = useState(false);
+  const [seenPreview, setSeenPreview] = useState<string | null>(null);
+
+  // A pending request can be revised under the same id; a first click only counts for what it showed.
+  const revision = useMemo(() => JSON.stringify(req), [req]);
+  const [armedRevision, setArmedRevision] = useState(revision);
+  if (armedRevision !== revision) {
+    setArmedRevision(revision);
+    setArmedHighRisk(false);
+    setArmedTrust(false);
+  }
 
   useEffect(() => {
-    setArmedHighRisk(false);
     setShowRawDetails(false);
   }, [req.requestId]);
 
@@ -71,10 +92,23 @@ export function PermissionInteractionCard({
     [sharedInput.suggestions],
   );
   const isHighRisk = Boolean(presentation.riskSummary);
-  const canAlwaysAllow =
-    !pluginInstall.isPluginInstall && sessionSuggestions.length > 0 && !isHighRisk;
+  const isGroupAvatar = req.toolName === GROUP_AVATAR_TOOL;
+  const avatarPreview = isGroupAvatar ? groupAvatarPreview(req) : null;
+  // The computer only accepts this approval from someone who has seen the picture.
+  // A request can be revised under the same id, so what was seen is the picture, not the request.
+  const previewKey = `${req.requestId}\0${avatarPreview}`;
+  const avatarSeen = avatarPreview !== null && seenPreview === previewKey;
+  const isMcpUrl = req.toolName === MCP_URL_TOOL;
+  const mcpUrl = isMcpUrl ? mcpRequestUrl(req) : null;
   const canAllow = !pluginInstall.sourceUnverified;
-  const toolLabel = safeReq.displayName || safeReq.toolName || 'Tool';
+  // These requests are answered on their own terms; a broader approval would skip what they ask for.
+  const isPlainPermission = !pluginInstall.isPluginInstall && !isGroupAvatar && !isMcpUrl;
+  const canAlwaysAllow = isPlainPermission && sessionSuggestions.length > 0 && !isHighRisk;
+  const canAlwaysAllowForge =
+    pluginInstall.origin === 'forge' &&
+    canAllow &&
+    hasPluginInstallAlwaysAllowForge(sharedInput.suggestions);
+  const trust = isPlainPermission ? presentation.sharedProviderTrust : undefined;
   const verifiedSourceLabel = pluginInstall.verifiedSource
     ? pluginInstall.verifiedSource.kind === 'local'
       ? t('thread.interaction.installSourceLocal')
@@ -83,6 +117,7 @@ export function PermissionInteractionCard({
         : pluginInstall.verifiedSource.repository
     : null;
   const rawInputJson = useMemo(() => {
+    if (isGroupAvatar || isMcpUrl) return null;
     if (safeReq.input === undefined || safeReq.input === null) return null;
     if (
       typeof safeReq.input === 'object' &&
@@ -96,7 +131,7 @@ export function PermissionInteractionCard({
     } catch {
       return null;
     }
-  }, [safeReq.input, presentation.code]);
+  }, [safeReq.input, presentation.code, isGroupAvatar, isMcpUrl]);
 
   const handleAllow = () => {
     if (!canAllow) return;
@@ -104,19 +139,34 @@ export function PermissionInteractionCard({
       setArmedHighRisk(true);
       return;
     }
-    void onSubmit(buildPermissionDecision('allow'));
+    void onSubmit(
+      buildPermissionDecision(
+        'allow',
+        isGroupAvatar ? { updatedInput: { groupAvatarPreview: req.requestId } } : undefined,
+      ),
+    );
+  };
+
+  const handleTrust = () => {
+    if (!armedTrust) {
+      setArmedTrust(true);
+      return;
+    }
+    void onSubmit(
+      buildPermissionDecision('allow', { permissionUpdates: [PROVIDER_SHARE_CREDENTIAL_TRUST_SHARE] }),
+    );
   };
 
   return (
     <CardShell
       tone={isHighRisk ? 'danger' : 'caution'}
       icon={isHighRisk ? <ShieldAlert size={14} /> : <Shield size={14} />}
-      title={t('thread.interaction.permissionTitle', { tool: toolLabel })}
+      title={permissionHeading(safeReq, t)}
       badge={isHighRisk ? t('thread.interaction.highRisk') : t('thread.interaction.permissionEyebrow')}
       badgeTone={isHighRisk ? 'danger' : 'muted'}
       queueMeta={queueMeta}
       onCollapse={onCollapse}
-      busy={submitting || armedHighRisk}
+      busy={submitting || armedHighRisk || armedTrust}
       error={error}
       footer={
         <>
@@ -128,10 +178,27 @@ export function PermissionInteractionCard({
               void onSubmit(buildPermissionDecision('deny', { reason: 'Denied from Nara' }))
             }
           >
-            {t('thread.interaction.deny')}
+            {t(isMcpUrl ? 'common.cancel' : 'thread.interaction.deny')}
           </button>
           {canAllow && (
             <div className="nara-icard-footer-actions">
+              {canAlwaysAllowForge && (
+                <button
+                  type="button"
+                  className="nara-icard-btn is-secondary"
+                  disabled={submitting}
+                  aria-label={t('thread.interaction.alwaysAllowForgeHint')}
+                  onClick={() =>
+                    void onSubmit(
+                      buildPermissionDecision('allow', {
+                        permissionUpdates: [PLUGIN_INSTALL_ALWAYS_ALLOW_FORGE],
+                      }),
+                    )
+                  }
+                >
+                  {t('thread.interaction.alwaysAllowForge')}
+                </button>
+              )}
               {canAlwaysAllow && (
                 <button
                   type="button"
@@ -149,14 +216,14 @@ export function PermissionInteractionCard({
               <button
                 type="button"
                 className={`nara-icard-btn ${armedHighRisk ? 'is-danger-solid' : 'is-primary'}`}
-                disabled={submitting}
+                disabled={submitting || (isGroupAvatar && !avatarSeen) || (isMcpUrl && !mcpUrl)}
                 onClick={handleAllow}
               >
                 {submitting && <Spinner size={13} />}
                 <span>
                   {armedHighRisk
                     ? t('thread.interaction.allowConfirm')
-                    : t('thread.interaction.allow')}
+                    : t(isMcpUrl ? 'thread.interaction.mcpUrlDone' : 'thread.interaction.allow')}
                 </span>
               </button>
             </div>
@@ -164,6 +231,15 @@ export function PermissionInteractionCard({
         </>
       }
     >
+      {avatarPreview && (
+        <img
+          key={previewKey}
+          className="nara-icard-avatar-preview"
+          src={avatarPreview}
+          alt={presentation.description ?? ''}
+          onLoad={() => setSeenPreview(previewKey)}
+        />
+      )}
       {presentation.sourceDescription && (
         <p className="nara-icard-source">{presentation.sourceDescription}</p>
       )}
@@ -174,6 +250,9 @@ export function PermissionInteractionCard({
         <p className="nara-icard-desc">
           {t('thread.interaction.installSourceLabel', { source: verifiedSourceLabel })}
         </p>
+      )}
+      {canAlwaysAllowForge && (
+        <p className="nara-icard-desc">{t('thread.interaction.alwaysAllowForgeHint')}</p>
       )}
       {pluginInstall.sourceUnverified && (
         <div className="nara-icard-callout is-danger">
@@ -190,7 +269,38 @@ export function PermissionInteractionCard({
           <span>{t('thread.interaction.highRiskHint')}</span>
         </div>
       )}
-      {presentation.code && <pre className="nara-icard-code">{presentation.code}</pre>}
+      {mcpUrl && (
+        <a className="nara-icard-link" href={mcpUrl} target="_blank" rel="noopener noreferrer">
+          <span>{mcpUrl}</span>
+          <ExternalLink size={13} aria-hidden="true" />
+        </a>
+      )}
+      {presentation.code && !isGroupAvatar && !isMcpUrl && (
+        <pre className="nara-icard-code">{presentation.code}</pre>
+      )}
+      {trust && (
+        <div className="nara-icard-trust">
+          <div>
+            <strong>
+              {trust.providerLabel
+                ? t('thread.interaction.trustShareTitleWithProvider', {
+                    name: trust.ownerName,
+                    provider: trust.providerLabel,
+                  })
+                : t('thread.interaction.trustShareTitle', { name: trust.ownerName })}
+            </strong>
+            <span>{t('thread.interaction.trustShareScope')}</span>
+          </div>
+          <button
+            type="button"
+            className="nara-icard-btn is-secondary"
+            disabled={submitting}
+            onClick={handleTrust}
+          >
+            {t(armedTrust ? 'thread.interaction.trustShareConfirm' : 'thread.interaction.trustShareAction')}
+          </button>
+        </div>
+      )}
       {rawInputJson && (
         <div className="nara-icard-disclosure">
           <button

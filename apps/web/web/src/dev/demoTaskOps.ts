@@ -1,10 +1,14 @@
-import { MACHINE_STATUS_CHANNEL, PEER_APP_UPDATE_CHANNEL } from '@cindy/device-link';
+import { MACHINE_STATUS_CHANNEL, PEER_APP_UPDATE_CHANNEL, WOL_WAKE_CHANNEL } from '@cindy/device-link';
 import type { QueuedMessagePayload } from '../net/runtime/helpers';
 import type { UnifiedThread } from '../types';
+import { createDemoBranches } from './demoBranches';
 
 export const DEMO_TASK_OPS_CHANNELS: ReadonlySet<string> = new Set([
   'worktree:detect-cwd',
   'worktree:list-branches',
+  'worktree:branch-sync-status',
+  'worktree:checkout',
+  'worktree:sync-branch',
   'worktree:removal-preview',
   'worktree:restore-status',
   'worktree:restore-for-session',
@@ -12,6 +16,7 @@ export const DEMO_TASK_OPS_CHANNELS: ReadonlySet<string> = new Set([
   'local-db:sessions:project-archive',
   MACHINE_STATUS_CHANNEL,
   PEER_APP_UPDATE_CHANNEL,
+  WOL_WAKE_CHANNEL,
 ]);
 
 const FALLBACK_REPO = '/workspace/design-system';
@@ -73,6 +78,9 @@ const UPDATES: Readonly<Record<string, { state: string; targetVersion?: string }
   'runner-office': { state: 'available', targetVersion: '0.20.0' },
 };
 
+const DEMO_DOWNLOAD_MS = 6_000;
+const DEMO_RELAUNCH_MS = 5_000;
+
 interface DemoTaskOpsHost {
   threads: () => UnifiedThread[];
   thread: (deviceId: string, sessionId: string) => UnifiedThread | undefined;
@@ -93,17 +101,25 @@ const slugOf = (text: string) =>
     .slice(0, 24) || 'task';
 
 export function createDemoTaskOps(host: DemoTaskOpsHost) {
+  const wokenAt = new Map<string, number>();
+  const installs = new Map<string, { startedAt: number; targetVersion: string }>();
+  const updatePolicies = new Map<string, Record<string, unknown>>();
+  const branches = createDemoBranches();
   const missingWorktrees = new Map([
     ['sess-archived-1', '/workspace/cindy/.worktrees/relay-handshake'],
   ]);
 
-  const projectThreads = (deviceId: string, directory: string) =>
+  const projectThreads = (
+    deviceId: string,
+    directory: string,
+    status: UnifiedThread['status'],
+  ) =>
     host
       .threads()
       .filter(
         (thread) =>
           thread.executorId === deviceId &&
-          thread.status === 'active' &&
+          thread.status === status &&
           !thread.isBuddyThread &&
           thread.orcaRole !== 'worker' &&
           (thread.projectDir === directory || thread.workingDir === directory),
@@ -145,17 +161,24 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
             gitInstalled: true,
             isInsideWorktree: cwd.includes('/.worktrees/'),
             repoRoot: cwd,
-            currentBranch: cwd === '/workspace/cindy' ? 'nara' : 'main',
+            currentBranch: branches.current(cwd),
+            supportsCheckout: true,
           };
         }
         case 'worktree:list-branches': {
           const baseRepo = String(asRecord(args[0]).baseRepo ?? '');
           return {
             branches: BRANCHES,
-            current: baseRepo === '/workspace/cindy' ? 'nara' : 'main',
+            current: branches.current(baseRepo),
             remoteDefaultBranch: 'refs/remotes/origin/main',
           };
         }
+        case 'worktree:checkout':
+          return branches.checkout(asRecord(args[0]));
+        case 'worktree:branch-sync-status':
+          return branches.syncStatus(asRecord(args[0]));
+        case 'worktree:sync-branch':
+          return branches.sync(asRecord(args[0]));
         case 'worktree:removal-preview': {
           const sessionId = String(args[0] ?? '');
           const dirty = DIRTY_SESSIONS.has(sessionId);
@@ -179,21 +202,22 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
         case 'local-db:sessions:project-archive': {
           const request = asRecord(args[0]);
           const directory = String(request.directory ?? '');
-          const threads = projectThreads(deviceId, directory);
+          const restoring = request.action === 'unarchive';
+          const threads = projectThreads(deviceId, directory, restoring ? 'archived' : 'active');
           if (request.operation !== 'apply') {
             return threads.map((thread) => ({
               id: thread.sessionId,
-              blocked: blockOf(thread),
+              blocked: restoring ? null : blockOf(thread),
               hasWorktree: Boolean(thread.workingDir?.includes('/.worktrees/')),
             }));
           }
           const target = threads.find((thread) => thread.sessionId === request.sessionId);
           if (!target) return 'changed';
-          const block = blockOf(target);
+          const block = restoring ? null : blockOf(target);
           if (block) return block;
           await host.call(deviceId, 'local-db:sessions:patch-meta', [
             target.sessionId,
-            { status: 'archived' },
+            { status: restoring ? 'active' : 'archived' },
           ]);
           return 'updated';
         }
@@ -217,12 +241,83 @@ export function createDemoTaskOps(host: DemoTaskOpsHost) {
               .filter((thread) => thread.executorId === deviceId && thread.running).length,
           };
         }
-        case PEER_APP_UPDATE_CHANNEL: {
-          const update = UPDATES[deviceId];
+        case WOL_WAKE_CHANNEL: {
+          const request = args[0] as { op: string; action?: string; targetDeviceId?: string };
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          if (request.op === 'power') {
+            // Restarting works; the other two show what a refusal looks like.
+            if (request.action !== 'restart') throw new Error('[WOL_POWER_UNSUPPORTED] demo');
+            return { version: 1, action: request.action, accepted: true, scheduledAt: Date.now() };
+          }
+          if (request.op === 'wake') {
+            const targetDeviceId = String(request.targetDeviceId);
+            if (Date.now() - (wokenAt.get(targetDeviceId) ?? 0) < 10_000) throw new Error('[WOL_RATE_LIMITED] demo');
+            wokenAt.set(targetDeviceId, Date.now());
+            return { version: 1, targetDeviceId, proxyDeviceId: deviceId, alreadyOnline: false, packetsSent: 3 };
+          }
           return {
             version: 1,
-            currentVersion: host.appVersion(deviceId) ?? '0.19.4',
+            selfSubnets: ['192.168.1.0/24'],
+            wakeableTargets:
+              deviceId === 'runner-studio'
+                ? [{ deviceId: 'runner-mini', subnetCidrs: ['192.168.1.0/24'], updatedAt: Date.now() }]
+                : [],
+            remotePowerEnabled: deviceId !== 'runner-office',
+            supportedPowerActions: ['sleep', 'restart', 'shutdown'],
+          };
+        }
+        case PEER_APP_UPDATE_CHANNEL: {
+          const update = UPDATES[deviceId];
+          const request = asRecord(args[0]);
+          const targetVersion = update?.targetVersion;
+          if (request.action === 'install') {
+            if (!targetVersion || installs.has(deviceId)) {
+              throw new Error(`[PEER_APP_UPDATE_${targetVersion ? 'BUSY' : 'NO_UPDATE'}] demo`);
+            }
+            if (request.expectedVersion !== targetVersion) {
+              throw new Error('[PEER_APP_UPDATE_VERSION_CHANGED] demo');
+            }
+            installs.set(deviceId, { startedAt: Date.now(), targetVersion });
+            return { version: 1, accepted: true, state: 'downloading', targetVersion };
+          }
+          if (request.action === 'set-policy') {
+            await new Promise((resolve) => setTimeout(resolve, 600));
+            const { action: _, ...change } = request;
+            updatePolicies.set(deviceId, { ...updatePolicies.get(deviceId), ...change });
+          }
+          const currentVersion = host.appVersion(deviceId) ?? '0.19.4';
+          // The Linux build cannot install without someone at the computer.
+          const policy =
+            deviceId === 'runner-linux'
+              ? {}
+              : {
+                  canManageAutoUpdate: true,
+                  unattendedInstallSupported: true,
+                  autoRelaunchOnIdle: false,
+                  autoUpdateWindow: null,
+                  timeZone: 'Asia/Shanghai',
+                  ...updatePolicies.get(deviceId),
+                };
+          const install = installs.get(deviceId);
+          if (install) {
+            const elapsed = Date.now() - install.startedAt;
+            if (elapsed >= DEMO_DOWNLOAD_MS + DEMO_RELAUNCH_MS) {
+              return { version: 1, currentVersion: install.targetVersion, state: 'up-to-date', ...policy };
+            }
+            return {
+              version: 1,
+              currentVersion,
+              state: elapsed < DEMO_DOWNLOAD_MS ? 'downloading' : 'relaunching',
+              targetVersion: install.targetVersion,
+            };
+          }
+          return {
+            version: 1,
+            currentVersion,
+            busy: host.threads().some((thread) => thread.executorId === deviceId && thread.running),
+            platform: deviceId === 'runner-linux' ? 'linux' : deviceId === 'runner-office' ? 'win32' : 'darwin',
             ...(update ?? { state: 'unsupported' }),
+            ...policy,
           };
         }
         default:

@@ -41,8 +41,8 @@ export function reconcileGroupSends(
     const key = outbox.messageKeys.get(message.id);
     if (key) messageKeys.set(message.id, key);
   }
-  const pendingSends = outbox.pendingSends.filter(({ message, afterSequence }) => {
-    const echo = messages.find((candidate) =>
+  const pendingSends = outbox.pendingSends.filter(({ message, afterSequence, acked }) => {
+    const echoes = messages.filter((candidate) =>
       candidate.sequence > afterSequence &&
       (!messageKeys.has(candidate.id) || messageKeys.get(candidate.id) === message.id) &&
       !candidate.threadRootId &&
@@ -52,6 +52,10 @@ export function reconcileGroupSends(
       (!candidate.quote || candidate.quote.messageId === message.quote?.messageId) &&
       candidate.attachments.length === message.attachments.length,
     );
+    // Somebody can have renamed the topic already, but only once it has arrived.
+    const echo =
+      echoes.find(({ title }) => !title || title === message.title) ??
+      (acked ? echoes[0] : undefined);
     if (!echo) return true;
     messageKeys.set(echo.id, message.id);
     return false;
@@ -76,6 +80,7 @@ function optimisticBotGroupQuote(quote: BotGroupMessageView): BotGroupQuoteView 
 export function groupSendMessage({
   clientId,
   text,
+  title,
   mentions,
   quote,
   attachments,
@@ -85,6 +90,7 @@ export function groupSendMessage({
 }: {
   clientId: string;
   text: string;
+  title?: string;
   mentions: BotGroupMention;
   quote: BotGroupMessageView | null;
   attachments: readonly NaraSerializedAttachment[];
@@ -100,6 +106,7 @@ export function groupSendMessage({
     authorName: self?.authorName ?? '',
     authorBotId: self?.authorBotId ?? null,
     isSelf: true,
+    ...(title ? { title } : {}),
     content: text,
     mentions,
     ...(quote ? { quote: optimisticBotGroupQuote(quote) } : {}),
@@ -124,6 +131,7 @@ export function pendingGroupSend(
     message: groupSendMessage({
       clientId: entry.clientId,
       text: entry.text,
+      title: entry.group?.title,
       mentions: entry.group?.mentions ?? { all: false, botIds: [] },
       quote: entry.group?.quote ?? null,
       attachments: withLocalPreviews(scope, entry.attachments),
@@ -161,6 +169,7 @@ export function groupOutboxRoute({
       const quote = entry.group?.quote;
       await invokeRemoteBotGroupAction(deviceId, groupId, 'send', locale(), {
         text: entry.text,
+        ...(entry.group?.title ? { title: entry.group.title } : {}),
         mentions: entry.group?.mentions ?? { all: false, botIds: [] },
         clientId: entry.clientId,
         ...(quote ? { quote: { messageId: quote.id } } : {}),

@@ -13,7 +13,7 @@ import { beginQueueEditLock, queueEditUnlock } from './queueEditLock';
 import { getManagedDesktopAttachmentUrl, type NaraSerializedAttachment } from '../../attachments';
 import type { MessageKey } from '../../i18n';
 import { randomUuid } from '../../net/browserCrypto';
-import { extractErrorCode } from '../../net/channelErrors';
+import { readHostErrorCode } from '../../net/channelErrors';
 import { isUncertainDeliveryError } from '../../net/tabSyncHub';
 import { resolveQueuePauseState } from '../../queuePauseState';
 import type {
@@ -320,6 +320,7 @@ export function useQueuedItemEditor({
               scope: rec.scope ?? scope,
               text: rec.text,
               attachments: rec.attachments.map((uploaded) => ({ file: null, uploaded })),
+              replyQuote: rec.replyQuote,
               focusAfter: false,
               fromRecovery: true,
             });
@@ -424,7 +425,7 @@ export function useQueuedItemEditor({
         try {
           lockedProjection = await pendingToken.acquisition;
         } catch (lockErr) {
-          if (extractErrorCode(lockErr) === 'PRECONDITION_FAILED') {
+          if (readHostErrorCode(lockErr) === 'PRECONDITION_FAILED') {
             maybeLocked = false;
             if (priorPending) {
               uncertainWithdrawalsRef.current.set(lockKey, priorPending);
@@ -498,6 +499,7 @@ export function useQueuedItemEditor({
         text: sourceItem.text,
         attachments: preparedAttachments.map((entry) => entry.uploaded),
         freshlyUploaded: [...freshlyUploaded],
+        ...(sourceItem.replyQuote ? { replyQuote: sourceItem.replyQuote } : {}),
         hadEditLock,
         scope: editScope,
         createdAt: Date.now(),
@@ -551,6 +553,7 @@ export function useQueuedItemEditor({
         scope: editScope,
         text: sourceItem.text,
         attachments: preparedAttachments,
+        replyQuote: sourceItem.replyQuote,
         fromRecovery: draftRef.current !== draftAtStart,
       });
     } catch (err) {
@@ -597,6 +600,7 @@ export function useQueuedItemEditor({
               scope: editScope,
               text: pendingRecord.text,
               attachments: pendingRecord.attachments.map((uploaded) => ({ file: null, uploaded })),
+              replyQuote: pendingRecord.replyQuote,
               fromRecovery: draftRef.current !== draftAtStart,
             });
           }
@@ -812,6 +816,8 @@ export function useQueuedItemEditor({
           reason: '',
           uncertain: true,
           hostKept: true,
+          ...(item.taskReferences ? { taskReferences: item.taskReferences } : {}),
+          ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
         });
       }
       const dropBackup = () => {
@@ -838,6 +844,7 @@ export function useQueuedItemEditor({
         scope,
         text: item.text,
         attachments: prepared,
+        replyQuote: item.replyQuote,
         fromRecovery: draftRef.current !== draftAtStart,
       });
       dropBackup();

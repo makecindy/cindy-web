@@ -9,14 +9,17 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { isSharedTaskPeer } from '@cindy/device-link';
+import { isScopedPeer, isSharedTaskPeer } from '@cindy/device-link';
+import { shouldShowFailedScheduleNotice } from '@cindy/maker-shared/schedule-model';
+import type { RemoteTimestamp } from '@cindy/maker-shared/schedule-types';
 import { deriveThreadPlan } from '../agentPlan';
 import { isTurnPermissionPolicyUnsupportedReason, localizeCodedError } from '../codedError';
 import { isConfirmedStreamingState, resolveComposerActionButton } from '../composerState';
 import { threadDraftSync } from '../draftSync';
 import { useExecutorPresence } from '../executorPresence';
+import type { ErrorDiagnosisSource } from '../errorDiagnosisPrompt';
 import type { FilePreviewTarget } from '../filePreview';
-import { useI18n } from '../i18n';
+import { formatThreadDisplayTitle, useI18n } from '../i18n';
 import { isWebActionableInteraction } from '../interactionQuestionModel';
 import { withdrawnQuestionStore } from '../withdrawnQuestionStore';
 import { lazyView } from '../lazyView';
@@ -33,6 +36,7 @@ import { requestPrFocus } from '../prFocus';
 import { derivePrSignal } from '../prStatus';
 import { useQueueMove } from '../queueMove';
 import { resolveQueuePauseState, withoutHiddenQueueItems } from '../queuePauseState';
+import { splitAtFork } from '../forkOrigin';
 import { foldRelayRounds, isRelayFoldOpen, type RelayFoldRow } from '../relayFold';
 import {
   RIGHT_SIDEBAR_DEFAULT_WIDTH,
@@ -41,6 +45,7 @@ import {
   clampRightSidebarWidth,
   computeNextRightSidebarWidthForKey,
 } from '../responsive';
+import { endedWithErrorRow, failedRunSnapshot } from '../scheduleFailureReason';
 import {
   DEFAULT_COMPOSER_SEND_MODE,
   detectIsMac,
@@ -49,6 +54,9 @@ import {
 import type { StartedTask } from '../startedTaskReceipt';
 import { placeStartedTasks } from '../startedTasks';
 import type { StreamingState } from '../streamingReconcile';
+import { finishedReplyRevision } from '../inputSuggestions';
+import { isInputQuiet } from '../tailNotice';
+import { formatContinueInNewTaskError } from '../readableHistory';
 import { resolveTaskMoveFence } from '../taskMove';
 import { makeThreadKey } from '../threadKey';
 import { hasReviewableTurnChanges } from '../net/gitReview';
@@ -82,12 +90,23 @@ import {
 import { buildTranscriptRows, forgetWorkMemory } from '../turnFold';
 import type { RawMessage } from '../types';
 import { placeUnsentRows, unsentTimelineRow, visibleUnsentInputs } from '../unsentInputs';
+import { atResourceText } from '../atMentionEditor';
+import type { AtResource } from '../sessionControl';
 import { useAtMentions } from '../useAtMentions';
+import { usePluginCommands } from '../usePluginCommands';
 import { useSessionResourceCards } from '../useSessionResourceCards';
 import { useSlashCommands } from '../useSlashCommands';
+import { useTaskLinks } from '../useTaskLinks';
 import { useThreadPrStatus } from '../useThreadPrStatus';
 import { useTurnChangeSets } from '../useTurnChangeSets';
+import { ReadAloudContext, useReadAloud } from '../voice/useReadAloud';
+import { useVoiceAccess } from '../voice/useVoiceAccess';
 import { useAutoContinueWait } from './AutoContinueWaitLabel';
+import { AuthorizationCardHostContext } from './BotAuthorizationCard';
+import { PastQuestionContext } from './interactions/PastQuestion';
+import { RestoredQuestionsBar } from './interactions/RestoredQuestionsBar';
+import { collectQuestionReplies, findRestoredQuestions, type QuestionReply } from '../questionReplies';
+import { findQuestionSource } from '../questionSource';
 import {
   ImageLightbox,
   useComposerAttachments,
@@ -102,6 +121,7 @@ import { permissionModeLabelKey } from './PermissionPicker';
 import { RemoteDesktopPanelBoundary } from './RemoteDesktopPanelBoundary';
 import { SelectionToolbar } from './SelectionToolbar';
 import { SessionResourceCards } from './SessionResourceCards';
+import { TaskPluginShortcuts } from './ghostCards/TaskPluginShortcuts';
 import { Spinner } from './Spinner';
 import { KnownPrsProvider } from './PrMarks';
 import { ThreadRightSidebar } from './ThreadRightSidebar';
@@ -122,20 +142,28 @@ import {
   isDifferentEngineRoute,
   useTurnPolicyFailedRoute,
 } from './thread/errorModelRecovery';
+import { ComposerReplyQuote } from './ReplyQuote';
 import { ThreadComposerDock, ThreadInteractionDock } from './thread/ThreadComposerDock';
+import { BuddyTopicRoot } from './BuddyTopics';
+import { BuddyTopicsContext } from './buddyTopicsContext';
 import { AgentNetUpgradeBanner, ThreadHeader } from './thread/ThreadHeader';
+import { FailedScheduleNotice } from './thread/FailedScheduleNotice';
 import { WorktreeRestoreNotice } from './thread/WorktreeRestoreNotice';
 import { ThreadQueueItemMenu } from './thread/ThreadQueueStrip';
+import { useMessageSelection, useMessageShare } from '../messageTools/useMessageShare';
 import { useMessageTools } from '../messageTools/useMessageTools';
 import { SubagentPane } from '../subagents/SubagentPane';
 import { ThreadNavLayer } from '../threadNav/ThreadNavLayer';
 import { ThreadTranscriptPane } from './thread/ThreadTranscriptPane';
+import { VoiceCallButton } from './VoiceCallButton';
 import { TranscriptItemRow } from './thread/TranscriptItemRow';
 import {
   MAX_KEPT_FILE_TABS,
   NO_KNOWN_DEVICES,
   NO_PENDING_INTERACTIONS,
+  canOpenTerminal,
   featureTabLabel,
+  formatTabCallError,
   isDesktopPlatform,
   type ThreadViewProps,
 } from './thread/types';
@@ -157,16 +185,20 @@ import {
   type ModelSwitchSucceededMeta,
 } from './thread/useThreadModelSwitchQueue';
 import type { SafetyRefusalModelRoute } from '../safetyRefusalModel';
+import { useBuddyTopics, useTopicRowKeys } from './thread/useBuddyTopics';
 import { useBuddyConversationRead } from './thread/useBuddyConversationRead';
 import {
   useScrollFollowTail,
   useThreadScrollPagination,
 } from './thread/useThreadScrollPagination';
+import { OutboxGoalDialog } from './thread/OutboxGoal';
 import { useThreadOutbox, useThreadOutboxActions } from './thread/useThreadOutbox';
 import { usePromptHistory } from './thread/usePromptHistory';
 import { useQueueHold } from './thread/useQueueHold';
 import { parseSessionAction } from './thread/useSessionActions';
 import { useSessionControls } from './thread/useSessionControls';
+import { useTailNotice } from './thread/useTailNotice';
+import { useContinueInNewTask } from './thread/useContinueInNewTask';
 import { useThreadSubmit } from './thread/useThreadSubmit';
 import {
   useThreadTabStrip,
@@ -194,6 +226,12 @@ const RemoteDesktopPane = lazyView(
     };
   },
   { isWanted: (props) => props.recoveryActive ?? props.active },
+);
+
+const TerminalPane = lazyView(
+  () => import('./TerminalPane'),
+  (mod) => mod.TerminalPane,
+  { fallback: <FileTabLoadingFallback /> },
 );
 
 function FileTabLoadingFallback() {
@@ -270,6 +308,7 @@ export function ThreadView({
   awaitingTurnStart = false,
   loadingMessages,
   historyFresh = true,
+  turnTail,
   hasMoreOlder = false,
   loadingOlder = false,
   canLoadOlderRemote = false,
@@ -290,6 +329,7 @@ export function ThreadView({
   headerTitle,
   leadingControl,
   headerExtraAction,
+  taskActions,
   rightSidebar,
   executorDevice = null,
   knownDevices = NO_KNOWN_DEVICES,
@@ -311,6 +351,7 @@ export function ThreadView({
   onRetryInputError: onRetryInputErrorProp,
   onClearInputError: onClearInputErrorProp,
   onCancelAutoContinue: onCancelAutoContinueProp,
+  onDismissTailNotice,
   onRemoveQueuedInput: onRemoveQueuedInputProp,
   onMoveQueuedInput: onMoveQueuedInputProp,
   onMutateUnsentInput: onMutateUnsentInputProp,
@@ -325,17 +366,21 @@ export function ThreadView({
   archiveDisabled,
   onResolveInteraction,
   threadSchedules,
+  failedTaskRun,
   onToggleSchedulePause,
   onRunScheduleNow,
   onDeleteSchedule,
   onOpenAutomation,
   onOpenAutomationById,
   onOpenMessageSender,
+  onDiagnoseError,
   resolveMessageSenderHome,
   onScheduleHydrated,
   buddyId = null,
+  buddyName,
   forkingMessageClientId = null,
   onForkMessage,
+  onContinueInNewTask,
   onDeleteMessage,
   onLoadMessageAroundClientId,
   onPluginPageReady,
@@ -389,11 +434,27 @@ export function ThreadView({
     running: inTurn,
     onToast,
   });
+  const topics = useBuddyTopics({
+    activeThread,
+    accountScope,
+    embedded,
+    buddyId,
+    online: activeThread.executorOnline,
+    acceptsInput: !taskMoveFence && !creationPending,
+    onToast,
+  });
   const canCompose =
+    topics.root?.message !== null &&
     !taskMoveFence &&
     !isPluginPage &&
     !(sessionResources.blocked && activeThread.executorOnline);
   const acceptsInput = activeThread.executorOnline && canCompose;
+  const voice = useVoiceAccess(
+    activeThread,
+    accountScope,
+    acceptsInput && !creationPending && !activeThread.remoteHostId,
+  );
+  const readAloud = useReadAloud(covered ? null : voice, onToast);
   const resolvedPresence = useExecutorPresence()(
     activeThread.executorId,
     activeThread.executorOnline,
@@ -504,6 +565,24 @@ export function ThreadView({
     });
   }, []);
 
+  const addFileToMessage = (resource: AtResource) => {
+    if (!composerRef.current?.appendText(atResourceText(resource))) return;
+    // A pending card would otherwise cover the message that was just changed.
+    setInteractionsCollapsed(true);
+    onSelectTab(THREAD_CHAT_TAB_ID);
+    focusComposerEnd();
+  };
+
+  const addAnnotatedImage = (file: File) => {
+    if (!attachments.hasRoomFor(1)) return false;
+    pendingSend.invalidate();
+    attachments.addFiles([file]);
+    setInteractionsCollapsed(true);
+    onSelectTab(THREAD_CHAT_TAB_ID);
+    focusComposerEnd();
+    return true;
+  };
+
   const draftBridge = useThreadDraftBridge({
     accountScope,
     accountScopeRef,
@@ -539,6 +618,7 @@ export function ThreadView({
   ].join('\u0001');
 
   const hasTailPendingSendsRef = useRef(false);
+  const messageSelection = useMessageSelection(`${accountScope}\u0000${activeThread.id}`);
   const scroll = useThreadScrollPagination({
     mountedRef,
     activeThreadIdRef,
@@ -547,6 +627,7 @@ export function ThreadView({
     urlAnchorContext,
     isChatTabActive,
     isChatTabActiveRef,
+    covered,
     messages,
     messagesRef,
     visibleMessagesRef,
@@ -559,7 +640,8 @@ export function ThreadView({
     loadingMessages,
     canLoadOlderRemote,
     onLoadOlder,
-    onTrimToRecentWindow,
+    // The messages selected for sharing stay loaded.
+    onTrimToRecentWindow: messageSelection.selection ? undefined : onTrimToRecentWindow,
     onRegisterScrollAnchorCapture,
   });
 
@@ -735,6 +817,13 @@ export function ThreadView({
     workingDir: activeThread.workingDir,
     composerRef,
   });
+  const plugins = usePluginCommands({
+    enabled: !covered && acceptsInput && !creationPending && isChatTabActive,
+    accountScope,
+    executorId: activeThread.executorId,
+    workingDir: activeThread.workingDir,
+    composerRef,
+  });
   const queueHold = useQueueHold({
     threadId: activeThread.id,
     projection: inputProjection,
@@ -902,6 +991,7 @@ export function ThreadView({
     [shortcuts, findCombo],
   );
 
+  const [editedGoal, setEditedGoal] = useState<{ threadId: string; entry: OutboxEntry } | null>(null);
   const outbox = useThreadOutboxActions({
     outboxScope,
     accountScope,
@@ -915,7 +1005,12 @@ export function ThreadView({
       !pendingCreation.sessionCreated &&
       outboxEntries.filter((entry) => entry.state !== 'withdrawn').length === 1,
     onEditTask: onEditPendingCreation,
+    onEditGoal: (entry) => setEditedGoal({ threadId: activeThread.id, entry }),
   });
+  const taskLinks = useTaskLinks(
+    useSyncExternalStore(draftBridge.subscribeDraft, () => draftBridge.getDraftSnapshot().links),
+    { deviceId: activeThread.executorId, online: activeThread.executorOnline },
+  );
   const submit = useThreadSubmit({
     outboxScope,
     activeThread,
@@ -929,6 +1024,7 @@ export function ThreadView({
     attachments,
     pendingSend,
     plan: session.plan,
+    taskLinks,
     acceptsInput,
     creationPending,
     waitingCount: outboxEntries.filter((entry) => entry.state !== 'failed').length,
@@ -972,11 +1068,17 @@ export function ThreadView({
     threadId: activeThread.id,
     itemsRef: transcriptItemsRef,
     draftRef: draftBridge.draftRef,
-    blocked: slash.open || mentions.open,
+    blocked: slash.open || mentions.open || plugins.open,
     composerRef,
   });
   const handleComposerKeyDown = (event: KeyboardEvent): boolean => {
-    if (slash.onKeyDownIntercept(event) || mentions.onKeyDownIntercept(event)) return true;
+    if (
+      slash.onKeyDownIntercept(event) ||
+      mentions.onKeyDownIntercept(event) ||
+      plugins.onKeyDownIntercept(event)
+    ) {
+      return true;
+    }
     return recallPrompt(event);
   };
 
@@ -990,18 +1092,89 @@ export function ThreadView({
     inputProjection?.error && inputProjection.errorPersistId
       ? inputProjection.errorPersistId
       : null;
+  const reportFailure = (err: unknown) =>
+    setSendError(
+      err === null
+        ? null
+        : localizeCodedError(formatTabCallError(err, t('account.signOutReloadOtherTabs')), t, {
+            locale,
+          }),
+    );
+  const inputBusy =
+    !acceptsInput ||
+    isSharedTaskPeer(activeThread.executorId) ||
+    creationPending ||
+    loadingMessages ||
+    inTurn ||
+    isStreaming ||
+    hasStreaming ||
+    awaitingTurnStart ||
+    activeThread.running === true ||
+    activeThread.autoContinuePending === true ||
+    !pendingInteractionsKnown ||
+    pendingInteractions.length > 0 ||
+    outboxEntries.length > 0 ||
+    !isInputQuiet(inputProjection, messages);
+  const tailNotice = useTailNotice({
+    threadId: activeThread.id,
+    scope: accountScope ?? '',
+    turnTail,
+    messages,
+    blocked: inputBusy,
+    running: inTurn || inputProjection?.turnInProgress === true,
+    canSendNow: submit.canDeliverNow,
+    mountedRef,
+    onSend: sendToThread,
+    onDismissTailNotice,
+    beginSendDispatch,
+    endSendDispatch,
+    reportFailure,
+  });
+  const liveError = [
+    activeThread.id,
+    inputProjection?.tailRecovery?.id,
+    inputProjection?.error,
+  ].join('\u0000');
+  // The computer may report the client id of the saved row only while the error is being cleared.
+  const errorInstanceId = inputProjection?.errorInstanceId;
+  const clearingRef = useRef<{
+    liveError: string;
+    errorInstanceId?: string | null;
+    savedId: string | null;
+  } | null>(null);
+  // Another error took its place, or it is gone.
+  if (clearingRef.current && clearingRef.current.liveError !== liveError) clearingRef.current = null;
+  if (
+    activeErrorPersistId &&
+    clearingRef.current?.liveError === liveError &&
+    (clearingRef.current.errorInstanceId ?? errorInstanceId) === errorInstanceId
+  ) {
+    clearingRef.current.savedId ??= activeErrorPersistId;
+  }
+  const onClearInputErrorAndRow =
+    onClearInputError &&
+    (async (expectedTailRecoveryId?: string) => {
+      const clearing = { liveError, errorInstanceId, savedId: activeErrorPersistId };
+      clearingRef.current = clearing;
+      const cleared = await onClearInputError(expectedTailRecoveryId);
+      if (cleared && clearing.savedId && !isSharedTaskPeer(activeThread.executorId)) {
+        tailNotice.hideDismissedLiveError(clearing.savedId);
+      }
+    });
+  // The bar above the composer shows this error, so the transcript does not repeat it.
+  const noticeErrorId =
+    tailNotice.notice?.target.kind === 'error' ? tailNotice.notice.target.clientId : null;
+  const barErrorId = activeErrorPersistId ?? noticeErrorId;
   const visibleMessages = useMemo(() => {
-    const shown = activeErrorPersistId
+    const shown = barErrorId
       ? messages.filter(
-          (m) =>
-            m.role !== 'error' ||
-            (m.id !== activeErrorPersistId && m.clientId !== activeErrorPersistId),
+          (m) => m.role !== 'error' || (m.id !== barErrorId && m.clientId !== barErrorId),
         )
       : messages;
     if (!queueEditor.unsentClientIdsKey) return shown;
     const retained = new Set(queueEditor.unsentClientIdsKey.split('\u0000'));
     return shown.filter((m) => Boolean(m.id) || !m.clientId || !retained.has(m.clientId));
-  }, [messages, activeErrorPersistId, queueEditor.unsentClientIdsKey]);
+  }, [messages, barErrorId, queueEditor.unsentClientIdsKey]);
   visibleMessagesRef.current = visibleMessages;
 
   const pendingInteractionIds = useMemo(() => {
@@ -1015,14 +1188,27 @@ export function ThreadView({
   }, [pendingInteractionsProp, pendingInteractionsKnown]);
 
   const autoResumePending = inputProjection?.autoResumePending ?? null;
+  const { forkOrigin } = activeThread;
+  const forkSplit = useMemo(
+    () => (forkOrigin ? splitAtFork(visibleMessages, forkOrigin.createdAt) : null),
+    [visibleMessages, forkOrigin?.createdAt],
+  );
   const transcriptItems = useMemo(
-    () =>
-      buildTranscriptItems(visibleMessages, hasStreaming ? streaming : null, inTurn, {
-        pendingInteractionIds,
-        autoResumePending,
-        sessionId: activeThread.sessionId,
-      }),
+    () => {
+      const sessionId = activeThread.sessionId;
+      const own = buildTranscriptItems(
+        forkSplit?.own ?? visibleMessages,
+        hasStreaming ? streaming : null,
+        inTurn,
+        { pendingInteractionIds, autoResumePending, sessionId },
+      );
+      if (!forkSplit || !forkOrigin) return own;
+      const copied = buildTranscriptItems(forkSplit.copied, null, false, { pendingInteractionIds, sessionId });
+      return [...copied, { kind: 'fork_origin' as const, key: 'fork-origin', origin: forkOrigin }, ...own];
+    },
     [
+      forkSplit,
+      forkOrigin,
       visibleMessages,
       hasStreaming,
       streaming,
@@ -1033,6 +1219,8 @@ export function ThreadView({
     ],
   );
   transcriptItemsRef.current = transcriptItems;
+  const topicRowKeys = useTopicRowKeys(topics, transcriptItems);
+  const topicsHost = useMemo(() => ({ ...topics, rowKeys: topicRowKeys }), [topics, topicRowKeys]);
   const threadPlan = useMemo(
     () =>
       deriveThreadPlan(visibleMessages, hasStreaming ? streaming : null, {
@@ -1057,6 +1245,45 @@ export function ThreadView({
         projection: inputProjection,
       })
     : '';
+  const continueInNewTask = useContinueInNewTask({
+    thread: activeThread,
+    scope: accountScope ?? '',
+    error:
+      inputProjection?.error && !autoContinueWait
+        ? {
+            text: inputProjection.error,
+            reason: inputProjection.errorReason,
+            id:
+              inputProjection.errorInstanceId ??
+              inputProjection.tailRecovery?.id ??
+              inputProjection.errorPersistId,
+          }
+        : tailNotice.notice?.error
+          ? { ...tailNotice.notice.error, id: tailNotice.notice.key }
+          : null,
+    blocked:
+      Boolean(taskMoveFence) ||
+      inTurn ||
+      isStreaming ||
+      awaitingTurnStart ||
+      activeThread.running === true ||
+      activeThread.autoContinuePending === true ||
+      turnTail?.session?.autoContinuePending === true ||
+      outboxEntries.length > 0 ||
+      inputProjection?.turnInProgress === true ||
+      // The copy has the history only, so messages that still wait here would stay behind.
+      pendingQueueCount > 0 ||
+      Boolean(inputProjection?.hasHiddenQueuedInput || inputProjection?.queueSnapshot?.dispatchClientId) ||
+      Boolean(inputProjection?.autoResumePending || inputProjection?.autoResumeRecovery),
+    mountedRef,
+    // Until the computer has been read again, the error on screen may be an old one.
+    onContinueInNewTask: turnTail?.session ? onContinueInNewTask : undefined,
+    reportFailure: (err, movedOn) => {
+      const text = err === null ? null : formatContinueInNewTaskError(err, t, locale);
+      if (text && movedOn) onToast?.(text, 'error');
+      else setSendError(text);
+    },
+  });
 
   const transcriptRows = useMemo(
     () => buildTranscriptRows(transcriptItems, inTurn),
@@ -1072,8 +1299,15 @@ export function ThreadView({
     [transcriptRows, activeThread.executorId],
   );
   const generatedFilesByKey = useMemo(
-    () => collectGeneratedFilesByTurn(visibleMessages, transcriptRows),
-    [visibleMessages, transcriptRows],
+    () => {
+      if (!forkSplit) return collectGeneratedFilesByTurn(visibleMessages, transcriptRows);
+      const at = transcriptRows.findIndex((row) => row.kind === 'item' && row.item.kind === 'fork_origin');
+      return new Map([
+        ...collectGeneratedFilesByTurn(forkSplit.copied, transcriptRows.slice(0, at)),
+        ...collectGeneratedFilesByTurn(forkSplit.own, transcriptRows.slice(at + 1)),
+      ]);
+    },
+    [visibleMessages, forkSplit, transcriptRows],
   );
   const turnChanges = useTurnChangeSets({
     deviceId: activeThread.executorId,
@@ -1098,6 +1332,15 @@ export function ThreadView({
     () => new Set(visibleMessages.flatMap((m) => (m.id && m.clientId ? [m.clientId] : []))),
     [visibleMessages],
   );
+  const startedGoals = useMemo(
+    () =>
+      new Set(
+        visibleMessages.flatMap(({ agentMeta, content }) =>
+          agentMeta?.goalObjective && typeof content === 'string' ? [content.trim()] : [],
+        ),
+      ),
+    [visibleMessages],
+  );
   const pendingSendKey = `${accountScope ?? ''}\u0000${activeThread.id}`;
   const storedPendingSends = draftBridge.pendingSends[pendingSendKey];
   const { failedRows, pendingSends } = useThreadOutbox({
@@ -1105,6 +1348,7 @@ export function ThreadView({
     activeThread,
     inputProjection,
     historyClientIds: storedClientIds,
+    startedGoals,
     entries: outboxEntries,
     storedPendingSends,
     isStreaming,
@@ -1171,6 +1415,13 @@ export function ThreadView({
       !loadingMessages,
     signal: `${prSignal}|${turnsEnded}`,
   });
+  const canManagePrs =
+    activeThread.executorOnline &&
+    Boolean(activeThread.sessionId) &&
+    !creationPending &&
+    !taskMoveFence &&
+    activeThread.source !== 'review' &&
+    !isScopedPeer(activeThread.executorId);
   const prAttentionTone = useMemo(() => resolvePrAttentionTone(prEntries), [prEntries]);
   useEffect(() => {
     if (!rightSidebarOpen || isPluginPage || covered || !activeThread.executorOnline) return;
@@ -1507,21 +1758,27 @@ export function ThreadView({
     tRef,
   });
 
+  const openMessageRef = useRef<(hash: string) => void>(() => undefined);
   const messageTools = useMessageTools({
     activeThread,
     accountScope,
+    outboxScope,
     messages,
     busy: inTurn || isStreaming || awaitingTurnStart,
     acceptsInput: acceptsInput && !creationPending && !taskMoveFence,
     composerLocked: withdrawingEditClientId !== null,
     queuedCount: pendingQueueCount,
     capabilities: modelQueue.agentCapabilities,
-    deliver: submit.queueText,
     applyDraft: draftBridge.applyWithdrawnPromptToDraft,
     insertQuote: helpers.handleReplyToSelection,
+    onSelect: messageSelection.start,
     onStop: handleAbort,
     onOpenTab: onOpenFeatureTab,
     onToast,
+    buddyName: buddyName ?? t('app.title'),
+    focusComposer: focusComposerEnd,
+    onOpenMessage: (clientId) =>
+      openMessageRef.current(`#msg=${encodeURIComponent(clientId)}`),
   });
 
   const deepLink = useMessageDeepLink({
@@ -1539,6 +1796,7 @@ export function ThreadView({
     scroll,
     onLoadMessageAroundClientId,
   });
+  openMessageRef.current = deepLink.handleThreadHashNavigate;
 
   const handlePluginPageReady = useMemo(
     () =>
@@ -1564,6 +1822,7 @@ export function ThreadView({
     canLoadOlderRemote,
     onLoadOlder,
     scroll,
+    topicMark: topics.readMark,
   });
   const remoteDesktopRecoveryActive = !covered && !panelCovered && !lightboxImage && !filePreview;
   const activeRemoteDesktopScope =
@@ -1587,8 +1846,17 @@ export function ThreadView({
               recoveryActive={remoteDesktopRecoveryActive}
               linkDirect={executorDevice != null && runnerRouteKind(executorDevice) === 'direct'}
               handoff={activeRemoteDesktopScope.handoff}
+              onToast={onToast}
             />
           </RemoteDesktopPanelBoundary>
+        ) : activeFeatureTab.kind === 'terminal' && canOpenTerminal(activeThread) ? (
+          <TerminalPane
+            key={`${activeThread.id}:${activeFeatureTab.id}`}
+            deviceId={activeThread.executorId}
+            online={activeThread.executorOnline}
+            cwd={activeThread.workingDir}
+            place={`${activeThread.id}:${activeFeatureTab.id}`}
+          />
         ) : null))
       : null;
 
@@ -1735,6 +2003,7 @@ export function ThreadView({
   const hasComposerAuxStrip = Boolean(
     (pendingCreation?.status === 'error' && pendingCreation.error) ||
       inputProjection?.error ||
+      tailNotice.notice ||
       (composerProjection &&
         (composerProjection.pendingQueue.length > 0 || queuePause.showPausedStrip)) ||
       queuedPendingSends.length > 0 ||
@@ -1768,6 +2037,8 @@ export function ThreadView({
         threadId={activeThread.id}
         online={activeThread.executorOnline}
         active={!covered}
+        controllable={!taskMoveFence && !isSharedTaskPeer(activeThread.executorId)}
+        parentIsPi={resolveThreadHarness(activeThread.agentKind, activeThread.providerId) === 'pi'}
         mediaContext={filePreviewMediaContext}
       />
     ) : null;
@@ -1792,6 +2063,8 @@ export function ThreadView({
         running={inTurn}
         mediaContext={filePreviewMediaContext}
         onOpenFile={helpers.handleOpenFile}
+        onAddToMessage={canCompose && !creationPending ? addFileToMessage : undefined}
+        onToast={onToast}
         renderPreview={(tab) => (
           <FileTabPreview
             tab={tab}
@@ -1954,6 +2227,56 @@ export function ThreadView({
   const onChooseAnotherModelForTailError = hasAlternativeEngineForTailError
     ? handleChooseAnotherModelFromError
     : undefined;
+  const { executorId, sessionId } = activeThread;
+  const handleDiagnoseError = useCallback(
+    (error: ErrorDiagnosisSource) => onDiagnoseError?.(executorId, sessionId, error),
+    [executorId, onDiagnoseError, sessionId],
+  );
+  const diagnoseError =
+    onDiagnoseError && activeThread.executorOnline && !isSharedTaskPeer(executorId)
+      ? handleDiagnoseError
+      : undefined;
+
+  const failedRunHasErrorRow = useMemo(
+    () => failedTaskRun != null && endedWithErrorRow(failedTaskRun.run, messages),
+    [failedTaskRun, messages],
+  );
+  const showFailedSchedule =
+    turnTail?.threadId === activeThread.id &&
+    !loadingMessages &&
+    shouldShowFailedScheduleNotice({
+      // A later turn may have made up for the failure, which only the session's record tells.
+      latestFailedRun: turnTail.session && failedTaskRun && failedRunSnapshot(failedTaskRun.run, failedTaskRun.schedule),
+      userSendAt: activeThread.userSendAt,
+      activeTurnStartedAt: turnTail.session?.activeTurnStartedAt as RemoteTimestamp,
+      lastTurnEndedAt: turnTail.session?.lastTurnEndedAt as RemoteTimestamp,
+      readOnly: Boolean(taskMoveFence) || isSharedTaskPeer(executorId),
+      tailError: failedRunHasErrorRow || tailNotice.notice?.target.kind === 'error',
+      interrupted: tailNotice.notice?.target.kind === 'interrupted',
+      continuationPending:
+        tailNotice.busy === 'continue' ||
+        tailNotice.starting ||
+        activeThread.autoContinuePending === true ||
+        turnTail.session?.autoContinuePending === true,
+      error: Boolean(inputProjection?.error || sendError),
+      credentialWait: false,
+      streaming: isStreaming || hasStreaming,
+      running:
+        inTurn ||
+        awaitingTurnStart ||
+        activeThread.running === true ||
+        inputProjection?.turnInProgress === true,
+    });
+  const failedScheduleTask = `${accountScope ?? ''}\u0000${activeThread.id}`;
+  const failedScheduleNotice = showFailedSchedule && failedTaskRun && (
+    <FailedScheduleNotice
+      key={failedScheduleTask}
+      task={failedScheduleTask}
+      failure={failedTaskRun}
+      onOpenAutomation={onOpenAutomation && (() => onOpenAutomation(failedTaskRun.schedule))}
+      onDiagnose={diagnoseError}
+    />
+  );
   const handleOpenSidebarFile = useCallback(
     (target: FilePreviewTarget) => {
       handleOpenFile(target);
@@ -2014,6 +2337,19 @@ export function ThreadView({
       beforeApply: () => scroll.captureScrollAnchor(activeThread.id, 'prepend'),
     });
   }, [activeThread.id, onLoadOlder, scroll.captureScrollAnchor]);
+  const messageShare = useMessageShare({
+    selection: messageSelection,
+    shown: chatSurfaceVisible,
+    rows: displayRows,
+    growingIndex: helpers.transcriptActionMeta.growingAssistantIndex,
+    title: headerTitle ?? formatThreadDisplayTitle(activeThread.title, t),
+    assistantName: buddyName ?? t('app.title'),
+    scrollRef: scroll.scrollRef,
+    hasMoreOlder,
+    loadingOlder,
+    onLoadOlder: handleNavLoadOlder,
+    onToast,
+  });
   const transcriptOverlay = useMemo(
     () => (
       <ThreadNavLayer
@@ -2048,6 +2384,52 @@ export function ThreadView({
       deepLink.handleThreadHashNavigate,
     ],
   );
+
+  const openRemoteDesktop = useMemo(
+    () =>
+      onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
+        ? () => onOpenFeatureTab({ id: 'remote-desktop', kind: 'remote-desktop' })
+        : undefined,
+    [executorDevice?.platform, onOpenFeatureTab],
+  );
+  const authorizationCardHost = useMemo(
+    () => ({
+      authIdentity,
+      active: chatSurfaceVisible && !panelCovered,
+      onOpenRemoteDesktop: openRemoteDesktop,
+    }),
+    [authIdentity, chatSurfaceVisible, openRemoteDesktop, panelCovered],
+  );
+
+  const questionRepliesKey = JSON.stringify(
+    useMemo(() => [...collectQuestionReplies(messages, inputProjection)], [messages, inputProjection]),
+  );
+  const canAnswerPastQuestions = acceptsInput && !creationPending;
+  const showMessage = deepLink.handleThreadHashNavigate;
+  const [openQuestion, setOpenQuestion] = useState<{ threadId: string; clientId: string } | null>(null);
+  const openQuestionId = openQuestion?.threadId === activeThread.id ? openQuestion.clientId : null;
+  const pastQuestionHost = useMemo(
+    () => ({
+      threadId: activeThread.id,
+      canAnswer: canAnswerPastQuestions,
+      replies: new Map(JSON.parse(questionRepliesKey) as [string, QuestionReply][]),
+      onShowMessage: showMessage,
+      openQuestionId,
+      onQuestionOpened: () => setOpenQuestion(null),
+    }),
+    [activeThread.id, canAnswerPastQuestions, openQuestionId, questionRepliesKey, showMessage],
+  );
+
+  const questionSourceId = useMemo(
+    () => findQuestionSource(activeInteractionEntry, messages, transcriptItems),
+    [activeInteractionEntry, messages, transcriptItems],
+  );
+  const showQuestionSource = () => {
+    if (!questionSourceId) return;
+    // On a narrow page the card would cover most of what it leads to.
+    if (isMobile) setInteractionsCollapsed(true);
+    showMessage(`#msg=${encodeURIComponent(questionSourceId)}`);
+  };
 
   const rightSidebarButton = useMemo(
     () =>
@@ -2090,6 +2472,8 @@ export function ThreadView({
         headerTitle={headerTitle}
         leadingControl={leadingControl}
         headerExtraAction={headerExtraAction}
+        topics={topics}
+        taskActions={taskActions}
         rightSidebarButton={rightSidebarButton}
         prEntries={prEntries}
         onOpenPr={handleOpenPr}
@@ -2187,6 +2571,8 @@ export function ThreadView({
           />
         )}
 
+        {topics.root && <BuddyTopicRoot root={topics.root} />}
+
         {!isPluginPage && (
           <WorktreeRestoreNotice
             threadId={activeThread.id}
@@ -2233,11 +2619,7 @@ export function ThreadView({
                 setInteractionsCollapsed={setInteractionsCollapsed}
                 onResolveInteraction={onResolveInteraction}
                 authIdentity={authIdentity}
-                onOpenRemoteDesktop={
-                  onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
-                    ? () => onOpenFeatureTab({ id: 'remote-desktop', kind: 'remote-desktop' })
-                    : undefined
-                }
+                onOpenRemoteDesktop={openRemoteDesktop}
                 onOpenHandoffLiveView={
                   onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
                     ? (requestId, title) => {
@@ -2251,6 +2633,10 @@ export function ThreadView({
           </>
         ) : (
           <>
+            <AuthorizationCardHostContext.Provider value={authorizationCardHost}>
+            <PastQuestionContext.Provider value={pastQuestionHost}>
+            <BuddyTopicsContext.Provider value={topicsHost}>
+            <ReadAloudContext.Provider value={readAloud}>
             {messageTools.wrap(<ThreadTranscriptPane
           activeThread={activeThread}
           accountScope={accountScope}
@@ -2298,6 +2684,9 @@ export function ThreadView({
           providerGuidance={providerGuidance}
           waitingLabel={waitingLabel}
           onChooseAnotherModelForTailError={onChooseAnotherModelForTailError}
+          onDiagnoseError={diagnoseError}
+          ignoredError={tailNotice.ignoredError}
+          retryingIgnoredError={tailNotice.busy === 'continue'}
           modelQueue={transcriptModelQueue}
           queueEditor={transcriptQueueEditor}
           outbox={outbox}
@@ -2306,13 +2695,60 @@ export function ThreadView({
           helpers={transcriptHelpers}
           scroll={scroll}
           overlay={transcriptOverlay}
+          picks={messageShare.picks}
         />)}
+            </ReadAloudContext.Provider>
+            </BuddyTopicsContext.Provider>
+            {messageShare.bar}
+            </PastQuestionContext.Provider>
+            </AuthorizationCardHostContext.Provider>
 
+        {editedGoal?.threadId === activeThread.id && (
+          <OutboxGoalDialog
+            scope={outboxScope}
+            threadId={editedGoal.threadId}
+            entry={editedGoal.entry}
+            onGone={(text) => onToast?.(t('outbox.tooLate', { text }), 'info')}
+            onConflict={() => onToast?.(t('automationEditor.conflict'), 'info')}
+            onClose={() => setEditedGoal(null)}
+          />
+        )}
         <SessionResourceCards state={sessionResources} />
+        {sessionResourceEligible &&
+          activeThread.executorId &&
+          activeThread.sessionId &&
+          !taskMoveFence &&
+          !isSharedTaskPeer(activeThread.executorId) && (
+            <TaskPluginShortcuts
+              key={activeThread.id}
+              deviceId={activeThread.executorId}
+              sessionId={activeThread.sessionId}
+              accountScope={accountScope}
+              online={activeThread.executorOnline}
+              visible={chatSurfaceVisible && !panelCovered}
+              onToast={onToast}
+            />
+          )}
 
         <ThreadComposerDock
           activeThread={activeThread}
+          replyQuote={
+            <ComposerReplyQuote
+              scope={accountScope}
+              threadId={activeThread.id}
+              buddyName={buddyName ?? t('app.title')}
+            />
+          }
           acceptsInput={acceptsInput}
+          callButton={
+            voice?.canCall && (!activeThread.isBuddyThread || voice.botId) ? (
+              <VoiceCallButton
+                voice={voice}
+                threadId={activeThread.id}
+                title={headerTitle ?? formatThreadDisplayTitle(activeThread.title, t)}
+              />
+            ) : null
+          }
           executorPresence={executorPresence}
           inTurn={inTurn}
           isStreaming={isStreaming}
@@ -2333,12 +2769,9 @@ export function ThreadView({
           setActiveInteractionId={setActiveInteractionId}
           setInteractionsCollapsed={setInteractionsCollapsed}
           onResolveInteraction={onResolveInteraction}
+          onShowQuestionSource={questionSourceId ? showQuestionSource : undefined}
           authIdentity={authIdentity}
-          onOpenRemoteDesktop={
-            onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
-              ? () => onOpenFeatureTab({ id: 'remote-desktop', kind: 'remote-desktop' })
-              : undefined
-          }
+          onOpenRemoteDesktop={openRemoteDesktop}
           onOpenHandoffLiveView={
             onOpenFeatureTab && isDesktopPlatform(executorDevice?.platform)
               ? (requestId, title) => {
@@ -2354,11 +2787,31 @@ export function ThreadView({
           onDismissPendingCreation={onDismissPendingCreation}
           inputProjection={composerProjection}
           autoContinueWait={autoContinueWait}
+          failedScheduleNotice={failedScheduleNotice}
           inputErrorText={inputErrorText}
+          onDiagnoseError={diagnoseError}
           safetyRefusal={safetyRefusal}
           onCancelAutoContinue={onCancelAutoContinue}
           onRetryInputError={onRetryInputError}
-          onClearInputError={onClearInputError}
+          onClearInputError={onClearInputErrorAndRow}
+          tailNotice={tailNotice}
+          restoredQuestionsBar={
+            <RestoredQuestionsBar
+              key={`restored:${activeThread.id}`}
+              threadId={activeThread.id}
+              questions={{
+                clientIds: findRestoredQuestions(inputProjection, transcriptItems, pastQuestionHost.replies),
+                batch: inputProjection?.restoredQuestions?.batch,
+              }}
+              hidden={hideComposerForInteraction || !canAnswerPastQuestions}
+              onOpen={(clientId) => {
+                setOpenQuestion({ threadId: activeThread.id, clientId });
+                showMessage(`#msg=${encodeURIComponent(clientId)}`);
+              }}
+              onError={reportFailure}
+            />
+          }
+          continueInNewTask={continueInNewTask}
           sendError={sendError}
           setSendError={setSendError}
           taskMoveFence={taskMoveFence}
@@ -2463,8 +2916,16 @@ export function ThreadView({
           sendTooltipId={sendTooltipId}
           onSubmit={submitDraft}
           onComposerKeyDown={handleComposerKeyDown}
+          accountScope={accountScope ?? ''}
+          suggestionRevision={
+            inputBusy || tailNotice.notice || tailNotice.starting || !chatSurfaceVisible || panelCovered
+              ? null
+              : finishedReplyRevision(turnTail, activeThread.id, messages)
+          }
           session={session}
           mentions={mentions}
+          plugins={plugins}
+          taskLinks={taskLinks}
           queueHold={queueHold}
           planShortcut={
             shortcutBindings?.togglePlanMode
@@ -2494,6 +2955,7 @@ export function ThreadView({
             modelLabel={resolvedSidebarModel}
             permissionLabel={sidebarPermissionLabel}
             prEntries={prEntries}
+            canManagePrs={canManagePrs}
             usage={sidebarUsage}
             files={sidebarFilesResult.files}
             omittedFileCount={sidebarFilesResult.omittedCount}
@@ -2521,6 +2983,7 @@ export function ThreadView({
           modelLabel={resolvedSidebarModel}
           permissionLabel={sidebarPermissionLabel}
           prEntries={prEntries}
+          canManagePrs={canManagePrs}
           usage={sidebarUsage}
           files={sidebarFilesResult.files}
           omittedFileCount={sidebarFilesResult.omittedCount}
@@ -2564,7 +3027,11 @@ export function ThreadView({
           onCopied={helpers.handleSelectionCopied}
         />
       )}
-      <ImageLightbox target={lightboxImage} onClose={() => setLightboxImage(null)} />
+      <ImageLightbox
+        target={lightboxImage}
+        onClose={() => setLightboxImage(null)}
+        onAnnotated={canCompose && !creationPending ? addAnnotatedImage : undefined}
+      />
       {filePreview && (() => {
         const modal = (
           <FilePreviewModal

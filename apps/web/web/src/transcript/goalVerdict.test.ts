@@ -337,3 +337,14 @@ it('clears stale estimate flags, preserves visible rawDetails on video settlemen
   expect(visibleAfterFailedVerdict?.kind === 'assistant' && visibleAfterFailedVerdict.turnCompleted).toBeUndefined();
   expect(visibleAfterFailedVerdict?.kind === 'assistant' && visibleAfterFailedVerdict.usage?.totalTokens).toBe(20);
 });
+
+it('credits what a verdict-only reply saved to the visible reply before it', () => {
+  const memory = (title: string) => ({ kind: 'memory', key: title, title, action: 'created' });
+  const items = buildTranscriptItems([
+    { id: 'u1', role: 'user', content: 'Finish' },
+    { ...reply('a1', 'All done.'), agentMeta: { botLearning: [memory('One')] } },
+    { ...reply('b1', VERDICT), agentMeta: { botLearning: [memory('Two')] } },
+  ]);
+  const visible = items.find((item) => item.kind === 'assistant');
+  expect(visible?.kind === 'assistant' && visible.learned?.map((item) => item.title)).toEqual(['One', 'Two']);
+});

@@ -465,7 +465,8 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
   });
 
   it('isolates TURN mints per request so a stalled or canceled request never poisons subsequent requests, and enforces edge TURN_RATE_LIMITER', async () => {
-    const limiter = createTurnCredentialLimiter();
+    const fixedNow = 1_000_000;
+    const limiter = createTurnCredentialLimiter({ now: () => fixedNow });
     let mintCalls = 0;
     let firstMintStarted!: () => void;
     const firstMintStartedPromise = new Promise<void>((resolve) => {
@@ -538,7 +539,7 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
 
     // Edge TURN_RATE_LIMITER rejection returns 429 without minting, using a short
     // retry-after when another same-account mint is already pending.
-    const edgeLimiter = createTurnCredentialLimiter();
+    const edgeLimiter = createTurnCredentialLimiter({ now: () => fixedNow });
     const edgeDenied = await handleProxyRequest(
       reqForToken('tok-device-d'),
       {
@@ -571,7 +572,7 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
 
     // If a concurrent mint fails after another request populated the cache, serve the
     // cached TURN credentials instead of a degraded STUN-only fallback.
-    const cacheOnFailureLimiter = createTurnCredentialLimiter();
+    const cacheOnFailureLimiter = createTurnCredentialLimiter({ now: () => fixedNow });
     let resolveFailingMint!: (res: Response) => void;
     let failingMintStarted!: () => void;
     const failingMintStartedPromise = new Promise<void>((resolve) => {
@@ -605,7 +606,7 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
 
     // If another request populates the cache while edge TURN_RATE_LIMITER is awaiting,
     // serve the cached credentials instead of returning a spurious 429.
-    const raceLimiter = createTurnCredentialLimiter();
+    const raceLimiter = createTurnCredentialLimiter({ now: () => fixedNow });
     let releaseEdgeCheck!: () => void;
     const edgeCheckStarted = new Promise<void>((resolve) => {
       const orig = resolve;
@@ -2649,7 +2650,7 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
     expect(apiRes.headers.get('x-frame-options')).toBe('DENY');
     expect(apiRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
     expect(apiRes.headers.get('permissions-policy')).toBe(
-      'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+      'camera=(), microphone=(self), geolocation=(), payment=(), usb=()',
     );
     expect(apiRes.headers.get('strict-transport-security')).toBe('max-age=31536000');
     expect(apiRes.headers.get('content-security-policy')).toBe("default-src 'none'; frame-ancestors 'none'");

@@ -4,6 +4,7 @@ import {
   CONTROLLER_CAPABILITY_ORCA_WORKER_ACTIVITY_V1,
   CONTROLLER_CAPABILITY_UNSENT_INPUTS_V1,
   DL_REMOTE_TERMINAL_CHANNEL,
+  DL_REMOTE_TERMINAL_EVENT_CHANNEL,
   DL_UNSUBSCRIBE_CHANNEL,
   DL_VOICE_CALL_CHANNEL,
   FILE_PEER_CHANNEL,
@@ -30,6 +31,12 @@ import {
   type EncryptedMediaApiPort,
 } from './browserMedia';
 import { createBrowserCoreTransport } from './browserTransport';
+import {
+  REMOTE_TERMINAL_ENCRYPTION_REQUIRED,
+  openTerminalsOn,
+  type WebTerminalRequest,
+} from './remoteTerminal';
+import { remoteTerminalRequest } from './runtime/remoteTerminal';
 import { BrowserThreadAggregator } from './threads';
 import { diagnosticsReporter } from '../diagnosticsReporter';
 
@@ -13101,6 +13108,221 @@ describe('BrowserNaraController foreground resume & network recovery', () => {
         env.restore();
         vi.useRealTimers();
       }
+    });
+
+    describe('remote terminal', () => {
+      const SECRET = 'hunter2-secret';
+      const SESSION = 'terminal-session-1';
+
+      async function startWithTerminal(opts?: { reliableTransport?: boolean }) {
+        vi.useFakeTimers();
+        const env = installInMemoryRelayEnv('visible', { enableCoreWasm: true, ...opts });
+        const controller = makeLiveController();
+        const { openBindingsSpy } = installFakeAgentNetPrimary(env, controller);
+        const sent: Array<{ socket: number; raw: string }> = [];
+        const proto = Object.getPrototypeOf(env.sockets[0]!) as { send: (raw: string) => void };
+        const rawSend = proto.send;
+        proto.send = function (this: { index: number }, raw: string) {
+          sent.push({ socket: this.index, raw });
+          rawSend.call(this as never, raw);
+        };
+        const events: Array<{ type: string; data: unknown }> = [];
+        controller.onEvent((event) => events.push(event));
+        const runtime = {
+          controller,
+          runOrProxy: (_method: string, _args: unknown[], local: () => Promise<unknown>) => local(),
+        } as never;
+        const request = (req: WebTerminalRequest) => remoteTerminalRequest(runtime, 'siena', req);
+        await controller.start();
+        await env.flushMicrotasks();
+        await request({ op: 'open', sessionId: SESSION });
+        expect(openTerminalsOn('siena')).toEqual([SESSION]);
+        return {
+          env,
+          controller,
+          events,
+          request,
+          /** What left for the computer in plain text, in order. */
+          plaintext: () =>
+            sent
+              .filter(({ socket }) => socket !== 0)
+              .map(({ raw }) => ({ raw, env: JSON.parse(raw) as { kind: string; dst?: string; payload?: never } }))
+              .filter((frame) => frame.env.dst === 'siena'),
+          async dropEncryption(meanwhile?: () => void) {
+            openBindingsSpy.mockRejectedValue(new Error('agent-net unreachable'));
+            env.sockets[0]!.serverClose(1006, 'lost');
+            meanwhile?.();
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(controller.getStatusSnapshot().status).toBe('online');
+            expect(controller.getStatusSnapshot().primaryEncrypted).toBe(false);
+          },
+          async dispose() {
+            await controller.stop();
+            openBindingsSpy.mockRestore();
+            env.restore();
+            vi.useRealTimers();
+          },
+        };
+      }
+
+      const terminalPush = (data: string) => ({
+        v: PROTOCOL_VERSION,
+        kind: 'push',
+        src: 'siena',
+        dst: 'web-self',
+        payload: {
+          channel: DL_REMOTE_TERMINAL_EVENT_CHANNEL,
+          payload: {
+            sessionId: SESSION,
+            generation: 'g-1',
+            event: { type: 'data', seq: 1, chunk: data },
+          },
+        },
+      });
+
+      it.each([false, true])(
+        'never sends a keystroke in plain text once Agent-Net is gone (reliable transport: %s)',
+        async (reliableTransport) => {
+          const t = await startWithTerminal({ reliableTransport });
+          try {
+            // Written to a connection that is already dead: still in flight when the carrier changes.
+            t.env.sockets[0]!.blackhole = true;
+            const inFlight = t
+              .request({ op: 'write', sessionId: SESSION, data: SECRET })
+              .then(() => 'sent', (error: { code?: string }) => error.code ?? 'failed');
+            await t.env.flushMicrotasks();
+            let queued: Array<Promise<unknown>> = [];
+            await t.dropEncryption(() => {
+              queued = ['write', 'read', 'resize', 'ping', 'restart', 'open', 'status'].map((op) =>
+                t
+                  .request({ op, sessionId: SESSION, data: SECRET, cursor: 0, cols: 80, rows: 24 } as WebTerminalRequest)
+                  .then(() => 'sent', (error: { code?: string }) => error.code),
+              );
+            });
+            await t.controller.ensureLink('siena');
+            await vi.advanceTimersByTimeAsync(60_000);
+
+            expect(await inFlight).not.toBe('sent');
+            for (const outcome of await Promise.all(queued)) expect(outcome).not.toBe('sent');
+            await expect(
+              t.request({ op: 'write', sessionId: SESSION, data: SECRET }),
+            ).rejects.toMatchObject({ code: REMOTE_TERMINAL_ENCRYPTION_REQUIRED });
+
+            expect(t.plaintext().length).toBeGreaterThan(0);
+            expect(t.plaintext().filter(({ raw }) => raw.includes(SECRET))).toEqual([]);
+            const ops = t
+              .plaintext()
+              .filter(({ raw }) => raw.includes(DL_REMOTE_TERMINAL_CHANNEL))
+              .map(({ raw }) => /\bop\\*":\\*"(\w+)/.exec(raw)?.[1]);
+            expect(new Set(ops)).toEqual(new Set(['close']));
+          } finally {
+            await t.dispose();
+          }
+        },
+      );
+
+      it('refuses terminal frames at the plain-text socket itself, resent ones included', async () => {
+        const t = await startWithTerminal();
+        try {
+          const send = vi.fn();
+          const socket = guardPlaintextMediaSocket(
+            t.controller.state,
+            { send },
+            () => null,
+            () => true,
+          );
+          const frame = (op: string, seq?: number) => {
+            const inner = { channel: DL_REMOTE_TERMINAL_CHANNEL, args: [{ op, sessionId: SESSION, data: SECRET }] };
+            return JSON.stringify({
+              v: PROTOCOL_VERSION,
+              kind: 'invoke',
+              id: `req-${op}`,
+              dst: 'siena',
+              payload:
+                seq === undefined
+                  ? inner
+                  : {
+                      __cindyDeviceLinkTransport: { version: 1, streamId: 's-1', seq, baseSeq: 1 },
+                      data: JSON.stringify(inner),
+                    },
+            });
+          };
+          for (const op of ['status', 'open', 'write', 'resize', 'read', 'ping', 'restart', 'unknown']) {
+            expect(() => socket.send(frame(op))).toThrow(REMOTE_TERMINAL_ENCRYPTION_REQUIRED);
+            expect(() => socket.send(frame(op, 7))).toThrow(REMOTE_TERMINAL_ENCRYPTION_REQUIRED);
+            expect(() => socket.send(frame(op, 7))).toThrow(REMOTE_TERMINAL_ENCRYPTION_REQUIRED);
+          }
+          expect(send).not.toHaveBeenCalled();
+          socket.send(frame('close'));
+          socket.send(frame('close', 8));
+          expect(send).toHaveBeenCalledTimes(2);
+        } finally {
+          await t.dispose();
+        }
+      });
+
+      it('has the computer end its terminals before it opens a plain-text link', async () => {
+        const t = await startWithTerminal();
+        try {
+          await t.dropEncryption();
+          await t.controller.ensureLink('siena');
+          await t.env.flushMicrotasks();
+          expect(t.plaintext().slice(0, 2).map(({ env: frame }) => frame)).toMatchObject([
+            { kind: 'link-close', payload: { reason: 'shutdown' } },
+            { kind: 'link-open' },
+          ]);
+          expect(t.events.filter((event) => event.type === 'remote-terminal')).toContainEqual({
+            type: 'remote-terminal',
+            data: { deviceId: 'siena', sessionId: SESSION, event: { type: 'encryption-lost' } },
+          });
+          // The computer confirmed the end, so a later link is opened as usual.
+          expect(openTerminalsOn('siena')).toEqual([]);
+          const before = t.plaintext().length;
+          t.controller.state.invalidatePeerLink('siena', { preserveTopics: true });
+          await t.controller.ensureLink('siena');
+          expect(t.plaintext().slice(before).map(({ env: frame }) => frame.kind)).toEqual(['link-open']);
+        } finally {
+          await t.dispose();
+        }
+      });
+
+      it('shows output only when it came encrypted, and keeps it out of the log', async () => {
+        const t = await startWithTerminal();
+        try {
+          const output = () =>
+            t.events.filter((event) => JSON.stringify(event.data ?? null).includes(SECRET));
+          t.env.deliverServerFrame(0, terminalPush(SECRET));
+          expect(output()).toEqual([
+            {
+              type: 'remote-terminal',
+              data: {
+                deviceId: 'siena',
+                sessionId: SESSION,
+                generation: 'g-1',
+                event: { type: 'data', seq: 1, chunk: SECRET },
+              },
+            },
+          ]);
+
+          await t.dropEncryption();
+          await t.controller.ensureLink('siena');
+          const plainSocket = t.env.sockets.findLastIndex((socket) => !socket.closed);
+          expect(plainSocket).toBeGreaterThan(0);
+          const before = t.plaintext().length;
+          t.env.deliverServerFrame(plainSocket, terminalPush(SECRET));
+          await t.env.flushMicrotasks();
+          expect(output()).toHaveLength(1);
+          expect(
+            t
+              .plaintext()
+              .slice(before)
+              .filter(({ raw }) => raw.includes(DL_REMOTE_TERMINAL_CHANNEL)),
+          ).toHaveLength(1);
+          expect(JSON.stringify(t.controller.state.recentLogs)).not.toContain(SECRET);
+        } finally {
+          await t.dispose();
+        }
+      });
     });
 
     it('fails fast on best-effort teardown invokes without reopening unlinked, closed, or recovery-needed peer links', async () => {

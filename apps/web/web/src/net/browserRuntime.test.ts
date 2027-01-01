@@ -1768,6 +1768,33 @@ describe('BrowserNaraRuntime & review regressions', () => {
       rt2.dispose();
     });
 
+    it('reads the list anew after a pin instead of joining what another tab began before it', async () => {
+      const rt = stubAuthedRuntime(createSharedInMemoryIdb(), { userId: 'user-a', region: 'cn' });
+      vi.spyOn(rt.controller, 'listDevices').mockResolvedValue([runner]);
+      vi.spyOn(rt.controller, 'ensureLink').mockResolvedValue({} as never);
+      vi.spyOn(rt.controller, 'subscribe').mockResolvedValue(undefined);
+      const held: Array<(value: unknown[]) => void> = [];
+      let isHeld = false;
+      vi.spyOn(rt.controller, 'invoke').mockImplementation(async (_deviceId, channel) => {
+        if (channel === 'local-db:sessions:list' && isHeld) return new Promise((resolve) => held.push(resolve));
+        return channel === 'maker:remote-resources:invoke' ? { effects: [] } : [];
+      });
+      await rt.bootstrap();
+      isHeld = true;
+      const ctx = rt.state as unknown as {
+        listThreadsForCaller: (...args: unknown[]) => Promise<unknown>;
+      };
+      const only = ['dev-1'];
+      const other = ctx.listThreadsForCaller('active', 80, null, true, 'other-tab', only);
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      await rt.remoteResourceInvoke('dev-1', { collectionId: 'teammates', actionId: 'pin' } as never);
+      const own = rt.listThreads('active', 80, null, true, only);
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      held.forEach((resolve) => resolve([]));
+      await Promise.all([other, own]);
+      rt.dispose();
+    });
+
     it('deleteRunner is bound to the confirming account, fences in-flight syncs, and leaves nothing to rehydrate', async () => {
       const sharedIdb = createSharedInMemoryIdb();
       const rt1 = stubAuthedRuntime(sharedIdb, { userId: 'user-a', region: 'cn' });
@@ -4700,6 +4727,7 @@ describe('BrowserNaraRuntime & review regressions', () => {
         aliases: [{ projectKey: 'local:/Users/dev/app', alias: 'App' }],
         icons: { 'local:/Users/dev/app': 'symbol:Rocket' },
         mutedProjects: ['local:/Users/dev/app'],
+        directories: { 'local:/Users/dev/app': [{ path: '/Users/dev/docs', access: 'execute' }] },
         ownerStamp: { dataOwnerId: 'owner-1', ownerGeneration: 3 },
       };
       const calls: Array<{ channel: string; args: unknown[] }> = [];
@@ -4737,6 +4765,8 @@ describe('BrowserNaraRuntime & review regressions', () => {
             return { kind: 'dir', resolvedPath: '/Users/dev/new app' };
           case 'sidebar-settings:get-project-icon-image':
             return 'data:image/png;base64,AAAA';
+          case 'sidebar-settings:get-project-auto-icon':
+            return { image: 'data:image/webp;base64,AAAA', source: 'logo.png', kind: 'local', candidate: false };
           default:
             return null;
         }
@@ -4758,6 +4788,10 @@ describe('BrowserNaraRuntime & review regressions', () => {
         mutedProjects: ['local:/Users/dev/app'],
       });
 
+      // Parsing leaves out access it does not know; the page has to see that it is there.
+      expect(catalog.settings?.directories).toEqual({});
+      expect(catalog.rawSettings).toEqual({ directories: snapshot.directories, icons: snapshot.icons });
+
       expect(await rt.listRunnerDirectory('dev-1', '~')).toEqual({
         path: '/Users/dev',
         parent: '/Users',
@@ -4776,6 +4810,8 @@ describe('BrowserNaraRuntime & review regressions', () => {
       ).toEqual({ dir: '/Users/dev/new app' });
       await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', muted: false });
       await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', name: '' });
+      await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', icon: 'symbol:Rocket:blue' });
+      await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', icon: null });
       expect(sent('sidebar-settings:set-project-info')).toEqual([
         [
           {
@@ -4807,6 +4843,16 @@ describe('BrowserNaraRuntime & review regressions', () => {
             ownerGeneration: 3,
           },
         ],
+        ...['symbol:Rocket:blue', null].map((icon) => [
+          {
+            projectKey: 'local:/Users/dev/app',
+            field: 'profile',
+            value: { icon },
+            create: false,
+            dataOwnerId: 'owner-1',
+            ownerGeneration: 3,
+          },
+        ]),
       ]);
 
       // Removing only takes the directory off the list, as Desktop does for another device's
@@ -4820,6 +4866,10 @@ describe('BrowserNaraRuntime & review regressions', () => {
 
       expect(await rt.getRunnerProjectIconImage('dev-1', '/Users/dev/app')).toBe('data:image/png;base64,AAAA');
       expect(sent('sidebar-settings:get-project-icon-image')).toEqual([[{ projectKey: 'local:/Users/dev/app' }]]);
+      expect(await rt.getRunnerProjectAutoIcon('dev-1', '/Users/dev/app')).toMatchObject({ source: 'logo.png' });
+      expect(sent('sidebar-settings:get-project-auto-icon')).toEqual([
+        [{ projectKey: 'local:/Users/dev/app', format: 'webp', maxSize: 96 }],
+      ]);
 
       // A device that predates project settings still lists its directories; it just cannot
       // be told to change one.
@@ -9835,6 +9885,61 @@ describe('Orca Worker project capability re-read', () => {
       expect(stillArchived.threads.map((t) => t.id)).toEqual(['dev-1::s-race']);
     } finally {
       unsub();
+      runtime.dispose();
+    }
+  });
+
+  it('reads a task again after the link is lost, instead of joining the old reads', async () => {
+    const runtime = new BrowserNaraRuntime();
+    try {
+      vi.spyOn(runtime.tabLeader, 'getState').mockReturnValue('leader');
+      const answers: Array<(raw: unknown) => void> = [];
+      const histories: Array<(raw: unknown) => void> = [];
+      vi.spyOn(runtime.controller, 'ensureLink').mockResolvedValue({} as never);
+      vi.spyOn(runtime.controller, 'subscribe').mockResolvedValue(undefined);
+      vi.spyOn(runtime.controller, 'invoke').mockImplementation(async (_deviceId, channel) => {
+        if (channel === 'maker:input:get-projection') {
+          return new Promise((resolve) => answers.push(resolve));
+        }
+        if (channel === 'local-db:messages:list') {
+          return new Promise((resolve) => histories.push(resolve));
+        }
+        return null;
+      });
+      const emit = (runtime.controller.state as unknown as { emit: (ev: unknown) => void }).emit.bind(
+        runtime.controller,
+      );
+      const first = runtime.getThreadInputProjection('dev-1::s-1');
+      const joined = runtime.getThreadInputProjection('dev-1::s-1');
+      const readHistory = (tab: string) => runtime.state.getThreadMessagesForCaller('dev-1::s-1', 80, tab);
+      const reads = [readHistory('tab-1'), readHistory('tab-2')];
+      await vi.waitFor(() => expect([answers.length, histories.length]).toEqual([1, 1]));
+
+      emit({ type: 'link-closed', data: { deviceId: 'dev-1' } });
+      const second = runtime.getThreadInputProjection('dev-1::s-1');
+      reads.push(readHistory('tab-3'));
+      await vi.waitFor(() => expect([answers.length, histories.length]).toEqual([2, 2]));
+      for (const answer of histories) answer([]);
+      await Promise.allSettled(reads);
+
+      const idle = { pendingQueue: [], queuePaused: false, error: null, errorRetryText: null };
+      answers[1]!({ ...idle, queuePaused: true });
+      expect((await second)?.queuePaused).toBe(true);
+      answers[0]!(idle);
+      expect(await Promise.all([first, joined])).toEqual([null, null]);
+      expect(runtime.liveThreads.getSnapshot('dev-1::s-1')?.inputProjection?.queuePaused).toBe(true);
+
+      // An older computer sends no sequence: a message queued during the read is newer than its answer.
+      const late = runtime.getThreadInputProjection('dev-1::s-1');
+      await vi.waitFor(() => expect(answers).toHaveLength(3));
+      runtime.liveThreads.applyInputProjection('dev-1::s-1', {
+        ...idle,
+        pendingQueue: [{ clientId: 'q1', text: 'next' }],
+      } as never);
+      answers[2]!(idle);
+      expect((await late)?.pendingQueue).toHaveLength(1);
+      expect(runtime.liveThreads.getSnapshot('dev-1::s-1')?.inputProjection?.pendingQueue).toHaveLength(1);
+    } finally {
       runtime.dispose();
     }
   });

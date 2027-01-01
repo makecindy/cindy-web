@@ -5,9 +5,12 @@ import {
   type SessionErrorAttentionDeadline,
   type SessionInterruptionState,
 } from '@cindy/maker-shared/session-activity';
+import { getImSidebarSessionChannel } from '@cindy/maker-shared/session-list';
 import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
+import { forkOriginOf } from '../../forkOrigin';
 import { sideChatCreatedAtOf } from '../../sideChatHistory';
 import { parseThreadTaskMove } from '../../taskMoveRecord';
+import { readExtraDirs } from '../../threadExtraDirs';
 import { getThreadRecencyTimestamp } from '../../threadFilters';
 import { makeThreadKey, parseOrcaRemoteLead } from '../../threadKey';
 import { isClearableUnreadActivity } from '../../threadMarkRead';
@@ -353,6 +356,10 @@ function buildUnifiedThread(
     patchedStatus,
     patchedFields,
   } = params.item;
+  const companionChannel =
+    companionRole === 'channel'
+      ? getImSidebarSessionChannel(row as Parameters<typeof getImSidebarSessionChannel>[0])
+      : null;
   const activeMeta = params.activeBySession.get(sid);
   const liveCount = ctx.liveInteractions.get(key)?.size ?? 0;
   const inFlight = ctx.inFlightThreadActivity.get(key);
@@ -536,6 +543,7 @@ function buildUnifiedThread(
       : 'tags' in row
         ? normalizeTaskTags(row.tags)
         : (prev?.tags ?? []);
+  const effectiveExtraDirs = patchedFields?.extraDirs ?? readExtraDirs(row.extraDirs);
 
   const effectiveStatus: ThreadStatus =
     patchedStatus === 'archived' || patchedStatus === 'active'
@@ -609,6 +617,7 @@ function buildUnifiedThread(
     projectIcon: (compKey && params.parsedAliases.icons.get(compKey)) || null,
     companionId,
     ...(companionRole ? { companionRole } : {}),
+    ...(companionChannel ? { companionChannel } : {}),
     ...(createdBySession ? { createdBySession } : {}),
     isBuddyThread,
     agentKind: asNonBlankStringOrNull(row.agentKind),
@@ -640,6 +649,7 @@ function buildUnifiedThread(
       patchedFields && patchedFields.taskMove !== undefined
         ? patchedFields.taskMove
         : parseThreadTaskMove(row.taskMove),
+    forkOrigin: forkOriginOf(row),
     sideChatPromoted: row.sideChatPromoted === true,
     sideChatCreatedAt: sideChatCreatedAtOf(row) ?? prev?.sideChatCreatedAt,
     ...(automationThread ? { isAutomationThread: true } : {}),
@@ -659,6 +669,7 @@ function buildUnifiedThread(
       ? { autoContinuePending: effectiveAutoContinuePending }
       : {}),
     tags: effectiveTags,
+    ...(effectiveExtraDirs ? { extraDirs: effectiveExtraDirs } : {}),
     running,
     needsYou: effectiveNeedsYou,
     ...(effectiveHasError ? { hasError: true } : {}),

@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import type { Editor, EditorOptions } from '@tiptap/core';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
 import { TextSelection } from '@tiptap/pm/state';
 import {
@@ -14,12 +14,14 @@ import {
   serializeDocToMarkdown,
   serializeSliceToMarkdown,
 } from '../markdownComposerSchema';
+import type { ComposerPlugin } from '../pluginCommands';
 import { quoteMarkdown } from '../selectionContent';
 import { DEFAULT_COMPOSER_SEND_MODE, type ComposerSendMode } from '../shortcuts';
 import {
   NO_AT_TRIGGER,
   atTriggersEqual,
   detectAtTrigger,
+  placePluginCommand,
   type AtTriggerState,
 } from '../atMentionEditor';
 import { isSlashCommandUnavailable, type NaraSlashCommand } from '../slashCommands';
@@ -36,6 +38,7 @@ import {
   type SlashTriggerState,
 } from '../slashCommandEditor';
 import { extractClipboardFiles, hasDraggedFiles } from './ComposerAttachments';
+import { ComposerSuggestion } from './composer/ComposerSuggestion';
 import { isImeComposing } from '../ime';
 
 type VirtualKeyboardLike = {
@@ -116,11 +119,18 @@ export interface MarkdownComposerHandle {
    * plain line below it. False when the composer cannot take it right now.
    */
   insertQuote: (markdown: string) => boolean;
+  /** Adds plain text after whatever is already written. False when the composer cannot take it. */
+  appendText: (text: string) => boolean;
   insertSlashCommand: (
     trigger: { from: number; query: string },
     command: NaraSlashCommand,
   ) => boolean;
   replaceRun: (run: { from: number; query: string }, text: string) => boolean;
+  placePluginCommand: (
+    run: { from: number; query: string },
+    plugin: ComposerPlugin,
+    roster: readonly ComposerPlugin[],
+  ) => boolean;
   replaceText: (markdown: string) => string | null;
   isCaretAtEdge: (direction: 'up' | 'down') => boolean;
   isComposing: () => boolean;
@@ -158,6 +168,9 @@ export interface MarkdownComposerProps {
   onKeyDownIntercept?: (event: KeyboardEvent) => boolean;
   onSubmit?: () => void;
   onPasteFiles?: (files: File[]) => void;
+  /** Shown while nothing is written; Tab writes it into the field. */
+  suggestion?: string | null;
+  onDismissSuggestion?: () => void;
 }
 
 function hasSemanticRichHtml(html: string): boolean {
@@ -178,6 +191,12 @@ function hasMountedView(editor: Editor | null): editor is Editor {
   // result guarantees `editor.view` is backed by a mounted ProseMirror view rather than the
   // throwing proxy returned while unmounted or after `scheduleDestroy()` / `destroy()`.
   return editor !== null && !editor.isDestroyed;
+}
+
+/** Nothing written at all: an empty list or code block already is a start. */
+function isBlankDoc(doc: PMNode): boolean {
+  const only = doc.childCount === 1 ? doc.firstChild : null;
+  return only?.type.name === 'paragraph' && only.content.size === 0;
 }
 
 const VIEW_COMPOSE_END_POLL_MS = 25;
@@ -220,6 +239,8 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
       onKeyDownIntercept,
       onSubmit,
       onPasteFiles,
+      suggestion,
+      onDismissSuggestion,
     },
     ref,
   ) {
@@ -249,6 +270,7 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
     onSubmitRef.current = onSubmit;
     const onPasteFilesRef = useRef(onPasteFiles);
     onPasteFilesRef.current = onPasteFiles;
+    const onSuggestionKeyRef = useRef<(event: KeyboardEvent) => boolean>(() => false);
 
     const valueRef = useRef(value);
     valueRef.current = value;
@@ -392,7 +414,7 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
             if (isViewStillComposing(editorRef.current)) return false;
             flushCompositionEndRef.current();
           }
-          if (onKeyDownInterceptRef.current?.(event)) {
+          if (onKeyDownInterceptRef.current?.(event) || onSuggestionKeyRef.current(event)) {
             return true;
           }
           const action = resolveComposerEnterAction(view.state, event, {
@@ -967,6 +989,36 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
       };
     }, [editor]);
 
+    const writeText = (target: Editor | null, markdown: string): string | null => {
+      if (!hasMountedView(target) || disabledRef.current || isExternalSyncBlocked(target)) return null;
+      const next = parseMarkdownToDoc(markdown, target.schema);
+      const tr = target.state.tr.replaceWith(0, target.state.doc.content.size, next.content);
+      tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView();
+      target.view.dispatch(tr);
+      target.view.focus();
+      return serializeDocToMarkdown(target.state.doc);
+    };
+
+    const blank = useEditorState({
+      editor,
+      selector: ({ editor: current }) => current !== null && isBlankDoc(current.state.doc),
+    });
+    const touchOnly = useVirtualKeyboardActive();
+    const shownSuggestion = (blank && !disabled && suggestion) || null;
+    const acceptSuggestion = (): boolean => {
+      // The text on screen may be older than what is being typed.
+      if (!shownSuggestion || !editor || !isBlankDoc(editor.state.doc)) return false;
+      return writeText(editor, shownSuggestion) !== null;
+    };
+    onSuggestionKeyRef.current = (event) => {
+      if (!shownSuggestion || event.repeat) return false;
+      if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
+      if (event.key === 'Tab') return acceptSuggestion();
+      if (event.key !== 'Escape' || !onDismissSuggestion) return false;
+      onDismissSuggestion();
+      return true;
+    };
+
     useImperativeHandle(
       ref,
       () => ({
@@ -1052,6 +1104,22 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
           editor.view.focus();
           return true;
         },
+        appendText(text) {
+          if (!text || !hasMountedView(editor) || disabledRef.current || isExternalSyncBlocked(editor)) {
+            return false;
+          }
+          const { doc, schema, tr } = editor.state;
+          const last = doc.lastChild;
+          if (last?.type === schema.nodes.paragraph) {
+            const joined = last.content.size === 0 || /\s$/.test(last.textContent);
+            tr.insert(doc.content.size - 1, schema.text(joined ? text : ` ${text}`));
+          } else {
+            tr.insert(doc.content.size, schema.nodes.paragraph!.create(null, schema.text(text)));
+          }
+          tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView();
+          editor.view.dispatch(tr);
+          return true;
+        },
         insertSlashCommand(trigger, command) {
           if (
             !hasMountedView(editor) ||
@@ -1099,17 +1167,21 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
             })
             .run();
         },
-        replaceText(markdown) {
+        placePluginCommand(run, plugin, roster) {
           if (!hasMountedView(editor) || disabledRef.current || isExternalSyncBlocked(editor)) {
-            return null;
+            return false;
           }
-          const next = parseMarkdownToDoc(markdown, editor.schema);
-          const tr = editor.state.tr.replaceWith(0, editor.state.doc.content.size, next.content);
-          tr.setSelection(TextSelection.atEnd(tr.doc)).scrollIntoView();
-          editor.view.dispatch(tr);
-          editor.view.focus();
-          return serializeDocToMarkdown(editor.state.doc);
+          if (run.from + 1 + run.query.length > editor.state.doc.content.size) return false;
+          return editor
+            .chain()
+            .focus()
+            .command(({ tr }) => {
+              placePluginCommand(tr, run, plugin, roster);
+              return true;
+            })
+            .run();
         },
+        replaceText: (markdown) => writeText(editor, markdown),
         isCaretAtEdge(direction) {
           if (!hasMountedView(editor)) return false;
           const { doc, selection } = editor.state;
@@ -1132,9 +1204,9 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
       [editor],
     );
 
-    return (
+    const field = (
       <div
-        className={`nara-md-composer ${className} ${disabled ? 'is-disabled' : ''}`.trim()}
+        className={`nara-md-composer ${className} ${disabled ? 'is-disabled' : ''} ${shownSuggestion ? 'has-suggestion' : ''}`.trim()}
         onMouseDown={(e) => {
           if (disabled || !hasMountedView(editor)) return;
           if (e.target === e.currentTarget) {
@@ -1144,6 +1216,13 @@ export const MarkdownComposer = forwardRef<MarkdownComposerHandle, MarkdownCompo
         }}
       >
         <EditorContent editor={editor} />
+      </div>
+    );
+    if (suggestion === undefined) return field;
+    return (
+      <div className="nara-composer-field">
+        {field}
+        <ComposerSuggestion text={shownSuggestion} touchOnly={touchOnly} onAccept={acceptSuggestion} />
       </div>
     );
   },

@@ -7,8 +7,9 @@ import { api } from '../../api';
 import type { PendingAutomationImport } from '../../automationHost';
 import { I18nProvider, setActiveLocaleForTests } from '../../i18n';
 import type { ScheduleRecord } from '../../scheduleEditing';
-import type { RunnerDevice, RunnerMetaResponse, UnifiedSchedule, UnifiedThread } from '../../types';
+import type { RunnerDevice, RunnerMetaResponse, ScheduleRunEntry, UnifiedSchedule, UnifiedThread } from '../../types';
 import { AutomationTitle } from './AutomationTitle';
+import { DeleteAutomationDialog } from './DeleteAutomationDialog';
 import { AutomationEditor, type AutomationEditorProps } from './AutomationEditor';
 import { ProjectImports } from './ProjectImports';
 
@@ -479,5 +480,69 @@ describe('ProjectImports', () => {
     await render(<ProjectImports key="changed" runners={[runner]} />);
     expect(host.querySelector('.nara-import')).not.toBeNull();
     localStorage.clear();
+  });
+});
+
+describe('DeleteAutomationDialog', () => {
+  const schedule = {
+    id: 'dev-1::sch-1',
+    name: 'Digest',
+    running: false,
+    targetThreadId: 'dev-1::bound',
+    linkedThreadIds: ['dev-1::bound'],
+  } as UnifiedSchedule;
+  const onDelete = vi.fn(async () => undefined);
+  const open = () => render(<DeleteAutomationDialog schedule={schedule} onClose={onDone} onDelete={onDelete} />);
+  const preview = () => host.querySelector('.nara-confirm-dialog-desc')?.textContent;
+
+  beforeEach(() => onDelete.mockClear());
+
+  it('says how many tasks it generated, leaving out the one it is bound to, and how many runs are going', async () => {
+    vi.spyOn(api, 'listScheduleRuns').mockResolvedValue(
+      ['dev-1::a', 'dev-1::a', 'dev-1::b', 'dev-1::bound', null].map((threadId) => ({ threadId }) as ScheduleRunEntry),
+    );
+    vi.spyOn(api, 'getScheduleInflightCount').mockResolvedValue(3);
+    await open();
+    expect(preview()).toBe(
+      'This automation created 2 task(s). They will be kept. 3 run(s) are still in progress.',
+    );
+  });
+
+  it('still says how many runs are going when the tasks cannot be counted', async () => {
+    vi.spyOn(api, 'getScheduleInflightCount').mockResolvedValue(2);
+    vi.spyOn(api, 'listScheduleRuns').mockRejectedValue(new Error('Request timed out'));
+    await open();
+    expect(preview()).toBe('2 run(s) are still in progress.');
+  });
+
+  it('waits for the preview before offering to delete, but not for a computer that does not answer', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(api, 'getScheduleInflightCount').mockResolvedValue(2);
+      vi.spyOn(api, 'listScheduleRuns').mockReturnValue(new Promise(() => {}));
+      await act(async () => {
+        root.render(<DeleteAutomationDialog schedule={schedule} onClose={onDone} onDelete={onDelete} />);
+      });
+      const remove = host.querySelector<HTMLButtonElement>('.nara-btn-danger')!;
+      expect(remove.disabled).toBe(true);
+      expect(host.querySelector('.nara-confirm-dialog-desc .nara-spin')).not.toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(remove.disabled).toBe(false);
+      expect(preview()).toBe('2 run(s) are still in progress.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('claims nothing and still deletes when the count cannot be read', async () => {
+    vi.spyOn(api, 'getScheduleInflightCount').mockRejectedValue(new Error('Request timed out'));
+    vi.spyOn(api, 'listScheduleRuns').mockRejectedValue(new Error('Request timed out'));
+    await open();
+    expect(preview()).toBeUndefined();
+    await click('.nara-btn-danger');
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   Check,
   Cloud,
+  Import,
   Link2,
   Monitor,
   Pencil,
@@ -25,7 +26,9 @@ import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal
 import { Spinner } from './Spinner';
 import { formatLocalizedClock, useI18n } from '../i18n';
 import { DEVICE_LIST_EMPTY_KEYS, type ListReadState } from '../listReadState';
+import { makeThreadKey } from '../threadKey';
 import { canReadVitals, useDeviceVitals } from '../deviceVitals';
+import { useDeviceWake } from '../deviceWake';
 import { canOpenAgentNetSettings, resolveAgentNetPromptMode } from '../agentNetPrompt';
 import { deviceRemovedNoticeKey, isAgentNetDegradedIssue } from '../controllerIssueDiagnostic';
 import type { StatusTab } from '../router';
@@ -33,7 +36,11 @@ import type { AuthRegion } from '@cindy/auth-client';
 import { getActiveSyncErrorCount, type SyncDiagnosticsState } from '../syncDiagnostics';
 import type { DiagnosticsReporterStatus } from '../diagnosticsReporter';
 import type { ControllerStatus, LogEntry, RunnerDevice } from '../types';
-import { DeviceActivity, DeviceUpdateNote, DeviceVitalsMeters } from './DeviceVitals';
+import { DevicePowerMenu } from './DevicePowerMenu';
+import { SessionImportDialog } from './SessionImportDialog';
+import { DeviceWakeButton, DeviceWakeNotice } from './DeviceWake';
+import { DeviceUpdateNote } from './DeviceUpdate';
+import { DeviceActivity, DeviceVitalsMeters } from './DeviceVitals';
 import {
   DevicePlatformGlyph,
   LatencyBars,
@@ -119,6 +126,7 @@ export function StatusView({
   onOpenAgentNetSettings,
   deleteScope = null,
   onDeleteRunner,
+  onOpenThread,
   onRejoinDevice,
   onForceSync,
   onClearSyncDiag,
@@ -143,6 +151,7 @@ export function StatusView({
   /** Account the Devices list belongs to; a delete is bound to the one shown when it was confirmed. */
   deleteScope?: { region: AuthRegion; userId: string } | null;
   onDeleteRunner: (deviceId: string, scope: { region: AuthRegion; userId: string }) => Promise<void>;
+  onOpenThread?: (threadId: string) => void;
   onRejoinDevice?: () => void | Promise<void>;
   onForceSync: () => void;
   onClearSyncDiag: () => void;
@@ -151,7 +160,13 @@ export function StatusView({
 }) {
   const { t, locale } = useI18n();
   const vitals = useDeviceVitals(runners, { active: tab === 'devices', withUpdate: true });
+  const wakes = useDeviceWake(runners, tab === 'devices');
   const formatClock = (ts: number | null) => formatLocalizedClock(ts, locale);
+  const [importingDeviceId, setImportingDeviceId] = useState<string | null>(null);
+  const importingDevice = runners.find((runner) => runner.deviceId === importingDeviceId);
+  useEffect(() => {
+    if (tab !== 'devices') setImportingDeviceId(null);
+  }, [tab]);
   const [logLevel, setLogLevel] = useState<LogLevelFilter>('all');
   const [pushFilter, setPushFilter] = useState('');
   const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null);
@@ -691,6 +706,7 @@ export function StatusView({
                           .filter(Boolean)
                           .join(' · ');
                         const cardStateClass = `is-${stateKind}`;
+                        const wake = wakes.get(r.deviceId);
 
                         return (
                           <article
@@ -722,8 +738,8 @@ export function StatusView({
                                   </>
                                 )}
                               </span>
-                              {!isEditing && !isConfirmingDelete && canReadVitals(r) && (
-                                <DeviceUpdateNote vitals={vitals.get(r.deviceId)} appVersion={r.appVersion} />
+                              {!isEditing && !isConfirmingDelete && (canReadVitals(r) || vitals.get(r.deviceId)?.installSeenAt != null) && (
+                                <DeviceUpdateNote device={r} vitals={vitals.get(r.deviceId)} />
                               )}
                               {isConfirmingDelete ? (
                                 <div className="nara-device-card-actions">
@@ -755,6 +771,7 @@ export function StatusView({
                                 </div>
                               ) : !isEditing && (
                                 <div className="nara-device-card-actions">
+                                  {wake?.canWake && <DeviceWakeButton name={r.name} state={wake} />}
                                   {!r.online && (
                                     <button
                                       type="button"
@@ -767,6 +784,18 @@ export function StatusView({
                                       <Trash2 size={12} />
                                     </button>
                                   )}
+                                  {canReadVitals(r) && (
+                                    <button
+                                      type="button"
+                                      className="nara-icon-btn nara-device-action-btn"
+                                      title={t('sessionImport.title')}
+                                      aria-label={`${t('sessionImport.title')} · ${r.name}`}
+                                      onClick={() => setImportingDeviceId(r.deviceId)}
+                                    >
+                                      <Import size={12} />
+                                    </button>
+                                  )}
+                                  {canReadVitals(r) && <DevicePowerMenu device={r} />}
                                   <button
                                     ref={getRenameButtonRef(r.deviceId)}
                                     type="button"
@@ -890,6 +919,8 @@ export function StatusView({
                                 <DeviceVitalsMeters vitals={vitals.get(r.deviceId)} />
                               </div>
                             )}
+
+                            {!isEditing && !isConfirmingDelete && <DeviceWakeNotice name={r.name} state={wake} />}
 
                             {/* Tier 3: Visual status glyph + readable state + Latency telemetry */}
                             {isConfirmingDelete ? (
@@ -1319,6 +1350,15 @@ export function StatusView({
               )}
             </div>
           </div>
+        )}
+        {importingDevice && (
+          <SessionImportDialog
+            key={`${deleteScopeKey}:${importingDevice.deviceId}`}
+            account={deleteScopeKey}
+            device={importingDevice}
+            onOpenSession={(sessionId) => onOpenThread?.(makeThreadKey(importingDevice.deviceId, sessionId))}
+            onClose={() => setImportingDeviceId(null)}
+          />
         )}
     </OverlayPanelModal>
   );

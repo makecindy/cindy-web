@@ -47,7 +47,9 @@ import {
   isFailureReconcileConclusive,
   resolveScheduleActiveFailure,
   schedulePendingReadCount,
+  unreadRunIdsForThread,
 } from '../schedules';
+import { sendTaskReadReceipt } from '../taskReadReceipt';
 import {
   TaskMoveMembers,
   cancelAllTaskMoves,
@@ -61,6 +63,7 @@ import {
   type TaskMoveMemberState,
 } from '../runningTaskMove';
 import type { buildThreadScheduleIndex } from '../schedules';
+import { findTaskDevice } from '../taskLinks';
 import {
   archivesWithoutWorktreeNotice,
   buildThreadShareUrl,
@@ -82,6 +85,8 @@ import type { ThreadSessionStore } from '../threadSessionStore';
 import { getThreadTabsState, openThreadFeatureTab } from '../threadTabs';
 import type {
   BuddyProfile,
+  ForkThreadOptions,
+  ForkThreadResult,
   RunScheduleNowResult,
   RunnerDevice,
   ScheduleRunEntry,
@@ -715,6 +720,10 @@ export function useThreadActions({
       const actionSeq = (unreadActionSeqByThreadRef.current.get(thread.id) ?? 0) + 1;
       unreadActionSeqByThreadRef.current.set(thread.id, actionSeq);
       const priorMark = inflightMarkUnreadByThreadRef.current.get(thread.id);
+      const seenRunIds = unreadRunIdsForThread(
+        [...scheduleIndexRef.current.byScheduleKey.values()],
+        thread.id,
+      );
       const run = (async () => {
         let watchingJournal = false;
         try {
@@ -761,8 +770,10 @@ export function useThreadActions({
               confirmedToken ?? latestThread?.activityCompletionToken ?? expectedCompletionToken;
             rpcStartSeq = activityJournalRef.current.currentSeq();
           }
-          const cleared = await api.clearThreadAttention(
+          const { result: cleared, runsFailed } = await sendTaskReadReceipt(
             thread.id,
+            seenRunIds,
+            () => shared.authScopeKeyRef.current === scope,
             undefined,
             expectedCompletionToken,
           );
@@ -775,11 +786,15 @@ export function useThreadActions({
             if (!opts?.quiet) showToast(t('threadMenu.toast.markReadUnsupported'), 'error');
             return;
           }
+          if (runsFailed) {
+            outcome = 'failed';
+            if (!opts?.quiet) showToast(t('threadMenu.toast.markReadFailed'), 'error');
+          }
           if (cleared === 'stale-token' || cleared === 'unconfirmed') {
             scheduleThreadsSync('mark-read', true, [thread.executorId]);
             return;
           }
-          outcome = 'done';
+          if (!runsFailed) outcome = 'done';
           if (unreadActionSeqByThreadRef.current.get(thread.id) === actionSeq) {
             const entriesSinceStart = activityJournalRef.current.readSince(thread.id, rpcStartSeq);
             const liveThread = findLiveThreadById(thread.id);
@@ -1143,6 +1158,10 @@ export function useThreadActions({
     (threadId: string) => listedThreadById.get(threadId),
     [listedThreadById],
   );
+  const lookupSessionDevice = useCallback(
+    (sessionId: string, preferredDeviceId: string) => findTaskDevice(threads, sessionId, preferredDeviceId),
+    [threads],
+  );
 
   const [verifyingInternalLink, setVerifyingInternalLink] = useState(false);
   const internalLinkNavSeqRef = useRef(0);
@@ -1339,15 +1358,17 @@ export function useThreadActions({
   );
 
   const executeForkThread = useCallback(
-    async (thread: UnifiedThread, messageClientId?: string, draftText?: string) => {
+    async (
+      thread: UnifiedThread,
+      { messageClientId, draftText }: { messageClientId?: string; draftText?: string },
+      opts: ForkThreadOptions,
+      stillWanted: () => boolean,
+    ) => {
       const startAuthScope = shared.authScopeKeyRef.current;
       const startAuthSessionGen = shared.authSessionGenRef.current;
       if (messageClientId) setForkingMessageClientId(messageClientId);
       try {
-        const result = await api.forkThread(
-          thread.id,
-          messageClientId ? { messageClientId } : undefined,
-        );
+        const result = await api.forkThread(thread.id, { ...opts, ...(messageClientId ? { messageClientId } : {}) });
         if (
           shared.authSessionGenRef.current !== startAuthSessionGen ||
           shared.authScopeKeyRef.current !== startAuthScope ||
@@ -1363,7 +1384,9 @@ export function useThreadActions({
             { immediatePersist: true },
           );
         }
-        await handleThreadCreated(result, startAuthScope, startAuthSessionGen);
+        if (stillWanted()) {
+          await handleThreadCreated(result, startAuthScope, startAuthSessionGen, stillWanted);
+        }
         if (
           shared.authSessionGenRef.current !== startAuthSessionGen ||
           shared.authScopeKeyRef.current !== startAuthScope ||
@@ -1371,12 +1394,48 @@ export function useThreadActions({
         ) {
           return;
         }
-        showToast(t('messageActionBar.forkSuccess'));
+        showToast(
+          t(
+            result.outcome === 'history-handoff'
+              ? 'messageActionBar.forkRecovery.handoffSuccess'
+              : 'messageActionBar.forkSuccess',
+          ),
+        );
       } finally {
         setForkingMessageClientId((cur) => (cur === messageClientId ? null : cur));
       }
     },
     [handleThreadCreated, shared, showToast, t, threadDraftScope],
+  );
+
+  const continuationsRef = useRef(new Map<string, Promise<ForkThreadResult>>());
+  const handleContinueInNewTask = useCallback(
+    async (thread: UnifiedThread, stillWanted: () => boolean) => {
+      const startAuthScope = shared.authScopeKeyRef.current;
+      const startAuthSessionGen = shared.authSessionGenRef.current;
+      // The computer would make one task per request it handles at the same time.
+      const key = `${startAuthSessionGen}\u0000${thread.id}\u0000${thread.userSendAt ?? ''}`;
+      let request = continuationsRef.current.get(key);
+      if (!request) {
+        request = api
+          .forkReadableHistory(thread.id)
+          .finally(() => continuationsRef.current.delete(key));
+        continuationsRef.current.set(key, request);
+      }
+      const result = await request;
+      if (
+        shared.authSessionGenRef.current !== startAuthSessionGen ||
+        shared.authScopeKeyRef.current !== startAuthScope ||
+        !shared.authRef.current?.authenticated
+      ) {
+        return;
+      }
+      showToast(t('messageActionBar.forkSuccess'));
+      if (stillWanted()) {
+        await handleThreadCreated(result, startAuthScope, startAuthSessionGen, stillWanted);
+      }
+    },
+    [handleThreadCreated, shared, showToast, t],
   );
 
   const executeDeleteMessage = useCallback(
@@ -2106,9 +2165,11 @@ export function useThreadActions({
     handleOpenThreadInNewTab,
     isKnownArchivedThread,
     lookupKnownThread,
+    lookupSessionDevice,
     handleNavigateInternalLink,
     handleCopyShareInvite,
     handleOpenForkMessageModal,
+    handleContinueInNewTask,
     handleOpenDeleteMessageModal,
     handleLoadMessageAroundClientId,
     executeForkThread,

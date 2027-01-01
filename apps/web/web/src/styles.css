@@ -6,6 +6,7 @@
 @import './styles/side.css';
 @import './styles/canvas.css';
 @import './styles/remote-desktop.css';
+@import './styles/terminal.css';
 @import './styles/transcript.css';
 @import './styles/activity.css';
 @import './styles/thread-tools.css';
@@ -19,6 +20,7 @@
 @import './styles/attachments.css';
 @import './styles/file-viewer.css';
 @import './styles/composer-editor.css';
+@import './styles/voice-call.css';
 @import './styles/new-thread-modal.css';
 @import './styles/composer-popovers.css';
 @import './styles/devices.css';
@@ -31,6 +33,7 @@
 @import './styles/overlay-panel.css';
 @import './styles/thread-menus.css';
 @import './styles/thread-modals.css';
+@import './styles/session-import.css';
 @import './styles/automations.css';
 @import './styles/automation-editor.css';
 @import './styles/slash-palette.css';
@@ -40,6 +43,7 @@
 @import './styles/desk.css';
 @import './styles/list-actions.css';
 @import './styles/mcp.css';
+@import './styles/provider-share.css';
 @import './styles/ghost-cards.css';
 @import './styles/plugins.css';
 @import './styles/buddy-settings.css';

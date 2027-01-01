@@ -16,6 +16,7 @@ import {
   type BotGroupLocalReadState,
   type UnifiedBotGroup,
 } from '../net/botGroups';
+import { buddyPinTargets } from '../net/buddyPin';
 import { isBuddyMainThread, pickPrimaryThreadForBuddy } from '../net/buddies';
 import {
   buildDispatchedTasksByBuddy,
@@ -24,6 +25,7 @@ import {
 } from '../net/buddyTasks';
 import type { BuddyProfile, UnifiedThread } from '../types';
 import { useMinuteClock } from '../useMinuteClock';
+import { useMouseDragScroll } from '../useMouseDragScroll';
 import { BuddyAvatar } from './BuddyAvatar';
 import { OutboxCountsContext, sumUnsent, useUnsentLabel } from './OutboxMark';
 import { groupConversationId } from '../outbox';
@@ -117,6 +119,8 @@ export function BuddyStrip({
   onSelectBuddy,
   onSelectGroup,
   onOpenBuddySettings,
+  onTogglePin,
+  pinningId = null,
   onThreadContextMenu,
 }: {
   creation?: import('../useBuddyCreation').CreationActions;
@@ -135,6 +139,9 @@ export function BuddyStrip({
   onSelectBuddy: (buddy: BuddyProfile, action: 'avatar' | 'mainChat' | 'showTasks') => void;
   onSelectGroup?: (group: UnifiedBotGroup) => void;
   onOpenBuddySettings?: (buddy: BuddyProfile, deviceId?: string) => void;
+  onTogglePin?: (buddy: BuddyProfile) => void;
+  /** The buddy whose pin is being changed. */
+  pinningId?: string | null;
   onThreadContextMenu?: (
     thread: UnifiedThread,
     position: Point,
@@ -151,12 +158,13 @@ export function BuddyStrip({
   const [focus, setFocus] = useState(false);
   const [scrolling, setScrolling] = useState(false);
   const timer = useRef<number>(0);
+  const { dragging, ...dragScroll } = useMouseDragScroll();
   const [menu, setMenu] = useState<{ id: string; point: Point; trigger: HTMLButtonElement } | null>(
     null,
   );
   const menuRef = useRef<HTMLDivElement>(null);
   const [stop, setStop] = useState('');
-  const frozen = isMobile ? !!drawerOpen : hover || focus || scrolling || !!menu;
+  const frozen = isMobile ? !!drawerOpen : hover || focus || scrolling || dragging || !!menu;
   const order = useRef<string[]>([]);
   const positions = useRef(new Map<string, number>());
   const selected = activeGroupId ? 'group:' + activeGroupId : 'buddy:' + activeBuddyId;
@@ -412,6 +420,8 @@ export function BuddyStrip({
         data-owns-horizontal-swipe=""
         role="toolbar"
         aria-label={t('nav.buddies')}
+        {...dragScroll}
+        onDragStart={(e) => e.preventDefault()}
         onPointerEnter={(e) => setHover(e.pointerType === 'mouse')}
         onPointerLeave={() => setHover(false)}
         onScroll={() => {
@@ -476,6 +486,7 @@ export function BuddyStrip({
               aria-label={label}
               title={label}
               aria-current={selected === key ? 'page' : undefined}
+              aria-busy={(buddy && pinningId === buddy.id) || undefined}
               aria-haspopup={buddy ? 'menu' : undefined}
               aria-expanded={buddy ? menu?.id === key : undefined}
               tabIndex={tabKey === key ? 0 : -1}
@@ -486,7 +497,7 @@ export function BuddyStrip({
                 offline && 'offline',
                 needs && 'needs',
                 running && 'running',
-                buddy && stages?.[buddy.id] === 'preparing' && 'preparing',
+                buddy && (pinningId === buddy.id || stages?.[buddy.id] === 'preparing') && 'preparing',
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -534,7 +545,7 @@ export function BuddyStrip({
             ref={menuRef}
             style={{
               left: Math.max(8, Math.min(innerWidth - 290, menu.point.x)),
-              top: Math.max(8, Math.min(innerHeight - 180, menu.point.y)),
+              top: Math.max(8, Math.min(innerHeight - 210, menu.point.y)),
             }}
             aria-label={buddy.name}
             onKeyDown={handleMenuKeyDown}
@@ -557,6 +568,16 @@ export function BuddyStrip({
             >
               {t('buddy.strip.tasks', { name: buddy.name })}
             </button>
+            {onTogglePin && buddyPinTargets(buddy).length > 0 && (
+              <button
+                className="nara-ctx-item"
+                role="menuitem"
+                disabled={!buddy.executorOnline || pinningId !== null}
+                onClick={() => onTogglePin(buddy)}
+              >
+                {t(buddy.pinnedAt ? 'threadMenu.unpin' : 'threadMenu.pin')}
+              </button>
+            )}
             <button
               className="nara-ctx-item"
               role="menuitem"

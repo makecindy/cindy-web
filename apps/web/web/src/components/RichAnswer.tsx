@@ -384,7 +384,7 @@ function RichSiteVideo({ video, title }: { video: NonNullable<ReturnType<typeof 
         <iframe
           src={video.embed}
           title={title}
-          allow="encrypted-media; picture-in-picture; fullscreen"
+          allow="encrypted-media; picture-in-picture; fullscreen; microphone 'none'"
           allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
         />

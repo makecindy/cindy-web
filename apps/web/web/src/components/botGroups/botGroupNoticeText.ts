@@ -92,6 +92,7 @@ export function botGroupNoticeText(
     (member && chatGroupHumanDisplayName(member)) ||
     t('botGroup.role.buddy');
 
+  if (message.canChooseAssistantDevice) return t('botGroup.notice.assistantDeviceUnset', { name });
   if (message.capabilityNoticeCode) return t(CAPABILITY_KEYS[message.capabilityNoticeCode], { name });
 
   const failureCode = message.runtimeFailureCode ?? readBotGroupRuntimeFailureDetail(content);

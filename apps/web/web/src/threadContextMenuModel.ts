@@ -2,6 +2,7 @@ import { taskTagNameKey, type TaskTag } from '@cindy/maker-shared';
 import { taskSnoozeUntil } from '@cindy/maker-shared/live-task-priority';
 import type { MessageKey } from './i18n';
 import { formatNaraUrl } from './router';
+import { encodeLinkComponent } from './sessionDeepLink';
 import { isThreadEligibleForMarkUnread } from './threadMarkRead';
 import type { UnifiedThread, WorktreeRemovalPreflight } from './types';
 
@@ -106,7 +107,7 @@ export function buildMessageShareUrl(
   origin: string,
   buddyId?: string | null,
 ): string {
-  return `${buildThreadShareUrl(thread, origin, buddyId)}#msg=${encodeURIComponent(messageClientId)}`;
+  return `${buildThreadShareUrl(thread, origin, buddyId)}#msg=${encodeLinkComponent(messageClientId)}`;
 }
 
 export interface ThreadMenuCapabilities {

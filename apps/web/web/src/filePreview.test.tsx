@@ -1270,4 +1270,13 @@ describe('opening a step file', () => {
       expect(loaded.fingerprint).toMatch(/^[0-9a-f]{64}$/);
     }
   });
+
+  it('escapes script breakout sequences in bridgeToken when preparing HTML preview srcdoc', () => {
+    const hostileToken = '</script><script>alert(1)</script>\u2028\u2029';
+    const prepared = prepareHtmlPreviewSrcDoc('<p>ok</p>', hostileToken);
+    const outerDom = new DOMParser().parseFromString(prepared, 'text/html');
+    const innerSrcDoc = outerDom.querySelector('iframe')?.getAttribute('srcdoc') ?? '';
+    expect(innerSrcDoc).toContain('\\u003c/script\\u003e');
+    expect(innerSrcDoc).not.toContain('</script><script>alert(1)');
+  });
 });

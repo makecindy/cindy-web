@@ -3,6 +3,7 @@ import type { UnsentInputMutation } from '@cindy/device-link';
 import { isQueueEffectivelyPaused } from '@cindy/maker-shared/queue';
 import { api } from '../api';
 import type { NaraSerializedAttachment } from '../attachments';
+import type { ResolveInteractionOptions } from '../net/runtimeContract';
 import { isUncertainDeliveryError } from '../net/tabSyncHub';
 import type { SharedPermissionMode } from '../permissionMode';
 import type { ThreadNotificationTracker } from '../pwa';
@@ -83,6 +84,7 @@ export function useActiveThreadCommands({
       createSharedThreadInputActions(
         () => shared.activeThreadRef.current?.id ?? null,
         store.applyInputProjection,
+        store.settleTailNotice,
       ),
     [shared.activeThreadRef, store],
   );
@@ -584,10 +586,10 @@ export function useActiveThreadCommands({
   );
 
   const handleResolveInteraction = useCallback(
-    async (requestId: string, decision: unknown) => {
+    async (requestId: string, decision: unknown, opts?: ResolveInteractionOptions) => {
       const thread = activeThread;
       if (!thread) return;
-      await api.resolveInteraction(thread.executorId, requestId, decision);
+      await api.resolveInteraction(thread.executorId, requestId, decision, opts);
       if (shouldOptimisticallyDropInteraction(decision)) {
         store.updatePendingInteractions((prev) => dismissPendingInteraction(prev, requestId));
       }
@@ -605,6 +607,7 @@ export function useActiveThreadCommands({
     handleRetryInputError,
     handleClearInputError: sharedInputActions.onClearInputError,
     handleCancelAutoContinue: sharedInputActions.onCancelAutoContinue,
+    handleDismissTailNotice: sharedInputActions.onDismissTailNotice,
     handleRemoveQueuedInput: sharedInputActions.onRemoveQueuedInput,
     handleMoveQueuedInput: sharedInputActions.onMoveQueuedInput,
     handleMutateUnsentInput,

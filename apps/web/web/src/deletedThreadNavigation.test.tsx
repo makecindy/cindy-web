@@ -28,6 +28,7 @@ vi.mock('./api', () => ({
 }));
 
 import { synthesizeDeepLinkThread } from './app/lazyViews';
+import { usesExtraDirs } from './threadExtraDirs';
 import { useActiveThreadSession } from './app/useActiveThreadSession';
 import { useAppRouting, useRouteThreadReconciliation } from './app/useAppRouting';
 import { useRuntimeEvents } from './app/useRuntimeEvents';
@@ -397,6 +398,20 @@ describe('synthesizeDeepLinkThread', () => {
       status: 'archived',
       title: 'Archived Task',
     });
+  });
+
+  it('knows whether the extra folders of a linked task are the ones its agent gets', () => {
+    const open = (session: Record<string, unknown>) =>
+      synthesizeDeepLinkThread(
+        'dev-1::s1',
+        { id: 's1', workingDir: '/work/app', workspaceKind: 'project', extraDirs: ['/work/docs'], ...session },
+        [makeRunner('dev-1')],
+      )!;
+    expect(open({}).extraDirs).toEqual(['/work/docs']);
+    expect(usesExtraDirs(open({}))).toBe(true);
+    expect(usesExtraDirs(open({ workspaceKind: 'dialogue' }))).toBe(false);
+    expect(usesExtraDirs(open({ agentKind: 'acp', agentDeviceId: 'dev-2' }))).toBe(false);
+    expect(usesExtraDirs(open({ agentKind: 'acp', agentDeviceId: 'dev-1' }))).toBe(true);
   });
 });
 
@@ -1750,6 +1765,84 @@ describe('useActiveThreadSession stale cache invalidation', () => {
     });
     expect(shared.threadsRef.current[0]?.pluginPageActivityPhase).toBe('idle');
     expect(setPluginPageAttentionPhase).toHaveBeenLastCalledWith(page.id, undefined);
+  });
+
+  it('reads a deep-linked task again before trusting that its last turn is unfinished', async () => {
+    const thread = makeThread('dev-1::s-1');
+    const { shared } = makeRoutingSharedState();
+    shared.threadsRef.current = [thread];
+    shared.activeThreadRef = { current: null };
+    shared.authRef = { current: { authenticated: true } } as AppSharedState['authRef'];
+    shared.controllerStatusRef = { current: 'online' };
+    shared.appendLog = vi.fn();
+    shared.setSyncDiag = vi.fn();
+    apiMocks.getThreadInputProjection.mockResolvedValue(null);
+    apiMocks.getThreadModelSwitchIntent.mockResolvedValue(null);
+    apiMocks.subscribeThread.mockResolvedValue(undefined);
+    const store = new ThreadSessionStore();
+    let latestSession!: ReturnType<typeof useActiveThreadSession>;
+    function Harness() {
+      latestSession = useActiveThreadSession({
+        store,
+        shared,
+        threads: [thread],
+        deepLinkThread: null,
+        route: { kind: 'threads', statusMode: 'active', threadId: thread.id },
+        routeRef: { current: { kind: 'threads', statusMode: 'active', threadId: thread.id } },
+        threadTabsByThread: {},
+        threadTabsRef: { current: {} },
+        navigate: vi.fn(),
+        getViewedThreadId: () => store.getTargetThreadId(),
+        setThreadActiveAttention: vi.fn(),
+        tRef: { current: (key: string) => key },
+        readReceiptGateRef: {
+          current: { resetRetries: vi.fn(), markViewed: vi.fn() } as unknown as ReadReceiptGate,
+        },
+        pendingCreationsRef: { current: {} },
+        updatePendingCreations: vi.fn(),
+      });
+      return null;
+    }
+    act(() => root!.render(<Harness />));
+    const read = (interruptedTurnStartedAt: number | null) => ({
+      threadId: thread.id,
+      session: { id: 's-1', status: 'active', interruptedTurnStartedAt },
+      sessionKnown: true,
+      messages: [],
+      pendingInteractions: [],
+      inTurn: false,
+    });
+    let answer = (_read: unknown) => {};
+    apiMocks.getThreadMessages.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    let opened!: Promise<void>;
+    await act(async () => {
+      opened = latestSession.openThread(thread, 'threads', {
+        syncUrl: false,
+        prefetchedData: read(5) as never,
+      });
+    });
+    expect(store.getSnapshot().turnTail).toBeNull();
+    await act(async () => {
+      answer(read(null));
+      await opened;
+    });
+    expect(store.getSnapshot().turnTail?.session).toMatchObject({ interruptedTurnStartedAt: null });
+
+    const failures: Array<(err: Error) => void> = [];
+    apiMocks.getThreadMessages.mockImplementation(
+      () => new Promise((_resolve, reject) => failures.push(reject)),
+    );
+    await act(async () => {
+      const reads = [1, 2].map(() =>
+        latestSession.loadMessagesForThread(thread.id, 'visibility', { silent: true }),
+      );
+      failures[0]!(new Error('timed out'));
+      await reads[0];
+      expect(store.getSnapshot().turnTail).not.toBeNull();
+      failures[1]!(new Error('timed out'));
+      await reads[1];
+    });
+    expect(store.getSnapshot().turnTail).toBeNull();
   });
 
   it('forgets per-thread model revisions, intents, and side-chat boundaries by thread, device, and scope', () => {

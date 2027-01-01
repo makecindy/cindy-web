@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { threadDraftSync } from '../draftSync';
 import { I18nProvider } from '../i18n';
-import { askUserDraftStore, interactionSubmissionStore } from '../interactionQuestionModel';
+import { askUserDraftStore, interactionSubmissionStore, planReviewDraftStore } from '../interactionQuestionModel';
 import type {
   PendingInteractionEntry,
   StreamingState,
@@ -140,6 +140,7 @@ describe('ThreadView interaction composer takeover', () => {
     });
     container.remove();
     askUserDraftStore.clear();
+    planReviewDraftStore.clear();
     interactionSubmissionStore.clear();
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -329,5 +330,23 @@ describe('ThreadView interaction composer takeover', () => {
     });
     expect(container.textContent).toContain('GitHub requests file access');
     expect(composerBox.hidden).toBe(false);
+  });
+
+  it('offers the edit of a replaced plan on the plan that replaced it, but not on one still waiting', async () => {
+    const plan = (requestId: string, text: string): PendingInteractionEntry => ({
+      request: { kind: 'plan_review', requestId, plan: text },
+    });
+    planReviewDraftStore.set('dev-1::s-inter', 'plan-1', {
+      expanded: false,
+      requestingChanges: false,
+      feedback: '',
+      edit: { text: 'Mine', base: 'First' },
+    });
+    await renderView([plan('plan-2', 'Second'), plan('plan-1', 'First')]);
+    expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Second');
+    expect(container.textContent).not.toContain('Your edit');
+    await renderView([plan('plan-3', 'Third')]);
+    expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Third');
+    expect(container.textContent).toContain('Your edit');
   });
 });

@@ -3,13 +3,13 @@ import { prewarmPrRefsForDevice } from './projects';
 import { RUNNER_INVOKE_BUDGET_MS, LIST_THREADS_RPC_TIMEOUT_MS } from './constants';
 import {
   createRuntimeError,
-  isAbsoluteDevicePath,
   localizeWorkingDirError,
   attachmentInvokeTimeoutMs,
   isTimeoutInvokeError,
   buildQueuedMessagePayload,
   computeThreadsSnapshotFingerprint,
 } from './helpers';
+import { isAbsoluteDevicePath } from '../../attachments';
 import { readRuntimeLocale, translateRuntime } from '../../i18n/runtimeBridge';
 import {
   confirmRemoteSessionDeletion,
@@ -27,7 +27,9 @@ import {
 import type { ThreadLiveSnapshot } from '../threadLiveState';
 import type { BrowserThreadAggregator } from '../threads';
 import { makeThreadKey, parseThreadKey } from '../../threadKey';
+import { expandPluginCommand } from './pluginCommands';
 import { endPlanModeAfterFirstMessage } from './sessionReset';
+import { attachTaskReferences } from './taskReferences';
 import { createWorktreeThread } from './worktreeThreads';
 import { randomUuid } from '../browserCrypto';
 import { markClaudeSessionRouteStaleForThread } from '../../threadUsageCache';
@@ -621,6 +623,12 @@ async function createThreadLocal(runtime: BrowserRuntimeContext, payload: Create
       assertNotStopped,
     });
   }
+  const outgoingPrompt = await expandPluginCommand(runtime, executorId, firstPrompt, workingDir, () => {
+    if (requestedThreadId) assertNotStopped(requestedThreadId);
+  });
+  const taskReferences = await attachTaskReferences(runtime, executorId, payload.taskReferences, () => {
+    if (requestedThreadId) assertNotStopped(requestedThreadId);
+  });
   const createPayload: Record<string, unknown> = {
     ...(requestedSessionId ? { id: requestedSessionId } : {}),
     agentKind,
@@ -676,6 +684,8 @@ async function createThreadLocal(runtime: BrowserRuntimeContext, payload: Create
       uiLanguage: payload.uiLanguage ?? readRuntimeLocale(),
       ...(payload.planMode ? { planMode: true } : {}),
     });
+    queued.text = outgoingPrompt;
+    Object.assign(queued, taskReferences);
     const invokeOpts = {
       ...(attachments.length > 0 ? { timeoutMs: attachmentInvokeTimeoutMs(attachments) } : {}),
       beforeDispatch: () => assertNotStopped(createdThread.threadId, createdThread),

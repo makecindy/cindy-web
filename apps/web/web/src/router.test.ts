@@ -25,6 +25,28 @@ import {
 } from './router';
 
 describe('Nara URL router', () => {
+  it('opens the settings of a group over that group, wherever the link was followed', () => {
+    const route: NaraRoute = { kind: 'bot-group-settings', groupId: 'g 1', section: 'general' };
+    const members: NaraRoute = { ...route, section: 'members' };
+    expect(formatNaraUrl(route)).toBe('/buddies/groups/g%201/settings');
+    expect(parseNaraUrl('/buddies/groups/g%201/settings')).toEqual(route);
+    expect(formatNaraUrl(members)).toBe('/buddies/groups/g%201/settings/members');
+    expect(parseNaraUrl('/buddies/groups/g%201/settings/members')).toEqual(members);
+    expect(parseNaraUrl('/buddies/groups/g%201/settings/unknown')).toEqual(route);
+    expect(routesEqual(route, members)).toBe(false);
+    expect(resolveInternalNaraLink('/buddies/groups/g/other')).toBeNull();
+
+    const own: WorkspaceRoute = { kind: 'bot-group', groupId: 'g 1', deviceId: 'mac' };
+    const elsewhere: WorkspaceRoute = { kind: 'bot-group', groupId: 'g2' };
+    expect(resolveBackgroundWorkspaceRoute(route, own)).toEqual(own);
+    for (const behind of [elsewhere, null]) {
+      expect(resolveBackgroundWorkspaceRoute(route, behind)).toEqual({
+        kind: 'bot-group',
+        groupId: 'g 1',
+      });
+    }
+  });
+
   it('round-trips every canonical route cleanly without leaking encoded :: separators', () => {
     const cases: Array<{ route: NaraRoute; expected: string }> = [
       { route: { kind: 'root' }, expected: '/' },
@@ -129,6 +151,14 @@ describe('Nara URL router', () => {
           pluginId: 'cindy-github',
         },
         expected: '/settings/plugins/dev-mac/cindy-github',
+      },
+      {
+        route: { kind: 'settings', section: 'plugins', runnerId: 'dev-mac', market: true },
+        expected: '/settings/plugin-market/dev-mac',
+      },
+      {
+        route: { kind: 'settings', section: 'plugins', runnerId: 'dev-mac', pluginId: 'custom:a/b#c', market: true },
+        expected: '/settings/plugin-market/dev-mac/custom%3Aa%2Fb%23c',
       },
       { route: { kind: 'settings', section: 'mcp' }, expected: '/settings/mcp' },
       { route: { kind: 'settings', section: 'shortcuts' }, expected: '/settings/shortcuts' },
@@ -370,6 +400,16 @@ describe('Nara URL router', () => {
       {
         href: '/settings/plugins/dev-1/cindy-github',
         route: { kind: 'settings', section: 'plugins', runnerId: 'dev-1', pluginId: 'cindy-github' },
+        hash: '',
+      },
+      {
+        href: '/settings/plugin-market/dev-1',
+        route: { kind: 'settings', section: 'plugins', runnerId: 'dev-1', market: true },
+        hash: '',
+      },
+      {
+        href: '/settings/plugin-market/dev-1/custom%3Aa%2Fb%23c',
+        route: { kind: 'settings', section: 'plugins', runnerId: 'dev-1', pluginId: 'custom:a/b#c', market: true },
         hash: '',
       },
       {
@@ -733,6 +773,11 @@ describe('Nara URL router', () => {
       section: 'permissions',
     });
     expect(formatNaraUrl(customPerm)).toBe('/buddies/dev-2/bot-clara/settings/permissions');
+
+    for (const section of ['skills', 'automations', 'channels']) {
+      const url = `/buddies/dev-2/bot-clara/settings/${section}`;
+      expect(formatNaraUrl(parseNaraUrl(url))).toBe(url);
+    }
 
     expect(parseNaraUrl('/buddies/dev-2/bot-clara/settings/unknown')).toEqual({
       kind: 'buddy-settings',

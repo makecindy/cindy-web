@@ -12,7 +12,6 @@ import { OrcaWorkerArchiveKeptError } from '../orcaWorkerArchive';
 import { formatPluginAuthScopeKey, syncPluginCleanupContext } from '../plugins/pluginCleanupScope';
 import { projectDeviceId } from '../projects';
 import type { resolveInstallHintKind } from '../pwa';
-import { resolveBuddyFromRoute } from '../router';
 import type { ListReadState } from '../listReadState';
 import { INITIAL_SYNC_DIAGNOSTICS, type SyncDiagnosticsState } from '../syncDiagnostics';
 import { canMarkThreadRead, canMarkThreadUnread } from '../threadMarkRead';
@@ -24,8 +23,10 @@ import type {
   RunnerDevice,
   UnifiedThread,
 } from '../types';
+import type { useProjectImports } from '../useProjectImports';
 import type { useProjects } from '../useProjects';
 import {
+  BuddyDirectModal,
   BuddySettingsModal,
   DeleteMessageConfirmModal,
   ForkSessionConfirmModal,
@@ -44,10 +45,14 @@ import {
   UsageSettings,
 } from './lazyViews';
 import { ToastNotice } from '../components/ToastNotice';
+import { VoiceCallBar } from '../components/VoiceCallBar';
+import { useSettledDeviceWakes } from '../deviceWake';
 import { TaskOpsModals } from '../components/taskOps/TaskOpsModals';
 import { taskSelection } from '../taskOps/taskSelection';
 import { formatTaskTitle } from '../taskOps/taskTitle';
 import type { BulkTaskActions } from './useBulkTaskActions';
+import { threadDraftSync } from '../draftSync';
+import type { DraftChange } from '../pluginCommands';
 import type { AppSharedState } from './types';
 import type { useAppLifecycle } from './useAppLifecycle';
 import type { useAppNotifications } from './useAppNotifications';
@@ -59,6 +64,7 @@ import type {
   usePendingThreadCreations,
 } from './usePendingThreadCreations';
 import type { useThreadActions } from './useThreadActions';
+import { resolveSettingsBuddy } from './settingsBuddy';
 import type { useThreadsAndSchedulesSync } from './useThreadsAndSchedulesSync';
 
 export interface AppModalsProps {
@@ -75,6 +81,7 @@ export interface AppModalsProps {
   sync: ReturnType<typeof useThreadsAndSchedulesSync>;
   auth: AuthState;
   authScopeKey: string;
+  threadDraftScope: string;
   activeThread: UnifiedThread | null;
   activeThreadBusyOrError?: boolean;
   buddies: BuddyProfile[];
@@ -93,12 +100,14 @@ export interface AppModalsProps {
   newProjectOpen: boolean;
   setNewProjectOpen: Dispatch<SetStateAction<boolean>>;
   projectsPage: ReturnType<typeof useProjects>;
+  projectImports: ReturnType<typeof useProjectImports>;
   selectedProjectId: string | null;
   onRejoinDevice: () => Promise<void>;
   onRenameRunner: (deviceId: string, name: string) => Promise<void>;
   onBuddyDeleted: (buddyId: string, deviceId: string, botId: string) => void;
   onForceSync: () => void;
   homeComposer: { host: HTMLElement | null; mounted: boolean; focusRequest: number };
+  onOpenNewThread: (executorId: string, workingDir: string, change: DraftChange) => void;
   onCloseNewThread: () => void;
   commandPaletteOpen: boolean;
   paletteActiveThread: UnifiedThread | null;
@@ -147,6 +156,7 @@ export function AppModals(props: AppModalsProps) {
       controllerOnline ? runners : runners.map((runner) => ({ ...runner, online: false })),
     [controllerOnline, runners],
   );
+  useSettledDeviceWakes(runners);
   const { authScopeKeyRef, authSessionGenRef, setSyncDiag } = shared;
   syncPluginCleanupContext(formatPluginAuthScopeKey(auth), runners);
   const { route, navigate, closeOverlayPanel } = routing;
@@ -265,6 +275,7 @@ export function AppModals(props: AppModalsProps) {
             showToast(t('status.devices.deleted'));
             sync.handleRefreshRunners();
           }}
+          onOpenThread={(threadId) => actions.handleOpenThreadById(threadId)}
           onForceSync={props.onForceSync}
           onClearSyncDiag={() => setSyncDiag(INITIAL_SYNC_DIAGNOSTICS)}
           onSendDiagnosticsNow={async () => {
@@ -298,11 +309,12 @@ export function AppModals(props: AppModalsProps) {
 
       {route.kind === 'buddy-settings' && (
         <BuddySettingsModal
-          buddy={resolveBuddyFromRoute(route.buddyId, props.buddies)}
+          buddy={resolveSettingsBuddy(route.buddyId, props.buddies)}
           buddyId={route.buddyId}
           section={route.section}
           deviceId={route.deviceId}
           runners={runners}
+          threads={threads}
           onSectionChange={(nextSection) =>
             navigate({
               kind: 'buddy-settings',
@@ -322,9 +334,30 @@ export function AppModals(props: AppModalsProps) {
               Boolean(replaceHistory),
             )
           }
-          onBuddyUpdated={() => sync.scheduleThreadsSync('buddy-settings', true)}
+          onBuddyUpdated={(deviceIds) =>
+            sync.scheduleThreadsSync('buddy-settings', true, deviceIds)
+          }
+          onBuddyMoved={(moved, deviceId) =>
+            navigate(
+              { kind: 'buddy-settings', buddyId: moved.id, section: route.section, deviceId },
+              true,
+            )
+          }
           onBuddyDeleted={props.onBuddyDeleted}
+          onAutomationsChanged={(deviceId) => sync.scheduleSchedulesSync(false, deviceId)}
           onToast={showToast}
+          onClose={closeOverlayPanel}
+        />
+      )}
+
+      {route.kind === 'buddy-direct' && (
+        <BuddyDirectModal
+          key={`${authScopeKey}|${route.deviceId}|${route.botId}|${route.directId}`}
+          deviceId={route.deviceId}
+          botId={route.botId}
+          directId={route.directId}
+          buddies={props.buddies}
+          runners={runners}
           onClose={closeOverlayPanel}
         />
       )}
@@ -334,16 +367,25 @@ export function AppModals(props: AppModalsProps) {
           section={routing.settingsSection}
           selectedPluginRunnerId={route.section === 'plugins' ? route.runnerId : undefined}
           selectedPluginId={route.section === 'plugins' ? route.pluginId : undefined}
+          pluginMarket={route.section === 'plugins' && route.market === true}
           auth={auth}
           runners={runners}
           onManageDevice={api.manageDevice}
           onSelectPlugin={(runnerId, pluginId) =>
             navigate({ kind: 'settings', section: 'plugins', runnerId, pluginId })
           }
+          onOpenPluginMarket={(runnerId, pluginId) =>
+            navigate({ kind: 'settings', section: 'plugins', runnerId, pluginId, market: true })
+          }
           onClearPluginSelection={() => navigate({ kind: 'settings', section: 'plugins' })}
           onOpenPluginSurface={(runnerId, pluginId, surface) =>
             navigate({ kind: 'plugin-page', runnerId, pluginId, surface })
           }
+          onNewTaskWithPlugin={(runnerId, change) => props.onOpenNewThread(runnerId, '', change)}
+          onUsePluginInTask={(thread, change) => {
+            threadDraftSync.editDraftText(props.threadDraftScope, thread.id, change);
+            props.onPaletteOpenThread(thread);
+          }}
           onToast={showToast}
           theme={prefs.theme}
           palette={prefs.palette}
@@ -384,12 +426,18 @@ export function AppModals(props: AppModalsProps) {
         <NewProjectModal
           runners={runners}
           catalogs={props.projectsPage.catalogs}
+          imports={props.projectImports.imports}
           initialDeviceId={projectDeviceId(props.selectedProjectId ?? '')}
           onClose={() => props.setNewProjectOpen(false)}
           onCreated={(projectId, deviceId) => {
             props.setNewProjectOpen(false);
             props.projectsPage.reload(deviceId);
             navigate(projectId ? { kind: 'projects', projectId } : { kind: 'projects' });
+          }}
+          onCloning={(deviceId) => {
+            props.setNewProjectOpen(false);
+            props.projectImports.reload(deviceId);
+            navigate({ kind: 'projects' });
           }}
         />
       )}
@@ -404,12 +452,14 @@ export function AppModals(props: AppModalsProps) {
           threads={threads}
           preferredExecutorId={pendingState.newThreadExecutorId}
           preferredWorkingDir={pendingState.newThreadWorkingDir}
+          addedPrompt={pendingState.newThreadPrompt}
           restoreDraft={pendingState.newThreadRestoreDraft}
           sendShortcut={prefs.displayShortcuts.sendMessage}
           sendMode={prefs.sendMode}
           defaultPermissionMode={prefs.defaultPermissionMode}
           onRefreshRunners={sync.handleRefreshRunners}
           onDraftBusyChange={lifecycle.handleNewThreadDraftBusyChange}
+          onConsumeAddedPrompt={() => pendingState.setNewThreadPrompt(null)}
           onConsumeRestoreDraft={() => pendingState.setNewThreadRestoreDraft(null)}
           onClose={props.onCloseNewThread}
           onCreated={(res) => void pendingActions.handleThreadCreated(res)}
@@ -567,9 +617,10 @@ export function AppModals(props: AppModalsProps) {
 
       {threadModal && modalTarget && threadModal.kind === 'fork' && (
         <ForkSessionConfirmModal
+          thread={modalTarget}
           onClose={() => setThreadModal(null)}
-          onConfirm={() =>
-            actions.executeForkThread(modalTarget, threadModal.messageClientId, threadModal.draftText)
+          onConfirm={(opts, stillWanted) =>
+            actions.executeForkThread(modalTarget, threadModal, opts, stillWanted)
           }
         />
       )}
@@ -728,6 +779,11 @@ export function AppModals(props: AppModalsProps) {
         bulk={props.bulk}
         onOpenThread={(threadId) => void actions.handleOpenThreadById(threadId)}
         onProjectChanged={props.projectsPage.reload}
+      />
+
+      <VoiceCallBar
+        key={authScopeKey}
+        onOpenThread={(threadId) => actions.handleOpenThreadById(threadId)}
       />
 
       {toastNotice?.kind === 'error' ? (

@@ -8,6 +8,8 @@ import {
   RotateCcw,
   SkipForward,
   Square,
+  Trash2,
+  UserRound,
   X,
 } from 'lucide-react';
 import type {
@@ -18,9 +20,11 @@ import type {
 import {
   canSkipBotGroupPlanStep,
   chatGroupHumanDisplayName,
+  isActiveBotGroupMember,
 } from '@cindy/maker-shared/botGroupPresentation';
 import { useI18n } from '../../i18n';
 import { BotIdentityAvatar } from '../BuddyAvatar';
+import { HeaderMoreMenu, type HeaderMenuItem } from '../thread/HeaderMoreMenu';
 
 function StepStatusIcon({
   step,
@@ -58,6 +62,8 @@ export function BotGroupPlanCard({
   onDismiss,
   onSetAutoContinue,
   onSkipStep,
+  onReassignStep,
+  onRemoveStep,
 }: {
   plan: BotGroupPlanView;
   members: readonly BotGroupMemberView[];
@@ -69,13 +75,44 @@ export function BotGroupPlanCard({
   onDismiss: (planId: string) => void;
   onSetAutoContinue: (planId: string, next: boolean) => void;
   onSkipStep: (planId: string, position: number, executionId?: string) => void;
+  onReassignStep: (planId: string, position: number, botId: string) => void;
+  onRemoveStep: (planId: string, position: number) => void;
 }) {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const memberById = new Map(members.map((member) => [member.botId, member]));
   const isTalk = plan.kind === 'talk';
   const isProposed = plan.status === 'proposed';
   const isBusy = busyAction !== null;
+
+  const canEdit = canExecute && !isTalk && plan.canManage !== false;
+  const candidates = members.filter(
+    (member) =>
+      isActiveBotGroupMember(member) && (!member.actorKind || member.actorKind === 'bot'),
+  );
+  const editItems = (step: BotGroupPlanStepView): HeaderMenuItem[] => {
+    const open = step.status === 'pending' || step.status === 'failed';
+    if (!canEdit || !(isProposed || (plan.status === 'waiting' && open))) return [];
+    const items: HeaderMenuItem[] = candidates
+      .filter((member) => member.botId !== step.botId)
+      .map((member) => ({
+        id: member.botId,
+        icon: <UserRound size={14} />,
+        label: chatGroupHumanDisplayName(member) || member.name,
+        onSelect: () => onReassignStep(plan.id, step.position, member.botId),
+      }));
+    if (isProposed && plan.steps.length > 1) {
+      items.push({
+        id: 'remove-step',
+        icon: <Trash2 size={14} />,
+        label: t('botGroup.plan.removeStep'),
+        danger: true,
+        separated: items.length > 0,
+        onSelect: () => onRemoveStep(plan.id, step.position),
+      });
+    }
+    return items;
+  };
 
   const visibleSteps =
     isTalk && !expanded && plan.steps.length > 4 ? plan.steps.slice(0, 4) : plan.steps;
@@ -98,7 +135,7 @@ export function BotGroupPlanCard({
         <span className="nara-bg-plan-title">
           {isTalk
             ? t('botGroup.plan.talkTitle')
-            : t('botGroup.plan.intro', { count: plan.steps.length })}
+            : tp(plan.steps.length, 'botGroup.plan.introOne', 'botGroup.plan.intro')}
         </span>
         {statusNote && <span className={`nara-bg-plan-status is-${plan.status}`}>{statusNote}</span>}
       </div>
@@ -107,6 +144,7 @@ export function BotGroupPlanCard({
           const member = memberById.get(step.botId);
           const botName = (member && chatGroupHumanDisplayName(member)) || step.botName || step.botId;
           const canSkip = canExecute && canSkipBotGroupPlanStep(plan, step);
+          const menuItems = editItems(step);
           return (
             <div key={step.position} className={`nara-bg-plan-step is-${step.status}`}>
               <span className="nara-bg-plan-step-mark">
@@ -138,6 +176,15 @@ export function BotGroupPlanCard({
                   <SkipForward size={12} />
                   <span>{t('botGroup.plan.skip')}</span>
                 </button>
+              )}
+              {menuItems.length > 0 && (
+                <HeaderMoreMenu
+                  key={`${plan.updatedAt}:${step.botId}`}
+                  items={menuItems}
+                  label={t('botGroup.plan.stepMenu')}
+                  className="nara-bg-msg-action-btn"
+                  disabled={isBusy}
+                />
               )}
             </div>
           );

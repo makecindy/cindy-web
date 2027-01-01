@@ -1,21 +1,61 @@
-import type { ProviderConfig, SocialProvider } from '@cindy/auth-client';
+import {
+  PROJECT_ALIASES_GET_CHANNEL,
+  PROJECT_AUTO_ICON_CHANNEL,
+  PROJECT_IMPORTS_LIST_CHANNEL,
+  parseAutomaticProjectIcon,
+  parseProjectImportJobs,
+  type AutomaticProjectIcon,
+  type ProjectDirectory,
+  type ProjectImportJob,
+} from '@cindy/maker-shared/project-alias-sync';
+import type {
+  AccountDeletionAvailability,
+  AccountDeletionChallenge,
+  ProviderConfig,
+  SocialProvider,
+} from '@cindy/auth-client';
 import {
   BOT_GROUP_SEND_TIMEOUT_MS,
+  COMPANION_CLOUD_CAPS_CHANNEL,
+  COMPANION_CLOUD_HAND_OVER_CHANNEL,
+  COMPANION_CLOUD_TARGETS_CHANNEL,
+  DL_VOICE_CALL_CHANNEL,
   MACHINE_STATUS_CHANNEL,
   ORCA_EXECUTION_DEVICES_CHANNEL,
+  ORCA_WORKER_PERMISSION_PREFERENCE,
+  ORCA_WORKER_ROLES_APPLY,
+  ORCA_WORKER_ROLES_GET,
   PLUGIN_COLLECTION,
   PEER_APP_UPDATE_CHANNEL,
   PLUGIN_OAUTH_CHANNEL,
+  PROVIDER_GROUP_REMOTE_CHANNEL,
   REMOTE_DESKTOP_CHANNEL,
   REMOTE_DESKTOP_HEARTBEAT_TIMEOUT_MS,
   REMOTE_RESOURCE_GET_CHANNEL,
   REMOTE_RESOURCE_INVOKE_CHANNEL,
   REMOTE_RESOURCE_LIST_CHANNEL,
   REMOTE_RESOURCE_MANIFEST_CHANNEL,
+  companionCloudCapsVersion,
+  parseCompanionCloudRemoteActionResult,
+  parseCompanionCloudRemoteTargets,
   parseMachineStatus,
+  parseOrcaWorkerPermissionPreference,
+  parseOrcaWorkerRoles,
+  parsePeerAppUpdateInstallAccepted,
+  WOL_WAKE_CHANNEL,
   parsePeerAppUpdateStatus,
+  type CompanionCloudRemoteActionResult,
+  type CompanionCloudRemoteTarget,
+  parseWolPowerReply,
+  parseWolProbeReply,
+  parseWolWakeReply,
   type DesktopVideoIceConfig,
   type MachineStatus,
+  type PeerAppUpdateInstallAccepted,
+  type ModelFavoriteMutation,
+  type OrcaWorkerPermissionPreference,
+  type OrcaWorkerRoleEntry,
+  type OrcaWorkerRolesMutation,
   type PeerAppUpdateStatus,
   type RemoteActionInvokeRequest,
   type RemoteActionInvokeResponse,
@@ -23,10 +63,15 @@ import {
   type RemoteCollectionListResponse,
   type RemoteDesktopRequest,
   type RemoteResource,
+  type RemoteVoiceCallRequest,
   type RemoteResourceGetRequest,
   type RemoteResourceManifestRequest,
   type RemoteResourceManifestResponse,
   type Topic,
+  type WolPowerAction,
+  type WolPowerReply,
+  type WolProbeReply,
+  type WolWakeReply,
 } from '@cindy/device-link';
 import { BOT_GROUP_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/botGroupChat';
 import {
@@ -38,6 +83,7 @@ import {
   MCP_APPS_INVOKE,
   MCP_APP_VIEW_PACKAGE_CAPABILITY,
 } from '@cindy/maker-shared/mcp-apps';
+import type { BotDirectMessageThreadView } from '@cindy/maker-shared/botDirectMessage';
 import {
   DEFAULT_ORCA_COLLABORATION_SETTINGS,
   parseOrcaCollaborationSettings,
@@ -54,6 +100,8 @@ import {
   SETTINGS_NAVIGATE_CHANNEL,
   type SettingsNavigationTarget,
 } from '@cindy/maker-shared/settings-navigation';
+import type { SessionPrRef, SessionPrRefAction } from '@cindy/maker-shared';
+import type { SubagentControlAction } from '@cindy/maker-shared/subagent-workspace';
 import type { RemoteScheduleTemplate, RemoteScheduleWriteInput } from '@cindy/maker-shared/schedule-types';
 import {
   parseImportApproval,
@@ -66,18 +114,55 @@ import {
   type PendingAutomationImport,
   type ScheduleRuntimeState,
 } from '../automationHost';
+import {
+  parseBranchSyncReply,
+  parseBranchSyncStatus,
+  type BranchSyncReply,
+  type BranchSyncStatus,
+} from '../branchSync';
+import {
+  parseCheckoutReply,
+  parseCheckoutStatus,
+  type CheckoutOperation,
+  type CheckoutReply,
+  type CheckoutStatus,
+} from '../folderCheckout';
 import { translateRuntime } from '../i18n/runtimeBridge';
 import { normalizeInputProjection } from '../inputProjection';
 import { unwrapMessages } from '../messageOrder';
 import { normalizeAgentKindToHarness, normalizeModelSpeed } from '../modelPickerPure';
+import { parseModelPrices, type ModelPrice } from '../modelPrices';
 import {
   ORCA_WORKER_PROJECT_CONTEXT_CHANNEL,
   parseOrcaWorkerProjectContext,
   parseOrcaWorkerProjectInfo,
 } from '../orcaWorkerProject';
+import { parseComposerPlugins, type ComposerPlugin } from '../pluginCommands';
+import { isSessionPrRef } from '../prStatus';
+import {
+  parseCodexResetResult,
+  parseCodexResets,
+  type CodexResetResult,
+  type CodexResetRules,
+  type CodexResets,
+} from '../codexReset';
+import {
+  parseCreatedShareLink,
+  parseOwnedShares,
+  parseShareChangeReply,
+  parseShareReceiveReply,
+  type CreatedShareLink,
+  type OwnedShare,
+  type ShareChange,
+  type ShareReceiveReply,
+  type ShareReceiveRequest,
+} from '../providerShare';
 import type { SchedulePatch, ScheduleRecord, ScheduleWriteSupport } from '../scheduleEditing';
+import type { ProjectDirectoryEdit } from '../projects';
+import type { CloneProjectInput, ProjectFolderPreview, ProjectImportAction } from '../projectImports';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
 import type {
+  DesktopUpdatePolicyPatch,
   NaraProjectOrderSnapshot,
   OrcaCollabPolicyResult,
   OrcaExecutionDeviceOption,
@@ -90,11 +175,14 @@ import type {
   RunnerMetaResponse,
   RunnerProjectAliasesSnapshot,
   RunnerRemoteCatalogsResult,
+  ForkThreadResult,
   SsoDiscovery,
+  ModelGroupOption,
   ThreadInputProjection,
   ThreadModelSwitchIntent,
   WorktreeRemovalPreflight,
 } from '../types';
+import { parseModelGroups } from '../modelGroups';
 import {
   parseWorktreeBranches,
   parseWorktreeRepo,
@@ -110,6 +198,7 @@ import {
 import {
   parseProjectArchiveOutcome,
   parseProjectArchivePreview,
+  type ProjectArchiveAction,
   type ProjectArchiveCandidate,
   type ProjectArchiveOutcome,
 } from '../projectArchive';
@@ -120,9 +209,11 @@ import {
   isAuthoritativeSessionNotFoundError,
   isDeviceMissingChannelError,
   isUnsupportedChannelError,
+  readHostErrorCode,
   type ThreadSessionLookupResult,
 } from './channelErrors';
 import type {
+  AccountScopeTarget,
   ClaudeSessionRoute,
   ModelContextLimitResult,
   SessionEstimatedValueResult,
@@ -139,11 +230,27 @@ import {
   type SessionReviewResult,
   type ThreadGoalResult,
 } from '../sessionControl';
+import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
 import {
+  PR_LINK_EDIT_TIMEOUT_MS,
   REVIEW_START_TIMEOUT_MS,
   TURN_CHANGE_APPLY_TIMEOUT_MS,
+  SUGGEST_INPUT_TIMEOUT_MS,
   WORKTREE_RESTORE_TIMEOUT_MS,
 } from './runtime/constants';
+import { nameGoalTask } from './goalTaskTitle';
+import { removeThreadExtraDir } from './threadExtraDirs';
+import { editProjectDirectory } from './projectDirectories';
+import { parseBuddyDirectThread } from './buddyDirect';
+import {
+  parseBuddyTopicHome,
+  parseBuddyTopics,
+  parseOpenedBuddyTopic,
+  type BuddyTopicHome,
+  type BuddyTopicSummary,
+} from './buddyTopics';
+import { previewTaskLink, type TaskLinkPreview } from './taskReferences';
+import { actOnProjectImport, cloneRunnerProject, parseProjectFolderPreview } from './projectImports';
 import type { ThreadLiveSnapshot } from './threadLiveState';
 
 declare const ENDPOINT_SIGNATURE: unique symbol;
@@ -162,7 +269,14 @@ export type EndpointTimeoutKey =
   | 'turnChangeApplyRpc'
   | 'reviewStartRpc'
   | 'worktreeRestoreRpc'
-  | 'botGroupSendRpc';
+  | 'suggestInputRpc'
+  | 'branchSyncRpc'
+  | 'extraDirRpc'
+  | 'projectDirectoryRpc'
+  | 'projectImportRpc'
+  | 'botGroupSendRpc'
+  | 'buddyHandOverRpc'
+  | 'voiceRpc';
 
 export type EndpointTimeoutTable = Readonly<Record<EndpointTimeoutKey, number>>;
 
@@ -170,6 +284,10 @@ export interface EndpointInvokeOptions {
   timeoutMs?: number;
   maxTimeoutMs?: number;
   noResultCache?: boolean;
+  /** Runs right before the request goes out; throwing keeps it from being sent. */
+  beforeDispatch?: () => void;
+  /** The same, when the request leaves the link's own send queue. */
+  preSend?: () => void;
 }
 
 export interface EndpointProxyOptions {
@@ -213,6 +331,13 @@ export interface EndpointHost {
     selectAccount(loginId: string, accountId: string): Promise<PendingSsoLogin>;
     requestSsoVerificationCode(loginId: string): Promise<void>;
     verifySsoCode(loginId: string, code: string): Promise<PendingSsoLogin>;
+    getAccountDeletionAvailability(account: AccountScopeTarget): Promise<AccountDeletionAvailability>;
+    requestAccountDeletionChallenge(account: AccountScopeTarget): Promise<AccountDeletionChallenge>;
+    confirmAccountDeletion(
+      account: AccountScopeTarget,
+      challenge: AccountDeletionChallenge,
+      code: string,
+    ): Promise<void>;
   };
   readonly controller: {
     ensureLink(deviceId: string): Promise<unknown>;
@@ -231,9 +356,12 @@ export interface EndpointHost {
     applyRemotePush(deviceId: string, channel: string, payload: unknown): boolean;
     getThreadLivePatchSeq?(threadId: string): number;
   };
+  /** Lists that are being read; cleared, the next one is read anew. */
+  readonly inFlightListThreads: { clear(): void };
   readonly deviceConfigs: {
     loadPrimaryMeta(deviceId: string, opts?: { onlyStale?: boolean }): Promise<RunnerMetaResponse>;
     refreshPluginsForPicker(deviceId: string): Promise<void>;
+    applyModelFavorite(deviceId: string, mutation: ModelFavoriteMutation): Promise<void>;
     refreshPluginsIfStale(deviceId: string, maxAgeMs?: number): Promise<void>;
     refreshWorkdirs(deviceId: string): Promise<string[]>;
     readProjectOrder(deviceId: string): Promise<NaraProjectOrderSnapshot | null>;
@@ -635,6 +763,27 @@ export const HOST_ENDPOINTS = {
     unscoped: true,
     local: (host, loginId, code) => host.auth.verifySsoCode(loginId, code),
   }),
+  getAccountDeletionAvailability: proxyEndpoint<
+    [account: AccountScopeTarget],
+    AccountDeletionAvailability
+  >({
+    retryOnFailover: true,
+    local: (host, account) => host.auth.getAccountDeletionAvailability(account),
+  }),
+  requestAccountDeletionChallenge: proxyEndpoint<
+    [account: AccountScopeTarget],
+    AccountDeletionChallenge
+  >({
+    local: (host, account) => host.auth.requestAccountDeletionChallenge(account),
+  }),
+  /** One attempt only; `confirmAccountDeletion` of the runtime finds out what an unclear one did. */
+  submitAccountDeletion: proxyEndpoint<
+    [account: AccountScopeTarget, challenge: AccountDeletionChallenge, code: string],
+    void
+  >({
+    local: (host, account, challenge, code) =>
+      host.auth.confirmAccountDeletion(account, challenge, code),
+  }),
 
   getThreadModelSwitchIntent: threadEndpoint<[threadId: string], ThreadModelSwitchIntent | null, unknown>({
     channel: 'maker:get-session-agent-switch-intent',
@@ -677,6 +826,9 @@ export const HOST_ENDPOINTS = {
       },
     ],
     parse: toVoid,
+  }),
+  nameGoalTask: proxyEndpoint<[threadId: string, objective: string, agentKind: string | null], void>({
+    local: nameGoalTask,
   }),
   updateThreadGoal: threadEndpoint<
     [threadId: string, patch: { objective?: string; maxTurns?: number | null }],
@@ -738,6 +890,27 @@ export const HOST_ENDPOINTS = {
     parse: parseAtResources,
     onError: () => null,
   }),
+  listComposerPlugins: deviceEndpoint<
+    [deviceId: string, workingDir: string],
+    ComposerPlugin[],
+    unknown
+  >({
+    channel: 'ghosts:composer-list',
+    payload: (workingDir) => (workingDir ? [workingDir] : []),
+    retryOnFailover: true,
+    parse: parseComposerPlugins,
+  }),
+  previewTaskLink: proxyEndpoint<
+    [
+      targetDeviceId: string,
+      link: { sessionId: string; messageClientId: string | null; deviceId: string },
+    ],
+    TaskLinkPreview
+  >({
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    local: previewTaskLink,
+  }),
   resumeThreadQueue: threadEndpoint<[threadId: string], ThreadInputProjection | null, unknown>({
     channel: 'maker:input:resume',
     payload: (sessionId) => [sessionId, { resumeExecution: true }],
@@ -781,6 +954,42 @@ export const HOST_ENDPOINTS = {
   cancelThreadAutoContinue: threadEndpoint<[threadId: string], ThreadInputProjection | null, unknown>({
     channel: 'maker:input:cancel-usage-limit-wait',
     parse: applyProjection,
+  }),
+  dismissThreadError: threadEndpoint<[threadId: string, clientId: string], void, unknown>({
+    channel: 'local-db:messages:dismiss-error',
+    parse: () => undefined,
+  }),
+  dismissRestoredQuestions: threadEndpoint<[threadId: string, batch: string], boolean, unknown>({
+    channel: 'agent-island:completion-action',
+    payload: (sessionId, batch) => [sessionId, 'dismiss-restored-questions', batch],
+    parse: (raw) => raw === true,
+  }),
+  ackThreadInterruption: threadEndpoint<[threadId: string], void, unknown>({
+    channel: 'local-db:sessions:ack-interrupted',
+    parse: () => undefined,
+  }),
+  forkReadableHistory: threadEndpoint<
+    [threadId: string],
+    ForkThreadResult,
+    { id?: unknown; title?: unknown } | null
+  >({
+    channel: 'maker:fork-strip-encrypted',
+    timeout: 'runnerInvoke',
+    parse: (raw, { executorId }) => {
+      const sessionId = typeof raw?.id === 'string' ? raw.id : '';
+      if (!sessionId) {
+        throw Object.assign(new Error('Fork did not return a session id'), { inFlight: true });
+      }
+      const title = typeof raw?.title === 'string' ? raw.title.trim() : '';
+      return {
+        threadId: makeThreadKey(executorId, sessionId),
+        executorId,
+        sessionId,
+        ...(title ? { title } : {}),
+      };
+    },
+    after: ({ threadId }, { host }) =>
+      host.emit({ type: 'threads-changed', data: { reason: 'fork', threadId } }),
   }),
   removeQueuedInput: threadEndpoint<
     [threadId: string, clientId: string],
@@ -842,6 +1051,40 @@ export const HOST_ENDPOINTS = {
     parse: (raw) => parseWorktreeRemovalPreview(raw ?? null),
     onError: () => 'unknown',
   }),
+  manageThreadPrLinks: threadEndpoint<
+    [threadId: string, action: SessionPrRefAction | { action: 'list' }],
+    SessionPrRef[],
+    unknown
+  >({
+    channel: 'git-context:pr-refs:manage',
+    timeout: 'runnerInvoke',
+    payload: (sessionId, action) => [{ sessionId, ...action }],
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: PR_LINK_EDIT_TIMEOUT_MS }),
+    parse: (raw) => {
+      if (!Array.isArray(raw)) throw new Error('Unexpected pull request links response');
+      return raw.filter(isSessionPrRef).filter((ref) => typeof ref.id === 'string' && ref.id !== '');
+    },
+  }),
+  removeThreadExtraDir: proxyEndpoint<[threadId: string, dir: string], string[]>({
+    timeout: 'extraDirRpc',
+    local: removeThreadExtraDir,
+  }),
+  suggestInput: threadEndpoint<
+    [threadId: string, agentKind: string, revision: number, cacheOnly: boolean],
+    { text: string | null; retryable: boolean },
+    { prompt?: unknown; retryable?: unknown } | null
+  >({
+    channel: 'maker:predict-prompt',
+    timeout: 'suggestInputRpc',
+    payload: (sessionId, agentKind, completionRevision, cacheOnly) => [
+      { sessionId, agentKind, turnGen: 0, completionRevision, cacheOnly },
+    ],
+    parse: (raw) => ({
+      text: (typeof raw?.prompt === 'string' && raw.prompt.trim()) || null,
+      retryable: raw?.retryable === true,
+    }),
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: SUGGEST_INPUT_TIMEOUT_MS }),
+  }),
   getWorktreeRestoreState: threadEndpoint<[threadId: string], WorktreeRestoreState, unknown>({
     channel: 'worktree:restore-status',
     invalidKey: () => ({ state: 'none' }),
@@ -878,26 +1121,75 @@ export const HOST_ENDPOINTS = {
     parse: (raw) => parseWorktreeBranches(raw),
     invokeOptions: () => ({ noResultCache: true }),
   }),
+  readBranchSync: deviceEndpoint<
+    [deviceId: string, baseRepo: string, branch: string],
+    BranchSyncStatus,
+    unknown
+  >({
+    channel: 'worktree:branch-sync-status',
+    retryOnFailover: true,
+    payload: (baseRepo, branch) => [{ baseRepo, branch }],
+    parse: (raw) => parseBranchSyncStatus(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** Starts a pull, or asks how the one with `operationId` went. */
+  pullBranch: deviceEndpoint<
+    [deviceId: string, baseRepo: string, branch: string, operationId?: string],
+    BranchSyncReply,
+    unknown
+  >({
+    channel: 'worktree:sync-branch',
+    timeout: 'branchSyncRpc',
+    payload: (baseRepo, branch, operationId) => [
+      { baseRepo, branch, waitForResult: true, ...(operationId ? { operationId } : {}) },
+    ],
+    parse: (raw) => parseBranchSyncReply(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  readFolderCheckout: deviceEndpoint<
+    [deviceId: string, baseRepo: string, branch?: string],
+    CheckoutStatus,
+    unknown
+  >({
+    channel: 'worktree:checkout',
+    retryOnFailover: true,
+    payload: (baseRepo, branch) => [
+      { baseRepo, action: 'status', ...(branch ? { branch } : {}) },
+    ],
+    parse: (raw) => parseCheckoutStatus((raw as { status?: unknown } | null)?.status),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** Changes the folder's branch, or without an operation asks how the one with this id went. */
+  changeFolderCheckout: deviceEndpoint<
+    [deviceId: string, baseRepo: string, operationId: string, operation?: CheckoutOperation],
+    CheckoutReply,
+    unknown
+  >({
+    channel: 'worktree:checkout',
+    payload: (baseRepo, operationId, operation) => [
+      { ...(operation ?? { action: 'result' }), baseRepo, operationId },
+    ],
+    parse: (raw) => parseCheckoutReply(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
   previewProjectArchive: deviceEndpoint<
-    [deviceId: string, directory: string],
+    [deviceId: string, directory: string, action: ProjectArchiveAction],
     ProjectArchiveCandidate[],
     unknown
   >({
     channel: 'local-db:sessions:project-archive',
     retryOnFailover: true,
-    payload: (directory) => [{ operation: 'preview', directory, action: 'archive' }],
+    payload: (directory, action) => [{ operation: 'preview', directory, action }],
     parse: (raw) => parseProjectArchivePreview(raw),
     invokeOptions: () => ({ noResultCache: true }),
   }),
   applyProjectArchive: deviceEndpoint<
-    [deviceId: string, directory: string, sessionId: string],
+    [deviceId: string, directory: string, sessionId: string, action: ProjectArchiveAction],
     ProjectArchiveOutcome,
     unknown
   >({
     channel: 'local-db:sessions:project-archive',
-    payload: (directory, sessionId) => [
-      { operation: 'apply', directory, action: 'archive', sessionId },
-    ],
+    payload: (directory, sessionId, action) => [{ operation: 'apply', directory, action, sessionId }],
     parse: (raw) => parseProjectArchiveOutcome(raw),
     invokeOptions: () => ({ noResultCache: true }),
   }),
@@ -914,6 +1206,58 @@ export const HOST_ENDPOINTS = {
     payload: () => [{ action: 'status' }],
     parse: (raw) => parsePeerAppUpdateStatus(raw),
     onError: () => null,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  installDesktopUpdate: deviceEndpoint<
+    [deviceId: string, expectedVersion: string],
+    PeerAppUpdateInstallAccepted | null,
+    unknown
+  >({
+    channel: PEER_APP_UPDATE_CHANNEL,
+    payload: (expectedVersion) => [{ action: 'install', expectedVersion }],
+    parse: (raw) => parsePeerAppUpdateInstallAccepted(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  setDesktopUpdatePolicy: deviceEndpoint<
+    [deviceId: string, policy: DesktopUpdatePolicyPatch],
+    PeerAppUpdateStatus | null,
+    unknown
+  >({
+    channel: PEER_APP_UPDATE_CHANNEL,
+    payload: (policy) => [{ action: 'set-policy', ...policy }],
+    parse: (raw) => parsePeerAppUpdateStatus(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  readDevicePower: deviceEndpoint<[deviceId: string], WolProbeReply | null, unknown>({
+    channel: WOL_WAKE_CHANNEL,
+    retryOnFailover: true,
+    payload: () => [{ op: 'probe' }],
+    parse: (raw) => parseWolProbeReply(raw),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** Asks `deviceId`, a computer that is online, to wake another one in its local network. */
+  wakeDevice: deviceEndpoint<[deviceId: string, targetDeviceId: string], WolWakeReply, unknown>({
+    channel: WOL_WAKE_CHANNEL,
+    payload: (targetDeviceId) => [{ op: 'wake', targetDeviceId }],
+    parse: (raw, { args: [, targetDeviceId] }) => {
+      const reply = parseWolWakeReply(raw);
+      if (reply?.targetDeviceId !== targetDeviceId) throw new Error('[WOL_UNAVAILABLE]');
+      return reply;
+    },
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  requestDevicePower: deviceEndpoint<
+    [deviceId: string, action: WolPowerAction],
+    WolPowerReply,
+    unknown
+  >({
+    channel: WOL_WAKE_CHANNEL,
+    payload: (action) => [{ op: 'power', action }],
+    parse: (raw, { args: [, action] }) => {
+      const reply = parseWolPowerReply(raw);
+      if (reply?.action !== action) throw new Error('[WOL_UNAVAILABLE]');
+      return reply;
+    },
     invokeOptions: () => ({ noResultCache: true }),
   }),
   getScheduleInflightCount: threadEndpoint<[scheduleKey: string], number, unknown>({
@@ -1084,6 +1428,26 @@ export const HOST_ENDPOINTS = {
       });
     },
   }),
+  idleOrcaWorker: threadEndpoint<[leadThreadId: string, workerId: string], void, unknown>({
+    channel: 'maker:worker:idle',
+    payload: (leadSessionId, workerId) => [{ leadSessionId, workerId }],
+    timeout: 'orcaWorkerArchiveRpc',
+    invokeTimeout: 'orcaWorkerArchiveInvoke',
+    parse: toVoid,
+    onFinally: (ctx) => emitOrcaWorkersChanged(ctx),
+  }),
+  dispatchOrcaTask: threadEndpoint<
+    [leadThreadId: string, workerSessionId: string, task: string, snapshotBeforeMs: number],
+    void,
+    unknown
+  >({
+    channel: 'maker:worker:dispatch-ui-assignment',
+    payload: (leadSessionId, ...rest) => [leadSessionId, ...rest, false],
+    timeout: 'orcaWorkerArchiveRpc',
+    invokeTimeout: 'orcaWorkerArchiveInvoke',
+    parse: toVoid,
+    onFinally: (ctx) => emitOrcaWorkersChanged(ctx),
+  }),
   listBackgroundCommands: threadEndpoint<[threadId: string], unknown>({
     channel: 'maker:session-background-tasks:list',
     timeout: 'runnerInvoke',
@@ -1154,6 +1518,92 @@ export const HOST_ENDPOINTS = {
     channel: 'maker:agent-task:stop',
     timeout: 'runnerInvoke',
     parse: toVoid,
+  }),
+  /** True once the subagent took it. False says nothing: it may still act on the request later. */
+  controlSubagent: threadEndpoint<
+    [
+      threadId: string,
+      request: { taskId: string; action: SubagentControlAction; message?: string; childId?: string },
+    ],
+    boolean,
+    unknown
+  >({
+    channel: 'maker:pi-subagent:control',
+    payload: (sessionId, request) => [{ sessionId, ...request }],
+    timeout: 'runnerInvoke',
+    parse: (raw) => Number((raw as { controlled?: unknown } | null)?.controlled) > 0,
+  }),
+  readModelPrices: deviceEndpoint<[deviceId: string], Record<string, ModelPrice>, unknown>({
+    channel: 'maker:usage:model-pricing',
+    payload: () => [],
+    parse: parseModelPrices,
+  }),
+  readCodexResets: deviceEndpoint<[deviceId: string, providerId: string], CodexResets | null, unknown>({
+    channel: 'maker:usage:codex-rate-limits',
+    // The built-in account is asked for without a name, which older apps need.
+    payload: (providerId) => (providerId === 'openai' ? [] : [providerId]),
+    parse: (raw, { args: [, providerId] }) => parseCodexResets(raw, providerId),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** Spends a real reset. The same key can be sent again; the computer uses only one reset for it. */
+  useCodexReset: deviceEndpoint<
+    [deviceId: string, providerId: string, idempotencyKey: string],
+    CodexResetResult,
+    unknown
+  >({
+    channel: 'maker:usage:codex-rate-limit-reset',
+    payload: (providerId, key) => (providerId === 'openai' ? [key] : [key, providerId]),
+    parse: (raw, { args: [, providerId] }) => parseCodexResetResult(raw, providerId),
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  /** The computer refuses when `accountKey` is no longer the account it would use resets of. */
+  setCodexResetRules: deviceEndpoint<
+    [deviceId: string, providerId: string, accountKey: string, patch: Partial<CodexResetRules>],
+    CodexResets | null,
+    unknown
+  >({
+    channel: 'maker:usage:codex-reset-auto-use',
+    payload: (providerId, accountKey, patch) => [patch, accountKey, providerId],
+    parse: (raw, { args: [, providerId] }) => parseCodexResets(raw, providerId),
+    // It answers after reading the quota again, like the other two.
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
+  }),
+  receiveProviderShare: deviceEndpoint<
+    [deviceId: string, request: ShareReceiveRequest],
+    ShareReceiveReply,
+    unknown
+  >({
+    channel: PROVIDER_GROUP_REMOTE_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: (request) => [{ action: 'receive-share', ...request }],
+    parse: (raw) => parseShareReceiveReply(raw),
+    // The computer asks the share service, sometimes one in another region.
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
+  }),
+  getOwnedProviderShares: deviceEndpoint<[deviceId: string], OwnedShare[] | null, unknown>({
+    channel: PROVIDER_GROUP_REMOTE_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: () => [{ action: 'manage-share', command: { action: 'owned', range: '7d', includeUsage: false } }],
+    parse: (raw) => parseOwnedShares(raw),
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
+  }),
+  createProviderShareLink: deviceEndpoint<
+    [deviceId: string, providerId: string],
+    CreatedShareLink | 'update' | null,
+    unknown
+  >({
+    channel: PROVIDER_GROUP_REMOTE_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: (providerId) => [{ action: 'manage-share', command: { action: 'create-link', providerId } }],
+    parse: (raw) => parseCreatedShareLink(raw),
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
+  }),
+  changeProviderShare: deviceEndpoint<[deviceId: string, change: ShareChange], boolean, unknown>({
+    channel: PROVIDER_GROUP_REMOTE_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: (change) => [{ action: 'manage-share', command: change }],
+    parse: (raw) => parseShareChangeReply(raw),
+    invokeOptions: () => ({ noResultCache: true, timeoutMs: 30_000 }),
   }),
   getSessionEstimatedValue: threadEndpoint<
     [threadId: string, opts?: { includeBreakdown?: boolean }],
@@ -1300,6 +1750,47 @@ export const HOST_ENDPOINTS = {
     parse: (raw) => parseOrcaCollaborationSettings(raw),
     onError: () => parseOrcaCollaborationSettings(null),
   }),
+  getModelGroups: deviceEndpoint<[executorId: string], readonly ModelGroupOption[], unknown>({
+    channel: 'model-groups:get',
+    payload: () => [],
+    retryOnFailover: true,
+    parse: parseModelGroups,
+  }),
+  getOrcaWorkerRoles: deviceEndpoint<[executorId: string], readonly OrcaWorkerRoleEntry[], unknown>({
+    channel: ORCA_WORKER_ROLES_GET,
+    payload: () => [],
+    retryOnFailover: true,
+    parse: (raw) => parseOrcaWorkerRoles(raw).roles,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  applyOrcaWorkerRoles: deviceEndpoint<[executorId: string, mutation: OrcaWorkerRolesMutation], void, unknown>({
+    channel: ORCA_WORKER_ROLES_APPLY,
+    payload: (mutation) => [mutation],
+    parse: toVoid,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  getOrcaWorkerPermission: deviceEndpoint<
+    [executorId: string],
+    OrcaWorkerPermissionPreference | null,
+    unknown
+  >({
+    channel: ORCA_WORKER_PERMISSION_PREFERENCE,
+    emptyDevice: () => null,
+    payload: () => [],
+    retryOnFailover: true,
+    parse: parseOrcaWorkerPermissionPreference,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  resetOrcaWorkerPermission: deviceEndpoint<
+    [executorId: string, confirmedFullAccess: boolean],
+    OrcaWorkerPermissionPreference | null,
+    unknown
+  >({
+    channel: ORCA_WORKER_PERMISSION_PREFERENCE,
+    payload: (confirmedFullAccess) => [{ kind: 'reset', confirmedFullAccess }],
+    parse: parseOrcaWorkerPermissionPreference,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
   getOrcaCollabPolicy: deviceEndpoint<
     [executorId: string, workspaceKind: 'project' | 'dialogue', workingDir?: string | null],
     OrcaCollabPolicyResult,
@@ -1347,6 +1838,42 @@ export const HOST_ENDPOINTS = {
       void host.deviceConfigs.refreshWorkdirs(deviceId).catch(() => undefined);
     },
   }),
+  editProjectDirectory: proxyEndpoint<
+    [deviceId: string, dir: string, edit: ProjectDirectoryEdit],
+    ProjectDirectory[]
+  >({
+    timeout: 'projectDirectoryRpc',
+    local: editProjectDirectory,
+  }),
+  previewProjectFolder: deviceEndpoint<[deviceId: string, name: string], ProjectFolderPreview, unknown>({
+    channel: PROJECT_ALIASES_GET_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: (name) => [{ previewName: name }],
+    parse: parseProjectFolderPreview,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  listProjectImports: deviceEndpoint<[deviceId: string], ProjectImportJob[], unknown>({
+    channel: PROJECT_IMPORTS_LIST_CHANNEL,
+    timeout: 'runnerInvoke',
+    payload: () => [],
+    retryOnFailover: true,
+    parse: parseProjectImportJobs,
+    invokeOptions: () => ({ noResultCache: true }),
+  }),
+  cloneRunnerProject: proxyEndpoint<
+    [deviceId: string, input: CloneProjectInput],
+    ProjectImportJob | null
+  >({
+    timeout: 'projectImportRpc',
+    local: cloneRunnerProject,
+  }),
+  actOnProjectImport: proxyEndpoint<
+    [deviceId: string, importId: string, action: ProjectImportAction],
+    void
+  >({
+    timeout: 'projectImportRpc',
+    local: actOnProjectImport,
+  }),
   listRunnerDirectory: deviceEndpoint<
     [deviceId: string, path: string],
     RunnerDirectoryListing,
@@ -1357,17 +1884,42 @@ export const HOST_ENDPOINTS = {
     retryOnFailover: true,
     parse: (raw) => parseRunnerDirectoryListing(raw),
   }),
+  runnerPathMissing: deviceEndpoint<[deviceId: string, path: string], boolean, { kind?: unknown } | null>({
+    channel: 'fs:stat-path',
+    payload: (path) => [{ path }],
+    retryOnFailover: true,
+    parse: (raw) => raw?.kind === 'missing',
+    onError: (err) => {
+      if (isDeviceMissingChannelError(err)) return false;
+      throw err;
+    },
+  }),
   getRunnerProjectIconImage: deviceEndpoint<[deviceId: string, dir: string], string | null, unknown>({
     channel: 'sidebar-settings:get-project-icon-image',
     payload: (dir) => [{ projectKey: `local:${dir}` }],
     retryOnFailover: true,
     parse: (image) => (typeof image === 'string' && image.startsWith('data:image/') ? image : null),
   }),
+  getRunnerProjectAutoIcon: deviceEndpoint<
+    [deviceId: string, dir: string],
+    AutomaticProjectIcon | null,
+    unknown
+  >({
+    channel: PROJECT_AUTO_ICON_CHANNEL,
+    payload: (dir) => [{ projectKey: `local:${dir}`, format: 'webp', maxSize: 96 }],
+    retryOnFailover: true,
+    parse: parseAutomaticProjectIcon,
+  }),
   remoteDesktopRequest: deviceEndpoint<[deviceId: string, request: RemoteDesktopRequest], unknown>({
     channel: REMOTE_DESKTOP_CHANNEL,
     timeout: (_deviceId, request) => (request.op === 'heartbeat' ? undefined : 'remoteDesktopRpc'),
     invokeOptions: (_deviceId, request) =>
       request.op === 'heartbeat' ? { maxTimeoutMs: REMOTE_DESKTOP_HEARTBEAT_TIMEOUT_MS } : undefined,
+  }),
+  voiceRequest: deviceEndpoint<[deviceId: string, request: RemoteVoiceCallRequest], unknown>({
+    channel: DL_VOICE_CALL_CHANNEL,
+    timeout: 'voiceRpc',
+    invokeOptions: () => ({ noResultCache: true }),
   }),
   remoteResourceManifest: deviceEndpoint<
     [deviceId: string, request: RemoteResourceManifestRequest],
@@ -1407,7 +1959,9 @@ export const HOST_ENDPOINTS = {
         : 'runnerInvoke',
     invokeTimeout: 'runnerInvoke',
     invokeOptions: (_deviceId, request) => {
-      if (request.collectionId === PLUGIN_COLLECTION) return { noResultCache: true };
+      if (request.collectionId === PLUGIN_COLLECTION || request.collectionId === SESSION_IMPORT_COLLECTION) {
+        return { noResultCache: true };
+      }
       if (request.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID) {
         return request.actionId === 'send'
           ? { noResultCache: true, timeoutMs: BOT_GROUP_SEND_TIMEOUT_MS }
@@ -1415,6 +1969,96 @@ export const HOST_ENDPOINTS = {
       }
       return undefined;
     },
+    after: (_res, { host, args: [, request] }) => {
+      // Another tab's reading may have begun before the pin.
+      if (request.actionId === 'pin') host.inFlightListThreads.clear();
+    },
+  }),
+  /** What two buddies of a computer wrote each other; null when the computer no longer has it. */
+  readBuddyDirectThread: deviceEndpoint<
+    [deviceId: string, directId: string, viewerBotId: string],
+    BotDirectMessageThreadView | null,
+    unknown
+  >({
+    channel: 'maker:bot-direct-message-thread:get',
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    invokeOptions: () => ({ noResultCache: true }),
+    parse: (raw, { args: [, directId, viewerBotId] }) =>
+      parseBuddyDirectThread(raw, directId, viewerBotId),
+    onError: (err) => {
+      if (!isDeviceMissingChannelError(err) && readHostErrorCode(err) === 'NOT_FOUND') return null;
+      throw err;
+    },
+  }),
+  /** Null when the computer has no topics in buddy chats. */
+  readBuddyTopicHome: deviceEndpoint<
+    [deviceId: string, botId: string],
+    BuddyTopicHome | null,
+    unknown
+  >({
+    channel: 'local-db:bots:get',
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    invokeOptions: () => ({ noResultCache: true }),
+    parse: (raw, { args: [, botId] }) => parseBuddyTopicHome(raw, botId),
+  }),
+  listBuddyTopics: deviceEndpoint<
+    [deviceId: string, botId: string, rootSessionId: string],
+    BuddyTopicSummary[],
+    unknown
+  >({
+    channel: 'local-db:bots:dm-thread:list',
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    invokeOptions: () => ({ noResultCache: true }),
+    payload: (botId, rootSessionId) => [{ botId, rootSessionId }],
+    parse: (raw, { args: [, , rootSessionId] }) => parseBuddyTopics(raw, rootSessionId),
+  }),
+  /** The topic about a message, started when there is none; resolves to its session. */
+  openBuddyTopic: deviceEndpoint<
+    [deviceId: string, botId: string, rootSessionId: string, rootClientId: string],
+    string,
+    unknown
+  >({
+    channel: 'local-db:bots:dm-thread:ensure',
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    invokeOptions: () => ({ noResultCache: true }),
+    payload: (botId, rootSessionId, rootClientId) => [{ botId, rootSessionId, rootClientId }],
+    parse: parseOpenedBuddyTopic,
+  }),
+  readBuddyHomeVersion: deviceEndpoint<[deviceId: string], number, unknown>({
+    channel: COMPANION_CLOUD_CAPS_CHANNEL,
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    parse: (raw) => companionCloudCapsVersion(raw),
+  }),
+  listBuddyHomeTargets: deviceEndpoint<
+    [deviceId: string, botId: string],
+    CompanionCloudRemoteTarget[],
+    unknown
+  >({
+    channel: COMPANION_CLOUD_TARGETS_CHANNEL,
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    invokeTimeout: 'runnerInvoke',
+    parse: (raw) => parseCompanionCloudRemoteTargets(raw),
+  }),
+  handOverBuddy: deviceEndpoint<
+    [deviceId: string, botId: string, targetDeviceId: string, whenBusy?: 'wait' | 'stop'],
+    CompanionCloudRemoteActionResult,
+    unknown
+  >({
+    channel: COMPANION_CLOUD_HAND_OVER_CHANNEL,
+    timeout: 'buddyHandOverRpc',
+    payload: (botId, targetDeviceId, whenBusy) =>
+      whenBusy ? [botId, targetDeviceId, { whenBusy }] : [botId, targetDeviceId],
+    parse: (raw) => parseCompanionCloudRemoteActionResult(raw),
   }),
   pluginOauthRequest: deviceEndpoint<
     [deviceId: string, request: unknown, opts?: { timeoutMs?: number }],
@@ -1516,6 +2160,19 @@ export const HOST_ENDPOINTS = {
     timeout: 'runnerInvoke',
     parse: toVoid,
     after: (_result, ctx) => emitSchedulesChanged(ctx, 'delete-run'),
+  }),
+  /** False when the computer is too old to mark a single run read. */
+  markScheduleRunRead: deviceEndpoint<[deviceId: string, runId: string], boolean, unknown>({
+    channel: 'maker:schedule:mark-run-read',
+    timeout: 'runnerInvoke',
+    parse: () => true,
+    onError: (error) => {
+      if (isUnsupportedChannelError(error) || isDeviceMissingChannelError(error)) return false;
+      throw error;
+    },
+    after: (marked, ctx) => {
+      if (marked) emitSchedulesChanged(ctx, 'mark-read');
+    },
   }),
   markAllScheduleRunsRead: deviceEndpoint<[deviceId: string], void, unknown>({
     channel: 'maker:schedule:mark-all-runs-read',
@@ -1624,6 +2281,9 @@ export const HOST_ENDPOINTS = {
       subscribeSessions(host, deviceId);
       return host.deviceConfigs.loadPrimaryMeta(deviceId, opts);
     },
+  }),
+  applyModelFavorite: proxyEndpoint<[deviceId: string, mutation: ModelFavoriteMutation], void>({
+    local: (host, deviceId, mutation) => host.deviceConfigs.applyModelFavorite(deviceId, mutation),
   }),
   refreshRunnerPluginsForPicker: proxyEndpoint<[deviceId: string], void>({
     retryOnFailover: true,

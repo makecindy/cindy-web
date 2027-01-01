@@ -7,6 +7,29 @@ import {
   isFilePreviewOversizeRefusal,
 } from './filePreview';
 import {
+  createIncrementalProtectedSpanResolver,
+  forEachForeignChildGap,
+  getForeignActiveTextSegments,
+  getForeignContextRoot,
+  hasForeignChildGaps,
+  HTML_OPAQUE_TEXT_TAGS,
+  isForeignIntegrationPointTag,
+  isMathMlForeignChildInIntegrationPoint,
+  joinForeignActiveTextSegments,
+  planForeignSegmentPieces,
+  type ForeignSegmentPiece,
+  type ForeignTextEdit,
+  type ForeignTextSegment,
+  type IncrementalProtectedSpanResolver,
+} from './htmlHeadInsert';
+import {
+  decodeHtmlEntities,
+  findHtmlCommentEnd,
+  findHtmlStartTagEnd,
+  findHtmlTagNameEnd,
+  scanHtmlStartTagEnd,
+} from './htmlPrimitives';
+import {
   encodeBytesBase64,
   jsDataModuleUrl,
   rewriteEsModuleSpecifiers,
@@ -81,33 +104,6 @@ export function siteAssetMimeFor(relPath: string): string | null {
   return SITE_ASSET_MIME_BY_EXT[relPath.slice(dot).toLowerCase()] ?? null;
 }
 
-function decodeHtmlEntities(value: string): string {
-  if (!value.includes('&')) return value;
-  return value.replace(/&(#[0-9]+|#[xX][0-9a-fA-F]+|[a-zA-Z]+);/g, (whole, body: string) => {
-    if (body.startsWith('#')) {
-      const hex = body[1] === 'x' || body[1] === 'X';
-      const code = Number.parseInt(hex ? body.slice(2) : body.slice(1), hex ? 16 : 10);
-      if (!Number.isInteger(code) || code <= 0 || code > 0x10ffff) return whole;
-      if (code >= 0xd800 && code <= 0xdfff) return whole;
-      return String.fromCodePoint(code);
-    }
-    switch (body.toLowerCase()) {
-      case 'amp':
-        return '&';
-      case 'lt':
-        return '<';
-      case 'gt':
-        return '>';
-      case 'quot':
-        return '"';
-      case 'apos':
-        return "'";
-      default:
-        return whole;
-    }
-  });
-}
-
 function escapeHtmlAttr(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
@@ -119,8 +115,11 @@ function sanitizeInlineStyleText(cssText: string): string {
 export function resolveSiteRelativeAssetPath(
   fromRelPath: string,
   rawRef: string,
+  options?: { decodeEntities?: boolean },
 ): ResolvedSiteAsset | null {
-  const trimmed = decodeHtmlEntities(rawRef).trim();
+  const trimmed = (
+    options?.decodeEntities === false ? rawRef : decodeHtmlEntities(rawRef)
+  ).trim();
   if (!trimmed || CONTROL_CHAR_RE.test(trimmed)) return null;
   if (trimmed.startsWith('#') || trimmed.startsWith('//')) return null;
   if (trimmed.startsWith('/') || trimmed.startsWith('\\')) return null;
@@ -272,27 +271,14 @@ function dataUrlLength(entry: { mimeType: string; bytes: Uint8Array }): number {
   return 13 + entry.mimeType.length + Math.ceil(entry.bytes.byteLength / 3) * 4;
 }
 
-function findTagClose(html: string, start: number): number {
-  let quote: '"' | "'" | null = null;
-  for (let i = start; i < html.length; i += 1) {
-    const ch = html[i]!;
-    if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '>') {
-      return i;
-    }
-  }
-  return -1;
-}
-
 function findCloseTag(html: string, tagName: string, from: number): { start: number; end: number } | null {
-  const re = new RegExp(`</${tagName}(?=[\\s/>])[^>]*>`, 'gi');
+  const re = new RegExp(`</${tagName}(?=[\\t\\n\\f\\r />])`, 'gi');
   re.lastIndex = from;
   const match = re.exec(html);
   if (!match) return null;
-  return { start: match.index, end: match.index + match[0].length };
+  const gt = html.indexOf('>', match.index + match[0].length);
+  if (gt < 0) return null;
+  return { start: match.index, end: gt + 1 };
 }
 
 function decodeCssString(raw: string): string {
@@ -476,6 +462,7 @@ function collectCssRefs(
   cssText: string,
   fromRelPath: string,
   stopOnFirst = false,
+  decodeEntities = true,
 ): { imports: ResolvedSiteAsset[]; assets: ResolvedSiteAsset[] } {
   const imports: ResolvedSiteAsset[] = [];
   const assets: ResolvedSiteAsset[] = [];
@@ -541,7 +528,7 @@ function collectCssRefs(
       }
       const semi = findCssStatementEnd(cssText, pos);
       if (rawRef && semi >= 0) {
-        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef);
+        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
         if (resolved && resolved.mimeType === 'text/css' && !seenImports.has(resolved.relPath)) {
           seenImports.add(resolved.relPath);
           imports.push(resolved);
@@ -580,7 +567,7 @@ function collectCssRefs(
         }
       }
       if (rawRef && closePos >= 0) {
-        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef);
+        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
         if (resolved && !seenAssets.has(resolved.relPath)) {
           seenAssets.add(resolved.relPath);
           assets.push(resolved);
@@ -624,13 +611,14 @@ function collectJsModuleRefs(
   jsSource: string,
   fromRelPath: string,
   stopOnFirst = false,
+  decodeEntities = true,
 ): ResolvedSiteAsset[] {
   if (!mayContainLocalJsImports(jsSource)) return [];
   const refs: ResolvedSiteAsset[] = [];
   const seen = new Set<string>();
   rewriteEsModuleSpecifiers(jsSource, (specifier) => {
     if (stopOnFirst && refs.length > 0) return null;
-    const resolved = resolveSiteRelativeAssetPath(fromRelPath, specifier);
+    const resolved = resolveSiteRelativeAssetPath(fromRelPath, specifier, { decodeEntities });
     if (resolved && resolved.mimeType === 'text/javascript' && !seen.has(resolved.relPath)) {
       seen.add(resolved.relPath);
       refs.push(resolved);
@@ -650,7 +638,299 @@ function isExecutableJsScriptType(typeAttr: string | null | undefined): boolean 
   );
 }
 
-function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAsset[] {
+interface MonotonicIndexCache {
+  from: number;
+  found: number;
+}
+
+interface SiteScanState {
+  spans: IncrementalProtectedSpanResolver;
+  contextStack: string[];
+  closeCache: Map<string, { from: number; match: { start: number; end: number } | null }>;
+  commentCache: MonotonicIndexCache | null;
+  scriptOpenCache: MonotonicIndexCache | null;
+  ltCache: MonotonicIndexCache | null;
+  entityCache: MonotonicIndexCache | null;
+  cssImportCache: MonotonicIndexCache | null;
+}
+
+const SITE_SCRIPT_OPEN_RE = /<script(?=[\t\n\f\r />])/gi;
+const SITE_ENTITY_START_RE = /&(?:[a-zA-Z]|#)/g;
+const SITE_CSS_IMPORT_RE = /@import\b/gi;
+const SITE_SHORT_BODY_LIMIT = 4_096;
+
+function createSiteScanState(html: string): SiteScanState {
+  return {
+    spans: createIncrementalProtectedSpanResolver(html),
+    contextStack: [],
+    closeCache: new Map(),
+    commentCache: null,
+    scriptOpenCache: null,
+    ltCache: null,
+    entityCache: null,
+    cssImportCache: null,
+  };
+}
+
+function getTopForeignRoot(scanState: SiteScanState): 'svg' | 'math' | null {
+  return getForeignContextRoot(scanState.contextStack[scanState.contextStack.length - 1]);
+}
+
+function isTopForeignContext(scanState: SiteScanState): boolean {
+  return getTopForeignRoot(scanState) !== null;
+}
+
+function nextIndexOfCached(
+  html: string,
+  needle: string,
+  from: number,
+  get: () => MonotonicIndexCache | null,
+  set: (v: MonotonicIndexCache) => void,
+): number {
+  const cached = get();
+  if (cached && from >= cached.from && from <= cached.found) {
+    return cached.found;
+  }
+  const idx = html.indexOf(needle, from);
+  const found = idx >= 0 ? idx : html.length;
+  set({ from, found });
+  return found;
+}
+
+function nextRegexCached(
+  html: string,
+  re: RegExp,
+  from: number,
+  get: () => MonotonicIndexCache | null,
+  set: (v: MonotonicIndexCache) => void,
+): number {
+  const cached = get();
+  if (cached && from >= cached.from && from <= cached.found) {
+    return cached.found;
+  }
+  re.lastIndex = from;
+  const match = re.exec(html);
+  const found = match ? match.index : html.length;
+  set({ from, found });
+  return found;
+}
+
+function findCachedCloseTag(
+  html: string,
+  tagName: string,
+  bodyStart: number,
+  scanState: SiteScanState,
+): { start: number; end: number } | null {
+  const cached = scanState.closeCache.get(tagName);
+  if (
+    cached &&
+    bodyStart >= cached.from &&
+    (cached.match === null || cached.match.start >= bodyStart)
+  ) {
+    return cached.match;
+  }
+  const match = findCloseTag(html, tagName, bodyStart);
+  scanState.closeCache.set(tagName, { from: bodyStart, match });
+  return match;
+}
+
+/**
+ * Resolves the exclusive end offset of an HTML RCDATA/RAWTEXT/PLAINTEXT element
+ * (`<textarea>`, `<title>`, `<iframe>`, `<noembed>`, `<noframes>`, `<noscript>`,
+ * `<xmp>`, `<plaintext>`), or returns `null` when the tag belongs to foreign
+ * content (e.g. `<svg><title/></svg>` or `<svg><title><img ...></title></svg>`)
+ * so callers keep scanning from `closeIdx + 1`.
+ */
+function resolveSiteOpaqueTextEnd(
+  html: string,
+  tagName: string,
+  closeIdx: number,
+  isSelfClosing: boolean,
+  scanState: SiteScanState,
+): number | null {
+  const bodyStart = closeIdx + 1;
+  const alreadyParsed = scanState.spans.peekRcdataEndAt(bodyStart);
+  if (alreadyParsed !== undefined) {
+    return alreadyParsed;
+  }
+  if (tagName === 'plaintext') {
+    return scanState.spans.resolveRcdataEndAt(bodyStart, bodyStart) ?? null;
+  }
+  if (isSelfClosing && isTopForeignContext(scanState)) {
+    return scanState.spans.resolveRcdataEndAt(bodyStart, bodyStart) ?? null;
+  }
+  const simpleClose = findCachedCloseTag(html, tagName, bodyStart, scanState);
+  if (!simpleClose) {
+    return scanState.spans.resolveRcdataEndAt(bodyStart) ?? null;
+  }
+  const limit = simpleClose.start;
+  const hasInnerLt =
+    limit - bodyStart <= SITE_SHORT_BODY_LIMIT
+      ? html.slice(bodyStart, limit).includes('<')
+      : nextIndexOfCached(
+          html,
+          '<',
+          bodyStart,
+          () => scanState.ltCache,
+          (v) => {
+            scanState.ltCache = v;
+          },
+        ) < limit;
+  if (!hasInnerLt) {
+    return simpleClose.end;
+  }
+  return scanState.spans.resolveRcdataEndAt(bodyStart, simpleClose.end) ?? null;
+}
+
+interface SiteCloseTagInfo {
+  start: number;
+  end: number;
+  foreignSegments?: ReadonlyArray<ForeignTextSegment>;
+}
+
+function resolveSiteStyleOrScriptClose(
+  html: string,
+  tagName: 'style' | 'script',
+  closeIdx: number,
+  isSelfClosing: boolean,
+  scanState: SiteScanState,
+): SiteCloseTagInfo | null {
+  const protectedSpans = scanState.spans;
+  const bodyStart = closeIdx + 1;
+  const toInfo = (range: {
+    bodyEnd: number;
+    afterTag: number;
+    foreign?: boolean;
+    foreignText?: string;
+    foreignTextSegments?: ReadonlyArray<ForeignTextSegment>;
+  }): SiteCloseTagInfo => ({
+    start: range.bodyEnd,
+    end: range.afterTag,
+    foreignSegments: getForeignActiveTextSegments(bodyStart, range.bodyEnd, range) ?? undefined,
+  });
+  // Reuse already-computed parsed boundaries before scanning the tail so
+  // repeated implicitly closed SVG `<script>`/`<style>` blocks stay linear O(n).
+  const alreadyParsed = protectedSpans.peekScriptOrStyleAt(bodyStart);
+  if (alreadyParsed) {
+    return toInfo(alreadyParsed);
+  }
+  const resolveWithSpans = (
+    hintEnd?: number,
+    fallback?: { start: number; end: number } | null,
+  ): SiteCloseTagInfo | null => {
+    const parsedClose = protectedSpans.resolveScriptOrStyleAt(bodyStart, hintEnd);
+    if (parsedClose) {
+      return toInfo(parsedClose);
+    }
+    return fallback !== undefined
+      ? fallback
+      : findCachedCloseTag(html, tagName, bodyStart, scanState);
+  };
+  const isInForeignContext = (): boolean => isTopForeignContext(scanState);
+  // Only foreign `<script/>`/`<style/>` can self-close; HTML tags ending in `/`
+  // (e.g. `<script data-dir=assets/>`) still fall through to double-escape checks.
+  if (isSelfClosing && isInForeignContext()) {
+    return resolveWithSpans(bodyStart);
+  }
+  const simpleClose = findCachedCloseTag(html, tagName, bodyStart, scanState);
+  if (!simpleClose) {
+    return isInForeignContext() ? resolveWithSpans(undefined, null) : null;
+  }
+  const limit = simpleClose.start;
+  // For short tag bodies, inspect only `[bodyStart, limit)` so we never scan a
+  // multi-megabyte trailing document looking for comments or foreign roots.
+  if (limit - bodyStart <= SITE_SHORT_BODY_LIMIT) {
+    const body = html.slice(bodyStart, limit);
+    const localCommentPos = body.indexOf('<!--');
+    if (
+      tagName === 'script' &&
+      localCommentPos >= 0 &&
+      /<script(?=[\t\n\f\r />])/i.test(body.slice(localCommentPos + 4))
+    ) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+    if (
+      isInForeignContext() &&
+      (body.includes('<') ||
+        /&(?:[a-zA-Z]|#)/.test(body) ||
+        (tagName === 'style' && /@import\b/i.test(body)))
+    ) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+    return simpleClose;
+  }
+  if (isInForeignContext()) {
+    const ltPos = nextIndexOfCached(
+      html,
+      '<',
+      bodyStart,
+      () => scanState.ltCache,
+      (v) => {
+        scanState.ltCache = v;
+      },
+    );
+    if (ltPos < limit) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+    const entityPos = nextRegexCached(
+      html,
+      SITE_ENTITY_START_RE,
+      bodyStart,
+      () => scanState.entityCache,
+      (v) => {
+        scanState.entityCache = v;
+      },
+    );
+    if (entityPos < limit) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+    if (tagName === 'style') {
+      const importPos = nextRegexCached(
+        html,
+        SITE_CSS_IMPORT_RE,
+        bodyStart,
+        () => scanState.cssImportCache,
+        (v) => {
+          scanState.cssImportCache = v;
+        },
+      );
+      if (importPos < limit) {
+        return resolveWithSpans(simpleClose.end, simpleClose);
+      }
+    }
+    return simpleClose;
+  }
+  const commentPos = nextIndexOfCached(
+    html,
+    '<!--',
+    bodyStart,
+    () => scanState.commentCache,
+    (v) => {
+      scanState.commentCache = v;
+    },
+  );
+  if (tagName === 'script' && commentPos < limit) {
+    const nestedAfterComment = nextRegexCached(
+      html,
+      SITE_SCRIPT_OPEN_RE,
+      commentPos + 4,
+      () => scanState.scriptOpenCache,
+      (v) => {
+        scanState.scriptOpenCache = v;
+      },
+    );
+    if (nestedAfterComment < limit) {
+      return resolveWithSpans(simpleClose.end, simpleClose);
+    }
+  }
+  return simpleClose;
+}
+
+function collectHtmlRootRefs(
+  html: string,
+  stopOnFirst = false,
+  scanState: SiteScanState = createSiteScanState(html),
+): ResolvedSiteAsset[] {
   const refs: ResolvedSiteAsset[] = [];
   const seen = new Set<string>();
   const appendResolved = (resolved: ResolvedSiteAsset) => {
@@ -672,88 +952,233 @@ function collectHtmlRootRefs(html: string, stopOnFirst = false): ResolvedSiteAss
     appendResolved(resolved);
   };
 
-  let i = 0;
-  const len = html.length;
-  while (i < len && (!stopOnFirst || refs.length === 0)) {
-    const lt = html.indexOf('<', i);
-    if (lt < 0) break;
-    if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 4);
-      i = end >= 0 ? end + 3 : len;
+  type ScanWorkItem =
+    | { kind: 'range'; start: number; end: number }
+    | { kind: 'restore'; depth: number };
+
+  const workStack: ScanWorkItem[] = [{ kind: 'range', start: 0, end: html.length }];
+  const pushForeignChildGaps = (
+    bodyStart: number,
+    bodyEnd: number,
+    nextI: number,
+    rangeEnd: number,
+    segments: ReadonlyArray<ForeignTextSegment>,
+  ) => {
+    const savedDepth = scanState.contextStack.length;
+    if (nextI < rangeEnd) {
+      workStack.push({ kind: 'range', start: nextI, end: rangeEnd });
+    }
+    const gaps: Array<{ start: number; end: number }> = [];
+    forEachForeignChildGap(bodyStart, bodyEnd, segments, (gapStart, gapEnd) => {
+      gaps.push({ start: gapStart, end: gapEnd });
+    });
+    for (let g = gaps.length - 1; g >= 0; g -= 1) {
+      workStack.push({ kind: 'restore', depth: savedDepth });
+      workStack.push({ kind: 'range', start: gaps[g]!.start, end: gaps[g]!.end });
+    }
+  };
+
+  while (workStack.length > 0 && (!stopOnFirst || refs.length === 0)) {
+    const item = workStack.pop()!;
+    if (item.kind === 'restore') {
+      scanState.contextStack.length = item.depth;
       continue;
     }
-    const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
-    if (!openMatch) {
-      i = lt + 1;
-      continue;
-    }
-    const tagName = openMatch[1]!.toLowerCase();
-    const closeIdx = findTagClose(html, lt + openMatch[0].length);
-    if (closeIdx < 0) break;
-    const { attrs } = parseTagAttrs(html.slice(lt + openMatch[0].length, closeIdx));
-    const attrVal = (name: string) => attrs.find((a) => a.lowerName === name)?.value;
-
-    const styleAttr = attrVal('style');
-    if (styleAttr) {
-      const { assets } = collectCssRefs(styleAttr, '', stopOnFirst);
-      appendMany(assets);
-    }
-
-    if (tagName === 'style') {
-      const closeTag = findCloseTag(html, 'style', closeIdx + 1);
-      const bodyEnd = closeTag ? closeTag.start : len;
-      const body = html.slice(closeIdx + 1, bodyEnd);
-      const { imports, assets } = collectCssRefs(body, '', stopOnFirst);
-      appendMany(imports);
-      appendMany(assets);
-      i = closeTag ? closeTag.end : len;
-      continue;
-    }
-
-    if (tagName === 'script') {
-      const src = attrVal('src');
-      const isExecutableJs = isExecutableJsScriptType(attrVal('type'));
-      if (src) push(src, 'text/javascript');
-      const closeTag = findCloseTag(html, 'script', closeIdx + 1);
-      const bodyEnd = closeTag ? closeTag.start : len;
-      if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
-        appendMany(collectJsModuleRefs(html.slice(closeIdx + 1, bodyEnd), '', stopOnFirst));
+    let i = item.start;
+    const rangeEnd = item.end;
+    while (i < rangeEnd && (!stopOnFirst || refs.length === 0)) {
+      const lt = html.indexOf('<', i);
+      if (lt < 0 || lt >= rangeEnd) break;
+      if (html.startsWith('<!--', lt)) {
+        i = Math.min(rangeEnd, findHtmlCommentEnd(html, lt));
+        continue;
       }
-      i = closeTag ? closeTag.end : len;
-      continue;
-    }
-
-    if (tagName === 'textarea' || tagName === 'title') {
-      const closeTag = findCloseTag(html, tagName, closeIdx + 1);
-      i = closeTag ? closeTag.end : len;
-      continue;
-    }
-
-    if (tagName === 'link') {
-      const rel = (attrVal('rel') ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-      const href = attrVal('href');
-      if (isStylesheetLinkRel(rel)) push(href, 'text/css');
-      else if (ICON_LINK_RELS.has(rel)) push(href);
-    } else if (tagName === 'img' || tagName === 'source') {
-      push(attrVal('src'));
-      const srcset = attrVal('srcset');
-      if (srcset) {
-        for (const candidate of parseSrcsetUrls(srcset)) push(candidate);
+      if (html.startsWith('<![CDATA[', lt)) {
+        const foreignCdataEnd = isTopForeignContext(scanState)
+          ? scanState.spans.resolveCdataAt(lt)
+          : undefined;
+        if (foreignCdataEnd !== undefined) {
+          i = Math.min(rangeEnd, foreignCdataEnd);
+          continue;
+        }
       }
-    } else if (tagName === 'video') {
-      push(attrVal('src'));
-      push(attrVal('poster'));
-    } else if (tagName === 'audio') {
-      push(attrVal('src'));
-    } else if (tagName === 'image') {
-      push(attrVal('href'));
-      push(attrVal('xlink:href'));
-      push(attrVal('src'));
-    }
+      if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
+        const gt = html.indexOf('>', lt + 2);
+        i = gt >= 0 && gt < rangeEnd ? gt + 1 : rangeEnd;
+        continue;
+      }
+      if (html.startsWith('</', lt)) {
+        const endNameEnd = findHtmlTagNameEnd(html, lt + 2);
+        const close =
+          endNameEnd >= 0 ? findHtmlStartTagEnd(html, endNameEnd) : html.indexOf('>', lt + 2);
+        if (endNameEnd >= 0 && (close < 0 || close < rangeEnd)) {
+          const endTagName = html.slice(lt + 2, endNameEnd).toLowerCase();
+          if (scanState.contextStack[scanState.contextStack.length - 1] === endTagName) {
+            scanState.contextStack.pop();
+          }
+        }
+        i = close >= 0 && close < rangeEnd ? close + 1 : rangeEnd;
+        continue;
+      }
+      const nameEnd = findHtmlTagNameEnd(html, lt + 1);
+      if (nameEnd < 0 || nameEnd > rangeEnd) {
+        i = lt + 1;
+        continue;
+      }
+      const tagName = html.slice(lt + 1, nameEnd).toLowerCase();
+      const { closeIdx, selfClosing: isSelfClosingTag } = scanHtmlStartTagEnd(html, nameEnd);
+      if (closeIdx < 0 || closeIdx >= rangeEnd) break;
+      const attrSlice = html.slice(nameEnd, closeIdx);
+      const topContext = scanState.contextStack[scanState.contextStack.length - 1];
+      const foreignRoot = getTopForeignRoot(scanState);
+      if (
+        (tagName === 'svg' ||
+          tagName === 'math' ||
+          isMathMlForeignChildInIntegrationPoint(topContext, tagName)) &&
+        !isSelfClosingTag
+      ) {
+        scanState.contextStack.push(tagName);
+      } else if (
+        foreignRoot !== null &&
+        !HTML_OPAQUE_TEXT_TAGS.has(tagName) &&
+        !isSelfClosingTag &&
+        isForeignIntegrationPointTag(foreignRoot, tagName, attrSlice)
+      ) {
+        scanState.contextStack.push(tagName);
+      }
+      const { attrs } = parseTagAttrs(attrSlice);
+      const attrVal = (name: string) => attrs.find((a) => a.lowerName === name)?.value;
 
-    i = closeIdx + 1;
+      const styleAttr = attrVal('style');
+      if (styleAttr) {
+        const { assets } = collectCssRefs(styleAttr, '', stopOnFirst);
+        appendMany(assets);
+        if (stopOnFirst && refs.length > 0) break;
+      }
+
+      if (tagName === 'style') {
+        const bodyStart = closeIdx + 1;
+        const closeTag = resolveSiteStyleOrScriptClose(
+          html,
+          'style',
+          closeIdx,
+          isSelfClosingTag,
+          scanState,
+        );
+        const bodyEnd = closeTag ? Math.min(rangeEnd, closeTag.start) : rangeEnd;
+        const nextI = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
+        const activeCss =
+          closeTag?.foreignSegments !== undefined
+            ? joinForeignActiveTextSegments(closeTag.foreignSegments)
+            : html.slice(bodyStart, bodyEnd);
+        if (activeCss.length > 0) {
+          const { imports, assets } = collectCssRefs(
+            activeCss,
+            '',
+            stopOnFirst,
+            closeTag?.foreignSegments === undefined,
+          );
+          appendMany(imports);
+          appendMany(assets);
+        }
+        if (
+          closeTag?.foreignSegments !== undefined &&
+          (!stopOnFirst || refs.length === 0) &&
+          hasForeignChildGaps(bodyStart, bodyEnd, closeTag.foreignSegments)
+        ) {
+          pushForeignChildGaps(bodyStart, bodyEnd, nextI, rangeEnd, closeTag.foreignSegments);
+          break;
+        }
+        i = nextI;
+        continue;
+      }
+
+      if (tagName === 'script') {
+        const src = attrVal('src');
+        const isExecutableJs = isExecutableJsScriptType(attrVal('type'));
+        if (src) push(src, 'text/javascript');
+        if (stopOnFirst && refs.length > 0) break;
+        const bodyStart = closeIdx + 1;
+        const closeTag = resolveSiteStyleOrScriptClose(
+          html,
+          'script',
+          closeIdx,
+          isSelfClosingTag,
+          scanState,
+        );
+        const bodyEnd = closeTag ? Math.min(rangeEnd, closeTag.start) : rangeEnd;
+        const nextI = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
+        if (!src && isExecutableJs && (!stopOnFirst || refs.length === 0)) {
+          const activeJs =
+            closeTag?.foreignSegments !== undefined
+              ? joinForeignActiveTextSegments(closeTag.foreignSegments)
+              : html.slice(bodyStart, bodyEnd);
+          if (activeJs.length > 0) {
+            appendMany(
+              collectJsModuleRefs(activeJs, '', stopOnFirst, closeTag?.foreignSegments === undefined),
+            );
+          }
+        }
+        if (
+          closeTag?.foreignSegments !== undefined &&
+          (!stopOnFirst || refs.length === 0) &&
+          hasForeignChildGaps(bodyStart, bodyEnd, closeTag.foreignSegments)
+        ) {
+          pushForeignChildGaps(bodyStart, bodyEnd, nextI, rangeEnd, closeTag.foreignSegments);
+          break;
+        }
+        i = nextI;
+        continue;
+      }
+
+      if (HTML_OPAQUE_TEXT_TAGS.has(tagName)) {
+        const opaqueEnd = resolveSiteOpaqueTextEnd(
+          html,
+          tagName,
+          closeIdx,
+          isSelfClosingTag,
+          scanState,
+        );
+        if (opaqueEnd !== null) {
+          i = Math.min(rangeEnd, opaqueEnd);
+          continue;
+        }
+        if (
+          foreignRoot !== null &&
+          !isSelfClosingTag &&
+          isForeignIntegrationPointTag(foreignRoot, tagName, attrSlice)
+        ) {
+          scanState.contextStack.push(tagName);
+        }
+        i = closeIdx + 1;
+        continue;
+      }
+
+      if (tagName === 'link') {
+        const rel = (attrVal('rel') ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+        const href = attrVal('href');
+        if (isStylesheetLinkRel(rel)) push(href, 'text/css');
+        else if (ICON_LINK_RELS.has(rel)) push(href);
+      } else if (tagName === 'img' || tagName === 'source') {
+        push(attrVal('src'));
+        const srcset = attrVal('srcset');
+        if (srcset) {
+          for (const candidate of parseSrcsetUrls(srcset)) push(candidate);
+        }
+      } else if (tagName === 'video') {
+        push(attrVal('src'));
+        push(attrVal('poster'));
+      } else if (tagName === 'audio') {
+        push(attrVal('src'));
+      } else if (tagName === 'image') {
+        push(attrVal('href'));
+        push(attrVal('xlink:href'));
+        push(attrVal('src'));
+      }
+
+      i = closeIdx + 1;
+    }
   }
-
   return refs;
 }
 
@@ -833,7 +1258,8 @@ export async function bundleHtmlSiteForPreview(params: {
     };
   }
 
-  const rootRefs = collectHtmlRootRefs(html);
+  const scanState = createSiteScanState(html);
+  const rootRefs = collectHtmlRootRefs(html, false, scanState);
   if (!baseDir || !normalizeAbsolutePath(baseDir) || rootRefs.length === 0) {
     return { html, bundledCount: 0, failedCount: 0, transientFailedCount: 0, skippedCount: 0 };
   }
@@ -1062,6 +1488,8 @@ export async function bundleHtmlSiteForPreview(params: {
     budget: CssBudget,
     cssDepth = 0,
     measureLength: (text: string) => number = utf16Length,
+    decodeEntities = true,
+    editsOut?: ForeignTextEdit[],
   ): string => {
     let out = '';
     let i = 0;
@@ -1129,7 +1557,7 @@ export async function bundleHtmlSiteForPreview(params: {
         const semi = findCssStatementEnd(cssText, pos);
         if (rawRef && semi >= 0) {
           const modifiers = parseCssImportModifiers(cssText.slice(pos, semi));
-          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef);
+          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
           if (
             modifiers &&
             resolved &&
@@ -1167,6 +1595,9 @@ export async function bundleHtmlSiteForPreview(params: {
                 if (budget.consume(exactDelta)) {
                   budget.emitted.add(resolved.relPath);
                   for (const item of subBudget.emitted) budget.emitted.add(item);
+                  if (editsOut) {
+                    editsOut.push({ start: i, end: semi + 1, replacement: wrapped });
+                  }
                   out += wrapped;
                   i = semi + 1;
                   continue;
@@ -1206,7 +1637,7 @@ export async function bundleHtmlSiteForPreview(params: {
           }
         }
         if (rawRef && closePos >= 0) {
-          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef);
+          const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
           const entry = resolved ? loadedFiles.get(resolved.relPath) : null;
           if (entry) {
             const originalLen = measureLength(cssText.slice(i, closePos + 1));
@@ -1217,6 +1648,9 @@ export async function bundleHtmlSiteForPreview(params: {
                 const replacement = `url("${dataUrl}${resolved!.fragment}")`;
                 if (budget.consume(measureLength(replacement) - originalLen)) {
                   budget.emitted.add(resolved!.relPath);
+                  if (editsOut) {
+                    editsOut.push({ start: i, end: closePos + 1, replacement });
+                  }
                   out += replacement;
                   i = closePos + 1;
                   continue;
@@ -1336,39 +1770,133 @@ export async function bundleHtmlSiteForPreview(params: {
     return { value: parts.join(', '), deps };
   };
 
-  let out = '';
-  let i = 0;
-  const len = html.length;
+  scanState.contextStack.length = 0;
 
-  while (i < len) {
-    const lt = html.indexOf('<', i);
-    if (lt < 0) {
-      out += html.slice(i);
-      break;
+  type RewriteWorkItem =
+    | { kind: 'text'; text: string }
+    | { kind: 'range'; start: number; end: number }
+    | { kind: 'restore'; depth: number };
+
+  const outParts: string[] = [];
+  const rewriteStack: RewriteWorkItem[] = [{ kind: 'range', start: 0, end: html.length }];
+  const pushForeignPieces = (
+    bodyEnd: number,
+    closeEnd: number,
+    rangeEnd: number,
+    pieces: ReadonlyArray<ForeignSegmentPiece>,
+    savedDepth: number,
+  ) => {
+    if (closeEnd < rangeEnd) {
+      rewriteStack.push({ kind: 'range', start: closeEnd, end: rangeEnd });
     }
-    out += html.slice(i, lt);
-    if (html.startsWith('<!--', lt)) {
-      const end = html.indexOf('-->', lt + 4);
-      const nextPos = end >= 0 ? end + 3 : len;
-      out += html.slice(lt, nextPos);
-      i = nextPos;
+    if (closeEnd > bodyEnd) {
+      rewriteStack.push({ kind: 'text', text: html.slice(bodyEnd, closeEnd) });
+    }
+    for (let p = pieces.length - 1; p >= 0; p -= 1) {
+      const piece = pieces[p]!;
+      if (piece.kind === 'text') {
+        rewriteStack.push({ kind: 'text', text: piece.text });
+      } else {
+        rewriteStack.push({ kind: 'restore', depth: savedDepth });
+        rewriteStack.push({ kind: 'range', start: piece.start, end: piece.end });
+      }
+    }
+  };
+
+  while (rewriteStack.length > 0) {
+    const task = rewriteStack.pop()!;
+    if (task.kind === 'text') {
+      outParts.push(task.text);
       continue;
     }
-    const openMatch = /^<([a-zA-Z][a-zA-Z0-9-]*)(?=[\s/>])/.exec(html.slice(lt, lt + 64));
-    if (!openMatch) {
-      out += '<';
-      i = lt + 1;
+    if (task.kind === 'restore') {
+      scanState.contextStack.length = task.depth;
       continue;
     }
-    const rawTagName = openMatch[1]!;
-    const tagName = rawTagName.toLowerCase();
-    const closeIdx = findTagClose(html, lt + openMatch[0].length);
-    if (closeIdx < 0) {
-      out += html.slice(lt);
-      break;
-    }
-    const rawOpenTag = html.slice(lt, closeIdx + 1);
-    const { attrs, selfClosing } = parseTagAttrs(html.slice(lt + openMatch[0].length, closeIdx));
+    let i = task.start;
+    const rangeEnd = task.end;
+
+    while (i < rangeEnd) {
+      const lt = html.indexOf('<', i);
+      if (lt < 0 || lt >= rangeEnd) {
+        outParts.push(html.slice(i, rangeEnd));
+        break;
+      }
+      if (lt > i) {
+        outParts.push(html.slice(i, lt));
+      }
+      if (html.startsWith('<!--', lt)) {
+        const nextPos = Math.min(rangeEnd, findHtmlCommentEnd(html, lt));
+        outParts.push(html.slice(lt, nextPos));
+        i = nextPos;
+        continue;
+      }
+      if (html.startsWith('<![CDATA[', lt)) {
+        const foreignCdataEnd = isTopForeignContext(scanState)
+          ? scanState.spans.resolveCdataAt(lt)
+          : undefined;
+        if (foreignCdataEnd !== undefined) {
+          const nextPos = Math.min(rangeEnd, foreignCdataEnd);
+          outParts.push(html.slice(lt, nextPos));
+          i = nextPos;
+          continue;
+        }
+      }
+      if (html.startsWith('<!', lt) || html.startsWith('<?', lt)) {
+        const gt = html.indexOf('>', lt + 2);
+        const nextPos = gt >= 0 && gt < rangeEnd ? gt + 1 : rangeEnd;
+        outParts.push(html.slice(lt, nextPos));
+        i = nextPos;
+        continue;
+      }
+      if (html.startsWith('</', lt)) {
+        const endNameEnd = findHtmlTagNameEnd(html, lt + 2);
+        const close =
+          endNameEnd >= 0 ? findHtmlStartTagEnd(html, endNameEnd) : html.indexOf('>', lt + 2);
+        if (endNameEnd >= 0 && (close < 0 || close < rangeEnd)) {
+          const endTagName = html.slice(lt + 2, endNameEnd).toLowerCase();
+          if (scanState.contextStack[scanState.contextStack.length - 1] === endTagName) {
+            scanState.contextStack.pop();
+          }
+        }
+        const nextPos = close >= 0 && close < rangeEnd ? close + 1 : rangeEnd;
+        outParts.push(html.slice(lt, nextPos));
+        i = nextPos;
+        continue;
+      }
+      const nameEnd = findHtmlTagNameEnd(html, lt + 1);
+      if (nameEnd < 0 || nameEnd > rangeEnd) {
+        outParts.push('<');
+        i = lt + 1;
+        continue;
+      }
+      const rawTagName = html.slice(lt + 1, nameEnd);
+      const tagName = rawTagName.toLowerCase();
+      const { closeIdx, selfClosing: isSelfClosingTag } = scanHtmlStartTagEnd(html, nameEnd);
+      if (closeIdx < 0 || closeIdx >= rangeEnd) {
+        outParts.push(html.slice(lt, rangeEnd));
+        break;
+      }
+      const attrSlice = html.slice(nameEnd, closeIdx);
+      const topContext = scanState.contextStack[scanState.contextStack.length - 1];
+      const foreignRoot = getTopForeignRoot(scanState);
+      if (
+        (tagName === 'svg' ||
+          tagName === 'math' ||
+          isMathMlForeignChildInIntegrationPoint(topContext, tagName)) &&
+        !isSelfClosingTag
+      ) {
+        scanState.contextStack.push(tagName);
+      } else if (
+        foreignRoot !== null &&
+        !HTML_OPAQUE_TEXT_TAGS.has(tagName) &&
+        !isSelfClosingTag &&
+        isForeignIntegrationPointTag(foreignRoot, tagName, attrSlice)
+      ) {
+        scanState.contextStack.push(tagName);
+      }
+      const rawOpenTag = html.slice(lt, closeIdx + 1);
+      const { attrs, selfClosing } = parseTagAttrs(attrSlice);
     let workingAttrs = attrs.map((a) => ({ ...a }));
     let committedTagDelta = 0;
     let committedSerializedTag: string | null = null;
@@ -1439,26 +1967,64 @@ export async function bundleHtmlSiteForPreview(params: {
     }
 
     if (tagName === 'style') {
-      const closeTag = findCloseTag(html, 'style', closeIdx + 1);
-      const bodyEnd = closeTag ? closeTag.start : len;
-      const body = html.slice(closeIdx + 1, bodyEnd);
-      out += emitOpenTag();
+      const bodyStart = closeIdx + 1;
+      const closeTag = resolveSiteStyleOrScriptClose(
+        html,
+        'style',
+        closeIdx,
+        isSelfClosingTag,
+        scanState,
+      );
+      const bodyEnd = closeTag ? Math.min(rangeEnd, closeTag.start) : rangeEnd;
+      const closeEnd = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
+      outParts.push(emitOpenTag());
       const bodyBudget = createSubBudget(Math.max(0, maxAddedChars - emittedAddedChars));
-      const rewrittenBody = sanitizeInlineStyleText(rewriteCss(body, '', new Set(), bodyBudget));
-      const exactBodyDelta = rewrittenBody.length - body.length;
-      if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
-        emittedAddedChars += exactBodyDelta;
-        for (const dep of bodyBudget.emitted) emittedAssets.add(dep);
-        out += rewrittenBody;
+      if (closeTag?.foreignSegments !== undefined) {
+        const combined = joinForeignActiveTextSegments(closeTag.foreignSegments);
+        const edits: ForeignTextEdit[] = [];
+        if (combined.length > 0) {
+          rewriteCss(combined, '', new Set(), bodyBudget, 0, utf16Length, false, edits);
+        }
+        const hasGaps = hasForeignChildGaps(bodyStart, bodyEnd, closeTag.foreignSegments);
+        let plan =
+          edits.length > 0 || hasGaps
+            ? planForeignSegmentPieces(html, bodyStart, bodyEnd, closeTag.foreignSegments, edits)
+            : null;
+        const applyOuter =
+          plan !== null && plan.anyTextChanged && emittedAddedChars + plan.textDelta <= maxAddedChars;
+        if (applyOuter && plan) {
+          emittedAddedChars += plan.textDelta;
+          for (const dep of bodyBudget.emitted) emittedAssets.add(dep);
+        } else if (edits.length > 0 && hasGaps) {
+          plan = planForeignSegmentPieces(html, bodyStart, bodyEnd, closeTag.foreignSegments, []);
+        }
+        if (hasGaps && plan) {
+          pushForeignPieces(bodyEnd, closeEnd, rangeEnd, plan.pieces, scanState.contextStack.length);
+          break;
+        }
+        if (applyOuter && plan) {
+          for (const piece of plan.pieces) {
+            if (piece.kind === 'text') outParts.push(piece.text);
+          }
+        } else {
+          outParts.push(html.slice(bodyStart, bodyEnd));
+        }
       } else {
-        out += body;
+        const body = html.slice(bodyStart, bodyEnd);
+        const rewrittenBody = sanitizeInlineStyleText(rewriteCss(body, '', new Set(), bodyBudget));
+        const exactBodyDelta = rewrittenBody.length - body.length;
+        if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
+          emittedAddedChars += exactBodyDelta;
+          for (const dep of bodyBudget.emitted) emittedAssets.add(dep);
+          outParts.push(rewrittenBody);
+        } else {
+          outParts.push(body);
+        }
       }
-      if (closeTag) {
-        out += html.slice(closeTag.start, closeTag.end);
-        i = closeTag.end;
-      } else {
-        i = len;
+      if (closeEnd > bodyEnd) {
+        outParts.push(html.slice(bodyEnd, closeEnd));
       }
+      i = closeEnd;
       continue;
     }
 
@@ -1467,9 +2033,19 @@ export async function bundleHtmlSiteForPreview(params: {
       const isExecutableJs = isExecutableJsScriptType(
         workingAttrs.find((a) => a.lowerName === 'type')?.value ?? null,
       );
-      const closeTag = findCloseTag(html, 'script', closeIdx + 1);
-      const bodyEnd = closeTag ? closeTag.start : len;
-      const body = html.slice(closeIdx + 1, bodyEnd);
+      const bodyStart = closeIdx + 1;
+      const closeTag = resolveSiteStyleOrScriptClose(
+        html,
+        'script',
+        closeIdx,
+        isSelfClosingTag,
+        scanState,
+      );
+      const bodyEnd = closeTag ? Math.min(rangeEnd, closeTag.start) : rangeEnd;
+      const closeEnd = closeTag ? Math.min(rangeEnd, closeTag.end) : rangeEnd;
+      const foreignSegments = closeTag?.foreignSegments;
+      const foreignHasGaps =
+        foreignSegments !== undefined && hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments);
       if (srcIdx >= 0 && workingAttrs[srcIdx]!.value !== null) {
         const srcVal = workingAttrs[srcIdx]!.value!;
         const resolved = resolveSiteRelativeAssetPath('', srcVal);
@@ -1510,54 +2086,137 @@ export async function bundleHtmlSiteForPreview(params: {
             }
           }
         }
-        out += emitOpenTag();
-        out += body;
-      } else if (isExecutableJs && mayContainLocalJsImports(body)) {
-        out += emitOpenTag();
-        const bodyBudgetMax = Math.max(0, maxAddedChars - emittedAddedChars);
-        let bodyAdded = 0;
-        const bodyDeps = new Set<string>();
-        const rewrittenBody = rewriteEsModuleSpecifiers(body, (specifier) => {
-          const resolved = resolveSiteRelativeAssetPath('', specifier);
-          if (!resolved || resolved.mimeType !== 'text/javascript') return null;
-          const modEntry = resolveModuleEntry(
-            resolved.relPath,
-            new Set(),
-            Math.max(0, bodyBudgetMax - bodyAdded),
-          );
-          if (!modEntry) return null;
-          const delta = modEntry.url.length - specifier.length;
-          if (bodyAdded + delta > bodyBudgetMax) return null;
-          bodyAdded += delta;
-          for (const item of modEntry.deps) bodyDeps.add(item);
-          return modEntry.url;
-        });
-        const exactBodyDelta = rewrittenBody.length - body.length;
-        if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
-          emittedAddedChars += exactBodyDelta;
-          for (const dep of bodyDeps) emittedAssets.add(dep);
-          out += rewrittenBody;
+        outParts.push(emitOpenTag());
+        if (foreignSegments !== undefined && foreignHasGaps) {
+          const plan = planForeignSegmentPieces(html, bodyStart, bodyEnd, foreignSegments, []);
+          pushForeignPieces(bodyEnd, closeEnd, rangeEnd, plan.pieces, scanState.contextStack.length);
+          break;
+        }
+        outParts.push(html.slice(bodyStart, bodyEnd));
+      } else if (isExecutableJs) {
+        const combinedForeign =
+          foreignSegments !== undefined ? joinForeignActiveTextSegments(foreignSegments) : null;
+        const nonForeignBody =
+          foreignSegments === undefined ? html.slice(bodyStart, bodyEnd) : null;
+        const shouldRewriteJs =
+          combinedForeign !== null
+            ? mayContainLocalJsImports(combinedForeign) || foreignHasGaps
+            : mayContainLocalJsImports(nonForeignBody!);
+        outParts.push(emitOpenTag());
+        if (shouldRewriteJs) {
+          const bodyBudgetMax = Math.max(0, maxAddedChars - emittedAddedChars);
+          let bodyAdded = 0;
+          const bodyDeps = new Set<string>();
+          const rewriteSpec = (specifier: string, decodeEntities: boolean): string | null => {
+            const resolved = resolveSiteRelativeAssetPath('', specifier, { decodeEntities });
+            if (!resolved || resolved.mimeType !== 'text/javascript') return null;
+            const modEntry = resolveModuleEntry(
+              resolved.relPath,
+              new Set(),
+              Math.max(0, bodyBudgetMax - bodyAdded),
+            );
+            if (!modEntry) return null;
+            const delta = modEntry.url.length - specifier.length;
+            if (bodyAdded + delta > bodyBudgetMax) return null;
+            bodyAdded += delta;
+            for (const item of modEntry.deps) bodyDeps.add(item);
+            return modEntry.url;
+          };
+          if (foreignSegments !== undefined && combinedForeign !== null) {
+            const edits: ForeignTextEdit[] = [];
+            if (mayContainLocalJsImports(combinedForeign)) {
+              rewriteEsModuleSpecifiers(combinedForeign, (spec) => rewriteSpec(spec, false), edits);
+            }
+            let plan =
+              edits.length > 0 || foreignHasGaps
+                ? planForeignSegmentPieces(html, bodyStart, bodyEnd, foreignSegments, edits)
+                : null;
+            const applyOuter =
+              plan !== null &&
+              plan.anyTextChanged &&
+              emittedAddedChars + plan.textDelta <= maxAddedChars;
+            if (applyOuter && plan) {
+              emittedAddedChars += plan.textDelta;
+              for (const dep of bodyDeps) emittedAssets.add(dep);
+            } else if (edits.length > 0 && foreignHasGaps) {
+              plan = planForeignSegmentPieces(html, bodyStart, bodyEnd, foreignSegments, []);
+            }
+            if (foreignHasGaps && plan) {
+              pushForeignPieces(
+                bodyEnd,
+                closeEnd,
+                rangeEnd,
+                plan.pieces,
+                scanState.contextStack.length,
+              );
+              break;
+            }
+            if (applyOuter && plan) {
+              for (const piece of plan.pieces) {
+                if (piece.kind === 'text') outParts.push(piece.text);
+              }
+            } else {
+              outParts.push(html.slice(bodyStart, bodyEnd));
+            }
+          } else {
+            const body = nonForeignBody!;
+            const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) => rewriteSpec(spec, true));
+            const exactBodyDelta = rewrittenBody.length - body.length;
+            if (rewrittenBody !== body && emittedAddedChars + exactBodyDelta <= maxAddedChars) {
+              emittedAddedChars += exactBodyDelta;
+              for (const dep of bodyDeps) emittedAssets.add(dep);
+              outParts.push(rewrittenBody);
+            } else {
+              outParts.push(body);
+            }
+          }
         } else {
-          out += body;
+          outParts.push(nonForeignBody ?? html.slice(bodyStart, bodyEnd));
         }
       } else {
-        out += emitOpenTag();
-        out += body;
+        outParts.push(emitOpenTag());
+        if (foreignSegments !== undefined && foreignHasGaps) {
+          const plan = planForeignSegmentPieces(html, bodyStart, bodyEnd, foreignSegments, []);
+          pushForeignPieces(bodyEnd, closeEnd, rangeEnd, plan.pieces, scanState.contextStack.length);
+          break;
+        }
+        outParts.push(html.slice(bodyStart, bodyEnd));
       }
-      if (closeTag) {
-        out += html.slice(closeTag.start, closeTag.end);
-        i = closeTag.end;
-      } else {
-        i = len;
+      if (closeEnd > bodyEnd) {
+        outParts.push(html.slice(bodyEnd, closeEnd));
       }
+      i = closeEnd;
       continue;
     }
 
-    if (tagName === 'textarea' || tagName === 'title') {
-      const closeTag = findCloseTag(html, tagName, closeIdx + 1);
-      const endPos = closeTag ? closeTag.end : len;
-      out += html.slice(lt, endPos);
-      i = endPos;
+    if (HTML_OPAQUE_TEXT_TAGS.has(tagName)) {
+      const opaqueEnd = resolveSiteOpaqueTextEnd(
+        html,
+        tagName,
+        closeIdx,
+        isSelfClosingTag,
+        scanState,
+      );
+      if (opaqueEnd !== null) {
+        const clampedEnd = Math.min(rangeEnd, opaqueEnd);
+        if (tagName === 'textarea' || tagName === 'title') {
+          outParts.push(html.slice(lt, clampedEnd));
+        } else {
+          outParts.push(emitOpenTag());
+          outParts.push(html.slice(closeIdx + 1, clampedEnd));
+        }
+        i = clampedEnd;
+        continue;
+      }
+      if (
+        foreignRoot !== null &&
+        !isSelfClosingTag &&
+        isForeignIntegrationPointTag(foreignRoot, tagName, attrSlice)
+      ) {
+        scanState.contextStack.push(tagName);
+      }
+      outParts.push(emitOpenTag());
+      i = closeIdx + 1;
       continue;
     }
 
@@ -1675,9 +2334,12 @@ export async function bundleHtmlSiteForPreview(params: {
       rewriteAttrUrl('src');
     }
 
-    out += emitOpenTag();
+    outParts.push(emitOpenTag());
     i = closeIdx + 1;
+    }
   }
+
+  const out = outParts.join('');
 
   for (const relPath of loadedFiles.keys()) {
     if (!emittedAssets.has(relPath)) {

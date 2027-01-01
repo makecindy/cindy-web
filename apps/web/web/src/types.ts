@@ -1,5 +1,7 @@
+import type { PeerAppUpdateRequest } from '@cindy/device-link';
 import type { SessionDeleteTarget, TaskTag } from '@cindy/maker-shared';
 import type { AgentInputTailRecovery } from '@cindy/maker-shared/agent-input-projection';
+import type { ForkTarget } from '@cindy/maker-shared/fork-request';
 import type { PluginSessionSource } from '@cindy/maker-shared/mcp-apps';
 import type { PluginPageActivityPhase } from './pluginPageActivity';
 import type { UsageCostMoney } from '@cindy/maker-shared/usage-cost-details';
@@ -46,6 +48,8 @@ export interface AuthState {
   deviceName: string;
   user: AuthUser | null;
   error: string | null;
+  /** This sign-in kept an account that was waiting to be deleted. */
+  accountDeletionRestored?: true;
 }
 
 export interface LogEntry {
@@ -104,6 +108,12 @@ export interface PendingSsoLogin {
 
 export type RunnerRelayVia = 'webrtc' | 'websocket';
 
+/** When the app on a computer may update itself; only the given fields change. */
+export type DesktopUpdatePolicyPatch = Omit<
+  Extract<PeerAppUpdateRequest, { action: 'set-policy' }>,
+  'action'
+>;
+
 export interface RunnerDevice {
   deviceId: string;
   name: string;
@@ -126,8 +136,19 @@ export type ThreadWaitingOn = 'none' | 'user' | 'schedule';
 export interface BuddyReadMark {
   executorId: string;
   botId: string;
+  /** Set for a topic, which has a read position of its own. */
+  topicSessionId?: string;
   threadId: string;
   lastReadAt: number;
+  /** What the computer tells of a topic instead: how many replies up to this time are unread. */
+  unread?: { count: number; upTo: number | null };
+}
+
+/** A computer that can pin this buddy, and whether it does. */
+export interface BuddyPinHost {
+  executorId: string;
+  botId: string;
+  pinned: boolean;
 }
 
 export interface BuddyProfile {
@@ -155,6 +176,7 @@ export interface BuddyProfile {
   /** Composite thread IDs (`${executorId}::${sessionId}`) belonging to this Buddy across runners */
   memberThreadIds?: string[];
   pinnedAt?: number | null;
+  pinHosts?: BuddyPinHost[];
   lastReplyAt?: number;
   readMarks?: BuddyReadMark[];
   lastActivityAt: number;
@@ -193,6 +215,13 @@ export interface ThreadCreatedBySession {
   groupName?: string;
 }
 
+/** The task this one was forked from, and the message it continues after. */
+export interface ThreadForkOrigin {
+  sessionId: string;
+  messageClientId: string;
+  createdAt: number;
+}
+
 export interface OrcaEnableTeamOptions {
   workerAgent: 'claude-code' | 'codex' | 'pi' | 'acp';
   role: string;
@@ -200,6 +229,7 @@ export interface OrcaEnableTeamOptions {
   delegateTask?: string;
   model?: string;
   modelGroup?: string;
+  routeTaskEffort?: string | null;
   effort?: string;
   fast?: boolean | 'ultrafast';
   providerId?: string;
@@ -218,10 +248,12 @@ export interface OrcaCreateWorkerOptions {
   initialTask?: string;
   model?: string;
   modelGroup?: string;
+  routeTaskEffort?: string | null;
   effort?: string;
   fast?: boolean | 'ultrafast';
   providerId?: string;
   workerPermissionMode?: 'auto' | 'bypassPermissions';
+  followsWorkerPermissionDefault?: true;
   executionDeviceId?: string;
   workingDir?: string;
   projectPath?: string;
@@ -246,6 +278,13 @@ export interface OrcaExecutionDeviceOption {
 export interface OrcaWorkerProjectSupport {
   project: boolean;
   dialogue: boolean;
+  modelGroup?: boolean;
+}
+
+/** Several sources of a model under one name. The computer picks one when work starts. */
+export interface ModelGroupOption {
+  id: string;
+  name: string;
 }
 
 export interface OrcaWorkerProjectInfo {
@@ -289,6 +328,8 @@ export interface UnifiedThread {
   projectIcon?: string | null;
   companionId?: string | null;
   companionRole?: string | null;
+  /** The chat platform a buddy's conversation comes from, such as `telegram`. */
+  companionChannel?: string;
   isBuddyThread?: boolean;
   createdBySession?: ThreadCreatedBySession | null;
   agentKind: string | null;
@@ -319,6 +360,7 @@ export interface UnifiedThread {
   /** Derived sidebar projection on a Worker row: what the open Lead's roster reports about it. */
   orcaWorkerState?: 'done' | 'error' | 'unreachable' | null;
   orcaWorkerIdentity?: OrcaWorkerIdentity;
+  forkOrigin?: ThreadForkOrigin;
   sideChatPromoted?: boolean;
   sideChatCreatedAt?: number;
   isAutomationThread?: boolean;
@@ -335,6 +377,8 @@ export interface UnifiedThread {
   interruptedTurnStartedAt?: number | null;
   autoContinuePending?: boolean;
   tags?: TaskTag[];
+  /** Folders the agent may read besides the task's own; absent when its computer does not report them. */
+  extraDirs?: string[];
   running: boolean;
   needsYou: boolean;
   hasError?: boolean;
@@ -375,6 +419,26 @@ export interface MovedThreadProjectResult {
   workspaceKind: string | null;
 }
 
+export interface ForkThreadOptions {
+  messageClientId?: string;
+  /** Where an earlier attempt without a message started, so that a second one starts there as well. */
+  fromClientId?: string;
+  requestId?: string;
+  /** Continue from the chat history with this model, not from the agent's own history. */
+  target?: ForkTarget;
+  /** Only look what became of the request with this `requestId`. */
+  checkOnly?: boolean;
+}
+
+/** What the error of a fork tells besides its code. */
+export interface ForkFailure {
+  /** The request whose result is unknown. */
+  requestId?: string;
+  messageClientId?: string;
+  /** Another model could start from the chat history. */
+  canHandOff?: boolean;
+}
+
 export interface ForkThreadResult {
   threadId: string;
   executorId: string;
@@ -401,6 +465,8 @@ export interface RunnerProjectCatalog {
   directories: Array<{ path: string; lastUsedAt: number | null; exists: boolean }>;
   /** Names, icons and mutes by the device's own project key; null from a device without them. */
   settings: import('@cindy/maker-shared/project-alias-sync').HostProjectAliasesSnapshot | null;
+  /** The directories and icons in those settings as the device sent them; `settings` drops what it cannot read. */
+  rawSettings?: { directories?: unknown; icons?: unknown };
 }
 
 /** One folder on a device, as shown while choosing where a project lives. */
@@ -423,6 +489,8 @@ export interface SaveRunnerProjectInput {
   /** Empty restores the name derived from the directory. */
   name?: string;
   muted?: boolean;
+  /** Null goes back to the icon the device finds or draws by itself. */
+  icon?: string | null;
 }
 
 export interface RunnerSyncError {
@@ -620,9 +688,12 @@ export interface PendingInteractionEntry {
 export interface QueuedInputItem {
   clientId: string;
   text: string;
+  pluginDirective?: string;
   filesCount?: number;
   files?: NaraSerializedAttachment[];
   slashCommandRanges?: Array<{ start: number; end: number }>;
+  taskReferences?: import('./taskLinks').TaskReference[];
+  replyQuote?: import('./replyQuote').ChatReplyQuote;
   synthetic?: boolean;
   nonEditable?: boolean;
   nonSteerable?: boolean;
@@ -650,6 +721,10 @@ export interface ThreadInputProjection {
   turnInProgress?: boolean;
   steerUnsupported?: boolean;
   steeringQueueClientIds?: string[];
+  /** Inputs on their way from the queue to the task, listed neither there nor in the history yet. */
+  deliveringClientIds?: string[];
+  /** Questions from before the computer restarted. Missing when this answer did not carry them. */
+  restoredQuestions?: { clientIds: string[]; batch?: string };
   queueEditLocks?: string[];
   queueInteractionLocks?: string[];
   queueHoldPerMessage?: boolean;
@@ -832,8 +907,11 @@ export interface CreateThreadPayload {
   planMode?: boolean;
   worktree?: import('./worktreeLaunch').WorktreeLaunchRequest;
   prompt?: string;
+  /** Starts the task with `prompt` as its goal instead of a first message. */
+  goal?: import('./sessionControl').GoalLimit;
   attachments?: readonly import('./attachments').NaraSerializedAttachment[];
   slashCommandRanges?: readonly { start: number; end: number }[];
+  taskReferences?: readonly import('./taskLinks').TaskReference[];
   clientId?: string;
 }
 
@@ -970,6 +1048,11 @@ export interface ScheduleActiveFailures {
   precheck?: ScheduleFailureCursor;
 }
 
+export interface ScheduleTaskRun {
+  id: string;
+  threadId: string;
+}
+
 export interface UnifiedSchedule {
   /** Composite key `${executorId}::${scheduleId}` */
   id: string;
@@ -1017,6 +1100,10 @@ export interface UnifiedSchedule {
   latestRunSessionId: string | null;
   latestRunThreadId: string | null;
   linkedThreadIds?: string[];
+  /** Unread finished runs that belong to a task, so reading the task can mark them read. */
+  unreadTaskRuns?: ScheduleTaskRun[];
+  /** The latest failed run of each task, unless a later run of the automation recovered from it. */
+  failedTaskRuns?: ScheduleRunEntry[];
   recentRuns: ScheduleRecentRun[];
 }
 

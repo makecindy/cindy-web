@@ -430,6 +430,8 @@ export async function getSchedule(runtime: BrowserRuntimeContext, scheduleKey: s
               latestRunAt: existing.latestRunAt,
               latestRunSessionId: existing.latestRunSessionId,
               sessionIds: new Set<string>(),
+              ...(existing.unreadTaskRuns ? { unreadTaskRuns: existing.unreadTaskRuns } : {}),
+              ...(existing.failedTaskRuns ? { failedTaskRuns: existing.failedTaskRuns } : {}),
             }
           : null,
         { summaryOnly: false, previous: existing },

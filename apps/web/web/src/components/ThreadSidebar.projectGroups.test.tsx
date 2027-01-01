@@ -106,11 +106,13 @@ describe('ThreadSidebar project groups', () => {
     expect(docs.querySelector('.nara-group-folder-icon')).not.toBeNull();
   });
 
-  it('keeps the glyph of an icon in a color Nara does not tint', () => {
+  it('draws an icon in the gradient chosen for it', () => {
     render({ threads: [makeThread({ id: 'a', projectIcon: 'symbol:Sparkles:gradient-ocean' })] });
     const icon = header('cindy').querySelector('.nara-project-icon');
-    expect(icon?.classList.contains('is-symbol')).toBe(true);
-    expect(icon?.getAttribute('data-color')).toBe('default');
+    expect(icon?.getAttribute('data-color')).toBe('gradient-ocean');
+    const gradient = icon!.querySelector('linearGradient')!;
+    expect(gradient.children).toHaveLength(2);
+    expect(icon!.querySelector('svg')!.getAttribute('stroke')).toBe(`url(#${gradient.id})`);
   });
 
   it('does not read an uploaded image for an SSH project by its local path', () => {

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import React, { act } from 'react';
+import { sharedTaskHostPeer } from '@cindy/device-link';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -330,6 +331,7 @@ describe('ThreadView error localization and model-switch recovery', () => {
       confirmedRecoveryClientId: string | null,
       expectedTailRecoveryId?: string,
     ) => Promise<void>;
+    onDiagnoseError?: React.ComponentProps<typeof ThreadView>['onDiagnoseError'];
   }) {
     act(() => {
       root.render(
@@ -356,6 +358,7 @@ describe('ThreadView error localization and model-switch recovery', () => {
             onAbort={noopAsync}
             onRetryInputError={opts.onRetryInputError}
             onClearInputError={noopAsync}
+            onDiagnoseError={opts.onDiagnoseError}
             onArchiveToggle={noopAsync}
             onResolveInteraction={noopAsync}
           />
@@ -430,6 +433,48 @@ describe('ThreadView error localization and model-switch recovery', () => {
     });
     expect(findErrorPills()).toHaveLength(1);
     expect(findRetryButton()).not.toBeNull();
+  });
+
+  it('offers to diagnose a transcript error and a send error, but not in a shared task or while offline', () => {
+    const onDiagnoseError = vi.fn();
+    const messages = [
+      { id: 'm-1', clientId: 'c-1', role: 'error', content: 'relay probe timed out', createdAt: 1_760_000_000_000 },
+    ] as RawMessage[];
+    const inputProjection: ThreadInputProjection = {
+      pendingQueue: [],
+      queuePaused: false,
+      turnInProgress: false,
+      error: `LAZY_CREATE_FAILED: ${ACP_MODEL_NOT_OFFERED_MESSAGE}`,
+    };
+    const buttons = () => [
+      ...container.querySelectorAll<HTMLButtonElement>(`button[aria-label="${en['thread.diagnoseError']}"]`),
+    ];
+
+    renderView({ messages, inputProjection, onDiagnoseError });
+    expect(buttons()).toHaveLength(2);
+    act(() => buttons().forEach((button) => button.click()));
+    expect(onDiagnoseError.mock.calls).toEqual([
+      ['dev-1', 's-err', { message: 'relay probe timed out', details: 'relay probe timed out', reason: undefined }],
+      [
+        'dev-1',
+        's-err',
+        { message: en['thread.error.acpModelNotOffered'], details: inputProjection.error, reason: undefined },
+      ],
+    ]);
+
+    const shared = sharedTaskHostPeer('acct-host', 's-err');
+    renderView({
+      thread: makeThread({ id: `${shared}::s-err`, executorId: shared }),
+      messages,
+      inputProjection,
+      onDiagnoseError,
+    });
+    expect(container.textContent).toContain('relay probe timed out');
+    expect(buttons()).toHaveLength(0);
+
+    renderView({ thread: makeThread({ executorOnline: false }), messages, inputProjection, onDiagnoseError });
+    expect(container.textContent).toContain('relay probe timed out');
+    expect(buttons()).toHaveLength(0);
   });
 
   it('marks the message a missing working folder stopped as not sent instead of queued', () => {

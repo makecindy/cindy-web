@@ -43,6 +43,9 @@
 
 .nara-input-error-bar.has-pill-action .nara-input-error-actions,
 .nara-transcript-error-bar.has-pill-action .nara-input-error-actions {
+  flex-shrink: 1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   margin-left: auto;
 }
 
@@ -56,6 +59,14 @@
 
 .nara-input-error-icon {
   flex-shrink: 0;
+}
+
+.nara-input-error-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  line-height: 17px;
 }
 
 .nara-msg-error.is-auto-continue {
@@ -340,13 +351,25 @@
   cursor: default;
 }
 
-.nara-route-divider-label.is-toggle {
+.nara-route-divider-label:is(.is-toggle, .is-link) {
   cursor: pointer;
 }
 
-.nara-route-divider-label.is-toggle:hover,
-.nara-route-divider-label.is-toggle:focus-visible {
+.nara-route-divider-label:is(.is-toggle, .is-link):is(:hover, :focus-visible) {
   color: var(--nara-fg);
+}
+
+.nara-route-divider-label.is-link {
+  position: relative;
+  text-decoration: none;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .nara-route-divider-label.is-link::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
 }
 
 .nara-route-divider-sep {
@@ -1607,7 +1630,8 @@
   color: var(--nara-fg);
 }
 
-.nara-attach-btn:disabled {
+.nara-attach-btn:disabled,
+.nara-attach-btn[aria-disabled='true'] {
   opacity: 0.4;
   cursor: not-allowed;
 }
@@ -1723,6 +1747,11 @@
   background: var(--nara-subtle);
   color: var(--nara-fg);
   transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.nara-attach-chip.is-task-link {
+  max-width: min(100%, 300px);
+  padding-right: 10px;
 }
 
 .nara-attach-chip.is-error {

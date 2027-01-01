@@ -7,6 +7,8 @@ import {
   MCP_APP_RESOURCE_PRESENTED_SCRIPT,
   type McpAppDocument,
 } from '@cindy/maker-shared/mcp-apps';
+import { insertAtHtmlHeadEnd, insertAtHtmlHeadStart } from '../htmlHeadInsert';
+import { safeJsonForScript } from '../htmlPrimitives';
 import { jsDataModuleUrl, rewriteViewPackageToInlineHtml } from './packageSrcdoc';
 import type { BrowserViewPackage } from './viewPackage';
 
@@ -54,10 +56,10 @@ function buildThemeScript(context: McpAppThemeSnapshot): string {
         typeof value === 'string',
     ),
   );
-  const encoded = JSON.stringify({
+  const encoded = safeJsonForScript({
     theme: context.theme === 'dark' || context.theme === 'light' ? context.theme : undefined,
     variables,
-  }).replace(/</g, '\\u003c');
+  });
   return `<script data-cindy-theme>
 (()=>{
 const initial=${encoded};
@@ -182,67 +184,6 @@ export function buildSrcdocMetaCsp(
   return directives.join('; ');
 }
 
-function insertAtHeadStart(rawHtml: string, snippet: string): string {
-  if (!snippet) return rawHtml;
-  const offset = rawHtml.startsWith('\ufeff') ? 1 : 0;
-  const content = rawHtml.slice(offset);
-  const scan = /<!--[\s\S]*?-->|(<head\b[^>]*>)|(<html\b[^>]*>)|(<!doctype\b[^>]*>)/gi;
-  let headOpenEnd = -1;
-  let htmlOpenEnd = -1;
-  let doctypeEnd = -1;
-  let match: RegExpExecArray | null;
-  while ((match = scan.exec(content)) !== null) {
-    if (match[1] && headOpenEnd < 0) {
-      headOpenEnd = match.index + match[0].length;
-      break;
-    }
-    if (match[2] && htmlOpenEnd < 0) htmlOpenEnd = match.index + match[0].length;
-    if (match[3] && doctypeEnd < 0) doctypeEnd = match.index + match[0].length;
-  }
-  const insertAt =
-    headOpenEnd >= 0 ? headOpenEnd : htmlOpenEnd >= 0 ? htmlOpenEnd : doctypeEnd >= 0 ? doctypeEnd : 0;
-  return rawHtml.slice(0, offset + insertAt) + snippet + rawHtml.slice(offset + insertAt);
-}
-
-function insertHeadMarker(rawHtml: string, marker: string): string {
-  if (!marker) return rawHtml;
-  const offset = rawHtml.startsWith('\ufeff') ? 1 : 0;
-  const content = rawHtml.slice(offset);
-  const scan = /<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>|(<\/head\s*>)|(<body\b[^>]*>)|(<head\b[^>]*>)|(<html\b[^>]*>)|(<!doctype\b[^>]*>)/gi;
-  let headCloseAt = -1;
-  let bodyOpenAt = -1;
-  let headOpenEnd = -1;
-  let htmlOpenEnd = -1;
-  let doctypeEnd = -1;
-  let match: RegExpExecArray | null;
-  while ((match = scan.exec(content)) !== null) {
-    if (match[1] && headCloseAt < 0) {
-      headCloseAt = match.index;
-      break;
-    }
-    if (match[2] && bodyOpenAt < 0) {
-      bodyOpenAt = match.index;
-      break;
-    }
-    if (match[3] && headOpenEnd < 0) headOpenEnd = match.index + match[0].length;
-    if (match[4] && htmlOpenEnd < 0) htmlOpenEnd = match.index + match[0].length;
-    if (match[5] && doctypeEnd < 0) doctypeEnd = match.index + match[0].length;
-  }
-  const insertAt =
-    headCloseAt >= 0
-      ? headCloseAt
-      : bodyOpenAt >= 0
-        ? bodyOpenAt
-        : headOpenEnd >= 0
-          ? headOpenEnd
-          : htmlOpenEnd >= 0
-            ? htmlOpenEnd
-            : doctypeEnd >= 0
-              ? doctypeEnd
-              : 0;
-  return rawHtml.slice(0, offset + insertAt) + marker + rawHtml.slice(offset + insertAt);
-}
-
 function prependMetaCsp(html: string, csp: string): string {
   const escaped = csp.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const trimmed = html.replace(/^\ufeff?/, '');
@@ -296,7 +237,7 @@ function injectSdkAndMarkers(
       html = html.replaceAll(composerUrl, jsDataModuleUrl(composer!.source));
     }
   } else {
-    html = insertHeadMarker(rawHtml, headMarker);
+    html = insertAtHtmlHeadEnd(rawHtml, headMarker);
   }
 
   return { html, hasSdk };
@@ -354,7 +295,7 @@ export function prepareMcpAppPackageSrcdocRender(
   );
 
   const withFetchShim = rewritten.fetchShimScript
-    ? insertAtHeadStart(injected.html, rewritten.fetchShimScript)
+    ? insertAtHtmlHeadStart(injected.html, rewritten.fetchShimScript)
     : injected.html;
 
   const metaCsp = buildSrcdocMetaCsp(document.csp, {

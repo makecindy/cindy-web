@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, HelpCircle } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, HelpCircle } from 'lucide-react';
 import {
   buildAskUserQuestionDecision,
   encodeMultiSelectAnswer,
@@ -13,6 +13,7 @@ import {
 } from '../../interactionQuestionModel';
 import { stripRedundantQuestionPrefix } from '../../transcriptModel';
 import type { InteractionRequest } from '../../types';
+import { answerByVoice } from '../../voice/voiceCall';
 import { withdrawnQuestionStore } from '../../withdrawnQuestionStore';
 import { QuestionMarkdown, type MarkdownMediaContext } from '../MarkdownProse';
 import { Spinner } from '../Spinner';
@@ -40,6 +41,7 @@ export function AskUserInteractionCard({
   queueMeta,
   mediaContext,
   onCollapse,
+  onShowSource,
   onSubmit,
 }: {
   req: InteractionRequest;
@@ -50,6 +52,7 @@ export function AskUserInteractionCard({
   queueMeta?: InteractionQueueMeta;
   mediaContext?: MarkdownMediaContext;
   onCollapse?: () => void;
+  onShowSource?: () => void;
   onSubmit: (decision: unknown) => Promise<boolean>;
 }) {
   const { t } = useI18n();
@@ -404,9 +407,12 @@ export function AskUserInteractionCard({
   );
 
   const handleCustomChange = useCallback(
-    (nextValue: string) => {
+    (nextValue: string, add = false) => {
       cancelPendingAdvance();
-      setCustomTexts((prev) => setOwnKey(prev, currentKey, nextValue));
+      setCustomTexts((prev) => {
+        const before = add ? (ownGet(prev, currentKey) ?? '').trimEnd() : '';
+        return setOwnKey(prev, currentKey, before ? `${before} ${nextValue}` : nextValue);
+      });
       if (!currentIsMulti && nextValue.trim()) {
         setSelectedOptions((prev) =>
           ownGet(prev, currentKey)?.length ? setOwnKey(prev, currentKey, []) : prev,
@@ -421,6 +427,15 @@ export function AskUserInteractionCard({
       }
     },
     [cancelPendingAdvance, currentIsMulti, currentKey, skippedKeys],
+  );
+
+  const hearAnswer = useRef<(text: string) => void>(() => undefined);
+  hearAnswer.current = (text) => {
+    if (!submitting) handleCustomChange(text, true);
+  };
+  useEffect(
+    () => (threadId ? answerByVoice(threadId, (text) => hearAnswer.current(text)) : undefined),
+    [threadId],
   );
 
   useEffect(() => {
@@ -491,19 +506,32 @@ export function AskUserInteractionCard({
         ) : undefined
       }
       headerAction={
-        totalQuestions > 1 ? (
-          <AskUserStepperHeader
-            questions={questions}
-            questionKeys={questionKeys}
-            answeredKeySet={answeredKeySet}
-            skippedKeys={skippedKeys}
-            builtAnswers={builtAnswers}
-            safeIndex={safeIndex}
-            submitting={submitting}
-            onGoToIndex={goToIndex}
-            t={t}
-          />
-        ) : undefined
+        <>
+          {onShowSource && (
+            <button
+              type="button"
+              className="nara-icard-icon-btn"
+              title={t('thread.interaction.showSource')}
+              aria-label={t('thread.interaction.showSource')}
+              onClick={onShowSource}
+            >
+              <ArrowUpRight size={14} />
+            </button>
+          )}
+          {totalQuestions > 1 && (
+            <AskUserStepperHeader
+              questions={questions}
+              questionKeys={questionKeys}
+              answeredKeySet={answeredKeySet}
+              skippedKeys={skippedKeys}
+              builtAnswers={builtAnswers}
+              safeIndex={safeIndex}
+              submitting={submitting}
+              onGoToIndex={goToIndex}
+              t={t}
+            />
+          )}
+        </>
       }
       queueMeta={queueMeta}
       onCollapse={onCollapse}

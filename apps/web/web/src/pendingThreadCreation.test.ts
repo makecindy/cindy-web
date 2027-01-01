@@ -293,6 +293,29 @@ describe('pendingThreadCreation helpers', () => {
     expect(upsertPushedMessage(settled, { ...settled[0]! })).toBe(settled);
   });
 
+  it('adds what a reply saved to the reply already shown, and never takes it back', () => {
+    const reply: RawMessage = {
+      id: 'm1',
+      clientId: 'c1',
+      role: 'assistant',
+      content: 'Done',
+      agentMeta: { turnCostUsd: 0.1 },
+    };
+    const saved = (...titles: string[]): RawMessage => ({
+      ...reply,
+      agentMeta: {
+        botLearning: titles.map((title) => ({ kind: 'memory', key: title, title, action: 'created' })),
+      },
+    });
+    const first = upsertPushedMessage([reply], saved('a'));
+    expect(first[0]!.agentMeta).toEqual({ turnCostUsd: 0.1, botLearning: saved('a').agentMeta!.botLearning });
+    const second = upsertPushedMessage(first, saved('a', 'b'));
+    expect(second[0]!.agentMeta!.botLearning).toHaveLength(2);
+    expect(upsertPushedMessage(second, saved('a'))).toBe(second);
+    expect(upsertPushedMessage(second, saved('a', 'b'))).toBe(second);
+    expect(upsertPushedMessage(second, reply)).toBe(second);
+  });
+
   it('applies an MCP App result to the card already shown, and keeps it over an older repeat', () => {
     const record = {
       version: 1,
@@ -317,6 +340,35 @@ describe('pendingThreadCreation helpers', () => {
     expect(updated[0]!.content).toBe(done.content);
     expect(upsertPushedMessage(updated, pending)).toBe(updated);
     expect(upsertPushedMessage(updated, done)).toBe(updated);
+  });
+
+  it('moves an account connection request to newer revisions only', () => {
+    const request = (revision: number, extra: Record<string, unknown> = {}): RawMessage => ({
+      id: 'm1',
+      clientId: 'bot-authorization:r1',
+      role: 'assistant',
+      content: `revision ${revision}`,
+      agentMeta: {
+        botAuthorization: {
+          v: 1,
+          sessionId: 's1',
+          target: { kind: 'plugin', id: 'github' },
+          snapshot: {
+            kind: 'plugin_setup',
+            requestId: 'r1',
+            revision,
+            ghost: { id: 'github', name: 'GitHub' },
+            steps: [{ id: 'account', title: 'Account', phase: 'pending' }],
+            ...extra,
+          },
+        },
+      },
+    });
+    const done = request(5, { terminal: true });
+    const updated = upsertPushedMessage([request(3)], done);
+    expect(updated).toEqual([done]);
+    expect(upsertPushedMessage(updated, request(4))).toBe(updated);
+    expect(upsertPushedMessage(updated, request(6, { requestId: 'r2' }))).toBe(updated);
   });
 
   it('applies a projected MCP App result to the card already shown', () => {

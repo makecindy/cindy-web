@@ -93,6 +93,8 @@ describe('opening a group with unread messages', () => {
   let resizers: Map<Element, () => void>;
   let extraAbove: number;
   let extraTail: number;
+  /** Like in a browser, a clamped offset stays clamped once the content grows back. */
+  let clampsStick: boolean;
   let view: number;
   let listeners: Set<Parameters<typeof api.subscribeEvents>[0]>;
   let reads: Record<string, unknown>[];
@@ -227,6 +229,7 @@ describe('opening a group with unread messages', () => {
     hidden = false;
     extraAbove = 0;
     extraTail = 0;
+    clampsStick = false;
     view = VIEW;
     reads = [];
     resizers = new Map();
@@ -248,7 +251,9 @@ describe('opening a group with unread messages', () => {
     );
     const tops = new WeakMap<Element, number>();
     vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function (this: Element) {
-      return Math.min(tops.get(this) ?? 0, this.matches('.nara-bg-scroll') ? maxTop() : 0);
+      const top = Math.min(tops.get(this) ?? 0, this.matches('.nara-bg-scroll') ? maxTop() : 0);
+      if (clampsStick) tops.set(this, top);
+      return top;
     });
     vi.spyOn(Element.prototype, 'scrollTop', 'set').mockImplementation(function (
       this: Element,
@@ -860,6 +865,7 @@ describe('opening a group with unread messages', () => {
     });
     const interruptedTop = scroller().scrollTop;
     act(() => {
+      scroller().dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true }));
       vi.advanceTimersByTime(200);
     });
     expect(jumpPill()).not.toBeNull();
@@ -1240,9 +1246,6 @@ describe('opening a group with unread messages', () => {
   });
 
   describe('sending from a mobile keyboard', () => {
-    const KEYBOARD_ATTR = 'data-nara-mobile-keyboard';
-    const setKeyboard = (state: 'open' | 'closed') =>
-      document.documentElement.setAttribute(KEYBOARD_ATTR, state);
     const gap = () => maxTop() - scroller().scrollTop;
     const fireScroll = () => act(() => void scroller().dispatchEvent(new Event('scroll')));
     const resizeView = (next: number) => {
@@ -1276,7 +1279,12 @@ describe('opening a group with unread messages', () => {
       });
     };
 
-    afterEach(() => document.documentElement.removeAttribute(KEYBOARD_ATTR));
+    beforeEach(() => {
+      Object.defineProperty(navigator, 'maxTouchPoints', { value: 5, configurable: true });
+    });
+    afterEach(() => {
+      delete (navigator as { maxTouchPoints?: number }).maxTouchPoints;
+    });
 
     it.each([
       ['untouched', false],
@@ -1339,14 +1347,12 @@ describe('opening a group with unread messages', () => {
 
     it('undoes jumps to the top after a send until the reader touches the transcript', async () => {
       await openAtEnd();
-      setKeyboard('open');
       await type('hello');
       await settle(50);
       act(() => void (scroller().scrollTop = 0));
       await settle(50);
       expect(gap()).toBe(0);
       resizeView(700);
-      setKeyboard('closed');
       await settle(100);
       act(() => void (scroller().scrollTop = 0));
       await settle(50);
@@ -1358,6 +1364,291 @@ describe('opening a group with unread messages', () => {
       await settle(50);
       expect(gap()).toBe(3);
       expect(jumpPill()).not.toBeNull();
+    });
+
+    it('goes back to the end when a focus change cuts a smooth scroll short', async () => {
+      await openAtEnd();
+      const jumps: number[] = [];
+      Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        const { top = 0, behavior } = options as ScrollToOptions;
+        jumps.push(top);
+        this.scrollTop = behavior === 'smooth' ? this.scrollTop + 10 : top;
+      } as typeof Element.prototype.scrollTo;
+      await settle(1_500);
+      extraTail = 300;
+      served.g1 = unreadGroup({
+        messages: range(1, 31),
+        readSequence: '30',
+        serverUnread: { count: 1, mentioned: false },
+      });
+      await refresh();
+      await settle();
+      expect(jumps.length).toBeGreaterThan(1);
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+    });
+
+    it('returns to the end when two refreshes shorten the group and grow it back', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      clampsStick = true;
+      const full = served.g1!;
+      served.g1 = unreadGroup({
+        messages: range(1, 30).filter(({ id }) => !['m20', 'm21', 'm22', 'm23'].includes(id)),
+        readSequence: '30',
+        serverUnread: { count: 0, mentioned: false },
+      });
+      await refresh();
+      served.g1 = full;
+      await refresh();
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+    });
+
+    it('stays with a field inside the group through a tap, then catches up', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      const field = document.createElement('input');
+      container.querySelector('.nara-bg-column')!.appendChild(field);
+      act(() => {
+        field.focus();
+        field.click();
+      });
+      extraTail = 300;
+      resize();
+      const touch = (type: string, touches: unknown[]) =>
+        act(
+          () =>
+            void field.dispatchEvent(
+              Object.assign(new Event(type, { bubbles: true }), { touches }),
+            ),
+        );
+      touch('touchstart', [{ clientY: 100 }]);
+      touch('touchend', []);
+      expect(gap()).toBe(300);
+      extraTail = 280;
+      resize();
+      expect(gap()).toBe(280);
+      act(() => field.blur());
+      await settle(600);
+      expect(gap()).toBe(0);
+      field.remove();
+    });
+
+    it('leaves the group where the reader stopped a smooth scroll with the scrollbar', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        const { top = 0, behavior } = options as ScrollToOptions;
+        this.scrollTop = behavior === 'smooth' ? this.scrollTop + 10 : top;
+      } as typeof Element.prototype.scrollTo;
+      act(() => void scroller().dispatchEvent(new Event('pointerdown', { bubbles: true })));
+      extraTail = 300;
+      served.g1 = unreadGroup({
+        messages: range(1, 31),
+        readSequence: '30',
+        serverUnread: { count: 1, mentioned: false },
+      });
+      await refresh();
+      await settle(1_500);
+      expect(gap()).toBeGreaterThan(200);
+      expect(jumpPill()).not.toBeNull();
+    });
+
+    it('still catches up after a field inside the group interrupts a smooth scroll', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        const { top = 0, behavior } = options as ScrollToOptions;
+        this.scrollTop = behavior === 'smooth' ? this.scrollTop + 10 : top;
+      } as typeof Element.prototype.scrollTo;
+      const field = document.createElement('input');
+      container.querySelector('.nara-bg-column')!.appendChild(field);
+      extraTail = 300;
+      served.g1 = unreadGroup({
+        messages: range(1, 31),
+        readSequence: '30',
+        serverUnread: { count: 1, mentioned: false },
+      });
+      await refresh();
+      act(() => field.focus());
+      await settle(1_500);
+      act(() => field.blur());
+      await settle(600);
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+      field.remove();
+    });
+
+    it('sends from the middle of the history straight to the end', async () => {
+      await openAtEnd();
+      act(() => {
+        scroller().dispatchEvent(new WheelEvent('wheel', { deltaY: -900, bubbles: true }));
+      });
+      scrollBy(maxTop() - 900);
+      expect(jumpPill()).not.toBeNull();
+      await type('hello');
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+    });
+
+    it('finishes jump-to-latest smooth scroll when clicked within 500ms of scrolling up', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      Element.prototype.scrollTo = function (this: Element, options?: ScrollToOptions | number) {
+        const { top = 0, behavior } = options as ScrollToOptions;
+        this.scrollTop = behavior === 'smooth' ? this.scrollTop + (top - this.scrollTop) / 4 : top;
+      } as typeof Element.prototype.scrollTo;
+      act(() => {
+        scroller().dispatchEvent(new WheelEvent('wheel', { deltaY: -600, bubbles: true }));
+      });
+      scrollBy(maxTop() - 600);
+      expect(jumpPill()).not.toBeNull();
+      await settle(100);
+      act(() => jumpPill()!.click());
+      await settle(300);
+      expect(gap()).toBe(0);
+      expect(jumpPill()).toBeNull();
+    });
+
+    it('detaches when the reader expands details/tabs or triggers beforematch in an idle group, without blocking late loads or live rounds', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      const lastRow = container.querySelector<HTMLElement>('[data-bot-group-msg-id="m30"]')!;
+      const details = document.createElement('details');
+      const summary = document.createElement('summary');
+      summary.textContent = 'More';
+      details.appendChild(summary);
+      lastRow.appendChild(details);
+      try {
+        // 1) Idle late-loaded content without a click still follows bottom.
+        extraTail = 180;
+        resize();
+        expect(gap()).toBe(0);
+        expect(jumpPill()).toBeNull();
+
+        // 2) Active round growth even right after a click still follows bottom.
+        served.g1 = unreadGroup({
+          readSequence: '30',
+          serverUnread: { count: 0, mentioned: false },
+          round: { ...base.round, status: 'running', speakers: [] },
+        });
+        await refresh();
+        act(() => void summary.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+        extraTail = 360;
+        resize();
+        expect(gap()).toBe(0);
+        expect(jumpPill()).toBeNull();
+
+        // 3) Returning to idle: clicking <summary> (no aria-expanded="false") + >120px growth detaches.
+        served.g1 = unreadGroup({
+          readSequence: '30',
+          serverUnread: { count: 0, mentioned: false },
+          round: { ...base.round, status: 'idle', speakers: [] },
+        });
+        await refresh();
+        const topBeforeDetails = scroller().scrollTop;
+        act(() => void summary.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+        extraTail = 600;
+        resize();
+        expect(scroller().scrollTop).toBe(topBeforeDetails);
+        expect(gap()).toBeGreaterThan(120);
+        expect(jumpPill()).not.toBeNull();
+
+        // Re-attach, wait past USER_SCROLL_MS, then verify beforematch + >120px growth also detaches.
+        act(() => jumpPill()!.click());
+        await settle(1_000);
+        expect(gap()).toBe(0);
+        const topBeforeMatch = scroller().scrollTop;
+        act(() => void details.dispatchEvent(new Event('beforematch', { bubbles: true })));
+        extraTail = 840;
+        resize();
+        expect(scroller().scrollTop).toBe(topBeforeMatch);
+        expect(gap()).toBeGreaterThan(120);
+        expect(jumpPill()).not.toBeNull();
+        // Clicking jump-to-latest clears prior expansion intent so delayed growth right after jumping stays pinned.
+        act(() => void summary.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+        act(() => jumpPill()!.click());
+        extraTail = 1140;
+        resize();
+        expect(gap()).toBe(0);
+        expect(jumpPill()).toBeNull();
+      } finally {
+        details.remove();
+      }
+    });
+
+    it('preserves a pending upward scroll across a shortening-then-growing commit sequence', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      clampsStick = true;
+      const full = served.g1!;
+      // Move scrollTop upward WITHOUT dispatching a scroll event yet (pending upward scroll).
+      const scrolledUpTop = maxTop() - 180;
+      const scrollEl = scroller();
+      const origDispatch = EventTarget.prototype.dispatchEvent;
+      let suppressScroll = true;
+      const spy = vi
+        .spyOn(EventTarget.prototype, 'dispatchEvent')
+        .mockImplementation(function (this: EventTarget, event: Event) {
+          if (suppressScroll && this === scrollEl && event.type === 'scroll') return true;
+          return origDispatch.call(this, event);
+        });
+      try {
+        scrollEl.scrollTop = scrolledUpTop;
+        // Commit 1 shortens the transcript (clamping scrollTop lower); must NOT overwrite baseline or set clampedByCommit.
+        served.g1 = unreadGroup({
+          messages: range(1, 30).filter(({ id }) => !['m20', 'm21', 'm22', 'm23'].includes(id)),
+          readSequence: '30',
+          serverUnread: { count: 0, mentioned: false },
+        });
+        await refresh();
+        suppressScroll = false;
+        // Commit 2 restores the full list: reader's upward scroll must stay detached instead of snapping to bottom.
+        served.g1 = full;
+        await refresh();
+        resize();
+        expect(gap()).toBeGreaterThan(120);
+        expect(jumpPill()).not.toBeNull();
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('resets shortening-commit state when switching from a long group to a loading group with unread messages', async () => {
+      await openAtEnd();
+      await settle(1_500);
+      clampsStick = true;
+      expect(scroller().scrollTop).toBe(maxTop());
+
+      // Hold the fetch for g2 so switching g1 (30 msgs) -> g2 first commits g2's loading state
+      // (clamping scrollTop down to 0) without running ResizeObserver or pausing the transcript.
+      let releaseGet!: () => void;
+      heldGet = new Promise<void>((resolve) => {
+        releaseGet = resolve;
+      });
+      served.g2 = unreadGroup({
+        id: 'g2',
+        messages: range(1, 20),
+        readSequence: '10',
+        serverUnread: { count: 10, mentioned: false },
+      });
+      render('g2');
+      expect(scroller().scrollTop).toBe(0);
+
+      // Spy on scrollTo BEFORE g2's unread messages commit: if g1's `clampedByCommitRef = true`
+      // had leaked across the group switch, `handleAfterGroupCommit` would synchronously call
+      // `scrollToBottom(true)` (jumping to bottom via `scrollTo`) before `placeAtUnread()` runs.
+      const scrollToSpy = vi.spyOn(scroller(), 'scrollTo');
+      reads = [];
+      heldGet = null;
+      releaseGet();
+      await settle();
+
+      expect(scrollToSpy).not.toHaveBeenCalled();
+      expect(afterDivider()).toBe('m11');
+      expect(scroller().scrollTop).toBe(10 * ROW - CONTEXT);
+      expect(reads).toEqual([]);
     });
   });
 });

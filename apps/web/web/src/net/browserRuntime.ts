@@ -51,7 +51,10 @@ import * as cacheSync from './runtime/cacheSync';
 import * as rewindOps from './runtime/rewind';
 import * as sessionReset from './runtime/sessionReset';
 import {
+  PROJECT_DIRECTORY_RPC_TIMEOUT_MS,
+  PROJECT_IMPORT_RPC_TIMEOUT_MS,
   BOT_GROUP_SEND_RPC_TIMEOUT_MS,
+  BUDDY_HAND_OVER_RPC_TIMEOUT_MS,
   DISCOVER_SSO_RPC_TIMEOUT_MS,
   LIST_SCHEDULES_RPC_TIMEOUT_MS,
   MCP_APPS_OPEN_RPC_TIMEOUT_MS,
@@ -61,8 +64,12 @@ import {
   REMOTE_DESKTOP_PROXY_MARGIN_MS,
   RUNNER_INVOKE_RPC_TIMEOUT_MS,
   TURN_CHANGE_APPLY_RPC_TIMEOUT_MS,
+  VOICE_RPC_TIMEOUT_MS,
   REVIEW_START_RPC_TIMEOUT_MS,
+  EXTRA_DIR_RPC_TIMEOUT_MS,
   WORKTREE_RESTORE_RPC_TIMEOUT_MS,
+  SUGGEST_INPUT_RPC_TIMEOUT_MS,
+  BRANCH_SYNC_RPC_TIMEOUT_MS,
 } from './runtime/constants';
 import {
   createRuntimeState,
@@ -76,6 +83,7 @@ import * as mediaOps from './runtime/media';
 import * as modelSwitch from './runtime/modelSwitch';
 import * as orcaOps from './runtime/orca';
 import * as projectOps from './runtime/projects';
+import * as terminalOps from './runtime/remoteTerminal';
 import * as rpcDispatch from './runtime/rpcDispatch';
 import * as runnerOps from './runtime/runners';
 import * as scheduleOps from './runtime/schedules';
@@ -83,6 +91,7 @@ import * as threadFork from './runtime/threadFork';
 import * as threadHistory from './runtime/threadHistory';
 import * as threadInput from './runtime/threadInput';
 import * as threadOps from './runtime/threads';
+import { onVoicePush } from './runtime/voice';
 import {
   bindAuthEvents,
   bindCacheInvalidation,
@@ -160,7 +169,14 @@ const HOST_ENDPOINT_TIMEOUTS: EndpointTimeoutTable = {
   turnChangeApplyRpc: TURN_CHANGE_APPLY_RPC_TIMEOUT_MS,
   reviewStartRpc: REVIEW_START_RPC_TIMEOUT_MS,
   worktreeRestoreRpc: WORKTREE_RESTORE_RPC_TIMEOUT_MS,
+  suggestInputRpc: SUGGEST_INPUT_RPC_TIMEOUT_MS,
+  branchSyncRpc: BRANCH_SYNC_RPC_TIMEOUT_MS,
+  extraDirRpc: EXTRA_DIR_RPC_TIMEOUT_MS,
+  projectDirectoryRpc: PROJECT_DIRECTORY_RPC_TIMEOUT_MS,
+  projectImportRpc: PROJECT_IMPORT_RPC_TIMEOUT_MS,
   botGroupSendRpc: BOT_GROUP_SEND_RPC_TIMEOUT_MS,
+  buddyHandOverRpc: BUDDY_HAND_OVER_RPC_TIMEOUT_MS,
+  voiceRpc: VOICE_RPC_TIMEOUT_MS,
 };
 
 const PUBLIC_RUNTIME_METHODS = {
@@ -170,6 +186,10 @@ const PUBLIC_RUNTIME_METHODS = {
   getStateSnapshot: authOps.getStateSnapshot,
   setRegion: authOps.setRegion,
   logout: authOps.logout,
+  confirmAccountDeletion: authOps.confirmAccountDeletion,
+  settleAccountDeletion: authOps.settleAccountDeletion,
+  getAccountDeletionStatus: authOps.getAccountDeletionStatus,
+  dismissAccountDeletion: authOps.dismissAccountDeletion,
   getCachedThreads: cacheSync.getCachedThreads,
   getLastScopePrefs: cacheSync.getLastScopePrefs,
   getLastExecutorComposerPrefs: cacheSync.getLastExecutorComposerPrefs,
@@ -247,9 +267,11 @@ const PUBLIC_RUNTIME_METHODS = {
   setThreadPermissionMode: modelSwitch.setThreadPermissionMode,
   switchThreadModel: modelSwitch.switchThreadModel,
   manageDevice: orcaOps.manageDevice,
+  remoteTerminalRequest: terminalOps.remoteTerminalRequest,
   readOrcaWorkerProjectSupport: orcaOps.readOrcaWorkerProjectSupport,
   enableOrcaTeam: orcaOps.enableOrcaTeam,
   createOrcaWorker: orcaOps.createOrcaWorker,
+  onVoicePush,
 };
 
 const RUNTIME_COORDINATORS = {

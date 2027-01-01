@@ -25,9 +25,12 @@ import {
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Sun,
+  UserRound,
   X,
 } from 'lucide-react';
+import { AccountSettings } from './AccountSettings';
 import { McpSettings } from './McpSettings';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 import { PluginsSettings } from './PluginsSettings';
@@ -54,10 +57,12 @@ import {
   type MessageKey,
 } from '../i18n';
 import { formatPluginAuthScopeKey, syncPluginCleanupContext } from '../plugins/pluginCleanupScope';
+import { setInputSuggestionsEnabled, useInputSuggestionsEnabled } from '../inputSuggestions';
 import type { InstallHintKind, NotificationCapability, ThemeMode } from '../pwa';
 import type { PluginPageRouteSurface, SettingsSection } from '../router';
 import type { DeviceManage } from '../mcpSettings';
-import type { AuthState, RunnerDevice } from '../types';
+import type { DraftChange } from '../pluginCommands';
+import type { AuthState, RunnerDevice, UnifiedThread } from '../types';
 import {
   SHORTCUT_CATEGORIES,
   SHORTCUT_DEFINITIONS,
@@ -112,12 +117,16 @@ export function SettingsView({
   section,
   selectedPluginRunnerId,
   selectedPluginId,
+  pluginMarket,
   auth,
   runners,
   onManageDevice,
   onSelectPlugin,
+  onOpenPluginMarket,
   onClearPluginSelection,
   onOpenPluginSurface,
+  onNewTaskWithPlugin,
+  onUsePluginInTask,
   onToast,
   theme,
   palette,
@@ -155,12 +164,16 @@ export function SettingsView({
   section: SettingsSection;
   selectedPluginRunnerId?: string;
   selectedPluginId?: string;
+  pluginMarket: boolean;
   auth: AuthState;
   runners: readonly RunnerDevice[];
   onManageDevice: DeviceManage;
   onSelectPlugin: (runnerId: string, pluginId: string) => void;
+  onOpenPluginMarket: (runnerId: string, pluginId?: string) => void;
   onClearPluginSelection: () => void;
   onOpenPluginSurface: (runnerId: string, pluginId: string, surface: PluginPageRouteSurface) => void;
+  onNewTaskWithPlugin: (runnerId: string, change: DraftChange) => void;
+  onUsePluginInTask: (thread: UnifiedThread, change: DraftChange) => void;
   onToast?: (message: string, kind?: 'info' | 'error') => void;
   theme: ThemeMode;
   palette: ColorPaletteId;
@@ -318,6 +331,7 @@ export function SettingsView({
     },
   ];
 
+  const suggestionsEnabled = useInputSuggestionsEnabled();
   const handleLanguageSelect = (next: LanguageMenuValue) => {
     if (next === CLASSICAL_MENU_VALUE) {
       if (activeClassical) return;
@@ -382,6 +396,12 @@ export function SettingsView({
         ? `${t('settings.tab.shortcuts')} (${shortcutsShortcut})`
         : t('settings.tab.shortcuts'),
     },
+    {
+      id: 'account',
+      label: t('settings.tab.account'),
+      icon: <UserRound size={15} />,
+      title: t('settings.tab.account'),
+    },
   ];
 
   const activeTitle =
@@ -393,7 +413,9 @@ export function SettingsView({
           ? t('settings.tab.mcp')
           : section === 'shortcuts'
             ? t('settings.tab.shortcuts')
-            : t('settings.tab.general');
+            : section === 'account'
+              ? t('settings.tab.account')
+              : t('settings.tab.general');
 
   return (
     <OverlayPanelModal
@@ -501,6 +523,28 @@ export function SettingsView({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="nara-settings-row">
+                <div className="nara-shortcut-info">
+                  <div className="nara-shortcut-label" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Sparkles size={14} />
+                    <span>{t('settings.general.suggestionsTitle')}</span>
+                  </div>
+                  <div className="nara-shortcut-desc">{t('settings.general.suggestionsDesc')}</div>
+                </div>
+                <div className="nara-settings-control-group">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={suggestionsEnabled}
+                    aria-label={t('settings.general.suggestionsTitle')}
+                    className={`nara-switch ${suggestionsEnabled ? 'on' : ''}`}
+                    onClick={() => setInputSuggestionsEnabled(!suggestionsEnabled)}
+                  >
+                    <span className="nara-switch-thumb" />
+                  </button>
+                </div>
               </div>
 
               <div className="nara-settings-row">
@@ -829,15 +873,23 @@ export function SettingsView({
             auth={auth}
             selectedRunnerId={selectedPluginRunnerId}
             selectedPluginId={selectedPluginId}
+            market={pluginMarket}
             onSelectPlugin={onSelectPlugin}
+            onOpenMarket={onOpenPluginMarket}
             onClearSelection={onClearPluginSelection}
             onOpenPluginSurface={onOpenPluginSurface}
+            onNewTask={onNewTaskWithPlugin}
+            onUseInTask={onUsePluginInTask}
             onToast={onToast}
           />
         )}
 
         {section === 'mcp' && (
           <McpSettings key={authScopeKey} runners={runners} manage={onManageDevice} />
+        )}
+
+        {section === 'account' && (
+          <AccountSettings key={authScopeKey} auth={auth} onDeleted={onClose} />
         )}
 
         {section === 'shortcuts' && (

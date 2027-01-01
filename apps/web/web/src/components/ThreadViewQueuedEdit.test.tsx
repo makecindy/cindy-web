@@ -11,6 +11,8 @@ import { REMOTE_RESOURCE_CHANGED_CHANNEL } from '@cindy/device-link';
 import { api, type NaraRuntimeEvent } from '../api';
 import { threadDraftSync } from '../draftSync';
 import { I18nProvider } from '../i18n';
+import { normalizeQueuedInputItems } from '../inputProjection';
+import { setDraftQuote } from '../draftQuote';
 import type { StreamingState, ThreadInputProjection, UnifiedThread } from '../types';
 import { ThreadView } from './ThreadView';
 
@@ -97,7 +99,7 @@ describe('ThreadView queued prompt edit (withdraw + prefill)', () => {
     threadDraftSync.updateDraft(
       'user-1',
       'dev-1::s-1',
-      { text: '', attachments: [], stashedDrafts: [] },
+      { text: '', replyQuote: null, attachments: [], stashedDrafts: [] },
       { immediatePersist: true },
     );
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
@@ -298,6 +300,46 @@ describe('ThreadView queued prompt edit (withdraw + prefill)', () => {
 
     // Sending restores the stashed draft automatically.
     expect(threadDraftSync.getDraft('user-1', 'dev-1::s-1').text).toBe('existing draft');
+  });
+
+  it.each(['existing draft', ''])('gives an edited message its quote back, and the draft %j it replaced its own', async (draftText) => {
+    const quote = (clientId: string) => ({ clientId, role: 'assistant' as const, excerpt: `about ${clientId}` });
+    setDraftQuote('user-1', 'dev-1::s-1', quote('m-draft'));
+    threadDraftSync.updateDraft('user-1', 'dev-1::s-1', { text: draftText });
+    // The chat may have become a plain task since: a quote that is sent has to be seen there too.
+    const { onSend } = renderView({
+      inputProjection: {
+        pendingQueue: normalizeQueuedInputItems([
+          {
+            clientId: 'q-1',
+            text: 'queued',
+            persistedContent: JSON.stringify({ text: 'queued', replyQuote: quote('m-queued') }),
+          },
+        ]),
+        queuePaused: false,
+        turnInProgress: true,
+        error: null,
+        errorRetryText: null,
+      },
+    });
+    const chip = () => container.querySelector('.nara-bg-composer-quote-text')?.textContent;
+    await flushMicrotasks();
+    expect(chip()).toBe('about m-draft');
+
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Edit"]')!.click());
+    await flushMicrotasks();
+    expect(chip()).toBe('about m-queued');
+
+    await act(async () => container.querySelector<HTMLButtonElement>('.nara-send-circle')!.click());
+    await flushMicrotasks();
+    expect(onSend.mock.calls[0]![3]).toMatchObject({ replyQuote: quote('m-queued') });
+    expect(threadDraftSync.getDraft('user-1', 'dev-1::s-1').text).toBe(draftText);
+    expect(chip()).toBe('about m-draft');
+    if (!draftText) return;
+
+    await act(async () => container.querySelector<HTMLButtonElement>('.nara-send-circle')!.click());
+    await flushMicrotasks();
+    expect(chip()).toBeUndefined();
   });
 
   it('surfaces an execution pause as a paused queue with resume and keeps rows editable but not steerable', async () => {
@@ -607,6 +649,25 @@ describe('ThreadView queued prompt edit (withdraw + prefill)', () => {
     expect(threadDraftSync.getDraft('user-1', 'dev-1::s-1').text).toBe('do not lose this prompt');
   });
 
+  it('puts a prompt recovered later aside when the composer already answers a message', async () => {
+    const replyQuote = { clientId: 'm-1', role: 'assistant' as const, excerpt: 'All green.' };
+    setDraftQuote('user-1', 'dev-1::s-1', replyQuote);
+    sessionStorage.setItem('nara_pending_queue_withdrawals_v1:user-1', JSON.stringify([{
+      threadId: 'dev-1::s-1', executorId: 'dev-1', clientId: 'q-late',
+      text: 'recovered', attachments: [], freshlyUploaded: [], scope: 'user-1', createdAt: 1000,
+    }]));
+    renderView({
+      activeThread: makeThread({ isBuddyThread: true }),
+      onGetQueuedInputReceipt: vi.fn(async () => ({ state: 'removed' as const, inputProjection: null })),
+    });
+    await flushMicrotasks();
+    expect(threadDraftSync.getDraft('user-1', 'dev-1::s-1')).toMatchObject({
+      text: '',
+      replyQuote,
+      stashedDrafts: [{ text: 'recovered' }],
+    });
+  });
+
   it('releases the persisted holder after reload and retries a timeout on the same connection', async () => {
     vi.useFakeTimers();
     sessionStorage.setItem('nara_pending_queue_withdrawals_v1:user-1', JSON.stringify([{
@@ -801,7 +862,9 @@ describe('ThreadView queued prompt edit (withdraw + prefill)', () => {
 
   it('treats host PRECONDITION_FAILED on edit-lock acquisition as a stale row without showing an error or unlocking', async () => {
     const onSetQueuedInputEditLock = vi.fn().mockRejectedValue(
-      Object.assign(new Error('Queued message is no longer editable'), { code: 'PRECONDITION_FAILED' }),
+      Object.assign(new Error('[IPC_ERROR] [PRECONDITION_FAILED] Queued message is no longer editable'), {
+        code: 'IPC_ERROR',
+      }),
     );
     const onWithdrawQueuedInput = vi.fn();
     renderView({

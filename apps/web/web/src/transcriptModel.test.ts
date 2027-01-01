@@ -2199,6 +2199,36 @@ describe('transcriptModel (tool activity grouping)', () => {
       expect(replyOnly[0]).toMatchObject({ kind: 'user', clientId: replyClientId, text: 'Ship it?\nYes' });
     });
 
+    it('leaves open only the questions without any recorded answer', () => {
+      const open = (row: Record<string, unknown>, rest: RawMessage[] = []) => {
+        const item = buildTranscriptItems([
+          { id: 'ask', clientId: 'ask', role: 'ask_user', content: { requestId: 'r1', ...row } },
+          ...rest,
+        ]).find((entry) => entry.kind === 'ask_user');
+        return item?.kind === 'ask_user' ? item.openQuestions?.map((question) => question.id) : null;
+      };
+      const questions = [
+        { id: 'q1', header: 'Release', question: 'Ship it?' },
+        { id: 'q2', question: 'Attach a mockup' },
+        { id: 'q3', question: 'Which region?' },
+      ];
+      const image = { url: 'xdt-file:///tmp/shot.png', mimeType: 'image/png', originalName: 'shot.png' };
+
+      expect(open({ status: 'expired', questions })).toEqual(['q1', 'q2', 'q3']);
+      expect(open({ status: 'answered', questions, reply: 'Yes' })).toBeUndefined();
+      expect(open({ status: 'answered', questions, answers: { Release: 'Now' } })).toEqual(['q2', 'q3']);
+      expect(
+        open({ status: 'answered', questions: questions.slice(0, 2), answers: {}, images: [image] }, [
+          {
+            id: 'reply',
+            clientId: 'question-reply:answered:r1:d1',
+            role: 'user',
+            content: { text: '', images: [image] },
+          },
+        ]),
+      ).toEqual(['q1']);
+    });
+
     it('keeps the reply visible when the card cannot show the answer', () => {
       const headerKeyed = {
         id: 'ask-header',
@@ -2879,6 +2909,16 @@ describe('transcriptModel (tool activity grouping)', () => {
       const postResumeStep = postResumeActivity?.kind === 'activity' ? postResumeActivity.steps[0] : undefined;
       expect(postResumeStep?.toolUseId).toBe('reused-id');
       expect(postResumeStep?.outputText).toBeUndefined();
+
+      const crossContinue = buildTranscriptItems([
+        { id: 'tr-old', role: 'tool_result', toolUseId: 'reused-id', content: 'interrupted output' },
+        { id: 'c-1', role: 'user', content: '[UI_ACTION_TRIGGER] continue' },
+        { id: 'tu-new', role: 'tool_use', toolUseId: 'reused-id', content: { toolName: 'generate_image', input: {} } },
+      ]);
+      expect(crossContinue.map((item) => item.kind)).toEqual(['activity', 'hidden_prompt', 'activity']);
+      const continued = crossContinue[2]?.kind === 'activity' ? crossContinue[2].steps[0] : undefined;
+      expect(continued?.toolUseId).toBe('reused-id');
+      expect(continued?.outputText).toBeUndefined();
 
       const sameTurnReuse = buildTranscriptItems(
         [

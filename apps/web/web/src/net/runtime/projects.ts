@@ -591,7 +591,7 @@ export async function getRunnerProjectCatalog(runtime: BrowserRuntimeContext, de
     'getRunnerProjectCatalog',
     [deviceId],
     async () => {
-      const [rawDirs, settings] = await Promise.all([
+      const [rawDirs, { settings, rawSettings }] = await Promise.all([
         runtime.controller.invoke<unknown>(deviceId, 'local-db:recent-workdirs:list', []),
         readProjectSettings(runtime, deviceId),
       ]);
@@ -607,30 +607,40 @@ export async function getRunnerProjectCatalog(runtime: BrowserRuntimeContext, de
           exists: exists !== false,
         });
       }
-      return { deviceId, directories, settings };
+      return { deviceId, directories, settings, ...(rawSettings ? { rawSettings } : {}) };
     },
     { retryOnFailover: true },
   );
 }
 
-async function readProjectSettings(runtime: BrowserRuntimeContext, deviceId: string): Promise<HostProjectAliasesSnapshot | null> {
+async function readProjectSettings(
+  runtime: BrowserRuntimeContext,
+  deviceId: string,
+): Promise<{ settings: HostProjectAliasesSnapshot | null; rawSettings?: { directories: unknown; icons: unknown } }> {
   try {
-    return parseHostProjectAliasesSnapshot(
-      await runtime.controller.invoke<unknown>(deviceId, PROJECT_ALIASES_GET_CHANNEL, []),
+    const raw = await runtime.controller.invoke<{ directories?: unknown; icons?: unknown } | null>(
+      deviceId,
+      PROJECT_ALIASES_GET_CHANNEL,
+      [],
     );
+    const settings = parseHostProjectAliasesSnapshot(raw);
+    return settings?.directories || settings?.icons
+      ? { settings, rawSettings: { directories: raw?.directories, icons: raw?.icons } }
+      : { settings };
   } catch (err) {
-    if (deviceLacksChannel(err)) return null;
+    if (deviceLacksChannel(err)) return { settings: null };
     throw err;
   }
 }
 
 export async function saveRunnerProject(runtime: BrowserRuntimeContext, deviceId: string, input: SaveRunnerProjectInput): Promise<{ dir: string }> {
   return runtime.runOrProxy('saveRunnerProject', [deviceId, input], async () => {
-    const stamp = (await readProjectSettings(runtime, deviceId))?.ownerStamp;
+    const stamp = (await readProjectSettings(runtime, deviceId)).settings?.ownerStamp;
     if (!stamp) throw new Error(PROJECT_DEVICE_OUTDATED);
     const value: Record<string, unknown> = {};
     if (input.name !== undefined) value.name = input.name.trim();
     if (input.muted !== undefined) value.notificationsMuted = input.muted;
+    if (input.icon !== undefined) value.icon = input.icon;
     const reply = parseHostProjectAliasesSnapshot(
       await runtime.controller.invoke<unknown>(deviceId, PROJECT_SETTINGS_SET_CHANNEL, [
         {
@@ -652,9 +662,13 @@ export async function saveRunnerProject(runtime: BrowserRuntimeContext, deviceId
 export async function createRunnerDirectory(runtime: BrowserRuntimeContext, deviceId: string, path: string): Promise<string> {
   return runtime.runOrProxy('createRunnerDirectory', [deviceId, path], async () => {
     await runtime.controller.invoke(deviceId, 'fs:mkdir-p', [{ path }]);
-    const stat = await runtime.controller.invoke<Record<string, unknown>>(deviceId, 'fs:stat-path', [
-      { path, canonicalDirectory: true },
-    ]);
+    const stat = await runtime.controller
+      .invoke<Record<string, unknown>>(deviceId, 'fs:stat-path', [{ path, canonicalDirectory: true }])
+      .catch((err: unknown) => {
+        // The folder is there by now, so this must not look like a request that did nothing.
+        const error = err instanceof Error ? err : new Error(String(err));
+        throw Object.assign(error, { inFlight: true, deviceAnswered: false });
+      });
     return (typeof stat?.resolvedPath === 'string' && stat.resolvedPath) || path;
   });
 }

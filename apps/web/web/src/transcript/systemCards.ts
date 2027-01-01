@@ -13,6 +13,7 @@ import {
 } from '@cindy/maker-shared/voice-call-record';
 import { asRecord } from '../record';
 import type { RawMessage } from '../types';
+import { readBotAuthorization } from './botAuthorization';
 import { formatJsonOrText, readString } from './contentParsing';
 
 export type TranscriptSystemCardType =
@@ -49,6 +50,8 @@ export interface TranscriptSystemCard {
   fallbackText?: string;
 }
 
+// `bot-authorization` is left out: that card has controls, so it only comes from the computer's
+// own `botAuthorization` metadata, never from a type named in message content.
 const KNOWN_SYSTEM_CARD_TYPES = new Set<TranscriptSystemCardType>([
   'help',
   'cost',
@@ -70,7 +73,6 @@ const KNOWN_SYSTEM_CARD_TYPES = new Set<TranscriptSystemCardType>([
   'bot-session-task-message',
   'bot-session-task-result',
   'bot-direct-message',
-  'bot-authorization',
   'cindy-make',
   'cindy-make-doctor',
   'cindy-make-complete',
@@ -263,7 +265,7 @@ export function parseSystemCardMessage(
     }
 
     const botAuth = asRecord(meta.botAuthorization);
-    if (botAuth) {
+    if (botAuth && readBotAuthorization(botAuth)) {
       return {
         cardType: 'bot-authorization',
         data: botAuth,

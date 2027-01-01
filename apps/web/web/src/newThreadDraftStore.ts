@@ -1,4 +1,10 @@
 import { SingleFlight } from './asyncPrimitives';
+import {
+  annotationFields,
+  annotationOfFile,
+  markFileAnnotated,
+  type AnnotationFields,
+} from './attachments';
 import { parseRetryAfterMs as parseRetryAfterHeader } from './browserUtils';
 import {
   CrossTabDraftTransport,
@@ -253,7 +259,8 @@ export class NewThreadDraftStore {
 
   async ensureAttachmentFile(
     scope: string,
-    att: Pick<NewThreadDraftAttachment, 'blobId' | 'name' | 'mimeType' | 'cloudStored'>,
+    att: Pick<NewThreadDraftAttachment, 'blobId' | 'name' | 'mimeType' | 'cloudStored'> &
+      AnnotationFields,
     opts?: { allowCloudDownload?: boolean },
   ): Promise<File | null> {
     if (!scope || !isValidDraftBlobId(att.blobId)) return null;
@@ -281,6 +288,7 @@ export class NewThreadDraftStore {
           att.name,
           att.mimeType || blob.type || 'application/octet-stream',
         );
+        if (att.annotated) markFileAnnotated(file, att.annotationRegions);
         await this.blobStore.put(scope, att.blobId, file);
         return file;
       } catch {
@@ -416,6 +424,8 @@ export class NewThreadDraftStore {
     const nextAttachments =
       mergedIncomingAttachments !== undefined
         ? mergedIncomingAttachments.slice(0, NEW_THREAD_DRAFT_MAX_ATTACHMENTS).map((att) => ({
+            ...annotationFields(prevByBlobId.get(att.blobId) ?? {}),
+            ...annotationOfFile(this.blobStore.peekMemory(scope, att.blobId)),
             ...att,
             cloudStored: att.cloudStored || prevByBlobId.get(att.blobId)?.cloudStored === true,
             ...(att.uploaded ? { uploaded: { ...att.uploaded } } : {}),

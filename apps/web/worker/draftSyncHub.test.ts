@@ -221,6 +221,7 @@ describe('DraftSyncHub Durable Object & Worker live draft sync routes', () => {
         draft: {
           threadId: 'thread-42',
           text: 'Hello from A',
+          replyQuote: { clientId: 'm-1', role: 'assistant', excerpt: 'All green.', extra: 1 },
           attachments: [],
           stashedDrafts: [{ id: 'st-1', text: 'failed send', attachments: [], createdAt: now, reuploadOnRestore: true, sendClientId: 'send-1' }],
           rev: 1,
@@ -281,6 +282,7 @@ describe('DraftSyncHub Durable Object & Worker live draft sync routes', () => {
     );
     const mergedPushA = JSON.parse(serverWsA.sent.at(-1)!);
     expect(mergedPushA.draft.text).toBe('Hello from A');
+    expect(mergedPushA.draft.replyQuote).toEqual({ clientId: 'm-1', role: 'assistant', excerpt: 'All green.' });
     expect(mergedPushA.draft.attachments).toHaveLength(1);
     expect(mergedPushA.draft.attachments[0].name).toBe('notes.txt');
 

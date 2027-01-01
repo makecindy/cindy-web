@@ -29,6 +29,7 @@ import {
 } from '../usageRows';
 import type { AuthState, RunnerDevice } from '../types';
 import { ModelBrandIcon } from './ModelPicker';
+import { ProviderSharing } from './ProviderSharing';
 import { formatCountdown } from './usageCountdown';
 import {
   formatCurrencyAmount,
@@ -786,7 +787,8 @@ export function UsageSettings({
 }) {
   const { t } = useI18n();
   const usageRunners = useMemo(() => usageRunnersOf(runners), [runners]);
-  const usage = useProviderUsage(usageRunners, usageAccountScope(auth));
+  const accountScope = usageAccountScope(auth);
+  const usage = useProviderUsage(usageRunners, accountScope);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -875,6 +877,14 @@ export function UsageSettings({
           </div>
         )}
       </section>
+
+      {accountScope && (
+        <ProviderSharing
+          key={accountScope}
+          accountScope={accountScope}
+          computers={usageRunners.filter((runner) => runner.online)}
+        />
+      )}
 
       {hasHistory && (
         <UsageHistory overview={usage.overview!} deviceName={usage.overviewDeviceName} nowMs={nowMs} />

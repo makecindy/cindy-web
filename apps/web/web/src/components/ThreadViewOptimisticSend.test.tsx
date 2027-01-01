@@ -156,6 +156,7 @@ describe('ThreadView optimistic send', () => {
     act(() => {
       root.unmount();
     });
+    threadDraftSync.flushPendingPersists();
     container.remove();
     vi.useRealTimers();
     vi.restoreAllMocks();

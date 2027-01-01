@@ -1,5 +1,6 @@
 import pako from 'pako';
 import { TABLE_MAX_CELLS, TABLE_MAX_COLUMNS, TABLE_MAX_ROWS } from './fileTable';
+import { isValidEntityCodePoint } from './htmlPrimitives';
 
 export const XLSX_MAX_ZIP_ENTRIES = 512;
 export const XLSX_MAX_ENTRY_UNCOMPRESSED_BYTES = 32 * 1024 * 1024;
@@ -589,74 +590,250 @@ function parseStyleFormats(xml: string | null): NumFmtKind[] {
 }
 
 function decodeXmlEntities(text: string): string {
-  return text.replace(/&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (match, hex, dec, named) => {
-    if (hex) {
-      const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-    }
-    if (dec) {
-      const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
-    }
-    switch (named) {
-      case 'amp':
-        return '&';
-      case 'lt':
-        return '<';
-      case 'gt':
-        return '>';
-      case 'quot':
-        return '"';
-      case 'apos':
-        return "'";
-      default:
-        return match;
-    }
-  });
+  if (!text.includes('&')) return text;
+  return text.replace(
+    /&(?:#x([0-9a-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g,
+    (match, hex: string | undefined, dec: string | undefined, named: string | undefined) => {
+      if (hex) {
+        const code = Number.parseInt(hex, 16);
+        return isValidEntityCodePoint(code) ? String.fromCodePoint(code) : match;
+      }
+      if (dec) {
+        const code = Number.parseInt(dec, 10);
+        return isValidEntityCodePoint(code) ? String.fromCodePoint(code) : match;
+      }
+      switch (named) {
+        case 'amp':
+          return '&';
+        case 'lt':
+          return '<';
+        case 'gt':
+          return '>';
+        case 'quot':
+          return '"';
+        case 'apos':
+          return "'";
+        default:
+          return match;
+      }
+    },
+  );
 }
 
 const SI_NEXT_RE =
   /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(?:[A-Za-z_][\w.-]*:)?si(?:\s+(?:[^>"']|"[^"]*"|'[^']*')*)?\s*\/?>/g;
 const SI_END_RE = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\/(?:[A-Za-z_][\w.-]*:)?si\s*>/g;
-const RPH_OR_CDATA_RE =
-  /<!\[CDATA\[[\s\S]*?\]\]>|<(?:[A-Za-z_][\w.-]*:)?rPh(?:\s+(?:[^>"'/]|\/(?!>)|"[^"]*"|'[^']*')*)?>[\s\S]*?<\/(?:[A-Za-z_][\w.-]*:)?rPh\s*>/g;
-const T_ELEMENT_RE =
-  /<(?:[A-Za-z_][\w.-]*:)?t(?:\s+(?:[^>"'/]|\/(?!>)|"[^"]*"|'[^']*')*)?>((?:[^<]|<!\[CDATA\[[\s\S]*?\]\]>|<(?!\!\[CDATA\[|\/(?:[A-Za-z_][\w.-]*:)?t\s*>))*)<\/(?:[A-Za-z_][\w.-]*:)?t\s*>/g;
-const CDATA_SEGMENT_RE = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
 
-function decodeTextWithCdata(raw: string): string {
-  if (!raw.includes('<![CDATA[')) {
-    return decodeXmlEntities(raw);
+const SHARED_STRING_TEXT_TAGS: ReadonlySet<string> = new Set(['t']);
+const CELL_PAYLOAD_TAGS: ReadonlySet<string> = new Set(['v', 'f', 't']);
+
+function isXmlWhitespace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13;
+}
+
+function isXmlNameStart(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isXmlNamePart(code: number): boolean {
+  return isXmlNameStart(code) || (code >= 48 && code <= 57) || code === 45 || code === 46;
+}
+
+function isOnlyXmlWhitespace(xml: string, start: number, end: number): boolean {
+  for (let i = start; i < end; i += 1) {
+    if (!isXmlWhitespace(xml.charCodeAt(i))) return false;
   }
-  let out = '';
-  let lastIndex = 0;
-  CDATA_SEGMENT_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = CDATA_SEGMENT_RE.exec(raw)) !== null) {
-    if (match.index > lastIndex) {
-      out += decodeXmlEntities(raw.slice(lastIndex, match.index));
+  return true;
+}
+
+function parseXmlTagName(
+  xml: string,
+  start: number,
+  limit: number,
+): { localName: string; nameEnd: number } | null {
+  if (start >= limit || !isXmlNameStart(xml.charCodeAt(start))) return null;
+  let i = start + 1;
+  while (i < limit && isXmlNamePart(xml.charCodeAt(i))) i += 1;
+  let localStart = start;
+  if (i < limit && xml.charCodeAt(i) === 58) {
+    localStart = i + 1;
+    if (localStart >= limit || !isXmlNameStart(xml.charCodeAt(localStart))) return null;
+    i = localStart + 1;
+    while (i < limit && isXmlNamePart(xml.charCodeAt(i))) i += 1;
+  }
+  if (i < limit) {
+    const next = xml.charCodeAt(i);
+    if (!isXmlWhitespace(next) && next !== 47 && next !== 62) return null;
+  }
+  return { localName: xml.slice(localStart, i), nameEnd: i };
+}
+
+function findXmlTagEnd(xml: string, from: number): number {
+  const len = xml.length;
+  for (let i = from; i < len; i += 1) {
+    const code = xml.charCodeAt(i);
+    if (code === 34 || code === 39) {
+      const close = xml.indexOf(code === 34 ? '"' : "'", i + 1);
+      if (close < 0) return -1;
+      i = close;
+      continue;
     }
-    out += match[1]!;
-    lastIndex = match.index + match[0].length;
+    if (code === 62) return i;
   }
-  if (lastIndex < raw.length) {
-    out += decodeXmlEntities(raw.slice(lastIndex));
+  return -1;
+}
+
+function isXmlSelfClosing(xml: string, attrStart: number, tagEnd: number): boolean {
+  let i = tagEnd - 1;
+  while (i >= attrStart && isXmlWhitespace(xml.charCodeAt(i))) i -= 1;
+  return i >= attrStart && xml.charCodeAt(i) === 47;
+}
+
+function matchXmlCloseTag(xml: string, lt: number, targetLocalName: string): number {
+  if (lt + 2 >= xml.length || xml.charCodeAt(lt) !== 60 || xml.charCodeAt(lt + 1) !== 47) return -1;
+  const parsed = parseXmlTagName(xml, lt + 2, xml.length);
+  if (!parsed || parsed.localName !== targetLocalName) return -1;
+  let i = parsed.nameEnd;
+  while (i < xml.length && isXmlWhitespace(xml.charCodeAt(i))) i += 1;
+  return i < xml.length && xml.charCodeAt(i) === 62 ? i + 1 : -1;
+}
+
+function scanXmlElementText(
+  xml: string,
+  targetTags: ReadonlySet<string>,
+  options: { decodeText: boolean; stopOnNonEmpty?: boolean },
+): { text: string; hasNonEmpty: boolean } {
+  let out = '';
+  let hasNonEmpty = false;
+  let pos = 0;
+  let rPhDepth = 0;
+  const unclosedTags = new Set<string>();
+  const len = xml.length;
+
+  while (pos < len) {
+    const lt = xml.indexOf('<', pos);
+    if (lt < 0) break;
+
+    if (xml.startsWith('<!--', lt)) {
+      const end = xml.indexOf('-->', lt + 4);
+      if (end < 0) break;
+      pos = end + 3;
+      continue;
+    }
+    if (xml.startsWith('<![CDATA[', lt)) {
+      const end = xml.indexOf(']]>', lt + 9);
+      if (end < 0) break;
+      pos = end + 3;
+      continue;
+    }
+    if (xml.startsWith('<?', lt)) {
+      const end = xml.indexOf('?>', lt + 2);
+      if (end < 0) break;
+      pos = end + 2;
+      continue;
+    }
+    if (xml.startsWith('</', lt)) {
+      const tagEnd = xml.indexOf('>', lt + 2);
+      if (tagEnd < 0) break;
+      const parsed = parseXmlTagName(xml, lt + 2, tagEnd);
+      if (parsed && parsed.localName === 'rPh' && isOnlyXmlWhitespace(xml, parsed.nameEnd, tagEnd)) {
+        if (rPhDepth > 0) rPhDepth -= 1;
+      }
+      pos = tagEnd + 1;
+      continue;
+    }
+    if (xml.startsWith('<!', lt)) {
+      const tagEnd = xml.indexOf('>', lt + 2);
+      if (tagEnd < 0) break;
+      pos = tagEnd + 1;
+      continue;
+    }
+
+    const parsed = parseXmlTagName(xml, lt + 1, len);
+    if (!parsed) {
+      pos = lt + 1;
+      continue;
+    }
+    const tagEnd = findXmlTagEnd(xml, parsed.nameEnd);
+    if (tagEnd < 0) break;
+    const selfClosing = isXmlSelfClosing(xml, parsed.nameEnd, tagEnd);
+
+    if (parsed.localName === 'rPh') {
+      if (!selfClosing) rPhDepth += 1;
+      pos = tagEnd + 1;
+      continue;
+    }
+
+    if (rPhDepth > 0 || selfClosing || !targetTags.has(parsed.localName) || unclosedTags.has(parsed.localName)) {
+      pos = tagEnd + 1;
+      continue;
+    }
+
+    const targetLocalName = parsed.localName;
+    let innerPos = tagEnd + 1;
+    let elemText = '';
+    let elemHasContent = false;
+    let closedAt = -1;
+
+    while (innerPos < len) {
+      const nextLt = xml.indexOf('<', innerPos);
+      if (nextLt < 0) break;
+      if (nextLt > innerPos) {
+        if (options.decodeText) {
+          elemText += decodeXmlEntities(xml.slice(innerPos, nextLt));
+        }
+        elemHasContent = true;
+      }
+      if (xml.startsWith('<!--', nextLt)) {
+        const commentEnd = xml.indexOf('-->', nextLt + 4);
+        if (commentEnd < 0) break;
+        innerPos = commentEnd + 3;
+        continue;
+      }
+      if (xml.startsWith('<![CDATA[', nextLt)) {
+        const cdataEnd = xml.indexOf(']]>', nextLt + 9);
+        if (cdataEnd < 0) break;
+        if (cdataEnd > nextLt + 9) {
+          if (options.decodeText) {
+            elemText += xml.slice(nextLt + 9, cdataEnd);
+          }
+          elemHasContent = true;
+        }
+        innerPos = cdataEnd + 3;
+        continue;
+      }
+      const closeEnd = matchXmlCloseTag(xml, nextLt, targetLocalName);
+      if (closeEnd >= 0) {
+        closedAt = closeEnd;
+        break;
+      }
+      if (options.decodeText) {
+        elemText += '<';
+      }
+      elemHasContent = true;
+      innerPos = nextLt + 1;
+    }
+
+    if (closedAt < 0) {
+      unclosedTags.add(targetLocalName);
+      pos = tagEnd + 1;
+      continue;
+    }
+
+    if (elemHasContent) {
+      hasNonEmpty = true;
+      if (options.stopOnNonEmpty) return { text: '', hasNonEmpty: true };
+      if (options.decodeText) out += elemText;
+    }
+    pos = closedAt;
   }
-  return out;
+
+  return { text: out, hasNonEmpty };
 }
 
 function extractSharedStringText(siInner: string): string {
-  const withoutComments = siInner.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g, (m) =>
-    m.startsWith('<!--') ? '' : m,
-  );
-  const withoutPhonetic = withoutComments.replace(RPH_OR_CDATA_RE, (m) => (m.startsWith('<![CDATA[') ? m : ''));
-  let out = '';
-  T_ELEMENT_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = T_ELEMENT_RE.exec(withoutPhonetic)) !== null) {
-    out += decodeTextWithCdata(match[1]!);
-  }
-  return decodeSpreadsheetEscapes(out);
+  const { text } = scanXmlElementText(siInner, SHARED_STRING_TEXT_TAGS, { decodeText: true });
+  return decodeSpreadsheetEscapes(text);
 }
 
 class LazySharedStrings {
@@ -978,8 +1155,6 @@ const CELL_CLOSE_TOKEN_RE = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\/(?:[A-Z
 const ROW_NUM_ATTR_RE = /\br\s*=\s*["'](\d+)["']/;
 const ROW_HIDDEN_ATTR_RE = /\bhidden\s*=\s*["'](?:1|true)["']/i;
 const CELL_REF_SINGLE_RE = /\br\s*=\s*["']([A-Za-z]+)(\d+)["']/;
-const CELL_PAYLOAD_TAG_RE =
-  /<(?:[A-Za-z_][\w.-]*:)?(?:v|f|t)(?:\s+(?:[^>"'/]|\/(?!>)|"[^"]*"|'[^']*')*)?>((?:[^<]|<!\[CDATA\[[\s\S]*?\]\]>|<(?!\!\[CDATA\[|\/(?:[A-Za-z_][\w.-]*:)?(?:v|f|t)\s*>))*)<\/(?:[A-Za-z_][\w.-]*:)?(?:v|f|t)\s*>/g;
 
 function execNextNonTrivia(re: RegExp, input: string, startIndex: number): RegExpExecArray | null {
   re.lastIndex = startIndex;
@@ -993,21 +1168,10 @@ function execNextNonTrivia(re: RegExp, input: string, startIndex: number): RegEx
 }
 
 function hasRawNonEmptyCellPayload(cellInner: string): boolean {
-  const withoutComments = cellInner.includes('<!--')
-    ? cellInner.replace(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g, (m) => (m.startsWith('<!--') ? '' : m))
-    : cellInner;
-  const cleaned = withoutComments.includes('rPh')
-    ? withoutComments.replace(RPH_OR_CDATA_RE, (m) => (m.startsWith('<![CDATA[') ? m : ''))
-    : withoutComments;
-  CELL_PAYLOAD_TAG_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = CELL_PAYLOAD_TAG_RE.exec(cleaned)) !== null) {
-    const inner = match[1]!;
-    if (!inner) continue;
-    if (!inner.includes('<![CDATA[')) return true;
-    if (inner.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').length > 0) return true;
-  }
-  return false;
+  return scanXmlElementText(cellInner, CELL_PAYLOAD_TAGS, {
+    decodeText: false,
+    stopOnNonEmpty: true,
+  }).hasNonEmpty;
 }
 
 function parseColumnMetadata(xmlBeforeSheetData: string): {

@@ -8,7 +8,7 @@ import type { SettingsNavigationTarget } from '@cindy/maker-shared/settings-navi
 import { api } from './api';
 import { FilePreviewModal } from './components/FilePreviewModal';
 import { FileTabPreview } from './components/FilePreviewPane';
-import { MarkdownProse, type MarkdownMediaContext } from './components/MarkdownProse';
+import { MarkdownProse, UserMessageMarkdown, type MarkdownMediaContext } from './components/MarkdownProse';
 import { desktopMediaUrlTransform, resolveDesktopMediaTarget, splitLocalLineSuffix } from './desktopMedia';
 import { SOURCE_CHUNK_LINES } from './fileHighlight';
 import {
@@ -508,6 +508,23 @@ describe('links in a reply', () => {
     ]);
     expect(container.querySelector('code')?.textContent).toBe('cindy://session/s2');
     expect(container.textContent).toContain('s1. Also');
+  });
+
+  it('links a task in a sent message only when it names its computer, and leaves web links whole', () => {
+    act(() =>
+      root.render(
+        <I18nProvider>
+          <UserMessageMarkdown text="See cindy://session/s1?message=m1&device=pc, cindy://session/s2 and notcindy://session/s?device=pc https://e.com/go?next=cindy://session/s3?device=pc or [that **one**](cindy://session/s4?device=pc)" />
+        </I18nProvider>,
+      ),
+    );
+    expect(Array.from(container.querySelectorAll('a')).map((a) => a.getAttribute('href'))).toEqual([
+      '/threads/pc/s1#msg=m1',
+      'https://e.com/go?next=cindy://session/s3?device=pc',
+      '/threads/pc/s4',
+    ]);
+    expect(container.textContent).toContain(', cindy://session/s2 and notcindy://session/s?device=pc ');
+    expect(container.textContent).toMatch(/ or that one$/);
   });
 
   it('points a task link at the archive when that task is archived', () => {

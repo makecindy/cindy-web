@@ -15,8 +15,23 @@ import type {
   ComposerAttachmentsController,
   RetainedAttachmentExpiryCheck,
   NewThreadSetters,
+  ParkedProjectLaunchDraft,
 } from './types';
 import { EMPTY_LAUNCH_CHOICE, type NewThreadSharedRefs } from './sharedRefs';
+
+/** A draft moved to a computer that has one already: the texts and files add up, its own choices stay. */
+export function joinParkedDrafts(
+  there: ParkedProjectLaunchDraft | undefined,
+  moved: ParkedProjectLaunchDraft,
+): ParkedProjectLaunchDraft {
+  return {
+    ...(there ?? moved),
+    manualRunnerId: null,
+    prompt: [there?.prompt, moved.prompt].filter(Boolean).join('\n\n'),
+    readyAttachments: [...(there?.readyAttachments ?? []), ...moved.readyAttachments],
+    pendingFiles: [...(there?.pendingFiles ?? []), ...moved.pendingFiles],
+  };
+}
 
 export function useProjectLaunchLifecycle({
   open,
@@ -30,6 +45,7 @@ export function useProjectLaunchLifecycle({
   attachmentScopeKey,
   awaitingTargetExecutor,
   preferredExecutorId,
+  keepPreferredExecutor,
   restoreDraft,
   attachments,
   resetDropZone,
@@ -50,6 +66,8 @@ export function useProjectLaunchLifecycle({
   attachmentScopeKey: string;
   awaitingTargetExecutor: boolean;
   preferredExecutorId: string | null | undefined;
+  /** The launch adds a prompt for that computer, so a draft moved to another one is not reopened. */
+  keepPreferredExecutor: boolean;
   restoreDraft: NewThreadDraftRestore | null | undefined;
   attachments: ComposerAttachmentsController;
   resetDropZone: () => void;
@@ -140,7 +158,7 @@ export function useProjectLaunchLifecycle({
       if (refs.preserveGlobalDraftDuringRestore) {
         const retryExec = refs.activeExecutorId;
         const retryDir = refs.workingDir.trim();
-        if (retryExec && retryDir) {
+        if (retryExec) {
           const retryKey = buildProjectLaunchKey(accountScope, retryExec, retryDir);
           const {
             readyAttachments: retryReadyAttachments,
@@ -150,10 +168,12 @@ export function useProjectLaunchLifecycle({
             refs.projectAttachmentUploadMeta,
             retryExec,
           );
+          const wouldReplaceDiagnosis = !retryDir && refs.projectLaunchDrafts.has(retryKey);
           if (
-            refs.prompt.trim().length > 0 ||
-            retryReadyAttachments.length > 0 ||
-            retryPendingFiles.length > 0
+            !wouldReplaceDiagnosis &&
+            (refs.prompt.trim().length > 0 ||
+              retryReadyAttachments.length > 0 ||
+              retryPendingFiles.length > 0)
           ) {
             refs.projectLaunchDrafts.set(retryKey, {
               launch: refs.launchChoice,
@@ -195,9 +215,21 @@ export function useProjectLaunchLifecycle({
         refs.launchedAsProject = true;
         if (!refs.rehydrateGlobalOnNextOpen) refs.globalLaunchChoice = refs.launchChoice;
         refs.activeProjectDraftKey = projectLaunchKey;
-        const savedProjectDraft = projectLaunchKey
+        const parkedDraft = projectLaunchKey
           ? refs.projectLaunchDrafts.get(projectLaunchKey) ?? null
           : null;
+        let savedProjectDraft = parkedDraft;
+        const movedTo = parkedDraft?.manualRunnerId;
+        if (keepPreferredExecutor && parkedDraft && movedTo && movedTo !== preferredExecutorId) {
+          // It was moved to another computer, where its files may be meant to stay.
+          const itsKey = buildProjectLaunchKey(accountScope, movedTo, parkedDraft.workingDir);
+          const there = refs.projectLaunchDrafts.get(itsKey);
+          refs.projectLaunchDrafts.delete(projectLaunchKey!);
+          refs.projectLaunchDrafts.set(itsKey, joinParkedDrafts(there, parkedDraft));
+          setParkedProjectDraftCount(refs.projectLaunchDrafts.size);
+          attachments.clearAll({ discardRemote: false });
+          savedProjectDraft = null;
+        }
         refs.applyLaunchChoice(savedProjectDraft?.launch ?? EMPTY_LAUNCH_CHOICE);
         if (savedProjectDraft) {
           setExternalPrompt(savedProjectDraft.prompt);

@@ -101,6 +101,40 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
     expect(r6.unhealthyRunners).toEqual([]);
   });
 
+  it('keeps the chat platform a buddy conversation comes from', async () => {
+    const controller: ThreadControllerPort = {
+      listDevices: vi.fn(async () => [makeRunner('dev-1', 'Mac Studio', true)]),
+      ensureLink: vi.fn(async () => undefined),
+      subscribe: vi.fn(async () => undefined),
+      invoke: vi.fn(async (_deviceId, channel) =>
+        channel === 'local-db:sessions:list'
+          ? [
+              {
+                id: 'sess-im',
+                title: 'Launch crew',
+                source: 'bot',
+                companion: { id: 'bot-a', role: 'channel', channel: 'telegram' },
+                updatedAt: 20_000,
+                createdAt: 20_000,
+              },
+              {
+                id: 'sess-wx',
+                title: 'Alex',
+                source: 'bot',
+                imChannel: 'wechat',
+                companion: { id: 'bot-a', role: 'channel' },
+                updatedAt: 10_000,
+                createdAt: 10_000,
+              },
+            ]
+          : [],
+      ),
+    };
+    const agg = new BrowserThreadAggregator(controller, () => 20_000);
+    const { threads } = await agg.syncAll({ status: 'active' });
+    expect(threads.map((thread) => thread.companionChannel)).toEqual(['telegram', 'wechat']);
+  });
+
   it('hydrates Buddy sessions returned by local-db:bots:list via local-db:sessions:get-many', async () => {
     const now = 20_000;
     const runners = [makeRunner('dev-1', 'Mac Studio', true)];
@@ -1583,6 +1617,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       pinnedAt: null,
       snoozedUntil: null,
       tags: [],
+      extraDirs: ['/Users/dev/docs', 'cindy-library:/Users/dev/library'],
       createdAt: 1000,
       updatedAt: 2000,
     };
@@ -1605,6 +1640,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
 
     const agg = new BrowserThreadAggregator(controller);
     await agg.syncAll('active');
+    expect(agg.getCachedThread('dev-1::s1')?.extraDirs).toEqual(['/Users/dev/docs']);
 
     // Start a second syncAll that pauses before returning the stale pre-edit row.
     const inFlightSync = agg.syncAll('active');
@@ -1622,6 +1658,9 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       projectDir: null,
     });
     agg.applySessionTags('dev-1::s1', [newTag]);
+    const extraDirsPush = { sessionId: 's1', patch: { extraDirs: ['/Users/dev/design'] } };
+    expect(agg.applyRemotePush('dev-1', 'local-db:sessions:patched', extraDirsPush)).toBe(true);
+    expect(agg.applyRemotePush('dev-1', 'local-db:sessions:patched', extraDirsPush)).toBe(false);
 
     // Now the earlier syncAll completes with the stale row.
     resolveList([staleRow]);
@@ -1636,6 +1675,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
     expect(after?.workspaceKind).toBe('dialogue');
     expect(after?.projectDir).toBeNull();
     expect(after?.tags).toEqual([newTag]);
+    expect(after?.extraDirs).toEqual(['/Users/dev/design']);
   });
 
   // Basis: Desktop marks automation-generated sessions with `source: 'scheduler'` or a legacy
@@ -5976,6 +6016,7 @@ describe('BrowserThreadAggregator running state and persisted recency ordering',
     expect(initial.buddies[0]).toMatchObject({
       executorId: 'siena',
       pinnedAt: 3000,
+      pinHosts: [{ executorId: 'siena', botId: 'ruk', pinned: true }],
       lastMessagePreview: 'Migrated to siena',
       sessionIds: ['sess-siena', 'sess-siena-dm-topic'],
       migratedMemberKeys: [{ executorId: 'evora', botId: 'ruk' }],

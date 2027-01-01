@@ -1,7 +1,9 @@
+import { remoteAgentErrorCode } from '@cindy/device-link';
 import type { BrowserRuntimeContext } from './context';
 import { createRuntimeError } from './helpers';
 import {
   createForkRequestId,
+  isForkTransportFailure,
   recoverForkRequest,
   shouldForgetForkRequest,
   type ForkOutcome,
@@ -15,7 +17,9 @@ import {
   parseMessageTimestamp,
   unwrapMessages,
 } from '../../messageOrder';
-import type { ForkThreadResult, RawMessage } from '../../types';
+import { readHostErrorCode } from '../channelErrors';
+import { isAnswerLost } from '../uncertainDelivery';
+import type { ForkFailure, ForkThreadOptions, ForkThreadResult, RawMessage } from '../../types';
 
 async function resolveLatestForkableAssistantClientId(runtime: BrowserRuntimeContext, executorId: string, sessionId: string): Promise<string> {
   const rawSession = await runtime.controller
@@ -94,61 +98,90 @@ function pendingForkStorageKey(runtime: BrowserRuntimeContext, executorId: strin
   return `nara.fork-request.v1:${JSON.stringify([scope, executorId, sessionId, anchorKey])}`;
 }
 
-function readPendingForkRequest(storageKey: string, sessionId: string): ForkRequest | null {
-  if (typeof localStorage === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw || raw.length > 8192) return null;
-    const parsed = JSON.parse(raw) as Partial<ForkRequest> | null;
-    if (
-      !parsed ||
-      parsed.version !== 1 ||
-      (parsed.action !== 'create' && parsed.action !== 'status') ||
-      parsed.sourceSessionId !== sessionId ||
-      typeof parsed.requestId !== 'string' ||
-      !parsed.requestId.trim() ||
-      typeof parsed.messageClientId !== 'string' ||
-      !parsed.messageClientId.trim()
-    ) {
-      return null;
-    }
-    return {
+/** Results by request, for a tab that asks again because the first answer never reached it. */
+const finishedForks = new WeakMap<BrowserRuntimeContext, Map<string, ForkThreadResult>>();
+
+function rememberFinishedFork(runtime: BrowserRuntimeContext, keys: readonly string[], result: ForkThreadResult): void {
+  const known = [...(finishedForks.get(runtime) ?? [])].slice(-20);
+  finishedForks.set(runtime, new Map([...known, ...keys.map((key) => [key, result] as const)]));
+}
+
+/** What the browser's storage could not take. */
+const unsavedForkRequests = new Map<string, string>();
+
+function parsePendingForkRequest(value: unknown, sessionId: string): ForkRequest[] {
+  const parsed = value as Partial<ForkRequest> | null;
+  if (
+    !parsed ||
+    parsed.version !== 1 ||
+    (parsed.action !== 'create' && parsed.action !== 'status') ||
+    parsed.sourceSessionId !== sessionId ||
+    typeof parsed.requestId !== 'string' ||
+    !parsed.requestId.trim() ||
+    typeof parsed.messageClientId !== 'string' ||
+    !parsed.messageClientId.trim()
+  ) {
+    return [];
+  }
+  return [
+    {
       version: 1,
-      action: parsed.action,
+      action: 'status',
       requestId: parsed.requestId,
       sourceSessionId: parsed.sourceSessionId,
       messageClientId: parsed.messageClientId,
-    };
-  } catch {
-    return null;
-  }
+      // The computer refuses to look a request up without the target it was made with.
+      ...(parsed.target ? { target: parsed.target } : {}),
+    },
+  ];
 }
 
-function writePendingForkRequest(storageKey: string, req: ForkRequest): void {
-  if (typeof localStorage === 'undefined') return;
+/** The requests without a known result. There are several after another model was chosen meanwhile. */
+function readPendingForkRequests(storageKey: string, sessionId: string): ForkRequest[] {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(req));
+    const raw = unsavedForkRequests.get(storageKey) ?? globalThis.localStorage?.getItem(storageKey);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return (Array.isArray(parsed) ? parsed : [parsed]).flatMap((value) => parsePendingForkRequest(value, sessionId));
   } catch {
+    return [];
   }
 }
 
-function clearPendingForkRequest(storageKey: string, expectedRequestId: string): void {
-  if (typeof localStorage === 'undefined') return;
+function writePendingForkRequests(storageKey: string, requests: readonly ForkRequest[]): void {
+  unsavedForkRequests.delete(storageKey);
+  const raw = JSON.stringify(requests.slice(-8));
   try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as { requestId?: unknown } | null;
-    if (parsed?.requestId === expectedRequestId) {
-      localStorage.removeItem(storageKey);
-    }
+    if (requests.length > 0) localStorage.setItem(storageKey, raw);
+    else localStorage.removeItem(storageKey);
   } catch {
+    unsavedForkRequests.set(storageKey, raw);
   }
 }
 
+/**
+ * A real computer answers `IPC_ERROR` with its own code in the message, and the shared fork helpers
+ * would stop at the outer one: a refusal would then never count as definite.
+ */
+function withHostCode(error: unknown): unknown {
+  const code = readHostErrorCode(error);
+  return error instanceof Error && code ? Object.assign(error, { code }) : error;
+}
+
+const forkUnknown = (failure: ForkFailure = {}) =>
+  createRuntimeError('Fork outcome unknown', { code: 'FORK_OUTCOME_UNKNOWN', ...failure });
+const forkNotCreated = (failure: ForkFailure = {}) =>
+  createRuntimeError('Fork failed', { code: 'FORK_NOT_CREATED', ...failure });
+
+/**
+ * Starts a new session from a message. One request creates at most one session: while its result is
+ * unknown it is kept and only asked about, and `checkOnly` never starts another. `target` hands the
+ * chat history to that model in a request of its own.
+ */
 export async function forkThread(
   runtime: BrowserRuntimeContext,
   threadId: string,
-  opts?: { messageClientId?: string; requestId?: string },
+  opts?: ForkThreadOptions,
 ): Promise<ForkThreadResult> {
   return runtime.runOrProxy(
     'forkThread',
@@ -156,141 +189,134 @@ export async function forkThread(
     async () => {
       const parsed = runtime.requireThreadKey(threadId);
       const { executorId, sessionId } = parsed;
+      const { target, checkOnly = false } = opts ?? {};
       const explicitMessageClientId =
         typeof opts?.messageClientId === 'string' && opts.messageClientId.trim()
           ? opts.messageClientId.trim()
           : undefined;
       const anchorKey = explicitMessageClientId ?? '__latest__';
       const storageKey = pendingForkStorageKey(runtime, executorId, sessionId, anchorKey);
-      const savedRequest = readPendingForkRequest(storageKey, sessionId);
-
-      let forkRequestVersion = 0;
-      try {
-        const caps = await runtime.controller.invoke<{ forkRequestVersion?: number }>(
-          executorId,
-          'maker:fork',
-          [{ action: 'capabilities' }],
-          { timeoutMs: 10_000 },
+      const saved = readPendingForkRequests(storageKey, sessionId);
+      const requestId = opts?.requestId?.trim() || createForkRequestId();
+      const finishedKey = (id: string) => `${storageKey}:${id}`;
+      const finished = checkOnly && finishedForks.get(runtime)?.get(finishedKey(requestId));
+      if (finished) return finished;
+      /** What has to be settled first. The user chose a target knowing that these may still finish. */
+      const pending = target ? [] : checkOnly ? saved.filter((request) => request.requestId === requestId) : saved;
+      const forget = (id: string) =>
+        writePendingForkRequests(
+          storageKey,
+          readPendingForkRequests(storageKey, sessionId).filter((request) => request.requestId !== id),
         );
-        if (caps && typeof caps.forkRequestVersion === 'number') {
-          forkRequestVersion = caps.forkRequestVersion;
+      const send = <T>(args: unknown[], timeoutMs: number) =>
+        runtime.controller.invoke<T>(executorId, 'maker:fork', args, { timeoutMs }).catch((error: unknown) => {
+          throw withHostCode(error);
+        });
+      const resolveMessageClientId = async () =>
+        explicitMessageClientId ??
+        opts?.fromClientId ??
+        saved.at(-1)?.messageClientId ??
+        (await resolveLatestForkableAssistantClientId(runtime, executorId, sessionId).catch((error: unknown) => {
+          // No fork was sent yet, so this is not a fork without an answer.
+          throw isAnswerLost(error) ? forkNotCreated() : error;
+        }));
+
+      let caps: { forkRequestVersion?: number; historyHandoff?: boolean } | null = null;
+      try {
+        caps = await send([{ action: 'capabilities' }], 10_000);
+      } catch (error) {
+        // An older computer refuses the question. Without any answer nothing was started.
+        if (isForkTransportFailure(error)) {
+          throw pending[0] || checkOnly
+            ? forkUnknown({ requestId: pending[0]?.requestId ?? requestId })
+            : forkNotCreated({ canHandOff: Boolean(target) });
         }
-      } catch {
-        forkRequestVersion = 0;
       }
+      const historyHandoff = caps?.historyHandoff === true;
 
       let createdSession: Record<string, unknown> | null = null;
       let outcome: ForkOutcome | undefined;
-      if (forkRequestVersion === 1) {
-        let attempt: ForkRequest;
-        if (savedRequest) {
-          attempt = savedRequest;
-        } else {
-          const messageClientId =
-            explicitMessageClientId ??
-            (await resolveLatestForkableAssistantClientId(runtime, executorId, sessionId));
-          const requestId =
-            typeof opts?.requestId === 'string' && opts.requestId.trim()
-              ? opts.requestId.trim()
-              : createForkRequestId();
-          attempt = {
+      let settledId = requestId;
+      if (caps?.forkRequestVersion === 1) {
+        type Receipt = ForkReceipt<Record<string, unknown>>;
+        /** The finished receipt of a request, or how a request that made nothing ended. */
+        const settle = async (request: ForkRequest): Promise<Receipt> => {
+          const { messageClientId } = request;
+          const unknown = () => forkUnknown({ requestId: request.requestId, messageClientId, canHandOff: historyHandoff });
+          let receipt: Receipt;
+          let asked = request.action;
+          try {
+            receipt = await recoverForkRequest<Record<string, unknown>>(request, (value) => {
+              asked = value.action;
+              return send<Receipt>([value], 30_000);
+            });
+          } catch (error) {
+            const modelRefused = asked === 'create' && readHostErrorCode(error)?.startsWith('MODEL_SELECTION_');
+            if (modelRefused || shouldForgetForkRequest(asked, error)) {
+              forget(request.requestId);
+            } else if (asked === 'status') {
+              // The check failed, not the fork.
+              throw unknown();
+            }
+            const nativeUnavailable = error instanceof Error && remoteAgentErrorCode(error.message) !== null;
+            throw Object.assign(error instanceof Error ? error : new Error(String(error)), {
+              messageClientId,
+              canHandOff: historyHandoff && (nativeUnavailable || Boolean(request.target)),
+            } satisfies ForkFailure);
+          }
+          const failed = receipt.state === 'failed' || receipt.state === 'not-sent';
+          if (!failed && !(receipt.state === 'complete' && receipt.session)) {
+            throw unknown();
+          }
+          forget(request.requestId);
+          settledId = request.requestId;
+          return receipt;
+        };
+        const notCreated = (receipt: Receipt, request: ForkRequest) =>
+          forkNotCreated({
+            messageClientId: request.messageClientId,
+            canHandOff: historyHandoff && (receipt.state === 'failed' || Boolean(request.target)),
+          });
+
+        let receipt: Receipt | null = null;
+        let unconfirmed: unknown = null;
+        for (const request of pending) {
+          try {
+            receipt = await settle(request);
+          } catch (error) {
+            if ((error as { code?: unknown }).code !== 'FORK_OUTCOME_UNKNOWN') throw error;
+            unconfirmed = error;
+            continue;
+          }
+          if (receipt.session) break;
+          if (checkOnly) throw notCreated(receipt, request);
+        }
+        if (unconfirmed && !receipt?.session) throw unconfirmed;
+        if (checkOnly && !receipt) throw forkUnknown();
+        if (!receipt?.session) {
+          const request: ForkRequest = {
             version: 1,
             action: 'create',
-            requestId,
+            requestId: saved.some((other) => other.requestId === requestId) ? createForkRequestId() : requestId,
             sourceSessionId: sessionId,
-            messageClientId,
+            messageClientId: await resolveMessageClientId(),
+            ...(target ? { target } : {}),
           };
-          writePendingForkRequest(storageKey, { ...attempt, action: 'status' });
+          writePendingForkRequests(storageKey, [...readPendingForkRequests(storageKey, sessionId), request]);
+          receipt = await settle(request);
+          if (!receipt.session) throw notCreated(receipt, request);
         }
-
-        let receipt: ForkReceipt<Record<string, unknown>> & { failure?: unknown };
-        try {
-          receipt = await recoverForkRequest<Record<string, unknown>>(attempt, (req) =>
-            runtime.controller.invoke<ForkReceipt<Record<string, unknown>>>(
-              executorId,
-              'maker:fork',
-              [req],
-              { timeoutMs: 30_000 },
-            ),
-          );
-        } catch (err) {
-          if (shouldForgetForkRequest(attempt.action, err)) {
-            clearPendingForkRequest(storageKey, attempt.requestId);
-          }
-          throw err;
-        }
-
-        if (receipt.state === 'complete' && receipt.session) {
-          createdSession = receipt.session;
-          outcome = receipt.outcome;
-          clearPendingForkRequest(storageKey, attempt.requestId);
-        } else if (receipt.state === 'failed' || receipt.state === 'not-sent') {
-          clearPendingForkRequest(storageKey, attempt.requestId);
-          if (attempt.action === 'status') {
-            const freshRequest: ForkRequest = {
-              version: 1,
-              action: 'create',
-              requestId: createForkRequestId(),
-              sourceSessionId: sessionId,
-              messageClientId: attempt.messageClientId,
-            };
-            writePendingForkRequest(storageKey, { ...freshRequest, action: 'status' });
-            let retryReceipt: ForkReceipt<Record<string, unknown>> & { failure?: unknown };
-            try {
-              retryReceipt = await recoverForkRequest<Record<string, unknown>>(
-                freshRequest,
-                (req) =>
-                  runtime.controller.invoke<ForkReceipt<Record<string, unknown>>>(
-                    executorId,
-                    'maker:fork',
-                    [req],
-                    { timeoutMs: 30_000 },
-                  ),
-              );
-            } catch (retryErr) {
-              if (shouldForgetForkRequest('create', retryErr)) {
-                clearPendingForkRequest(storageKey, freshRequest.requestId);
-              }
-              throw retryErr;
-            }
-            if (retryReceipt.state === 'complete' && retryReceipt.session) {
-              createdSession = retryReceipt.session;
-              outcome = retryReceipt.outcome;
-              clearPendingForkRequest(storageKey, freshRequest.requestId);
-            } else if (retryReceipt.state === 'failed' || retryReceipt.state === 'not-sent') {
-              clearPendingForkRequest(storageKey, freshRequest.requestId);
-              throw retryReceipt.failure ?? new Error('Fork failed');
-            } else {
-              throw createRuntimeError('Fork outcome unknown', {
-                code: 'FORK_OUTCOME_UNKNOWN',
-                requestId: freshRequest.requestId,
-              });
-            }
-          } else {
-            throw receipt.failure ?? new Error('Fork failed');
-          }
-        } else {
-          throw createRuntimeError('Fork outcome unknown', {
-            code: 'FORK_OUTCOME_UNKNOWN',
-            requestId: attempt.requestId,
-          });
-        }
+        createdSession = receipt.session ?? null;
+        outcome = receipt.outcome;
       } else {
-        if (savedRequest) {
-          throw createRuntimeError('Fork outcome unknown', {
-            code: 'FORK_OUTCOME_UNKNOWN',
-            requestId: savedRequest.requestId,
-          });
-        }
-        const messageClientId =
-          explicitMessageClientId ??
-          (await resolveLatestForkableAssistantClientId(runtime, executorId, sessionId));
-        createdSession = (await runtime.controller.invoke<Record<string, unknown> | null>(
-          executorId,
-          'maker:fork',
-          [sessionId, messageClientId],
-          { timeoutMs: 30_000 },
-        )) ?? null;
+        if (target) throw createRuntimeError('History handoff is not supported', { code: 'UNSUPPORTED_CAPABILITY' });
+        if (saved.length > 0 || checkOnly) throw forkUnknown();
+        const messageClientId = await resolveMessageClientId();
+        createdSession = await send<Record<string, unknown> | null>([sessionId, messageClientId], 30_000).catch(
+          (error: unknown) => {
+            throw isAnswerLost(error) ? forkUnknown() : error;
+          },
+        );
       }
 
       const newSessionId =
@@ -306,13 +332,15 @@ export async function forkThread(
           ? createdSession.title.trim()
           : undefined;
       runtime.emit({ type: 'threads-changed', data: { reason: 'fork', threadId: newThreadId } });
-      return {
+      const result: ForkThreadResult = {
         threadId: newThreadId,
         executorId,
         sessionId: newSessionId,
         ...(title ? { title } : {}),
         ...(outcome ? { outcome } : {}),
       };
+      rememberFinishedFork(runtime, [finishedKey(requestId), finishedKey(settledId)], result);
+      return result;
     },
     { timeoutMs: 70_000 },
   );

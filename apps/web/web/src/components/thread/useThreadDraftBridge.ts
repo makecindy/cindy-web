@@ -20,8 +20,10 @@ import {
   serializeStashedDrafts,
   threadDraftSync,
 } from '../../draftSync';
+import { getDraftQuote } from '../../draftQuote';
 import { randomUuid } from '../../net/browserCrypto';
 import { SEND_RECEIPT_DELAY_MS, type PendingSend } from '../../pendingSends';
+import { taskLinkText } from '../../taskLinks';
 import type { ThreadInputProjection, UnifiedThread } from '../../types';
 import type { useComposerAttachments } from '../ComposerAttachments';
 import type { MarkdownComposerHandle } from '../MarkdownComposer';
@@ -39,6 +41,8 @@ type ComposerAttachmentsHandle = ReturnType<typeof useComposerAttachments>;
 
 export interface ThreadDraftTextSnapshot {
   hasText: boolean;
+  /** The task links in the text. */
+  links: string;
   version: number;
 }
 
@@ -82,6 +86,7 @@ export function useThreadDraftBridge({
       draftRef: { current: initialDraftText } as MutableRefObject<string>,
       snapshot: {
         hasText: initialDraftText.trim().length > 0,
+        links: taskLinkText(initialDraftText, window.location.origin),
         version: 0,
       } as ThreadDraftTextSnapshot,
       listeners: new Set<() => void>(),
@@ -107,9 +112,11 @@ export function useThreadDraftBridge({
     (nextText: string) => {
       draftRef.current = nextText;
       const nextHasText = nextText.trim().length > 0;
-      if (draftStore.snapshot.hasText !== nextHasText) {
+      const links = taskLinkText(nextText, window.location.origin);
+      if (draftStore.snapshot.hasText !== nextHasText || draftStore.snapshot.links !== links) {
         draftStore.snapshot = {
           hasText: nextHasText,
+          links,
           version: draftStore.snapshot.version,
         };
         notifyDraftListeners();
@@ -129,6 +136,7 @@ export function useThreadDraftBridge({
       ) {
         draftStore.snapshot = {
           hasText: nextHasText,
+          links: taskLinkText(nextText, window.location.origin),
           version: nextVersion,
         };
         notifyDraftListeners();
@@ -241,6 +249,7 @@ export function useThreadDraftBridge({
             targetThreadId,
             {
               text: restored.text,
+              replyQuote: restored.replyQuote ?? null,
               attachments: restoredAtts,
               stashedDrafts: serializeStashedDrafts(remaining),
             },
@@ -267,7 +276,7 @@ export function useThreadDraftBridge({
           threadDraftSync.updateDraft(
             scope,
             targetThreadId,
-            { text: '', attachments: [], stashedDrafts: [] },
+            { text: '', replyQuote: null, attachments: [], stashedDrafts: [] },
             { immediatePersist: true },
           );
         }
@@ -298,17 +307,22 @@ export function useThreadDraftBridge({
 
       if (stillViewingTarget) {
         const currentText = draftRef.current;
+        const currentQuote = getDraftQuote(opts.scope ?? '', opts.threadId);
         const hasNonReadyAttachments = attachmentsItemsRef.current.some(
           (entry) => entry.status !== 'ready',
         );
-        const hasAnyActiveComposerWork =
-          currentText.trim().length > 0 || attachmentsItemsRef.current.length > 0;
+        const hasAnyActiveComposerWork = hasDraftContent(
+          currentText,
+          attachmentsItemsRef.current,
+          currentQuote,
+        );
         if (hasNonReadyAttachments || (opts.fromRecovery && hasAnyActiveComposerWork)) {
           const recoveredStash: StashedComposerDraft = {
             id: randomUuid(),
             text: opts.text,
             attachments: opts.attachments,
             createdAt: Date.now(),
+            ...(opts.replyQuote ? { replyQuote: opts.replyQuote } : {}),
           };
           const nextStashed = pushStashedDraft(
             stashedDraftsRef.current[opts.threadId] ?? EMPTY_STASHED_DRAFTS,
@@ -336,12 +350,13 @@ export function useThreadDraftBridge({
           .filter((entry) => entry.status === 'ready' && entry.uploaded !== null)
           .map((entry) => ({ file: entry.file, uploaded: entry.uploaded! }));
         let nextStashed = stashedDraftsRef.current[opts.threadId] ?? EMPTY_STASHED_DRAFTS;
-        if (hasDraftContent(currentText, currentReadyAttachments)) {
+        if (hasDraftContent(currentText, currentReadyAttachments, currentQuote)) {
           const stashed: StashedComposerDraft = {
             id: randomUuid(),
             text: currentText,
             attachments: currentReadyAttachments,
             createdAt: Date.now(),
+            ...(currentQuote ? { replyQuote: currentQuote } : {}),
           };
           nextStashed = pushStashedDraft(nextStashed, stashed);
           stashedDraftsRef.current = {
@@ -376,6 +391,7 @@ export function useThreadDraftBridge({
             opts.threadId,
             {
               text: opts.text,
+              replyQuote: opts.replyQuote ?? null,
               attachments: uploadedAttachments,
               stashedDrafts: serializeStashedDrafts(nextStashed),
             },
@@ -390,19 +406,19 @@ export function useThreadDraftBridge({
       } else if (opts.scope) {
         const existingSynced = threadDraftSync.getDraft(opts.scope, opts.threadId);
         let nextStashed = deserializeStashedDrafts(existingSynced.stashedDrafts);
-        if (existingSynced.text.trim() || existingSynced.attachments.length > 0) {
-          nextStashed = pushStashedDraft(nextStashed, {
-            id: randomUuid(),
-            text: existingSynced.text,
-            attachments: existingSynced.attachments.map((uploaded) => ({ file: null, uploaded })),
-            createdAt: Date.now(),
-          });
-        }
+        nextStashed = pushStashedDraft(nextStashed, {
+          id: randomUuid(),
+          text: existingSynced.text,
+          attachments: existingSynced.attachments.map((uploaded) => ({ file: null, uploaded })),
+          createdAt: Date.now(),
+          ...(existingSynced.replyQuote ? { replyQuote: existingSynced.replyQuote } : {}),
+        });
         threadDraftSync.updateDraft(
           opts.scope,
           opts.threadId,
           {
             text: opts.text,
+            replyQuote: opts.replyQuote ?? null,
             attachments: uploadedAttachments,
             stashedDrafts: serializeStashedDrafts(nextStashed),
           },
@@ -440,12 +456,14 @@ export function useThreadDraftBridge({
       stashedDraftsRef.current[targetThreadId] ?? EMPTY_STASHED_DRAFTS,
       target.id,
     );
-    const nextStashedList = hasDraftContent(currentText, currentReadyAttachments)
+    const currentQuote = getDraftQuote(accountScopeRef.current, targetThreadId);
+    const nextStashedList = hasDraftContent(currentText, currentReadyAttachments, currentQuote)
       ? pushStashedDraft(withoutTarget, {
           id: randomUuid(),
           text: currentText,
           attachments: currentReadyAttachments,
           createdAt: Date.now(),
+          ...(currentQuote ? { replyQuote: currentQuote } : {}),
         })
       : withoutTarget;
     setStashedDraftsByThread((prev) => {
@@ -465,6 +483,7 @@ export function useThreadDraftBridge({
         targetThreadId,
         {
           text: target.text,
+          replyQuote: target.replyQuote ?? null,
           attachments: restoredAtts,
           stashedDrafts: serializeStashedDrafts(nextStashedList),
         },

@@ -6,6 +6,8 @@ Use the [Cindy](https://github.com/makecindy/cindy) running on your own computer
 
 The hosted version is [runcindy.com](https://runcindy.com). This repository is its source code.
 
+![Cindy Web in a desktop browser and on a phone, showing sample data](.github/assets/screenshot.png)
+
 ## Try it locally
 
 You need Node.js 22.13 or newer and pnpm 11.
@@ -23,7 +25,9 @@ To connect to your own computers, run `pnpm dev:worker` in a second terminal, op
 
 Cindy Web runs on Cloudflare Workers. You need a Cloudflare account and two hostnames on a domain it manages. The second hostname isolates content from plugins and MCP apps, so it must differ from the first.
 
-1. Copy `apps/web/wrangler.jsonc` to `apps/web/wrangler.local.jsonc`, then fill in `vars` and `routes` with your hostnames.
+If you skipped the local trial above, run `pnpm install` first.
+
+1. Copy `apps/web/wrangler.jsonc` to `apps/web/wrangler.local.jsonc`, then uncomment `vars` and `routes` and fill in your hostnames.
 2. Create the storage buckets named in that file:
 
    ```sh

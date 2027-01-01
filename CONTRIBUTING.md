@@ -10,7 +10,7 @@ Every commit on `main` runs all checks and tests, and is released only if they p
 
 ## How shared packages are updated
 
-Every six hours the [sync workflow](.github/workflows/sync.yml) copies the newest shared packages, updates the lockfile and license notices, and runs every check and test. If all pass, it updates `main` and releases the result. If a sync fails before updating `main`, `main` stays as it is; any failure, or 24 hours without a successful sync, opens an issue.
+Every six hours the [sync workflow](.github/workflows/sync.yml) copies the newest shared packages, updates the lockfile and license notices, and runs every check and test. If all pass, it updates `main`, which triggers a release. If a sync fails before updating `main`, `main` stays as it is. A failed sync, or 24 hours without a successful one, opens an issue.
 
 When a shared package changed in a way the web app must adapt to, run `pnpm run sync` and `pnpm notices` on a branch, fix `apps/web`, and open a pull request with both.
 

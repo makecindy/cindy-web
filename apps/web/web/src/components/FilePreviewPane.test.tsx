@@ -250,7 +250,8 @@ describe('Rich FilePreviewPane and ToolMediaStrip previews', () => {
     expect(Array.isArray(htmlCollectionDiagrams)).toBe(false);
     expect(htmlCollectionDiagrams.length).toBe(2);
     const twoPageSrcDoc = buildDrawioPreviewSrcDoc(twoPageXml, '', false, 'tok-pages', 'nonce-pages');
-    const scriptBlocks = Array.from(twoPageSrcDoc.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)).map((m) => m[1]!);
+    const srcDocDom = new DOMParser().parseFromString(twoPageSrcDoc, 'text/html');
+    const scriptBlocks = Array.from(srcDocDom.querySelectorAll('script'), (el) => el.textContent ?? '');
     const bridgeScript = scriptBlocks[scriptBlocks.length - 1]!;
     const posted: unknown[] = [];
     const fakeEl = document.createElement('div');
@@ -279,6 +280,16 @@ describe('Rich FilePreviewPane and ToolMediaStrip previews', () => {
     };
     runner(fakeWin, fakeDoc);
     expect(posted).toContainEqual({ __naraDrawioPreview: 'tok-pages', kind: 'ready', page: 0, pageCount: 2 });
+
+    const hostileDrawioSrcDoc = buildDrawioPreviewSrcDoc(
+      twoPageXml,
+      '',
+      false,
+      '</script><script>alert(1)</script>',
+      'nonce-safe',
+    );
+    expect(hostileDrawioSrcDoc).toContain('\\u003c/script\\u003e');
+    expect(hostileDrawioSrcDoc).not.toContain('</script><script>alert(1)');
 
     act(() => {
       window.dispatchEvent(

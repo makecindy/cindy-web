@@ -227,6 +227,7 @@ export function splitSettledPrEntries(entries: readonly ThreadPrEntry[]): {
   folded: ThreadPrEntry[];
 } {
   const isSettled = (entry: ThreadPrEntry) =>
+    !entry.ref.pinned &&
     entry.status?.ok === true &&
     (entry.status.status === 'merged' || entry.status.status === 'closed');
   const settled = entries.filter(isSettled);

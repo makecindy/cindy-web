@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Target } from 'lucide-react';
 import type { ModelPickerCatalog, ModelSelectionState } from '../../modelPicker';
 import type { SharedPermissionMode } from '../../permissionMode';
 import type { RunnerDevice } from '../../types';
@@ -42,6 +42,9 @@ export function NewThreadModalFooter({
   submitTooltipId,
   submitTooltip,
   leadingAction,
+  goalReady,
+  goalBlocked,
+  onOpenGoal,
   contextKey,
   blurContextKey,
   isComposing,
@@ -76,6 +79,10 @@ export function NewThreadModalFooter({
   submitTooltipId: string;
   submitTooltip: NewThreadSubmitTooltip;
   leadingAction?: ReactNode;
+  goalReady: boolean;
+  /** Why a goal cannot start this task, or null. */
+  goalBlocked: string | null;
+  onOpenGoal?: () => void;
   contextKey?: string;
   blurContextKey?: string;
   isComposing?: () => boolean;
@@ -89,18 +96,35 @@ export function NewThreadModalFooter({
     isComposing,
     shouldBlurEditableAfterPress: shouldBlurEditableAfterPress ?? (() => true),
   });
-  const planToggle = launch.planSupported ? (
-    <PlanModeToggle
-      enabled={launch.planMode}
-      disabled={submitting}
-      onToggle={() => launch.setPlanMode(!launch.planMode)}
-    />
-  ) : null;
+  const modeButtons = (
+    <>
+      {launch.planSupported && (
+        <PlanModeToggle
+          enabled={launch.planMode}
+          disabled={submitting}
+          onToggle={() => launch.setPlanMode(!launch.planMode)}
+        />
+      )}
+      {onOpenGoal && (
+        <button
+          type="button"
+          className="nara-attach-btn nara-goal-open"
+          aria-disabled={goalBlocked !== null || undefined}
+          disabled={!goalReady}
+          aria-label={t('goal.new')}
+          title={goalBlocked ?? t('goal.new')}
+          onClick={onOpenGoal}
+        >
+          <Target size={15} />
+        </button>
+      )}
+    </>
+  );
   return (
     <div className="nara-command-footer">
       <div className="nara-command-pills">
         {leadingAction}
-        {leadingAction && planToggle}
+        {leadingAction && modeButtons}
         <DevicePicker
           runners={availableRunners}
           value={executorId}
@@ -153,7 +177,7 @@ export function NewThreadModalFooter({
             onSelect={onSelectPermissionMode}
           />
         )}
-        {!leadingAction && planToggle}
+        {!leadingAction && modeButtons}
       </div>
 
       <div className="nara-command-footer-actions">

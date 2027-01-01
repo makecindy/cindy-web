@@ -11,6 +11,7 @@ import {
   openLinkAcrossReplacedConnections,
 } from './linkOpenAttempt';
 import { flushRehydrateTopics } from './peerRpc';
+import { confirmTerminalsEnded } from './terminalCarrier';
 import {
   watchAgentNetPeerReady,
   watchCompatLegacyOnline,
@@ -422,6 +423,7 @@ export async function ensureControllerLink(
         capabilities: Array.isArray(accepted.capabilities) ? [...accepted.capabilities] : [],
       },
     });
+    confirmTerminalsEnded(ctx, deviceId);
     const path = ctx.agentNetSocket?.pathTo?.(deviceId) ?? 'relay';
     ctx.log(
       'info',

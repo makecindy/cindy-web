@@ -28,8 +28,10 @@ import {
 } from '../net/threadAggregator/normalize';
 import { parseOrcaRemoteLead } from '../orca';
 import { parsePluginSessionSource } from '@cindy/maker-shared/mcp-apps';
+import { forkOriginOf } from '../forkOrigin';
 import { sideChatCreatedAtOf } from '../sideChatHistory';
 import { parseThreadTaskMove } from '../taskMoveRecord';
+import { readExtraDirs } from '../threadExtraDirs';
 import { parseThreadKey } from '../threadKey';
 import type { BuddyProfile, RunnerDevice, UnifiedThread } from '../types';
 
@@ -74,6 +76,11 @@ export const SettingsView = lazyView(
 export const BuddySettingsModal = lazyView(
   () => import('../components/BuddySettingsModal'),
   (mod) => mod.BuddySettingsModal,
+  { fallback: (props) => <OverlayLoadingScrim onClose={props.onClose} /> },
+);
+export const BuddyDirectModal = lazyView(
+  () => import('../components/BuddyDirectModal'),
+  (mod) => mod.BuddyDirectModal,
   { fallback: (props) => <OverlayLoadingScrim onClose={props.onClose} /> },
 );
 export const UsageSettings = lazyView(
@@ -126,7 +133,7 @@ export const DeleteMessageConfirmModal = lazyView(
   (mod) => mod.DeleteMessageConfirmModal,
 );
 export const ForkSessionConfirmModal = lazyView(
-  loadThreadActionModals,
+  () => import('../components/ForkSessionModal'),
   (mod) => mod.ForkSessionConfirmModal,
 );
 export const ThreadArchiveConfirmModal = lazyView(
@@ -281,7 +288,10 @@ export function synthesizeDeepLinkThread(
     ...(createdBySession ? { createdBySession } : {}),
     isBuddyThread,
     remoteHostId,
+    workspaceKind: asTrimmedStringOrNull(session.workspaceKind),
+    extraDirs: readExtraDirs(session.extraDirs),
     agentKind: typeof session?.agentKind === 'string' ? session.agentKind : null,
+    agentDeviceId: asTrimmedStringOrNull(session.agentDeviceId),
     model: typeof session?.model === 'string' ? session.model : null,
     providerId:
       typeof session?.providerId === 'string' && session.providerId.trim()
@@ -301,6 +311,7 @@ export function synthesizeDeepLinkThread(
       ? { pluginSession: parsePluginSessionSource(session?.pluginSession) }
       : {}),
     taskMove: parseThreadTaskMove(session?.taskMove),
+    forkOrigin: forkOriginOf(session),
     sideChatCreatedAt: sideChatCreatedAtOf(session),
     status,
     ...(archivedAt ? { archivedAt } : {}),

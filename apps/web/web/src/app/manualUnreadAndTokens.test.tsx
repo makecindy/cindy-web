@@ -15,7 +15,14 @@ import {
 import { buildThreadScheduleIndex } from '../schedules';
 import { canMarkThreadRead, canMarkThreadUnread } from '../threadMarkRead';
 import { observeActivityReadReceipt, ThreadSessionStore } from '../threadSessionStore';
-import type { RunnerDevice, ThreadInputProjection, UnifiedThread } from '../types';
+import type {
+  RunnerDevice,
+  ScheduleRecentRun,
+  ScheduleTaskRun,
+  ThreadInputProjection,
+  UnifiedSchedule,
+  UnifiedThread,
+} from '../types';
 
 const apiMocks = vi.hoisted(() => {
   const listeners = new Set<(event: NaraRuntimeEvent) => void>();
@@ -28,6 +35,7 @@ const apiMocks = vi.hoisted(() => {
         expectedCompletionToken?: string | null,
       ) => Promise<ClearThreadAttentionResult>
     >(),
+    markScheduleRunRead: vi.fn<(deviceId: string, runId: string) => Promise<boolean>>(),
     markThreadUnread: vi.fn<(threadId: string) => Promise<MarkThreadUnreadResult>>(),
     sendMessage: vi.fn<
       (
@@ -105,6 +113,15 @@ function makeThread(overrides: Partial<UnifiedThread> = {}): UnifiedThread {
   };
 }
 
+function unreadSchedule(...unreadTaskRuns: ScheduleTaskRun[]): UnifiedSchedule {
+  return {
+    id: 'dev-1::sch-1',
+    recentRuns: [] as ScheduleRecentRun[],
+    unreadTaskRuns,
+    unreadCount: unreadTaskRuns.length,
+  } as UnifiedSchedule;
+}
+
 describe('manual unread hold-while-viewed, completion tokens, and unsupported fallback', () => {
   let host: HTMLDivElement;
   let scroller: HTMLDivElement;
@@ -115,6 +132,7 @@ describe('manual unread hold-while-viewed, completion tokens, and unsupported fa
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     apiMocks.listeners.clear();
     apiMocks.clearThreadAttention.mockReset();
+    apiMocks.markScheduleRunRead.mockReset().mockResolvedValue(true);
     apiMocks.markThreadUnread.mockReset();
     apiMocks.sendMessage.mockReset();
     Object.defineProperty(document, 'visibilityState', {
@@ -146,6 +164,7 @@ describe('manual unread hold-while-viewed, completion tokens, and unsupported fa
     runners?: RunnerDevice[];
     viewedThreadId?: string | null;
     authScopeKey?: string;
+    schedules?: UnifiedSchedule[];
   }) {
     const primaryGate = new ReadReceiptGate();
     const workerGate = new ReadReceiptGate();
@@ -162,6 +181,7 @@ describe('manual unread hold-while-viewed, completion tokens, and unsupported fa
     let setAuthScopeExternal!: (scope: string) => void;
     let setOrcaWorkerViewOpenExternal!: (open: boolean) => void;
     let setChatCoveredExternal!: (covered: boolean) => void;
+    let setSchedulesExternal!: (next: UnifiedSchedule[]) => void;
     let bumpReadReceiptTickExternal!: () => void;
 
     function Harness() {
@@ -173,6 +193,7 @@ describe('manual unread hold-while-viewed, completion tokens, and unsupported fa
       const [authScopeKey, setAuthScopeKey] = useState(initial.authScopeKey ?? 'scope-1');
       const [orcaWorkerViewOpen, setOrcaWorkerViewOpen] = useState(false);
       const [chatCovered, setChatCovered] = useState(false);
+      const [schedules, setSchedules] = useState<UnifiedSchedule[]>(initial.schedules ?? []);
       const [readReceiptTick, setReadReceiptTick] = useState(0);
 
       const authScopeKeyRef = useRef(authScopeKey);
@@ -202,6 +223,7 @@ describe('manual unread hold-while-viewed, completion tokens, and unsupported fa
       setAuthScopeExternal = setAuthScopeKey;
       setOrcaWorkerViewOpenExternal = setOrcaWorkerViewOpen;
       setChatCoveredExternal = setChatCovered;
+      setSchedulesExternal = setSchedules;
       bumpReadReceiptTickExternal = () => setReadReceiptTick((n) => n + 1);
 
       const shared = {
@@ -258,6 +280,7 @@ describe('manual unread hold-while-viewed, completion tokens, and unsupported fa
         chatCoveredRef,
         orcaWorkerViewOpen,
         onStaleReceipt,
+        schedules,
       });
 
       latestActions = useThreadActions({
@@ -295,7 +318,7 @@ describe('manual unread hold-while-viewed, completion tokens, and unsupported fa
         activeThread: threads.find((th) => th.id === viewedThreadId) ?? null,
         threadById: new Map(threads.map((th) => [th.id, th])),
         runners,
-        scheduleIndex: buildThreadScheduleIndex([]),
+        scheduleIndex: buildThreadScheduleIndex(schedules),
         setActiveAnnouncementSlug: vi.fn(),
         t: (key) => key,
         tp: (_count, one) => one,
@@ -320,6 +343,7 @@ describe('manual unread hold-while-viewed, completion tokens, and unsupported fa
       setAuthScope: (scope: string) => act(() => setAuthScopeExternal(scope)),
       setOrcaWorkerViewOpen: (open: boolean) => act(() => setOrcaWorkerViewOpenExternal(open)),
       setChatCovered: (covered: boolean) => act(() => setChatCoveredExternal(covered)),
+      setSchedules: (next: UnifiedSchedule[]) => act(() => setSchedulesExternal(next)),
       bumpTick: () => act(() => bumpReadReceiptTickExternal()),
     };
   }
@@ -385,6 +409,125 @@ describe('manual unread hold-while-viewed, completion tokens, and unsupported fa
       expect.any(Function),
       'manual:visit-1',
     );
+  });
+
+  it('sends another receipt for a run that turns up unread in the open task, but not while the tab is hidden', async () => {
+    const thread = makeThread({ id: 'dev-1::s1', sessionId: 's1' });
+    const withUnread = (...runs: ScheduleTaskRun[]) => [unreadSchedule(...runs)];
+    const waitForReceipt = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(READ_RECEIPT_DWELL_MS + 50);
+      });
+    apiMocks.clearThreadAttention.mockResolvedValue(true);
+    const h = mountHarness({ threads: [thread], viewedThreadId: thread.id });
+    await waitForReceipt();
+    expect(apiMocks.clearThreadAttention).toHaveBeenCalledTimes(1);
+
+    h.setSchedules(withUnread({ id: 'elsewhere', threadId: 'dev-1::s2' }));
+    await waitForReceipt();
+    expect(apiMocks.clearThreadAttention).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    h.setSchedules(withUnread({ id: 'run-1', threadId: thread.id }));
+    await waitForReceipt();
+    expect(apiMocks.clearThreadAttention).toHaveBeenCalledTimes(1);
+
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    h.bumpTick();
+    await waitForReceipt();
+    expect(apiMocks.clearThreadAttention).toHaveBeenCalledTimes(2);
+
+    expect(apiMocks.markScheduleRunRead.mock.calls).toEqual([['dev-1', 'run-1']]);
+
+    // A list that still shows the same run must not send it over and over.
+    h.setSchedules(withUnread({ id: 'run-1', threadId: thread.id }));
+    await waitForReceipt();
+    expect(apiMocks.clearThreadAttention).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the runs of an open task unread when a newer result made the receipt stale', async () => {
+    const thread = makeThread({ id: 'dev-1::s1', sessionId: 's1', activityCompletionToken: 'old' });
+    apiMocks.clearThreadAttention.mockResolvedValue('stale-token');
+    const h = mountHarness({ threads: [thread], viewedThreadId: thread.id });
+    h.setSchedules([unreadSchedule({ id: 'run-1', threadId: thread.id })]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(READ_RECEIPT_DWELL_MS + 50);
+    });
+    expect(apiMocks.clearThreadAttention).toHaveBeenCalledTimes(1);
+    expect(apiMocks.markScheduleRunRead).not.toHaveBeenCalled();
+  });
+
+  it('marks the runs of a task read from the list, and reports when the computer refuses', async () => {
+    const thread = makeThread({ id: 'dev-1::s1', sessionId: 's1', unreadAttention: true });
+    apiMocks.clearThreadAttention.mockResolvedValue(true);
+    const h = mountHarness({
+      threads: [thread],
+      schedules: [unreadSchedule({ id: 'run-1', threadId: thread.id })],
+    });
+    await act(async () => {
+      expect(await h.getActions().handleMarkThreadRead(thread)).toBe('done');
+    });
+    expect(apiMocks.markScheduleRunRead.mock.calls).toEqual([['dev-1', 'run-1']]);
+
+    apiMocks.clearThreadAttention.mockResolvedValueOnce('unconfirmed');
+    await act(async () => void (await h.getActions().handleMarkThreadRead(thread)));
+    expect(apiMocks.markScheduleRunRead).toHaveBeenCalledTimes(2);
+
+    apiMocks.markScheduleRunRead.mockRejectedValue(new Error('Request timed out'));
+    await act(async () => {
+      expect(await h.getActions().handleMarkThreadRead(thread)).toBe('failed');
+    });
+    expect(h.getActions().toastNotice?.kind).toBe('error');
+    expect(h.getThreads()[0]?.unreadAttention).toBe(false);
+
+    apiMocks.clearThreadAttention.mockResolvedValueOnce('unconfirmed');
+    await act(async () => {
+      expect(await h.getActions().handleMarkThreadRead(thread)).toBe('failed');
+    });
+  });
+
+  it('works through a long backlog a few at a time, stopping at a refusal, an older computer or an account change', async () => {
+    const thread = makeThread({ id: 'dev-1::s1', sessionId: 's1', unreadAttention: true });
+    apiMocks.clearThreadAttention.mockResolvedValue(true);
+    const backlog = Array.from({ length: 80 }, (_, index) => ({ id: `run-${index}`, threadId: thread.id }));
+    const h = mountHarness({ threads: [thread], schedules: [unreadSchedule(...backlog)] });
+    const markRead = () => act(async () => void (await h.getActions().handleMarkThreadRead(thread)));
+    let active = 0;
+    let peak = 0;
+    apiMocks.markScheduleRunRead.mockImplementation(async () => {
+      peak = Math.max(peak, ++active);
+      await Promise.resolve();
+      active -= 1;
+      return true;
+    });
+    await markRead();
+    expect(apiMocks.markScheduleRunRead.mock.calls.map(([, runId]) => runId)).toEqual(backlog.map((run) => run.id));
+    expect(peak).toBe(4);
+
+    apiMocks.markScheduleRunRead.mockReset().mockRejectedValue(new Error('Request timed out'));
+    await markRead();
+    expect(apiMocks.markScheduleRunRead).toHaveBeenCalledTimes(4);
+
+    apiMocks.markScheduleRunRead.mockReset().mockResolvedValue(true);
+    apiMocks.markScheduleRunRead.mockReset().mockResolvedValue(false);
+    await act(async () => {
+      expect(await h.getActions().handleMarkThreadRead(thread)).toBe('done');
+    });
+    expect(apiMocks.markScheduleRunRead).toHaveBeenCalledTimes(4);
+
+    apiMocks.markScheduleRunRead.mockReset().mockResolvedValue(true);
+    let answer!: (cleared: true) => void;
+    apiMocks.clearThreadAttention.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    let pending!: Promise<unknown>;
+    await act(async () => {
+      pending = h.getActions().handleMarkThreadRead(thread);
+    });
+    h.setAuthScope('scope-2');
+    await act(async () => {
+      answer(true);
+      await pending;
+    });
+    expect(apiMocks.markScheduleRunRead).not.toHaveBeenCalled();
   });
 
   it('clears a held manual unread when Mark as read is clicked or when send releases the hold', async () => {

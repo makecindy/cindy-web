@@ -566,6 +566,52 @@
   outline: 0;
 }
 
+.nara-file-row {
+  position: relative;
+}
+
+.nara-file-row-more {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  width: 24px;
+  height: 24px;
+  /* Also keeps the buttons of other rows out of the Tab order. */
+  visibility: hidden;
+  transform: translateY(-50%);
+}
+
+.nara-file-row:hover > .nara-file-row-more,
+.nara-file-row:focus-within > .nara-file-row-more,
+.nara-file-row.is-open > .nara-file-row-more {
+  visibility: visible;
+}
+
+.nara-file-row:hover > :first-child,
+.nara-file-row:focus-within > :first-child,
+.nara-file-row.is-open > :first-child {
+  padding-right: 32px;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .nara-file-row > :first-child {
+    min-height: 40px;
+    padding-right: 44px;
+  }
+
+  .nara-file-row-more {
+    right: 0;
+    width: 40px;
+    height: 40px;
+    opacity: 0.55;
+    visibility: visible;
+  }
+
+  .nara-file-row-menu .nara-ctx-item {
+    min-height: 42px;
+  }
+}
+
 .nara-tree-row.is-selected,
 .nara-ws-hit.is-selected {
   background: var(--nara-selected);

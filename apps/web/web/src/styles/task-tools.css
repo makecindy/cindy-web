@@ -18,6 +18,7 @@
 .nara-branch-popover {
   width: 360px;
   max-width: calc(100vw - 32px);
+  outline: none;
 }
 
 .nara-branch-row {
@@ -32,6 +33,147 @@
   white-space: nowrap;
   font-size: 0.71875rem;
   color: var(--nara-fg-muted);
+}
+
+.nara-branch-distance {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 1px;
+  font-size: 0.71875rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--nara-fg-muted);
+}
+
+.nara-branch-sync {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 6px 15px;
+  border-bottom: 1px solid var(--nara-border);
+}
+
+.nara-branch-sync-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--nara-fg-secondary);
+  overflow-wrap: anywhere;
+}
+
+.nara-branch-sync-text .is-warning {
+  color: var(--nara-fg-muted);
+}
+
+.nara-branch-sync .nara-icon-btn {
+  flex-shrink: 0;
+}
+
+.nara-branch-sync .nara-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nara-branch-checkout {
+  flex-shrink: 0;
+  max-height: min(156px, 35%);
+  overflow-y: auto;
+}
+
+.nara-branch-line {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.nara-branch-line .nara-branch-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.nara-branch-line .nara-icon-btn {
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+
+.nara-branch-line .nara-icon-btn:not(:disabled):is(:hover, :focus-visible) {
+  opacity: 1;
+}
+
+.nara-switch-branch p {
+  margin: 0;
+}
+
+.nara-switch-branch small {
+  color: var(--nara-fg-muted);
+}
+
+.nara-switch-branch-files {
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+  border-radius: 8px;
+  background: var(--nara-subtle);
+  font-size: 0.75rem;
+}
+
+.nara-switch-branch-files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  line-height: 1.7;
+}
+
+.nara-switch-branch-files li > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-switch-branch-files small {
+  flex-shrink: 0;
+}
+
+.nara-switch-branch-options {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.nara-switch-branch-options legend {
+  padding: 0 0 4px;
+  font-weight: 600;
+}
+
+.nara-switch-branch-options label {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.nara-switch-branch-options label.is-disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.nara-switch-branch-options small {
+  display: block;
+  margin-top: 2px;
+}
+
+@media (pointer: coarse) {
+  .nara-branch-line .nara-icon-btn,
+  .nara-branch-sync .nara-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 .nara-branch-retry {
@@ -394,7 +536,7 @@ button.nara-bulk-row:focus-visible {
 }
 
 @container (max-width: 250px) {
-  .nara-device-build > span {
+  .nara-device-build > span:not(.nara-spin) {
     display: none;
   }
 
@@ -410,6 +552,37 @@ button.nara-bulk-row:focus-visible {
   color: var(--nara-green);
 }
 
+button.nara-device-version {
+  padding: 2px 6px;
+  margin-block: -2px;
+  margin-right: -6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.6875rem;
+  cursor: pointer;
+}
+
+button.nara-device-version:hover {
+  background: var(--nara-hover);
+}
+
+@media (pointer: coarse) {
+  button.nara-device-version {
+    padding: 8px 10px;
+    margin-block: -8px;
+    margin-right: -10px;
+  }
+}
+
+.nara-device-version.is-failed {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--nara-red);
+}
+
 .nara-worktree-notice-glyph {
   flex-shrink: 0;
   color: var(--nara-fg-secondary);
@@ -423,5 +596,65 @@ button.nara-bulk-row:focus-visible {
   .nara-bulk-reading > i,
   .nara-worktree-notice-glyph.is-working {
     animation: none;
+  }
+}
+
+.nara-thread-column.is-picking [data-transcript-key]:has(.nara-msg-pick) {
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.is-picking .nara-msg-pick {
+  position: absolute;
+  top: 5px;
+  left: -20px;
+}
+
+@media (max-width: 767px) {
+  .nara-thread-column.is-picking {
+    padding-left: 14px;
+  }
+}
+
+.nara-msg-pick:focus-visible {
+  outline: 2px solid var(--nara-ring);
+  outline-offset: 2px;
+}
+
+.is-picking .nara-msg-action-bar,
+.is-picking .nara-buddy-topic-line {
+  visibility: hidden;
+}
+
+/* The box of a message in an open fold sits outside the fold. */
+.is-picking .nara-fold-section[data-open='true'] > .nara-fold-section-clip {
+  overflow: visible;
+}
+
+.nara-msg-share-bar {
+  width: 100%;
+  max-width: calc(var(--thread-max-width) + 48px);
+  margin: 0 auto;
+  padding: 0 24px 6px;
+  flex-shrink: 0;
+  animation: nara-m-pop var(--nara-t-state) var(--nara-ease-out) backwards;
+}
+
+.nara-msg-share-bar .nara-find-older {
+  padding: 0 6px;
+  border-top: 0;
+}
+
+.nara-msg-share-bar .nara-bulk-bar {
+  padding: 4px 0;
+}
+
+@media (pointer: coarse) {
+  .nara-msg-pick::before {
+    content: '';
+    position: absolute;
+    inset: -11px;
   }
 }

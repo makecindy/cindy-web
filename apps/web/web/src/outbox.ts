@@ -1,12 +1,15 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { BotGroupMention, BotGroupMessageView } from '@cindy/maker-shared/botGroupChat';
 import type { BotGroupTrackedMention } from '@cindy/maker-shared/botGroupMentions';
+import { readChatReplyQuote, type ChatReplyQuote } from '@cindy/maker-shared/chat-reply-quote';
 import { api } from './api';
 import {
+  annotationOfFile,
   categorizeAttachment,
   extractFileExt,
   resolveUploadMimeType,
   sanitizeAttachmentFilename,
+  stringifyPersistedUserContent,
   type NaraSerializedAttachment,
 } from './attachments';
 import type { StashedDraftAttachment } from './composerState';
@@ -26,6 +29,8 @@ import {
   listStorageKeys,
   registerAccountStorePrefix,
 } from './scopedStorage';
+import { readTaskReferences, type TaskReference } from './taskLinks';
+import type { GoalLimit } from './sessionControl';
 import type { ThreadInputProjection } from './types';
 import { unsentTimelineRow, type UnsentTimelineRow } from './unsentInputs';
 
@@ -38,6 +43,7 @@ export const ATTACHMENT_LOST = 'OUTBOX_ATTACHMENT_LOST';
 export type OutboxState = 'waiting' | 'failed' | 'withdrawn';
 
 export interface OutboxGroupSend {
+  title?: string;
   mentions: BotGroupMention;
   trackedMentions: BotGroupTrackedMention[];
   quote: BotGroupMessageView | null;
@@ -59,7 +65,12 @@ export interface OutboxEntry {
   hostKept?: boolean;
   planMode?: boolean;
   planKept?: boolean;
+  taskReferences?: TaskReference[];
+  replyQuote?: ChatReplyQuote;
   approved?: boolean;
+  /** Stored for a rewind that may still be running, perhaps in another tab. */
+  rewinding?: boolean;
+  goal?: GoalLimit;
   group?: OutboxGroupSend;
 }
 
@@ -85,6 +96,7 @@ export const conversationGroupId = (id: string): string | null =>
 function readGroupSend(raw: unknown): OutboxGroupSend | undefined {
   if (!isRecord(raw) || !isRecord(raw.mentions)) return undefined;
   return {
+    ...(typeof raw.title === 'string' && raw.title ? { title: raw.title } : {}),
     mentions: raw.mentions as unknown as BotGroupMention,
     trackedMentions: Array.isArray(raw.trackedMentions)
       ? (raw.trackedMentions as BotGroupTrackedMention[])
@@ -111,6 +123,8 @@ function readEntry(raw: unknown): OutboxEntry | null {
   });
   if (!raw.text.trim() && attachments.length === 0) return null;
   const group = readGroupSend(raw.group);
+  const taskReferences = readTaskReferences(raw.taskReferences);
+  const replyQuote = readChatReplyQuote(raw.replyQuote);
   return {
     clientId: raw.clientId,
     state: raw.state === 'waiting' || raw.state === 'withdrawn' ? raw.state : 'failed',
@@ -124,8 +138,21 @@ function readEntry(raw: unknown): OutboxEntry | null {
     ...(raw.held === true ? { held: true } : {}),
     ...(raw.hostKept === true ? { hostKept: true } : {}),
     ...(raw.approved === true ? { approved: true } : {}),
+    ...(raw.rewinding === true ? { rewinding: true } : {}),
     ...(typeof raw.planMode === 'boolean' ? { planMode: raw.planMode } : {}),
     ...(raw.planKept === true ? { planKept: true } : {}),
+    ...(taskReferences.length > 0 ? { taskReferences } : {}),
+    ...(replyQuote ? { replyQuote } : {}),
+    ...(isRecord(raw.goal)
+      ? {
+          goal: {
+            maxTurns: typeof raw.goal.maxTurns === 'number' ? raw.goal.maxTurns : null,
+            ...(Array.isArray(raw.goal.replaces)
+              ? { replaces: raw.goal.replaces.filter((text) => typeof text === 'string') }
+              : {}),
+          },
+        }
+      : {}),
     ...(group ? { group } : {}),
   };
 }
@@ -145,6 +172,9 @@ const withdrawing = new Set<string>();
 const snapshots = new Map<string, readonly OutboxEntry[]>();
 const staleSnapshots = new Set<string>();
 const changeListeners = new Set<() => void>();
+const removalListeners = new Set<
+  (scope: string, id: string, clientIds: ReadonlySet<string>) => void
+>();
 let revision = 0;
 let storageBound = false;
 let failedSendsMoved = false;
@@ -329,6 +359,13 @@ export function updateOutboxEntry(
   return next;
 }
 
+export function onOutboxEntriesRemoved(
+  listener: (scope: string, id: string, clientIds: ReadonlySet<string>) => void,
+): () => void {
+  removalListeners.add(listener);
+  return () => void removalListeners.delete(listener);
+}
+
 export function removeOutboxEntries(
   scope: string,
   id: string,
@@ -338,16 +375,25 @@ export function removeOutboxEntries(
     uploadedFiles.delete(clientId);
     erase(scope, id, clientId);
   }
+  if (clientIds.size > 0) {
+    for (const listener of [...removalListeners]) listener(scope, id, clientIds);
+  }
   emitChange();
 }
 
 export function moveOutbox(scope: string, from: string, to: string, except: string): void {
+  if (!scope || !from || !to || from === to) return;
+  const moved = new Set<string>();
   for (const entry of listOutbox(scope, from)) {
     if (entry.clientId === except) continue;
-    save(scope, to, entry);
+    if (!save(scope, to, entry)) continue;
     erase(scope, from, entry.clientId);
+    moved.add(entry.clientId);
   }
-  emitChange();
+  if (moved.size > 0) {
+    for (const listener of [...removalListeners]) listener(scope, from, moved);
+    emitChange();
+  }
 }
 
 export function holdOutboxAfter(scope: string, id: string, clientId: string): void {
@@ -373,7 +419,7 @@ export function requeueOutboxEntry(
   let end = from + 1;
   while (entries[end]?.state === 'failed' && entries[end]?.held) end += 1;
   entries.slice(from, end).forEach((entry, index) => {
-    const { held: _held, hostKept, uncertain, ...rest } = entry;
+    const { held: _held, rewinding: _rewinding, hostKept, uncertain, ...rest } = entry;
     const renamed = index === 0 && freshId;
     if (renamed) {
       const files = uploadedFiles.get(clientId);
@@ -484,7 +530,7 @@ export async function uploadLocalAttachment(
       uncertainDelivery: false,
     });
   }
-  return api.uploadAttachment(deviceId, file);
+  return { ...(await api.uploadAttachment(deviceId, file)), ...annotationOfFile(file) };
 }
 
 export const readOutboxFiles = (
@@ -584,9 +630,14 @@ export function useOutboxCounts(scope: string): ReadonlyMap<string, OutboxCount>
   return useMemo(() => outboxCounts(scope), [scope, current]);
 }
 
-export function backUpWithdrawal(scope: string, id: string, entry: OutboxEntry): () => void {
+export function backUpWithdrawal(
+  scope: string,
+  id: string,
+  entry: OutboxEntry,
+  options?: { files?: readonly StashedDraftAttachment[] },
+): () => void {
   withdrawing.add(entry.clientId);
-  putOutboxEntry(scope, id, entry);
+  putOutboxEntry(scope, id, entry, options);
   return () => void withdrawing.delete(entry.clientId);
 }
 
@@ -634,6 +685,16 @@ export function failedTimelineRow(entry: OutboxEntry): UnsentTimelineRow {
         text: entry.text,
         ...(entry.attachments.length > 0 ? { files: entry.attachments } : {}),
       },
+      ...(entry.replyQuote
+        ? {
+            persistedContent: stringifyPersistedUserContent(
+              entry.text,
+              entry.attachments,
+              undefined,
+              entry.replyQuote,
+            ),
+          }
+        : {}),
     }),
     failed: entry,
   };

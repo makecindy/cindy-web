@@ -1,3 +1,4 @@
+import { readChatReplyQuote, type ChatReplyQuote } from '@cindy/maker-shared/chat-reply-quote';
 import { projectSlashCommandsInText } from '@cindy/maker-shared/composer-palette';
 import {
   answeredAsyncQuestionRequestId,
@@ -19,10 +20,12 @@ import {
   readExplicitToolResultIsError,
 } from '@cindy/maker-shared/message-normalize';
 import { readMessageSender, type MessageSender } from '@cindy/maker-shared/message-sender';
+import { isSyntheticTriggerContent } from '@cindy/maker-shared/synthetic-trigger';
 import {
   cloneAutoResumeInfo,
   readAutoResumeFromAgentMeta,
 } from '../autoResume';
+import { findOpenQuestions } from '../questionReplies';
 import { parseHistoryWorkMessage } from '../historyView';
 import { parseMessageTimestamp } from '../messageOrder';
 import {
@@ -55,7 +58,7 @@ import {
   parseTranscriptUserImages,
 } from './media';
 import { parseSystemCardMessage } from './systemCards';
-import { readSyntheticInputHandoffRecord } from './turnUsage';
+import { hasAttachments, readSyntheticInputHandoffRecord } from './turnUsage';
 import {
   readHookSource,
   splitUserGhostDirective,
@@ -79,6 +82,7 @@ interface UserOriginFields {
   fallbackRoute?: FallbackDispatchRoute;
   hookSource?: TranscriptHookSource;
   ghostDirective?: TranscriptGhostDirective;
+  replyQuote?: ChatReplyQuote;
 }
 
 function readSlashCommandRanges(raw: unknown): Array<{ start: number; end: number }> | undefined {
@@ -256,6 +260,12 @@ function flattenUserMessage(
   if (userSystemCard) {
     return [{ kind: 'system_card', key, card: userSystemCard }];
   }
+  // The app wrote this message, for example for Continue; the user did not.
+  if (isSyntheticTriggerContent(msg.content) && !hasAttachments(asRecord(parsed))) {
+    return readString(asRecord(msg.agentMeta)?.delivery) === 'steer'
+      ? []
+      : [{ kind: 'hidden_prompt', key }];
+  }
   const automationOrigin = extractMessageAutomationOrigin(msg.agentMeta);
   const sender = readMessageSender(parsed, msg.agentMeta);
   const sharedAuthor = readSharedAuthor(msg.agentMeta);
@@ -276,6 +286,7 @@ function flattenUserMessage(
     !sender && !automationOrigin
       ? readHookSource(msg.agentMeta, rawTextForHook, pastedTextRanges)
       : null;
+  const replyQuote = readChatReplyQuote(obj?.replyQuote);
   const originField: UserOriginFields = {
     ...(automationOrigin ? { automationOrigin } : {}),
     ...(sender ? { sender } : {}),
@@ -283,6 +294,7 @@ function flattenUserMessage(
     ...(followUpEvent ? { followUpEvent: true } : {}),
     ...(fallbackRoute ? { fallbackRoute } : {}),
     ...(hookSource ? { hookSource } : {}),
+    ...(replyQuote ? { replyQuote } : {}),
   };
   const skipGhostDirective = Boolean(sender || automationOrigin || hookSource);
   const applyPluginSplitText = (events: FlatEvent[]): FlatEvent[] => {
@@ -460,10 +472,11 @@ function stripEmptyAttachmentAnswerKeys(
   return stripped ?? answers;
 }
 
-function flattenAskUserMessage(
+export function flattenAskUserMessage(
   key: string,
   parsed: unknown,
   pendingInteractionIds?: ReadonlySet<string>,
+  persistId?: string | null,
 ): FlatEvent[] {
   const obj = asRecord(parsed);
   if (!obj) return [];
@@ -504,12 +517,18 @@ function flattenAskUserMessage(
   });
   if (classification.items.length === 0) return [];
   const retainedImages = effectiveStatus === 'answered' ? images : [];
+  // A bare reply next to several questions does not say which of them it answers.
+  const openQuestions = hasLegacyReply
+    ? []
+    : findOpenQuestions(classification, answers, images.length > 0);
   return [
     {
       kind: 'ask_user',
       key,
       ...(requestId ? { requestId } : {}),
+      ...(persistId ? { persistId } : {}),
       ...(retainedImages.length > 0 ? { images: retainedImages } : {}),
+      ...(openQuestions.length > 0 ? { openQuestions } : {}),
       classification,
     },
   ];
@@ -746,7 +765,7 @@ function flattenMessageUncached(
     case 'tool_result':
       return flattenToolResultMessage(key, parsed, msgToolUseId, msg.content, msg.agentMeta);
     case 'ask_user':
-      return flattenAskUserMessage(key, parsed, pendingInteractionIds);
+      return flattenAskUserMessage(key, parsed, pendingInteractionIds, msg.clientId);
     case 'plan_review':
       return flattenPlanReviewMessage(key, parsed, pendingInteractionIds);
     case 'error':

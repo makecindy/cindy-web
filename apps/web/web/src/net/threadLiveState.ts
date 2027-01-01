@@ -29,6 +29,7 @@ import {
 } from '../streamingReconcile';
 import { cloneAutoResumeInfo } from '../autoResume';
 import { unwrapMessages } from '../messageOrder';
+import { keepRestoredQuestions } from '../inputProjection';
 import { asRecord } from '../record';
 import {
   observeForegroundHostTurn,
@@ -1326,7 +1327,7 @@ export class ThreadLiveStateStore {
     ) {
       return false;
     }
-    entry.inputProjection = cloneProjection(next);
+    entry.inputProjection = cloneProjection(keepRestoredQuestions(prev, next));
     return true;
   }
 

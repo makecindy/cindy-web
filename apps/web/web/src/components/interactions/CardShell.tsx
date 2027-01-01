@@ -1,6 +1,7 @@
 import type { ReactNode, Ref } from 'react';
-import { AlertCircle, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronLeft, ChevronRight, ListX } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { Spinner } from '../Spinner';
 import type { InteractionQueueMeta } from './helpers';
 
 export function CardShell({
@@ -83,6 +84,18 @@ export function CardShell({
                 <ChevronRight size={13} />
               </button>
             </div>
+          )}
+          {queueMeta?.onCloseQuestions && (
+            <button
+              type="button"
+              className="nara-icard-icon-btn"
+              disabled={queueMeta.closingQuestions}
+              title={t('thread.interaction.closeQuestions')}
+              aria-label={t('thread.interaction.closeQuestions')}
+              onClick={queueMeta.onCloseQuestions}
+            >
+              {queueMeta.closingQuestions ? <Spinner size={13} /> : <ListX size={14} />}
+            </button>
           )}
           {onCollapse && (
             <button

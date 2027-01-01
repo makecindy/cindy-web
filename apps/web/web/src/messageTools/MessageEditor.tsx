@@ -1,7 +1,14 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUp, X } from 'lucide-react';
+import { ArrowUp, Paperclip, X } from 'lucide-react';
 import { api } from '../api';
-import { useI18n, type MessageKey } from '../i18n';
+import { MAX_ATTACHMENTS } from '../attachments';
+import {
+  ComposerAttachmentTray,
+  extractClipboardFiles,
+  useComposerAttachments,
+} from '../components/ComposerAttachments';
+import { Spinner } from '../components/Spinner';
+import { useI18n } from '../i18n';
 import { isImeComposing } from '../ime';
 import {
   batchedEditText,
@@ -10,6 +17,7 @@ import {
   rewindRestoresFiles,
   type RewindPreview,
 } from '../rewind/rewindModel';
+import type { MessageAttachments } from './messageAttachments';
 import { MessageEditContext } from './messageEditContext';
 import { MessageToolsContext } from './messageTools';
 
@@ -39,14 +47,25 @@ function MessageEditor({
   initialText: string;
 }) {
   const { t, tp } = useI18n();
-  const { submit, cancel, blocked, noteText } = useContext(MessageEditContext);
+  const { submit, cancel, blocked, note, executorId, attachmentsOf } = useContext(MessageEditContext);
+  const attachments = useComposerAttachments({
+    executorId,
+    scopeKey: `${threadId}::edit::${clientId}`,
+    discardOnScopeChange: false,
+  });
+  const { items } = attachments;
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
   const [text, setText] = useState(initialText);
+  const [filesTouched, setFilesTouched] = useState(false);
+  const [textTouched, setTextTouched] = useState(false);
   const [preview, setPreview] = useState<RewindPreview | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [restoreFiles, setRestoreFiles] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<MessageKey | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const aliveRef = useRef(true);
 
@@ -61,25 +80,54 @@ function MessageEditor({
     };
   }, []);
 
+  const addOriginals = ({ onDevice, inline }: MessageAttachments) => {
+    const { syncReadyAttachments, addFiles, readyAttachments } = attachmentsRef.current;
+    const known = new Set(readyAttachments.map(({ path }) => path));
+    syncReadyAttachments(
+      [...readyAttachments, ...onDevice.filter(({ path }) => !known.has(path))],
+      executorId,
+    );
+    addFiles(inline);
+  };
+
+  useEffect(() => {
+    addOriginals(attachmentsOf([clientId]));
+  }, [clientId]);
+
   useEffect(() => {
     let current = true;
+    const refuse = (reason: string) => {
+      setPreviewFailed(true);
+      setError(reason);
+    };
     api
       .previewRewind(threadId, clientId)
       .then((raw) => {
         if (!current) return;
         const next = parseRewindPreview(raw);
         if (!next.canRewind) {
-          setPreviewFailed(true);
-          setError(next.error ? rewindErrorKey(next.error) : 'rewind.error.unsupported');
+          refuse(t(next.error ? rewindErrorKey(next.error) : 'rewind.error.unsupported'));
           return;
         }
+        const others = attachmentsOf(
+          next.batch.flatMap((entry) => (entry.clientId === clientId ? [] : [entry.clientId])),
+        );
+        const held = attachmentsRef.current.items;
+        const known = new Set(held.map((item) => item.uploaded?.path));
+        const added = others.onDevice.filter(({ path }) => !known.has(path));
+        const count = held.length + added.length + others.inline.length;
+        const problem = others.problem ?? (count > MAX_ATTACHMENTS ? 'composer.attachErrLimit' : null);
+        if (problem) {
+          refuse(t(problem, { max: MAX_ATTACHMENTS }));
+          return;
+        }
+        if (others.onDevice.length + others.inline.length > 0) addOriginals(others);
         setPreview(next);
         setText((typed) => batchedEditText(next, clientId, typed));
       })
       .catch((failure: unknown) => {
         if (!current) return;
-        setPreviewFailed(true);
-        setError(rewindErrorKey(failure));
+        refuse(t(rewindErrorKey(failure)));
       });
     return () => {
       current = false;
@@ -94,7 +142,36 @@ function MessageEditor({
   }, [text]);
 
   const fileCount = preview && rewindRestoresFiles(preview) ? preview.filesChanged.length : 0;
-  const canSend = text.trim().length > 0 && !busy && !blocked && (preview !== null || previewFailed);
+  const filesReady = items.every((item) => item.uploaded !== null);
+  const canSend =
+    (text.trim().length > 0 || items.length > 0) &&
+    filesReady &&
+    !busy &&
+    !blocked &&
+    (preview !== null || previewFailed);
+
+  useEffect(() => {
+    if (busy) return;
+    note(
+      (textTouched || filesTouched) && (text.trim() || items.length > 0)
+        ? {
+            text,
+            files: items.map(({ file, uploaded }) => ({ file, uploaded })),
+            batchClientIds: preview?.batch.map((entry) => entry.clientId),
+          }
+        : null,
+    );
+  }, [busy, note, text, textTouched, items, filesTouched, preview]);
+
+  const addFiles = (files: Iterable<File> | FileList | null) => {
+    setFilesTouched(true);
+    attachments.addFiles(files);
+  };
+
+  const discard = () => {
+    attachments.clearAll();
+    cancel();
+  };
 
   const send = async () => {
     if (!canSend) return;
@@ -108,16 +185,28 @@ function MessageEditor({
     const failure = await submit({
       clientId,
       text: text.trim(),
+      files: items.map(({ file, uploaded }) => ({ file, uploaded: uploaded! })),
       restoreFiles: fileCount > 0 && restoreFiles,
       batchClientIds: preview.batch.map((entry) => entry.clientId),
-    });
+    }).catch((reason: unknown) => t(rewindErrorKey(reason)));
     if (!aliveRef.current) return;
+    setTextTouched(true);
     setBusy(false);
     setError(failure);
   };
 
   return (
     <div className="nara-msg-editor nara-m-pop" aria-busy={busy || undefined}>
+      <ComposerAttachmentTray
+        items={items}
+        disabled={busy}
+        onRemove={(localId) => {
+          setFilesTouched(true);
+          setError(null);
+          attachments.removeItem(localId);
+        }}
+        onRetry={attachments.retryItem}
+      />
       <textarea
         ref={inputRef}
         className="nara-msg-editor-input"
@@ -127,14 +216,20 @@ function MessageEditor({
         readOnly={busy}
         onChange={(event) => {
           setText(event.target.value);
-          noteText(event.target.value === initialText ? null : event.target.value);
+          setTextTouched(event.target.value !== initialText);
+        }}
+        onPaste={(event) => {
+          const files = busy ? [] : extractClipboardFiles(event.clipboardData);
+          if (files.length === 0) return;
+          event.preventDefault();
+          addFiles(files);
         }}
         onKeyDown={(event) => {
           if (isImeComposing(event.nativeEvent)) return;
           if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
-            if (!busy) cancel();
+            if (!busy) discard();
           } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             void send();
@@ -164,7 +259,27 @@ function MessageEditor({
           type="button"
           className="nara-msg-editor-btn"
           disabled={busy}
-          onClick={cancel}
+          onClick={() => fileInputRef.current?.click()}
+          title={t('composer.attach')}
+          aria-label={t('composer.attach')}
+        >
+          <Paperclip size={15} aria-hidden="true" />
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          hidden
+          onChange={(event) => {
+            addFiles(event.target.files);
+            event.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          className="nara-msg-editor-btn"
+          disabled={busy}
+          onClick={discard}
           title={t('messageTools.cancel')}
           aria-label={t('messageTools.cancel')}
         >
@@ -178,12 +293,16 @@ function MessageEditor({
           title={t('messageTools.resend')}
           aria-label={t('messageTools.resend')}
         >
-          <ArrowUp size={15} strokeWidth={2.25} aria-hidden="true" />
+          {busy ? (
+            <Spinner size={13} />
+          ) : (
+            <ArrowUp size={15} strokeWidth={2.25} aria-hidden="true" />
+          )}
         </button>
       </div>
-      {error && (
+      {(error ?? attachments.notice) && (
         <div className="nara-msg-editor-error" role="alert">
-          {t(error)}
+          {error ?? attachments.notice}
         </div>
       )}
     </div>

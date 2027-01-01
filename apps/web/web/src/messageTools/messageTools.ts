@@ -3,6 +3,8 @@ import { isSubagentParentToolUseId } from '@cindy/maker-shared/message-render';
 import { isSyntheticTriggerContent } from '@cindy/maker-shared/synthetic-trigger';
 import { isSharedTaskPeer } from '@cindy/device-link';
 import { createContext } from 'react';
+import { readContentQuote, type ChatReplyQuote } from '../replyQuote';
+import type { BuddyTopics } from '../components/thread/useBuddyTopics';
 import type { ThreadFeatureTab } from '../threadTabs';
 import { resolveThreadHarness } from '../threadSidebarUsage';
 import type { NaraAgentCapabilitySnapshot, RawMessage, UnifiedThread } from '../types';
@@ -11,7 +13,11 @@ export interface MessageSubject {
   clientId: string | undefined;
   author: 'user' | 'other-user' | 'agent';
   text: string;
+  /** Row key of a message that can be selected for sharing. */
+  shareKey?: string;
   hasAttachments?: boolean;
+  /** Stands for a message without text in a quote. */
+  attachmentName?: string;
   queuedBatchHeadClientId?: string;
 }
 
@@ -26,6 +32,11 @@ export interface MessageToolsValue {
   onQuote: (text: string) => void;
   onRewind: (subject: MessageSubject) => void;
   onEdit: (clientId: string) => void;
+  onSelect?: (rowKey: string) => void;
+  /** Buddy chats: write an answer to one message, and find a quoted one. */
+  onReply?: (subject: MessageSubject) => void;
+  onOpenMessage?: (clientId: string) => void;
+  buddyName?: string;
 }
 
 const nothing = () => undefined;
@@ -47,27 +58,46 @@ export const MessageToolsContext = createContext<MessageToolsValue>(NO_MESSAGE_T
 export interface MessageToolActions {
   edit?: () => void;
   quote?: () => void;
+  topic?: () => void;
   rewind?: () => void;
+  select?: () => void;
+  reply?: () => void;
 }
 
 export function resolveMessageToolActions(
   tools: MessageToolsValue,
   subject: MessageSubject | undefined,
+  topics?: Pick<BuddyTopics, 'start' | 'byMessage'> | null,
 ): MessageToolActions {
   if (!subject) return {};
   const { clientId } = subject;
   const own = subject.author === 'user' && Boolean(clientId);
+  const reply =
+    tools.onReply &&
+    clientId &&
+    subject.author !== 'other-user' &&
+    (subject.text.trim() || subject.attachmentName);
   const followsBatch =
     Boolean(subject.queuedBatchHeadClientId) && subject.queuedBatchHeadClientId !== clientId;
   return {
     ...(own &&
-    !subject.hasAttachments &&
     !followsBatch &&
-    subject.text.trim() &&
+    (subject.text.trim() || subject.hasAttachments) &&
     tools.editableClientId === clientId
       ? { edit: () => tools.onEdit(clientId!) }
       : {}),
-    ...(tools.canQuote && subject.text.trim() ? { quote: () => tools.onQuote(subject.text) } : {}),
+    ...(reply ? { reply: () => tools.onReply!(subject) } : {}),
+    ...(tools.canQuote && !reply && subject.text.trim() ? { quote: () => tools.onQuote(subject.text) } : {}),
+    ...(topics?.start &&
+    clientId &&
+    subject.author !== 'other-user' &&
+    (subject.text.trim() || subject.hasAttachments) &&
+    !topics.byMessage.has(clientId)
+      ? { topic: () => topics.start!(clientId) }
+      : {}),
+    ...(subject.shareKey && tools.onSelect
+      ? { select: () => tools.onSelect!(subject.shareKey!) }
+      : {}),
     ...(own && tools.canRewind ? { rewind: () => tools.onRewind(subject) } : {}),
   };
 }
@@ -108,6 +138,18 @@ export function clientIdsFrom(messages: readonly RawMessage[], clientId: string)
     const id = message.clientId ?? message.id;
     return typeof id === 'string' && id ? [id] : [];
   });
+}
+
+/** The quote that the first of these messages with one carries. */
+export function quoteOfMessages(
+  messages: readonly RawMessage[],
+  clientIds: readonly string[],
+): ChatReplyQuote | null {
+  for (const clientId of clientIds) {
+    const quote = readContentQuote(messages.find((row) => row.clientId === clientId)?.content);
+    if (quote) return quote;
+  }
+  return null;
 }
 
 export function rewoundDraftText(text: string, batch: readonly { content: string }[]): string {

@@ -435,7 +435,11 @@ function resolveTurnTailRowKeys(rows: readonly TranscriptRow[]): {
       }
       currentTurnKeys.add(row.item.key);
       visibleBoundaryKeys.add(row.item.key);
-      if (row.item.kind === 'user' || row.item.kind === 'system_card') {
+      if (
+        row.item.kind === 'user' ||
+        row.item.kind === 'system_card' ||
+        row.item.kind === 'hidden_prompt'
+      ) {
         if (row.item.clientId) {
           currentAnchorClientIds.add(row.item.clientId);
           boundaryKeyByClientId.set(row.item.clientId, row.item.key);
