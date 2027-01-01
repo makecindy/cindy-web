@@ -400,11 +400,22 @@ export function useComposerAttachments({
   useEffect(() => {
     if (!keepUnfinishedFor) return;
     const { files, putBack } = threadDraftSync.takeUnfinished(keepUnfinishedFor, scopeKey);
-    const restored = files.flatMap(({ file, error }) =>
-      prepareIncomingAttachments([file], 0, executorIdRef.current, t).accepted.map((item) =>
-        error === null ? item : { ...item, status: 'error' as const, error },
+    const failed = new Set(files.flatMap((entry) => (entry.failed ? entry.file : [])));
+    const { accepted, nextNotice } = prepareIncomingAttachments(
+      files.map(({ file }) => file),
+      Math.max(
+        itemsRef.current.length,
+        threadDraftSync.getDraft(keepUnfinishedFor, scopeKey).attachments.length,
       ),
+      executorIdRef.current,
+      t,
     );
+    const restored = accepted.map((item) =>
+      item.file && failed.has(item.file)
+        ? { ...item, status: 'error' as const, error: t('composer.attachErrFailed') }
+        : item,
+    );
+    if (nextNotice) setNotice(nextNotice);
     if (restored.length > 0) {
       itemsRef.current = [...itemsRef.current, ...restored];
       setItems(itemsRef.current);
@@ -414,10 +425,10 @@ export function useComposerAttachments({
     }
     return () =>
       putBack([
-        ...itemsRef.current.flatMap(({ file, status, error }) =>
-          file && status !== 'ready' ? [{ file, error: status === 'error' ? error : null }] : [],
+        ...itemsRef.current.flatMap(({ file, status }) =>
+          file && status !== 'ready' ? [{ file, failed: status === 'error' }] : [],
         ),
-        ...filesInCheck().map((file) => ({ file, error: null })),
+        ...filesInCheck().map((file) => ({ file, failed: false })),
       ]);
   }, [keepUnfinishedFor, scopeKey]);
 

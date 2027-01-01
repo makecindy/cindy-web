@@ -120,3 +120,27 @@ it('keeps nothing that was removed or sent', async () => {
   await show('task-1');
   expect(shown()).toEqual([]);
 });
+
+it('keeps the files of this account when another one signs out', async () => {
+  await show('task-1');
+  await add('a.txt');
+  threadDraftSync.clearScope('acct-2');
+  await show('task-2');
+  await show('task-1');
+  expect(shown()).toEqual(['a.txt:uploading']);
+});
+
+it('restores no more files than a message can hold', async () => {
+  await show('task-1');
+  await act(async () => {
+    void composer.addPickedFiles(Array.from({ length: 25 }, (_, i) => new File(['x'], `${i}.txt`)));
+    root.render(
+      <I18nProvider initialLocale="en">
+        <Composer account="acct-1" task="task-2" />
+      </I18nProvider>,
+    );
+  });
+  await show('task-1');
+  expect(shown()).toHaveLength(20);
+  expect(composer.notice).toBeTruthy();
+});

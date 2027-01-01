@@ -52,7 +52,7 @@ const DEFAULT_PERSIST_DEBOUNCE_MS = 180;
 
 export interface UnfinishedAttachment {
   file: File;
-  error: string | null;
+  failed: boolean;
 }
 
 export class ThreadDraftSyncStore {
@@ -68,7 +68,7 @@ export class ThreadDraftSyncStore {
   private readonly outboundListeners = new Set<(event: ThreadDraftOutboundEvent) => void>();
   private readonly cloudSeqByKey = new Map<string, number>();
   private readonly unfinished = new Map<string, readonly UnfinishedAttachment[]>();
-  private clearCount = 0;
+  private readonly takenUnfinished = new Set<{ scope: string }>();
   private readonly persistScheduler = new DebouncedKeyedScheduler();
   private readonly localInFlightAttachments = new Map<string, number>();
   private readonly remoteInFlightAttachments = new Map<string, Set<string>>();
@@ -437,11 +437,12 @@ export class ThreadDraftSyncStore {
     const key = makeCompositeKey(scope, threadId);
     const files = this.unfinished.get(key) ?? [];
     this.unfinished.delete(key);
-    const { clearCount } = this;
+    const taken = { scope };
+    this.takenUnfinished.add(taken);
     return {
       files,
       putBack: (left) => {
-        if (scope && left.length > 0 && clearCount === this.clearCount) this.unfinished.set(key, left);
+        if (this.takenUnfinished.delete(taken) && scope && left.length > 0) this.unfinished.set(key, left);
       },
     };
   }
@@ -531,7 +532,9 @@ export class ThreadDraftSyncStore {
   }
 
   private clearInMemoryScope(scope: string): void {
-    this.clearCount += 1;
+    for (const taken of this.takenUnfinished) {
+      if (matchesAccountScopePrefix(scope, taken.scope)) this.takenUnfinished.delete(taken);
+    }
     for (const key of [...this.unfinished.keys()]) {
       const parts = splitCompositeKey(key);
       if (parts && matchesAccountScopePrefix(scope, parts.scope)) this.unfinished.delete(key);

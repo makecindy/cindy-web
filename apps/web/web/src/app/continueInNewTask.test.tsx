@@ -182,6 +182,15 @@ describe('continuing an unreadable task in a new one', () => {
       expect(latest.toastNotice?.message).toBe('rewind.attachmentsDropped');
     });
 
+    it('uploads no more pictures than the draft can hold', async () => {
+      const uploads = upload();
+      const files = Array.from({ length: 19 }, (_, i) => ({ ...NOTES, name: `${i}.txt`, path: `/work/${i}.txt` }));
+      const { names } = await forkFrom({ text: 'look', images: [PNG, { ...PNG, originalName: 'b.png' }], files }, 'look');
+      expect(names).toHaveLength(20);
+      expect(uploads).toHaveBeenCalledTimes(1);
+      expect(latest.toastNotice?.message).toBe('rewind.attachmentsDropped');
+    });
+
     it('writes nothing after an account change during the upload', async () => {
       upload().mockImplementation(async () => {
         authSessionGenRef.current = 2;

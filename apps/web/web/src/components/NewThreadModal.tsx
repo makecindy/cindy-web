@@ -546,6 +546,7 @@ export function NewThreadModal({
     accountScope,
     executorId,
     applyMetaState,
+    setRosterLoadError,
   });
 
   useEffect(() => {

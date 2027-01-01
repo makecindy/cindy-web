@@ -9,11 +9,13 @@ export function useRosterRetry({
   accountScope,
   executorId,
   applyMetaState,
+  setRosterLoadError,
 }: {
   enabled: boolean;
   accountScope: string;
   executorId: string;
   applyMetaState: ApplyMetaStateFn;
+  setRosterLoadError: (error: string) => void;
 }): void {
   useEffect(() => {
     if (!enabled) return;
@@ -29,12 +31,15 @@ export function useRosterRetry({
     const read = async () => {
       attempt += 1;
       reading = true;
-      const meta = await api.getRunnerMeta(executorId, { onlyStale: true }).catch(() => null);
-      reading = false;
-      if (!active) return;
-      if (meta) {
+      try {
+        const meta = await api.getRunnerMeta(executorId, { onlyStale: true });
+        if (!active) return;
         applyMetaState(meta, executorId, { isLive: true });
         if (!meta.agentsLoadError) void api.getRunnerRemoteCatalogs(executorId).catch(() => undefined);
+      } catch (err) {
+        if (active) setRosterLoadError(err instanceof Error ? err.message : String(err));
+      } finally {
+        reading = false;
       }
       schedule();
     };

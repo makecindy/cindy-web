@@ -1388,8 +1388,10 @@ export function useThreadActions({
         ) {
           return;
         }
+        const onDevice = (draftAttachments?.onDevice ?? []).slice(0, MAX_ATTACHMENTS);
+        const inline = (draftAttachments?.inline ?? []).slice(0, MAX_ATTACHMENTS - onDevice.length);
         const uploads = await Promise.allSettled(
-          (draftAttachments?.inline ?? []).map((file) => api.uploadAttachment(result.executorId, file)),
+          inline.map((file) => api.uploadAttachment(result.executorId, file)),
         );
         const uploaded = uploads.flatMap((upload) => (upload.status === 'fulfilled' ? upload.value : []));
         if (
@@ -1398,7 +1400,7 @@ export function useThreadActions({
         ) {
           return;
         }
-        const attachments = [...(draftAttachments?.onDevice ?? []), ...uploaded].slice(0, MAX_ATTACHMENTS);
+        const attachments = [...onDevice, ...uploaded];
         if ((draftText.trim() || attachments.length > 0) && threadDraftScope) {
           threadDraftSync.updateDraft(
             threadDraftScope,
@@ -1417,7 +1419,8 @@ export function useThreadActions({
         ) {
           return;
         }
-        if (draftAttachments?.problem || uploaded.length < uploads.length) {
+        const wanted = (draftAttachments?.onDevice.length ?? 0) + (draftAttachments?.inline.length ?? 0);
+        if (draftAttachments?.problem || attachments.length < wanted) {
           showToast(t('rewind.attachmentsDropped'));
           return;
         }

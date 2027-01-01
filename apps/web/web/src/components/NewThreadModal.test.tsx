@@ -1181,6 +1181,17 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
       expect(read).not.toHaveBeenCalled();
     });
 
+    it('stops and blocks sending when a later answer is a refusal', async () => {
+      vi.spyOn(api, 'peekCachedRunnerMeta').mockReturnValue(metaByDevice.get('dev-mac')!);
+      metaByDevice.set('dev-mac', failed('Request timed out', false));
+      await open();
+      read.mockRejectedValue(new Error('[CHANNEL_NOT_ALLOWED] maker:list-available-agents'));
+      await pass(2_000);
+      expect(send().disabled).toBe(true);
+      await pass(120_000);
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
     it('does not ask again after the computer refused', async () => {
       vi.spyOn(api, 'peekCachedRunnerMeta').mockReturnValue(metaByDevice.get('dev-mac')!);
       metaByDevice.set('dev-mac', failed('[CHANNEL_NOT_ALLOWED] maker:list-available-agents', false));
