@@ -1,4 +1,5 @@
 import { FILE_PEER_PREVIEW_DEFAULT_WIDTH } from '@cindy/device-link';
+import { hasVideoCover } from '@cindy/maker-shared/attachment-preview';
 import { isAgentNetMediaReference, parseAgentNetMediaKey } from '@cindy/agent-net-protocol';
 import { isFetchableDesktopMediaUrl } from '../../attachments';
 import { isCompatibleCachedMediaMime, resolvePeerVideoCompat } from '../../videoCompat';
@@ -93,8 +94,9 @@ export async function fetchControllerRemoteMedia(
   url: string,
   opts?: RemoteMediaFetchOptions,
 ): Promise<RemoteMediaResult> {
-  const videoCompat = resolvePeerVideoCompat(deviceId, opts?.videoCompat);
-  const localHit = sentMediaPreviewCache.lookup(url, opts?.sha256);
+  const wantsVideoCover = opts?.thumbnail !== false && hasVideoCover(url);
+  const videoCompat = wantsVideoCover ? undefined : resolvePeerVideoCompat(deviceId, opts?.videoCompat);
+  const localHit = wantsVideoCover ? null : sentMediaPreviewCache.lookup(url, opts?.sha256);
   if (localHit && isCompatibleCachedMediaMime(localHit.mimeType, videoCompat)) {
     return { url: localHit.url, mimeType: localHit.mimeType, size: localHit.size };
   }
@@ -112,7 +114,7 @@ export async function fetchControllerRemoteMedia(
     explicitMaxBytes !== null
       ? Math.min(explicitMaxBytes, MAX_BROWSER_IN_MEMORY_MEDIA_BYTES)
       : MAX_BROWSER_IN_MEMORY_MEDIA_BYTES;
-  const baseThumbCacheKey = useThumbnail
+  const baseThumbCacheKey = useThumbnail && !opts?.previewOnly
     ? buildRemoteThumbCacheKey(deviceId, url, opts?.cacheVersion, opts?.sha256, videoCompat)
     : null;
   if (baseThumbCacheKey) {
@@ -257,6 +259,11 @@ export async function fetchControllerRemoteMedia(
       signal,
       carrierGuards.assertMediaCarrierSafe,
     );
+
+    if ((wantsVideoCover || opts?.previewOnly) && !(prepared?.inlineBase64 && prepared.mimeType?.startsWith('image/'))) {
+      if (prepared?.ossKey) cleanupOneOffAgentNetMedia(prepared.ossKey);
+      throw Object.assign(new Error('PREVIEW_UNAVAILABLE'), { code: 'PREVIEW_UNAVAILABLE' });
+    }
 
     if (
       typeof prepared?.inlineBase64 === 'string' &&

@@ -1100,6 +1100,52 @@ a.nara-internal-link.is-custom-label,
   opacity: 0.72;
 }
 
+.nara-video-placeholder.has-cover {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 8px;
+  max-width: min(100%, 480px);
+  padding: 0;
+  overflow: hidden;
+}
+
+.nara-video-cover {
+  grid-area: 1 / 1 / 2 / -1;
+  justify-self: center;
+  max-width: 100%;
+  max-height: min(40vh, 420px);
+  object-fit: contain;
+}
+
+.nara-video-placeholder.has-cover .nara-video-play-btn {
+  grid-area: 1 / 1 / 2 / -1;
+  place-self: center;
+  width: 44px;
+  height: 44px;
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(17, 17, 17, 0.64);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.nara-video-placeholder.has-cover .nara-video-play-btn:hover:not(:disabled) {
+  background: rgba(17, 17, 17, 0.84);
+}
+
+.nara-video-placeholder.has-cover .nara-video-play-btn:disabled {
+  opacity: 1;
+}
+
+.nara-video-placeholder.has-cover .nara-video-placeholder-meta {
+  justify-content: center;
+  padding: 6px 0 6px 10px;
+}
+
+.nara-video-placeholder.has-cover .nara-video-placeholder-dl {
+  align-self: center;
+  margin: 5px 6px 5px 0;
+}
+
 .nara-video-play-btn {
   display: inline-flex;
   align-items: center;
@@ -1265,6 +1311,19 @@ a.nara-internal-link.is-custom-label,
   object-fit: contain;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
   transition: translate 0.16s ease;
+}
+
+.nara-lightbox-refining {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  display: inline-flex;
+  padding: 7px;
+  border-radius: 999px;
+  background: rgba(17, 17, 17, 0.64);
+  color: rgba(255, 255, 255, 0.92);
+  translate: -50% 0;
+  pointer-events: none;
 }
 
 .nara-lightbox-stage.is-swipable {

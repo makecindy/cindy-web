@@ -232,6 +232,7 @@ export async function fetchRemoteMedia(
         cacheVersion?: string;
         maxBytes?: number;
         requireBoundedPreflight?: boolean;
+        previewOnly?: boolean;
         videoCompat?: FilePeerVideoCompat;
         persistAvatar?: boolean;
         signal?: AbortSignal;
@@ -314,7 +315,7 @@ export async function fetchRemoteMedia(
     return res;
   }
   const effectiveVideoCompat = resolvePeerVideoCompat(deviceId, opts?.videoCompat);
-  const baseThumbCacheKey = useThumbnail
+  const baseThumbCacheKey = useThumbnail && !opts?.previewOnly
     ? buildRemoteThumbCacheKey(deviceId, url, opts?.cacheVersion, opts?.sha256, effectiveVideoCompat)
     : null;
   if (baseThumbCacheKey) {
@@ -389,6 +390,7 @@ export async function fetchRemoteMedia(
             ...(opts?.requireBoundedPreflight !== undefined
               ? { requireBoundedPreflight: opts.requireBoundedPreflight }
               : {}),
+            ...(opts?.previewOnly ? { previewOnly: true } : {}),
             ...(effectiveVideoCompat !== undefined ? { videoCompat: effectiveVideoCompat } : {}),
           },
         ],

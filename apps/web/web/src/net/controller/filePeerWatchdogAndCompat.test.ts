@@ -481,4 +481,36 @@ describe('filePeerTransfer watchdog and videoCompat routing', () => {
     );
     remoteMediaCache.clear();
   });
+
+  it('takes only a picture as a video cover and never transfers the video for it', async () => {
+    const clip = 'xdt-file://open?path=%2Fw%2Fnight.mp4';
+    const replies: unknown[] = [
+      { ossKey: '', mimeType: 'image/webp', size: 3, inlineBase64: makeBase64Bytes(3) },
+      { ossKey: '', mimeType: 'video/mp4', size: 90_000_000, transferRequired: true },
+      { ossKey: '', mimeType: 'video/mp4', size: 3, inlineBase64: makeBase64Bytes(3) },
+    ];
+    const controllerInvoke = vi.fn(async () => replies.shift());
+    const ctx = makeMockControllerContext({
+      sessionInvoke: async () => ({ ok: true, result: null }),
+      controllerInvoke,
+    });
+    const cover = () => fetchControllerRemoteMedia(ctx, 'dev-1', clip, { thumbnail: true });
+
+    await expect(cover()).resolves.toMatchObject({ mimeType: 'image/webp' });
+    remoteMediaCache.clear();
+    await expect(cover()).rejects.toMatchObject({ code: 'PREVIEW_UNAVAILABLE' });
+    await expect(cover()).rejects.toMatchObject({ code: 'PREVIEW_UNAVAILABLE' });
+    expect(controllerInvoke).toHaveBeenCalledTimes(3);
+
+    const picture = 'xdt-file://open?path=%2Fw%2Fnight.png';
+    const preview = () => fetchControllerRemoteMedia(ctx, 'dev-1', picture, { thumbnail: true, previewOnly: true });
+    replies.push(
+      { ossKey: '', mimeType: 'image/webp', size: 3, inlineBase64: makeBase64Bytes(3) },
+      { ossKey: '', mimeType: 'image/png', size: 9_000_000, transferRequired: true },
+    );
+    await expect(preview()).resolves.toMatchObject({ mimeType: 'image/webp' });
+    await expect(preview()).rejects.toMatchObject({ code: 'PREVIEW_UNAVAILABLE' });
+    expect(controllerInvoke).toHaveBeenCalledTimes(5);
+    remoteMediaCache.clear();
+  });
 });

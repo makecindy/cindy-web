@@ -57,6 +57,7 @@ import {
   type TaskTag,
   type TaskTagRequest,
 } from '@cindy/maker-shared';
+import { hasVideoCover } from '@cindy/maker-shared/attachment-preview';
 import { readExpectedTailRecoveryId } from '@cindy/maker-shared/agent-input-projection';
 import { projectSlashCommandsInText } from '@cindy/maker-shared/composer-palette';
 import { isSyntheticTriggerContent } from '@cindy/maker-shared/synthetic-trigger';
@@ -170,6 +171,7 @@ import { BOT_GROUP_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/botGroupChat
 import { MAKER_MEMORY_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/maker-memory-remote';
 import {
   demoFileBinary,
+  demoVideoCover,
   demoFileMimeType,
   demoFilePdf,
   demoFileText,
@@ -4190,6 +4192,10 @@ function createDemoController(
       if (localHit && isCompatibleCachedMediaMime(localHit.mimeType, effectiveVideoCompat)) {
         return { url: localHit.url, mimeType: localHit.mimeType, size: localHit.size };
       }
+      if (opts?.thumbnail && hasVideoCover(url)) {
+        const cover = demoVideoCover();
+        return { url: cover, mimeType: 'image/svg+xml', size: cover.length };
+      }
       if (url === DEMO_CLARA_AVATAR_URL) {
         const blob = new Blob([DEMO_CLARA_AVATAR_SVG], { type: 'image/svg+xml' });
         const objectUrl = URL.createObjectURL(blob);
@@ -4214,6 +4220,10 @@ function createDemoController(
       }
       const binary = demoFileBinary(url);
       if (binary !== null) {
+        if (opts?.thumbnail === false && url.includes('-4k.png')) {
+          await new Promise((resolve) => setTimeout(resolve, 2_500));
+          opts.signal?.throwIfAborted();
+        }
         const effectiveMimeType =
           effectiveVideoCompat === 'mp4' && binary.mimeType.toLowerCase().startsWith('video/webm')
             ? 'video/mp4'

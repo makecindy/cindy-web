@@ -1,4 +1,5 @@
 import { shot } from './demoAttachments';
+import { demoVideoBytes } from './demoVideo';
 import {
   DEMO_DRAWIO_XML,
   buildDemoGlbBytes,
@@ -429,6 +430,7 @@ const DEMO_BINARY_BUILDERS: Readonly<Record<string, () => DemoBinaryFile>> = {
     bytes: buildDemoGlbBytes(),
     mimeType: 'model/gltf-binary',
   }),
+  'night-battle.mp4': () => ({ bytes: demoVideoBytes(), mimeType: 'video/mp4' }),
   'briefing-summary.wav': () => ({
     bytes: buildDemoWavBytes(),
     mimeType: 'audio/wav',
@@ -441,6 +443,10 @@ function demoPicture(fileName: string): DemoBinaryFile {
     bytes: new TextEncoder().encode(decodeURIComponent(svg.slice(svg.indexOf(',') + 1))),
     mimeType: 'image/svg+xml',
   };
+}
+
+export function demoVideoCover(): string {
+  return shot(960, 540, true, '#4cc38a');
 }
 
 export function demoFileBinary(url: string): DemoBinaryFile | null {

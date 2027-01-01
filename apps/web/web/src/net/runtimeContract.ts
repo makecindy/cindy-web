@@ -285,6 +285,7 @@ export interface RemoteMediaRpcOptions {
   cacheVersion?: string;
   maxBytes?: number;
   requireBoundedPreflight?: boolean;
+  previewOnly?: boolean;
   videoCompat?: FilePeerVideoCompat;
 }
 

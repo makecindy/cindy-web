@@ -422,6 +422,13 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
         content: DEMO_RICH_ANSWER,
         createdAt: now - 60_000,
       },
+      {
+        id: 'm-rich-3',
+        role: 'assistant',
+        content:
+          '录屏和原图都在项目里：\n\n![夜战录屏](captures/night-battle.mp4)\n\n原图见 [night-battle-4k.png](captures/night-battle-4k.png)。',
+        createdAt: now - 50_000,
+      },
     ],
   });
 
