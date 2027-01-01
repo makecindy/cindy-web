@@ -81,6 +81,7 @@ import * as mediaOps from './runtime/media';
 import * as modelSwitch from './runtime/modelSwitch';
 import * as orcaOps from './runtime/orca';
 import * as projectOps from './runtime/projects';
+import * as terminalOps from './runtime/remoteTerminal';
 import * as rpcDispatch from './runtime/rpcDispatch';
 import * as runnerOps from './runtime/runners';
 import * as scheduleOps from './runtime/schedules';
@@ -257,6 +258,7 @@ const PUBLIC_RUNTIME_METHODS = {
   setThreadPermissionMode: modelSwitch.setThreadPermissionMode,
   switchThreadModel: modelSwitch.switchThreadModel,
   manageDevice: orcaOps.manageDevice,
+  remoteTerminalRequest: terminalOps.remoteTerminalRequest,
   readOrcaWorkerProjectSupport: orcaOps.readOrcaWorkerProjectSupport,
   enableOrcaTeam: orcaOps.enableOrcaTeam,
   createOrcaWorker: orcaOps.createOrcaWorker,

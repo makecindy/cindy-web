@@ -73,23 +73,26 @@ import type {
   ScopePrefsPatch,
 } from './localCache';
 import type { ProviderUsageDeviceRead } from './providerUsageRead';
+import type { RemoteTerminalEvent, WebTerminalRequest } from './remoteTerminal';
 import type { ChatReplyQuote } from '../replyQuote';
 import type { TabLeadershipState } from './tabLeader';
 import type { ThreadHostTurnState, ThreadLiveSnapshot } from './threadLiveState';
 
-export interface BrowserControllerEvent {
-  type:
-    | 'status'
-    | 'issue'
-    | 'presence'
-    | 'devices'
-    | 'remote-push'
-    | 'link-accept'
-    | 'link-closed'
-    | 'log'
-    | 'compat-legacy-online';
-  data: unknown;
-}
+export type BrowserControllerEvent =
+  | { type: 'remote-terminal'; data: RemoteTerminalEvent }
+  | {
+      type:
+        | 'status'
+        | 'issue'
+        | 'presence'
+        | 'devices'
+        | 'remote-push'
+        | 'link-accept'
+        | 'link-closed'
+        | 'log'
+        | 'compat-legacy-online';
+      data: unknown;
+    };
 
 export type NaraRuntimeEvent =
   | { type: 'auth'; data: AuthState }
@@ -572,6 +575,8 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   publishPendingCreationsPatch(patch: Record<string, PendingThreadCreation | null>): void;
   onEvent(listener: (event: NaraRuntimeEvent) => void): () => void;
   manageDevice(deviceId: string, command: DeviceManageCommand): Promise<DeviceManageResult>;
+  /** Refused unless the connection to the computer is end-to-end encrypted; `close` always goes. */
+  remoteTerminalRequest(deviceId: string, request: WebTerminalRequest): Promise<unknown>;
   readOrcaWorkerProjectSupport(executorId: string): Promise<OrcaWorkerProjectSupport>;
   enableOrcaTeam(
     leadThreadId: string,
