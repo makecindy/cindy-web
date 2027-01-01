@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { api } from '../../api';
 import { describeReadError } from '../../net/channelErrors';
 import type { ApplyMetaStateFn } from './types';
@@ -18,6 +18,14 @@ export function useRosterRetry({
   applyMetaState: ApplyMetaStateFn;
   setRosterLoadError: (error: string) => void;
 }): void {
+  const target = `${accountScope}\n${executorId}`;
+  const targetRef = useRef<string | null>(target);
+  useEffect(() => {
+    targetRef.current = target;
+    return () => {
+      targetRef.current = null;
+    };
+  }, [target]);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
@@ -34,9 +42,9 @@ export function useRosterRetry({
       reading = true;
       try {
         const meta = await api.getRunnerMeta(executorId, { onlyStale: true });
-        if (!active) return;
-        applyMetaState(meta, executorId, { isLive: true });
+        if (targetRef.current !== target) return;
         if (!meta.agentsLoadError) void api.getRunnerRemoteCatalogs(executorId).catch(() => undefined);
+        if (active) applyMetaState(meta, executorId, { isLive: true });
       } catch (err) {
         if (active) setRosterLoadError(describeReadError(err));
       } finally {
@@ -51,5 +59,5 @@ export function useRosterRetry({
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', schedule);
     };
-  }, [enabled, accountScope, executorId, applyMetaState]);
+  }, [enabled, target, executorId, applyMetaState]);
 }
