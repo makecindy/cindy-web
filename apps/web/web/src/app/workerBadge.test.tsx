@@ -16,7 +16,9 @@ const apiMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../api', () => ({ api: apiMocks }));
+vi.mock('./reloadAtHome', () => ({ reloadAtHome: vi.fn() }));
 
+import { reloadAtHome } from './reloadAtHome';
 import { useAppNotifications } from './useAppNotifications';
 import {
   askUserDraftStore,
@@ -483,6 +485,25 @@ describe('app badge and Orca Workers', () => {
     settle();
     push('w', COMPLETED);
     expect(count()).toBe(0);
+  });
+
+  it('starts the page again when another account takes over, but not after a sign-out', () => {
+    start([]);
+    const signIn = (id: string, avatarUrl?: string) =>
+      act(() =>
+        emit({
+          type: 'auth',
+          data: { authenticated: true, region: 'global', user: { id, orgId: '', avatarUrl } } as never,
+        }),
+      );
+    signIn('u1', 'https://example.com/new.png');
+    act(() =>
+      emit({ type: 'auth', data: { authenticated: false, region: 'global', user: null } as never }),
+    );
+    signIn('u2');
+    expect(reloadAtHome).not.toHaveBeenCalled();
+    signIn('u3');
+    expect(reloadAtHome).toHaveBeenCalledTimes(1);
   });
 
   it('clears open-question badge state on auth reset, delete, archive, error expiry, and runner removal', async () => {

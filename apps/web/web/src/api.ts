@@ -326,6 +326,8 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   getStateSnapshot: 1,
   claimTabLeadership: 1,
   getCloudAuthContext: 1,
+  listSavedAccounts: 1,
+  switchAccount: 1,
   getAccountDeletionAvailability: 1,
   requestAccountDeletionChallenge: 1,
   submitAccountDeletion: 1,

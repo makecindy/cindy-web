@@ -190,7 +190,7 @@ describe('group settings', () => {
     const dialog = document.querySelector('.nara-confirm-dialog')!.textContent;
     expect(dialog).toContain('External members already in the group stay.');
     expect(dialog).toContain('The public group link will be disabled');
-    await host.press('Continue');
+    await host.press('Continue', document.querySelector('.nara-confirm-dialog')!);
     expect(host.calls[0]!.input).toEqual({
       joinScope: 'org_only',
       joinVerification: 'open',

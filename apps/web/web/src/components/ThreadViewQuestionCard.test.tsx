@@ -6,6 +6,7 @@ import { I18nProvider } from '../i18n';
 import { askUserDraftStore, interactionSubmissionStore, unwrapInteractionRequest } from '../interactionQuestionModel';
 import { INTERACTION_NOT_ACCEPTED_ERROR_CODE } from '../runtimeErrorCodes';
 import type { PendingInteractionEntry } from '../types';
+import * as voiceCall from '../voice/voiceCall';
 import { ThreadInteractionDock } from './thread/ThreadComposerDock';
 
 const THREAD = 'dev-1::s-1';
@@ -104,6 +105,21 @@ describe('closing the questions a task does not wait for', () => {
       { kind: 'ask_user_question', answers: {} },
       { requireAccepted: true },
     ]);
+  });
+
+  it('takes what is said in a voice call as the answer', async () => {
+    const answerByVoice = vi.spyOn(voiceCall, 'answerByVoice');
+    await render();
+    const [inTask, hear] = answerByVoice.mock.calls[0]!;
+    expect(inTask).toBe(THREAD);
+    await act(async () => hear('Blue'));
+    expect(container.querySelector('textarea')!.value).toBe('Blue');
+    await type('Blue, I think ');
+    await act(async () => {
+      hear('or green.');
+      hear('Not red.');
+    });
+    expect(container.querySelector('textarea')!.value).toBe('Blue, I think or green. Not red.');
   });
 
   it('is offered only while several of them wait', async () => {

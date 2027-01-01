@@ -45,6 +45,7 @@ import {
 import { useGalleryImage, withMessageGallery } from '../desktopMedia/imageGallery';
 import { BotGroupMessageActions } from './BotGroupMessageActions';
 import { BotGroupPlanCard } from './BotGroupPlanCard';
+import { BotGroupReadReceipt } from './BotGroupReadReceipt';
 import { BotGroupMessageTasks, BotGroupTaskCard } from './BotGroupTaskCard';
 import { BotGroupSelectionQuoteBlock } from './BotGroupSelectionQuotes';
 import { BotGroupThreadPreview, groupAuthor } from './BotGroupThreadPreview';
@@ -469,6 +470,7 @@ export function BotGroupMessageRow({
   onCopyFailed,
   onLockTopic,
   onRenameTopic,
+  onChooseComputer,
   onOpenTask,
   onJumpToMessage,
   onMentionAuthor,
@@ -500,6 +502,7 @@ export function BotGroupMessageRow({
   onCopyFailed: () => void;
   onLockTopic: (messageId: string, locked: boolean) => void;
   onRenameTopic: (message: BotGroupMessageView) => void;
+  onChooseComputer?: () => void;
   onOpenTask?: (threadId: string) => void;
   onJumpToMessage: (messageId: string) => void;
   onMentionAuthor: (member: BotGroupMemberView) => void;
@@ -564,6 +567,15 @@ export function BotGroupMessageRow({
         <div className="nara-bg-notice is-warn" data-bot-group-msg-id={message.id}>
           <AlertCircle size={14} aria-hidden="true" />
           <span>{noticeText}</span>
+          {message.canChooseAssistantDevice && onChooseComputer && (
+            <button
+              type="button"
+              className="nara-bg-btn-quiet nara-bg-btn-xs"
+              onClick={onChooseComputer}
+            >
+              {t('botGroup.settings.chooseComputer')}
+            </button>
+          )}
         </div>
       );
     }
@@ -593,6 +605,12 @@ export function BotGroupMessageRow({
             candidate.id === message.quote!.messageId && isBotGroupQuoteSource(candidate),
         )
       : undefined;
+  const answeredFor =
+    message.maskAttribution &&
+    t('botGroup.mentions.attribution', {
+      name: message.maskAttribution.companion.name,
+      owner: message.maskAttribution.self.name,
+    });
   const quotable = canQuote && !failed && isBotGroupMessageQuotable(message);
   const isSelf = message.authorKind === 'user' && message.isSelf !== false;
   const canManageTopic =
@@ -707,6 +725,22 @@ export function BotGroupMessageRow({
           />
         </div>
       ) : null;
+    const receipt = message.readByOthers !== undefined &&
+      message.kind === 'message' &&
+      !pending &&
+      !message.deleted &&
+      !shareNode && (
+        <BotGroupReadReceipt
+          groupId={group.id}
+          message={message}
+          members={group.members}
+          executorId={
+            hostOnline && group.supportsMessageReaders && group.conversationKind !== 'direct'
+              ? executorId
+              : null
+          }
+        />
+      );
     const hasBubble = !attachments || Boolean(quoteNode || message.title || message.content.trim());
     return (
       <div
@@ -720,6 +754,7 @@ export function BotGroupMessageRow({
               <div className="nara-bg-self-meta">
                 {renderActions()}
                 {lockedMark}
+                {answeredFor && <span>{answeredFor}</span>}
                 {timeLabel}
               </div>
             )}
@@ -727,6 +762,7 @@ export function BotGroupMessageRow({
             <div className="nara-bg-self-bubble-wrap">
               {marker}
               {continued && renderActions()}
+              {receipt}
               {hasBubble ? (
                 <div className="nara-msg-user-bubble nara-bg-self-bubble">
                   {quoteNode}
@@ -807,7 +843,7 @@ export function BotGroupMessageRow({
                 if (authorMember && canExecute) onMentionAuthor(authorMember);
               }}
             >
-              {displayName}
+              {answeredFor ?? displayName}
             </button>
             {message.authorKind === 'bot' && hasHumans && (
               <span className="nara-bg-member-badge">

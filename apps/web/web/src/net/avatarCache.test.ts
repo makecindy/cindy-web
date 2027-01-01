@@ -195,6 +195,7 @@ function makeFakeAuth(initial: { region: AuthRegion; userId: string }): BrowserA
     requestSsoVerificationCode: async () => undefined,
     verifySsoCode: async () => ({ status: 'authenticated' as const, state: getState() }),
     selectAccount: async () => getState(),
+    signOutSavedAccounts: () => [],
     logout: async () => {
       userId = null;
       emit();

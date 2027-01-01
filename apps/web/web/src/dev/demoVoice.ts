@@ -1,4 +1,9 @@
-import type { RemoteVoiceCallPushPayload, RemoteVoiceCallRequest } from '@cindy/device-link';
+import type {
+  RemoteVoiceCallPushPayload,
+  RemoteVoiceCallRecord,
+  RemoteVoiceCallRequest,
+} from '@cindy/device-link';
+import { createDemoVoiceSettings } from './demoVoiceSettings';
 
 const SAMPLE_RATE = 24_000;
 const REPLY_PARTS = 2;
@@ -29,9 +34,13 @@ function hum(seconds: number, seed: number): Int16Array {
   return samples;
 }
 
-/** Studio reads aloud, the Linux box has no quota left, and the others cannot. */
+/** Studio reads aloud and takes calls, the Linux box has no quota left, and the others have no voice. */
 export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCallPushPayload) => void) {
   let active: string | null = null;
+  const settings = new Map([
+    ['runner-studio', createDemoVoiceSettings()],
+    ['runner-linux', createDemoVoiceSettings([])],
+  ]);
 
   const speak = async (deviceId: string, callId: string, itemId: string, samples: Int16Array) => {
     const size = SAMPLE_RATE / 2;
@@ -52,14 +61,59 @@ export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCal
     }
   };
 
+  /** You ask, Studio thinks and answers, as often as you let it. */
+  const converse = async (deviceId: string, callId: string, sessionId: string) => {
+    const isOn = () => active === callId;
+    const turns: RemoteVoiceCallRecord['turns'] = [];
+    const startedAt = Date.now();
+    const say = (role: 'user' | 'assistant', text: string) => {
+      turns.push({ id: `${callId}-${turns.length}`, role, text, at: Date.now() });
+      push(deviceId, { callId, event: { type: 'call-record', record: { callId, startedAt, turns: [...turns], handoffs: [] } } });
+    };
+    for (let round = 0; isOn(); round += 1) {
+      await wait(2_500);
+      if (!isOn()) return;
+      say('user', round % 2 ? '再说说下一步。' : '昨晚的构建怎么样了？');
+      push(deviceId, { callId, event: { type: 'realtime-thinking' } });
+      await wait(1_500);
+      if (!isOn()) return;
+      say('assistant', round % 2 ? '先补上测试，再合并。' : '构建通过了，只有一个测试偶尔失败。');
+      await speak(deviceId, callId, `${sessionId}-${round}`, hum(4, round)).catch(() => undefined);
+      await wait(5_000);
+    }
+  };
+
   return async (deviceId: string, request: RemoteVoiceCallRequest): Promise<unknown> => {
     switch (request.op) {
       case 'probe':
         return {
-          available: false,
-          reason: 'model_unavailable',
-          ...(deviceId === 'runner-studio' || deviceId === 'runner-linux' ? { readAloud: true } : {}),
+          ...(deviceId === 'runner-studio' || deviceId === 'runner-linux'
+            ? { available: true, readAloud: true }
+            : { available: false, reason: 'model_unavailable' }),
         };
+      case 'get-settings':
+      case 'set-settings':
+      case 'get-voices': {
+        await wait(300);
+        const answer = settings.get(deviceId);
+        if (answer) return answer(request);
+        throw Object.assign(new Error('[CHANNEL_NOT_ALLOWED] demo'), { code: 'CHANNEL_NOT_ALLOWED' });
+      }
+      case 'start':
+        active = request.callId;
+        await wait(700);
+        if (deviceId === 'runner-linux') {
+          active = null;
+          throw refusal('VOICE_QUOTA_EXCEEDED');
+        }
+        void converse(deviceId, request.callId, request.sessionId);
+        return { callId: request.callId, inputGeneration: 0, mode: 'realtime' };
+      case 'set-muted':
+        return { inputGeneration: 0 };
+      case 'audio':
+      case 'ping':
+        if (active !== request.callId) throw refusal('VOICE_CALL_ENDED');
+        return { ok: true };
       case 'open-reply':
         if (active) throw refusal('VOICE_CONVERSATION_BUSY');
         active = request.callId;

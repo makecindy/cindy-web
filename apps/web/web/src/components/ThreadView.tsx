@@ -100,6 +100,7 @@ import { useTaskLinks } from '../useTaskLinks';
 import { useThreadPrStatus } from '../useThreadPrStatus';
 import { useTurnChangeSets } from '../useTurnChangeSets';
 import { ReadAloudContext, useReadAloud } from '../voice/useReadAloud';
+import { useVoiceAccess } from '../voice/useVoiceAccess';
 import { useAutoContinueWait } from './AutoContinueWaitLabel';
 import { AuthorizationCardHostContext } from './BotAuthorizationCard';
 import { PastQuestionContext } from './interactions/PastQuestion';
@@ -154,6 +155,7 @@ import { useMessageTools } from '../messageTools/useMessageTools';
 import { SubagentPane } from '../subagents/SubagentPane';
 import { ThreadNavLayer } from '../threadNav/ThreadNavLayer';
 import { ThreadTranscriptPane } from './thread/ThreadTranscriptPane';
+import { VoiceCallButton } from './VoiceCallButton';
 import { TranscriptItemRow } from './thread/TranscriptItemRow';
 import {
   MAX_KEPT_FILE_TABS,
@@ -447,12 +449,12 @@ export function ThreadView({
     !isPluginPage &&
     !(sessionResources.blocked && activeThread.executorOnline);
   const acceptsInput = activeThread.executorOnline && canCompose;
-  const readAloud = useReadAloud({
-    thread: activeThread,
+  const voice = useVoiceAccess(
+    activeThread,
     accountScope,
-    enabled: !covered && acceptsInput && !creationPending && !activeThread.remoteHostId,
-    onToast,
-  });
+    acceptsInput && !creationPending && !activeThread.remoteHostId,
+  );
+  const readAloud = useReadAloud(covered ? null : voice, onToast);
   const resolvedPresence = useExecutorPresence()(
     activeThread.executorId,
     activeThread.executorOnline,
@@ -1853,6 +1855,7 @@ export function ThreadView({
             deviceId={activeThread.executorId}
             online={activeThread.executorOnline}
             cwd={activeThread.workingDir}
+            place={`${activeThread.id}:${activeFeatureTab.id}`}
           />
         ) : null))
       : null;
@@ -2737,6 +2740,15 @@ export function ThreadView({
             />
           }
           acceptsInput={acceptsInput}
+          callButton={
+            voice?.canCall && (!activeThread.isBuddyThread || voice.botId) ? (
+              <VoiceCallButton
+                voice={voice}
+                threadId={activeThread.id}
+                title={headerTitle ?? formatThreadDisplayTitle(activeThread.title, t)}
+              />
+            ) : null
+          }
           executorPresence={executorPresence}
           inTurn={inTurn}
           isStreaming={isStreaming}

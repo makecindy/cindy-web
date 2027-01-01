@@ -546,6 +546,9 @@ function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
       authenticated = false;
       notify();
     },
+    listSavedAccounts: () => [],
+    switchAccount: async () => undefined,
+    signOutSavedAccounts: () => [],
     getAccountDeletionAvailability: async () => ({
       available: true,
       verification: DEMO_DELETION_TARGET,
@@ -3917,6 +3920,7 @@ function createDemoController(
     dispose: () => {
       desktopVideo.stop();
       demoAgents.dispose();
+      terminals.dispose();
       pluginOauthHost.dispose();
       buddySettings.dispose();
       clearAllTimers();

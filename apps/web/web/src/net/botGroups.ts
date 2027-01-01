@@ -35,6 +35,8 @@ import {
   type BotGroupMemberStatus,
   type BotGroupMemberView,
   type BotGroupMention,
+  type BotGroupMessageReader,
+  type BotGroupMessageReaders,
   type BotGroupMessageView,
   type BotGroupOpenPlanSummary,
   type BotGroupPlanStepView,
@@ -43,6 +45,8 @@ import {
   type BotGroupRoundView,
   type BotGroupSpeaker,
   type BotGroupThreadPreview,
+  type ChatMaskMention,
+  type ChatMaskOriginal,
   type BotGroupThreadPreviewReply,
   type BotGroupThreadShareView,
   type BotGroupThreadUnread,
@@ -52,6 +56,7 @@ import { isPayloadDesktopLocalMediaUrl } from '@cindy/maker-shared/payload-summa
 import { api } from '../api';
 import { createScopedStore } from '../scopedStorage';
 import type { BuddyProfile, RunnerDevice } from '../types';
+import { randomUuid } from './browserCrypto';
 import { isAnswerLost } from './uncertainDelivery';
 
 export const BOT_GROUP_TEAMMATES_COLLECTION_ID = 'teammates';
@@ -162,6 +167,8 @@ const MAX_PREVIEW_TEXT = 4_096;
 const MAX_TIMESTAMP = 8_640_000_000_000_000;
 const MAX_FILES = 64;
 export const MAX_GROUP_MEMBERS = 1_000;
+const MAX_ASSISTANT_COMPUTERS = 129;
+const MAX_ASSISTANT_WAITS = 20;
 const MAX_PERSISTED_GROUPS = 200;
 const MAX_MEMORY_DETAIL_CACHE = 20;
 const MAX_PERSISTED_DETAILS = 5;
@@ -577,6 +584,7 @@ function parseMessage(value: unknown): BotGroupMessageView | null {
     ...(record.canLock === true ? { canLock: true as const } : {}),
     ...(record.canRenameTopic === true ? { canRenameTopic: true as const } : {}),
     ...(record.canDelete === true ? { canDelete: true as const } : {}),
+    ...(typeof record.readByOthers === 'boolean' ? { readByOthers: record.readByOthers } : {}),
     content,
     mentions: parseMentions(record.mentions),
     noticeCode,
@@ -891,9 +899,11 @@ export function parseBotGroupChatData(value: unknown): BotGroupRemoteChatData | 
           supportsAssistantManagement: record.supportsAssistantManagement === true,
         }
       : {}),
+    ...parseAssistantComputers(record),
     supportsOwnBotRemoval: record.supportsOwnBotRemoval === true,
     ...(typeof record.canInviteBots === 'boolean' ? { canInviteBots: record.canInviteBots } : {}),
     supportsReadReceipts: record.supportsReadReceipts === true,
+    ...(record.supportsMessageReaders === true ? { supportsMessageReaders: true } : {}),
     ...(record.supportsLocalReadSync === true ? { supportsLocalReadSync: true } : {}),
     supportsPersonalMask: record.supportsPersonalMask === true,
     replyMode: record.replyMode === 'mentioned' ? 'mentioned' : 'all',
@@ -914,6 +924,35 @@ export function parseBotGroupChatData(value: unknown): BotGroupRemoteChatData | 
     round: parseRound(record.round),
     plans,
     supportsAttachments: record.supportsAttachments === true,
+  };
+}
+
+function parseAssistantComputers(
+  record: Record<string, unknown>,
+): Pick<
+  BotGroupRemoteChatData,
+  'assistantComputers' | 'assistantDeviceId' | 'assistantDeviceWaits'
+> {
+  if (!Array.isArray(record.assistantComputers)) return {};
+  const waits = Array.isArray(record.assistantDeviceWaits) ? record.assistantDeviceWaits : [];
+  return {
+    assistantDeviceId: optionalId(record.assistantDeviceId),
+    assistantComputers: record.assistantComputers
+      .slice(0, MAX_ASSISTANT_COMPUTERS)
+      .flatMap((raw) => {
+        const device = recordOf(raw);
+        const deviceId = idOf(device?.id);
+        const name = text(device?.name, MAX_NAME);
+        return deviceId && name ? [{ id: deviceId, name }] : [];
+      }),
+    assistantDeviceWaits: waits.slice(0, MAX_ASSISTANT_WAITS).flatMap((raw) => {
+      const wait = recordOf(raw);
+      const executionId = idOf(wait?.executionId);
+      const sourceMessageId = idOf(wait?.sourceMessageId);
+      return executionId && sourceMessageId
+        ? [{ executionId, sourceMessageId, requestText: text(wait?.requestText, 500) ?? '' }]
+        : [];
+    }),
   };
 }
 
@@ -1341,6 +1380,7 @@ export async function getRemoteBotGroupOnDevice(
   deviceId: string,
   groupId: string,
   locale: string,
+  transport: Pick<typeof api, 'remoteResourceGet'> = api,
 ): Promise<{
   data: BotGroupRemoteChatData;
   executionTier: BotGroupExecutionTier;
@@ -1350,7 +1390,7 @@ export async function getRemoteBotGroupOnDevice(
     client: buildBotGroupClientDescriptor(locale),
     ref: botGroupResourceRef(groupId),
   };
-  const resource = await api.remoteResourceGet(deviceId, req);
+  const resource = await transport.remoteResourceGet(deviceId, req);
   if (!resource) return null;
   const data = botGroupChatDataFromResource(resource);
   if (!data) return null;
@@ -1474,6 +1514,156 @@ export async function listBotGroupJoinRequests(
     if (!before) break;
   }
   return { requests, complete: false };
+}
+
+export type BotGroupReaders = BotGroupMessageReaders & {
+  /** In a group too large to list, the people this message concerns. Newer than the mirror. */
+  relevant?: { readers: BotGroupMessageReader[]; unread: BotGroupMessageReader[] };
+};
+export type BotGroupReadersFailure = 'too-large' | 'forbidden' | 'failed';
+
+function parseReaders(value: unknown): BotGroupMessageReader[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_GROUP_MEMBERS).flatMap((raw) => {
+    const record = recordOf(raw);
+    const actorId = idOf(record?.actorId);
+    if (!record || !actorId) return [];
+    return [
+      {
+        actorId,
+        name: text(record.name, MAX_NAME),
+        readAt: timestampOf(record.readAt),
+        formerMember: record.formerMember === true,
+      },
+    ];
+  });
+}
+
+/** Who has read a message. Never kept: the answer lives only as long as the list is open. */
+export async function readBotGroupMessageReaders(
+  deviceId: string,
+  groupId: string,
+  messageId: string,
+  locale: string,
+): Promise<BotGroupReaders | BotGroupReadersFailure> {
+  try {
+    const response = await invokeRemoteBotGroupAction(deviceId, groupId, 'readers', locale, {
+      messageId,
+    });
+    const record = recordOf(recordOf(response?.result)?.readers);
+    if (!record || record.messageId !== messageId || !Array.isArray(record.readers)) return 'failed';
+    const relevant = recordOf(record.relevant);
+    return {
+      messageId,
+      eligibleCount: countOf(record.eligibleCount),
+      readCount: countOf(record.readCount),
+      listed: record.listed !== false,
+      readers: parseReaders(record.readers),
+      ...(relevant
+        ? {
+            relevant: {
+              readers: parseReaders(relevant.readers),
+              unread: parseReaders(relevant.unread),
+            },
+          }
+        : {}),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('GROUP_TOO_LARGE')) return 'too-large';
+    return message.includes('MESSAGE_AUTHOR_REQUIRED') ? 'forbidden' : 'failed';
+  }
+}
+
+function parseMention(value: unknown): ChatMaskMention[] {
+  const record = recordOf(value);
+  const messageId = idOf(record?.messageId);
+  const authorName = text(record?.authorName, MAX_NAME);
+  const words = text(record?.text, MAX_TEXT);
+  if (
+    !record ||
+    !messageId ||
+    authorName === null ||
+    words === null ||
+    typeof record.sequence !== 'string' ||
+    !/^\d{1,30}$/.test(record.sequence)
+  ) {
+    return [];
+  }
+  const reply = recordOf(record.reply);
+  const companion = recordOf(reply?.companion);
+  const companionId = idOf(companion?.id);
+  const companionName = text(companion?.name, MAX_NAME);
+  const replyText = text(reply?.text, MAX_TEXT);
+  return [
+    {
+      messageId,
+      sequence: record.sequence,
+      ...(idOf(record.threadRootId) ? { threadRootId: idOf(record.threadRootId)! } : {}),
+      authorName,
+      text: words,
+      ...(companionId && companionName && replyText !== null
+        ? {
+            reply: {
+              companion: { id: companionId, name: companionName, avatarUrl: null },
+              text: replyText,
+            },
+          }
+        : {}),
+    },
+  ];
+}
+
+/** One page of the messages that mention the user. Never stored or logged. */
+export async function readBotGroupMentions(
+  deviceId: string,
+  groupId: string,
+  locale: string,
+  page: { history?: true; before?: string },
+): Promise<{ mentions: ChatMaskMention[]; hasMore: boolean }> {
+  const response = await invokeRemoteBotGroupAction(
+    deviceId,
+    groupId,
+    'mask-mentions',
+    locale,
+    Object.fromEntries(Object.entries(page).filter(([, value]) => value !== undefined)),
+  );
+  const result = recordOf(response?.result);
+  if (!Array.isArray(result?.mentions)) throw new Error('INVALID_RESPONSE');
+  return { mentions: result.mentions.flatMap(parseMention), hasMore: result.hasMore === true };
+}
+
+export async function readBotGroupMentionOriginal(
+  deviceId: string,
+  groupId: string,
+  locale: string,
+  originalId: string,
+): Promise<ChatMaskOriginal> {
+  const response = await invokeRemoteBotGroupAction(deviceId, groupId, 'mask-mentions', locale, {
+    originalId,
+  });
+  const original = recordOf(recordOf(response?.result)?.original);
+  const words = text(original?.text, MAX_TEXT);
+  if (original?.messageId !== originalId || words === null) throw new Error('INVALID_RESPONSE');
+  return {
+    messageId: originalId,
+    authorName: text(original.authorName, MAX_NAME) ?? '',
+    text: words,
+    deleted: original.deleted === true,
+  };
+}
+
+export async function markBotGroupMentionsRead(
+  deviceId: string,
+  groupId: string,
+  locale: string,
+  readIds: readonly string[],
+): Promise<void> {
+  const response = await invokeRemoteBotGroupAction(deviceId, groupId, 'mask-mentions', locale, {
+    readIds,
+    operationId: randomUuid(),
+  });
+  if (!response?.result) throw new Error('INVALID_RESPONSE');
 }
 
 const LIST_STORAGE_PREFIX = 'nara_bot_groups_list_v1:';

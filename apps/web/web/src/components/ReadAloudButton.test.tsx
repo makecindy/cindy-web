@@ -8,6 +8,7 @@ import { I18nProvider } from '../i18n';
 import type { UnifiedThread } from '../types';
 import * as reader from '../voice/replyReader';
 import { ReadAloudContext, useReadAloud } from '../voice/useReadAloud';
+import { useVoiceAccess } from '../voice/useVoiceAccess';
 import { MessageActionBar } from './MessageActionBar';
 
 const thread = { id: 'dev::s', executorId: 'dev', sessionId: 's' } as UnifiedThread;
@@ -19,7 +20,7 @@ const probe = vi.fn();
 const onToast = vi.fn();
 
 function Chat({ of, enabled, text }: { of: UnifiedThread; enabled: boolean; text: string }) {
-  const readAloud = useReadAloud({ thread: of, accountScope: 'a', enabled, onToast });
+  const readAloud = useReadAloud(useVoiceAccess(of, 'a', enabled), onToast);
   return (
     <ReadAloudContext.Provider value={readAloud}>
       <MessageActionBar

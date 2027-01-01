@@ -499,3 +499,18 @@
   line-height: 1.5;
   color: var(--nara-red);
 }
+
+.nara-voice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 34px;
+  padding-block: 4px;
+}
+
+.nara-voice-select {
+  flex-shrink: 1;
+  min-width: 0;
+  width: 240px;
+  text-overflow: ellipsis;
+}

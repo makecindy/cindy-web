@@ -9,6 +9,11 @@ import { api } from '../api';
 import { isDocumentVisible } from '../browserUtils';
 import { useI18n, type MessageKey } from '../i18n';
 import {
+  keepTerminalSession,
+  takeTerminalSession,
+  unkeepTerminalSession,
+} from '../remoteTerminal/keptSession';
+import {
   RemoteTerminalSession,
   type TerminalEnd,
   type TerminalFailure,
@@ -53,10 +58,13 @@ export function TerminalPane({
   deviceId,
   online,
   cwd,
+  place,
 }: {
   deviceId: string;
   online: boolean;
   cwd: string | null;
+  /** The thread tab this is, by which a reloaded page finds its shell again. */
+  place: string;
 }) {
   const { t } = useI18n();
   const slotRef = useRef<HTMLDivElement>(null);
@@ -121,9 +129,10 @@ export function TerminalPane({
     const session = new RemoteTerminalSession({
       deviceId,
       ...(cwdRef.current ? { cwd: cwdRef.current } : {}),
+      takeKeptSession: () => takeTerminalSession(place),
       screen: {
         size: () => ({ cols: terminal.cols, rows: terminal.rows }),
-        write: (data) => terminal.write(data),
+        write: (data) => new Promise((resolve) => terminal.write(data, resolve)),
         reset: (note) => {
           terminal.reset();
           if (note) terminal.write(`\x1b[2m${textRef.current(NOTE_KEYS[note])}\x1b[0m\r\n`);
@@ -149,10 +158,22 @@ export function TerminalPane({
     observer.observe(slot);
     const onVisible = () => void session.ping();
     document.addEventListener('visibilitychange', onVisible);
+    const onLeave = () => {
+      if (session.id) keepTerminalSession(place, session.id);
+    };
+    const onReturn = (event: PageTransitionEvent) => {
+      if (event.persisted) unkeepTerminalSession();
+    };
+    window.addEventListener('pagehide', onLeave);
+    window.addEventListener('pageshow', onReturn);
     terminal.focus();
-    void session.connect();
+    // Not at once: React mounts twice in development, and leaving the tab ends the shell.
+    const start = setTimeout(() => void session.connect());
     return () => {
+      clearTimeout(start);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pagehide', onLeave);
+      window.removeEventListener('pageshow', onReturn);
       observer.disconnect();
       input.dispose();
       resized.dispose();
@@ -161,7 +182,7 @@ export function TerminalPane({
       // A new terminal measures itself in a timer, which fails once it is disposed.
       setTimeout(() => terminal.dispose());
     };
-  }, [deviceId]);
+  }, [deviceId, place]);
 
   useEffect(() => sessionRef.current?.setOnline(online), [online]);
 

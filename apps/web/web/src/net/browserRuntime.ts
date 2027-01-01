@@ -189,6 +189,8 @@ const PUBLIC_RUNTIME_METHODS = {
   startSso: authOps.startSso,
   completeAuthCallback: authOps.completeAuthCallback,
   logout: authOps.logout,
+  listSavedAccounts: authOps.listSavedAccounts,
+  switchAccount: authOps.switchAccount,
   confirmAccountDeletion: authOps.confirmAccountDeletion,
   settleAccountDeletion: authOps.settleAccountDeletion,
   getAccountDeletionStatus: authOps.getAccountDeletionStatus,
@@ -446,7 +448,7 @@ export class BrowserNaraRuntime implements NaraRuntime {
       ) => leaderProxy.runOrProxy(state, method, args, localFn, proxyOpts),
       getTabLeadership: () => this.getTabLeadership(),
       getStateSnapshot: () => this.getStateSnapshot(),
-      logout: () => this.logout(),
+      logout: (opts?: { samePerson?: boolean }) => this.logout(opts),
       rejoinDevice: (...rest: Parameters<NaraRuntime['rejoinDevice']>) => this.rejoinDevice(...rest),
       deleteRunner: (...rest: Parameters<NaraRuntime['deleteRunner']>) => this.deleteRunner(...rest),
     });

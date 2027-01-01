@@ -355,7 +355,7 @@ export function prepareHtmlPreviewSrcDoc(html: string, bridgeToken?: string): st
   const body = hasBom ? html.slice(1) : html;
   const bridge = buildHtmlPreviewBridgeScript(bridgeToken);
   const innerDoc = withHtmlPreviewCsp(`${hasBom ? '\uFEFF' : ''}${bridge}${body}`);
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}"><style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0;display:block;overflow:hidden}</style><iframe sandbox="allow-scripts allow-pointer-lock allow-downloads" referrerpolicy="no-referrer" srcdoc="${escapeHtmlAttr(innerDoc)}"></iframe>`;
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}"><style>html,body,iframe{margin:0;padding:0;width:100%;height:100%;border:0;display:block;overflow:hidden}</style><iframe sandbox="allow-scripts allow-pointer-lock allow-downloads" allow="microphone 'none'" referrerpolicy="no-referrer" srcdoc="${escapeHtmlAttr(innerDoc)}"></iframe>`;
 }
 
 /** Turns fetched bytes into text, or reports that they are not text. */

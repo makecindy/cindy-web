@@ -27,6 +27,7 @@ import {
   type BotGroupPlanView,
   type BotGroupRemoteChatData,
   type ChatJoinRequestItem,
+  type ChatMaskMention,
 } from '@cindy/maker-shared/botGroupChat';
 import { DEMO_CLARA_AVATAR_URL } from './demoBuddySettings';
 import { DEMO_MAIL_BANNER_URL } from './demoFiles';
@@ -34,9 +35,10 @@ import {
   buildDemoJoinRequests,
   decideDemoJoinRequest,
   endDemoGroup,
+  refuseDemoGroupAction,
   runDemoGroupAction,
 } from './demoBotGroupActions';
-import { failDemoSendOnce } from './demoSendFailure';
+import { DEMO_LINK_DROP_MARK, failDemoSendOnce } from './demoSendFailure';
 import { DEMO_WORK_FOLD_SESSION_ID } from './demoWorkFold';
 
 export const DEMO_HOUSEHOLD_GROUP_ID = '11111111-1111-4111-8111-111111111111';
@@ -55,6 +57,7 @@ interface DemoGroupState {
   localReadAt: number;
   revision: number;
   joinRequests?: ChatJoinRequestItem[];
+  readMentions?: Set<string>;
   hidden?: boolean;
 }
 
@@ -161,6 +164,11 @@ function buildTripGroup(now: number, members: BotGroupMemberView[]): BotGroupDet
           : [],
     createdAt: createdAt(index),
   }));
+  messages[16]!.maskAttribution = {
+    sourceMessageId: 'trip-msg-16',
+    self: { id: 'human-lin', name: 'Maya Lin', avatarUrl: null },
+    companion: { id: 'bot-juno', name: 'Juno', avatarUrl: null },
+  };
   const last = messages.at(-1)!;
   return {
     id: DEMO_TRIP_GROUP_ID,
@@ -238,6 +246,20 @@ function buildClubGroup(now: number, base: BotGroupDetail): BotGroupDetail {
     slowmodeSeconds: 0,
     topicPostSlowmodeSeconds: 300,
     supportsBotReplyInThread: true,
+    supportsGroupAssistant: true,
+    assistantEnabled: true,
+    assistantDeviceId: null,
+    assistantComputers: [
+      { id: 'runner-studio', name: 'MacBook Pro · Studio' },
+      { id: 'runner-linux', name: 'Linux' },
+    ],
+    assistantDeviceWaits: [
+      {
+        executionId: 'club-execution-1',
+        sourceMessageId: 'club-topic-2',
+        requestText: 'Find a café near the river that is open until nine',
+      },
+    ],
     supportsMemberMentionAll: true,
     allowMemberMentionAll: false,
     orgName: 'Riverside Library',
@@ -954,6 +976,67 @@ function toCollectionItem(state: DemoGroupState): RemoteCollectionItem {
   };
 }
 
+/** The people who read a message of yours: Maya, once somebody wrote after it. */
+function demoReaders(detail: BotGroupDetail, messageId: string) {
+  const at = detail.messages.findIndex((message) => message.id === messageId);
+  const read = detail.messages.slice(at + 1).some((message) => message.isSelf !== true);
+  const people = detail.members.filter((member) => member.actorKind === 'human' && !member.isSelf);
+  const readers = read
+    ? people.slice(0, 1).map((member) => ({
+        actorId: member.actorId!,
+        name: member.name,
+        readAt: detail.updatedAt,
+        formerMember: false,
+      }))
+    : [];
+  return { messageId, eligibleCount: people.length, readCount: readers.length, listed: true, readers };
+}
+
+const DEMO_MENTIONS: Record<string, readonly ChatMaskMention[]> = {
+  [DEMO_TRIP_GROUP_ID]: [
+    {
+      messageId: 'trip-msg-18',
+      sequence: '118',
+      authorName: 'Cindy',
+      text: 'I can hold the room until 20:00 tonight. @Alex Chen, a yes from you is all that is missing.',
+    },
+    {
+      messageId: 'trip-reply-checkout',
+      sequence: '112',
+      threadRootId: 'trip-msg-10',
+      authorName: 'Maya Lin',
+      text: '@Alex Chen could you ask whether a late check-out on Sunday is possible?',
+    },
+    {
+      messageId: 'trip-old-budget',
+      sequence: '90',
+      authorName: 'Maya Lin',
+      text: '@Alex Chen, what is the most we want to spend per night?',
+      reply: {
+        companion: { id: 'bot-clara', name: 'Clara', avatarUrl: null },
+        text: 'Up to 180 euros, breakfast included.',
+      },
+    },
+  ],
+};
+
+/** Answers reading, opening and marking the messages that mention the user. */
+function runDemoMentions(state: DemoGroupState, input: Record<string, unknown>) {
+  const mentions = DEMO_MENTIONS[state.detail.id] ?? [];
+  const read = (state.readMentions ??= new Set(['trip-old-budget']));
+  if (input.originalId !== undefined) {
+    const mention = mentions.find((item) => item.messageId === input.originalId);
+    if (!mention) return refuseDemoGroupAction('INVALID_PARAMS', 'NOT_FOUND');
+    const { messageId, authorName, text } = mention;
+    return { mentions: [], hasMore: false, original: { messageId, authorName, text, deleted: false } };
+  }
+  if (Array.isArray(input.readIds)) for (const id of input.readIds) read.add(String(id));
+  return {
+    mentions: input.history ? mentions : mentions.filter((item) => !read.has(item.messageId)),
+    hasMore: false,
+  };
+}
+
 function toRemoteChatData(detail: BotGroupDetail, deviceId: string): BotGroupRemoteChatData {
   const isDesktop = deviceId === 'runner-studio';
   return {
@@ -963,14 +1046,26 @@ function toRemoteChatData(detail: BotGroupDetail, deviceId: string): BotGroupRem
     supportsGroupExecution: true,
     supportsAttachments: isDesktop,
     supportsReadReceipts: detail.serverBacked === true,
+    ...(detail.serverBacked
+      ? {
+          supportsMessageReaders: true,
+          messages: detail.messages.map((message) =>
+            message.isSelf
+              ? { ...message, readByOthers: demoReaders(detail, message.id).readCount > 0 }
+              : message,
+          ),
+        }
+      : {}),
     ...(detail.serverBacked ? {} : { supportsLocalReadSync: true }),
     supportsPersonalMask: isDesktop && detail.serverBacked === true,
+    supportsPersonalMentionHistory: detail.serverBacked === true,
     supportsMemberRemoval: detail.serverBacked === true,
     supportsOwnBotRemoval: detail.serverBacked === true,
     supportsGroupLeave: detail.serverBacked === true,
     supportsDissolve: detail.serverBacked === true,
     supportsListRemoval: detail.serverBacked === true,
     supportsSettingsManagement: detail.serverBacked === true,
+    supportsAssistantManagement: isDesktop && detail.supportsGroupAssistant === true,
     supportsTopicLockManagement: detail.supportsTopicLock === true,
     supportsTopicRenameManagement: detail.supportsTopicRename === true,
   };
@@ -1105,6 +1200,9 @@ export function createDemoBotGroups(
         };
         states.set(id, state);
         notify(state);
+        if (name.includes(DEMO_LINK_DROP_MARK)) {
+          throw Object.assign(new Error('RPC_TIMEOUT'), { inFlight: true });
+        }
         return {
           effects: [
             { kind: 'refresh-collection', collectionId: BOT_GROUP_REMOTE_COLLECTION_ID },
@@ -1372,6 +1470,13 @@ export function createDemoBotGroups(
         return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
       }
 
+      if (request.actionId === 'readers') {
+        const readers = demoReaders(detail, String(input.messageId));
+        return { result: { ok: true, readers }, effects: [] };
+      }
+      if (request.actionId === 'mask-mentions') {
+        return { result: runDemoMentions(state, input), effects: [] };
+      }
       if (request.actionId === 'list-join-requests') {
         const requests = state.joinRequests ?? [];
         return { result: { requests, hasMore: false, nextBefore: null }, effects: [] };

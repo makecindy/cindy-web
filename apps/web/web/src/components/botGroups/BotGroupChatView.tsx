@@ -87,13 +87,16 @@ import {
 import type { BotGroupSettingsSection } from '../../router';
 import type { BuddyProfile, RunnerDevice } from '../../types';
 import { useBotGroupChat } from '../../useBotGroupChat';
+import { useBotGroupMentions, useMentionReading } from '../../useBotGroupMentions';
 import { useDocumentVisible } from '../../useDocumentVisible';
 import type { LightboxImageTarget } from '../DesktopMediaViews';
 import { ImageLightbox } from '../attachments/ImageLightbox';
 import { OutboxMarker } from '../OutboxMarker';
 import { SelectionToolbar } from '../SelectionToolbar';
+import { BotGroupComputerWait } from './BotGroupComputerWait';
 import { BotGroupComposer, type BotGroupComposerHandle } from './BotGroupComposer';
 import { BotGroupHeader } from './BotGroupHeader';
+import { BotGroupMentions } from './BotGroupMentions';
 import { BotGroupLiveStrip } from './BotGroupLiveStrip';
 import { BotGroupMessageRow } from './BotGroupMessageRow';
 import { botGroupNoticeText } from './botGroupNoticeText';
@@ -277,6 +280,9 @@ export function BotGroupChatView({
     renameTopic,
     updateSettings,
     setNotificationMode,
+    setAssistantEnabled,
+    setAssistantComputer,
+    cancelComputerWaits,
     addMember,
     removeMember,
     endGroup,
@@ -692,6 +698,28 @@ export function BotGroupChatView({
 
   const canMarkRead =
     Boolean(activeEntry?.verified) && allowMarkRead && documentVisible && hostOnline;
+  const mentionsDeviceId =
+    writable &&
+    group?.serverBacked &&
+    group.supportsPersonalMask &&
+    group.supportsGroupExecution !== false &&
+    group.conversationKind !== 'direct'
+      ? activeDeviceId
+      : null;
+  const mentions = useBotGroupMentions({
+    scope: accountScope,
+    deviceId: mentionsDeviceId,
+    groupId,
+    change: group,
+  });
+  useMentionReading(
+    scrollRef,
+    findMessageRow,
+    mentions.unread,
+    `${visibleMessages.length}:${visibleMessages[0]?.id}:${latestTailKey}`,
+    canMarkRead,
+    mentions.markRead,
+  );
   const reportRead = () => {
     const el = scrollRef.current;
     if (!group || !canMarkRead || !isNearBottomRef.current || !el) return;
@@ -1199,13 +1227,10 @@ export function BotGroupChatView({
         : true,
     [group, selfMember],
   );
-  const canWrite = Boolean(
-    group &&
-      !group.archived &&
-      !group.dissolvedAt &&
-      group.supportsGroupExecution !== false &&
-      canPostTopic,
+  const isLive = Boolean(
+    group && !group.archived && !group.dissolvedAt && group.supportsGroupExecution !== false,
   );
+  const canWrite = isLive && canPostTopic;
   const canExecute = canWrite && hostOnline;
 
   const mentionLabels = useMemo(() => {
@@ -1421,6 +1446,8 @@ export function BotGroupChatView({
         (prevMsg.isSelf !== false) === (msg.isSelf !== false) &&
         prevMsg.authorBotId === msg.authorBotId &&
         prevMsg.authorName === msg.authorName &&
+        !prevMsg.maskAttribution &&
+        !msg.maskAttribution &&
         msg.createdAt - prevMsg.createdAt < BOT_MESSAGE_TIME_GROUP_MS;
 
       blocks.push({
@@ -1509,6 +1536,28 @@ export function BotGroupChatView({
         canMention={canExecute}
         isMobile={isMobile}
         leadingControl={leadingControl}
+        mentions={
+          mentionsDeviceId ? (
+            <BotGroupMentions
+              key={`${accountScope ?? ''}:${groupId}`}
+              deviceId={mentionsDeviceId}
+              groupId={groupId}
+              unread={mentions.unread}
+              olderThan={mentions.olderThan}
+              failed={mentions.failed}
+              supportsHistory={group?.supportsPersonalMentionHistory === true}
+              isMobile={isMobile}
+              isOnPage={(messageId) =>
+                Boolean(scrollRef.current && findMessageRow(scrollRef.current, messageId))
+              }
+              onReload={mentions.reload}
+              onReadOlder={mentions.readOlder}
+              onClosed={mentions.readLess}
+              onLocate={handleJumpToMessage}
+              onRead={mentions.markRead}
+            />
+          ) : null
+        }
         onMentionMember={handleMentionMember}
         onOpenSettings={onOpenSettings && (() => onOpenSettings('general'))}
       />
@@ -1630,6 +1679,14 @@ export function BotGroupChatView({
                       onRenameTopic={(msg) =>
                         setRenameTarget({ accountScope, groupId, message: msg })
                       }
+                      onChooseComputer={
+                        isLive &&
+                        hostOnline &&
+                        group.assistantComputers?.length &&
+                        !group.assistantDeviceId
+                          ? onOpenSettings && (() => onOpenSettings('general'))
+                          : undefined
+                      }
                       onOpenTask={onOpenTask}
                       onJumpToMessage={handleJumpToMessage}
                       onMentionAuthor={handleMentionMember}
@@ -1708,6 +1765,18 @@ export function BotGroupChatView({
         </div>
       )}
 
+      {isLive && group?.assistantDeviceWaits?.length ? (
+        <BotGroupComputerWait
+          key={`computer:${accountScope ?? ''}:${groupId}`}
+          group={group}
+          runners={runners}
+          busy={busyAction === 'assistantDevice' || busyAction === 'cancelAssistantDeviceWait'}
+          disabled={!writable || busyAction !== null}
+          onContinue={(deviceId) => void setAssistantComputer(deviceId)}
+          onCancel={(executionIds) => void cancelComputerWaits(executionIds)}
+        />
+      ) : null}
+
       <BotGroupComposer
         ref={composerRef}
         accountScope={accountScope}
@@ -1762,6 +1831,7 @@ export function BotGroupChatView({
           group={group}
           section={settingsSection}
           buddies={buddies}
+          runners={runners}
           executorId={activeDeviceId}
           fallbackName={fallbackTitle}
           writable={writable}
@@ -1772,6 +1842,8 @@ export function BotGroupChatView({
           actionErrorKey={actionErrorKey}
           onUpdate={updateSettings}
           onNotificationMode={setNotificationMode}
+          onAssistantEnabled={setAssistantEnabled}
+          onAssistantComputer={setAssistantComputer}
           onAddMember={addMember}
           onRemoveMember={removeMember}
           onEnd={async (ending, input) => {

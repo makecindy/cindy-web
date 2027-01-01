@@ -20,6 +20,7 @@
 @import './styles/attachments.css';
 @import './styles/file-viewer.css';
 @import './styles/composer-editor.css';
+@import './styles/voice-call.css';
 @import './styles/new-thread-modal.css';
 @import './styles/composer-popovers.css';
 @import './styles/devices.css';

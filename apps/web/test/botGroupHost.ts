@@ -39,7 +39,8 @@ export function createBotGroupHost() {
 
   const invoke = async (deviceId: string, req: RemoteActionInvokeRequest) => {
     const call = { actionId: req.actionId, input: (req.input ?? {}) as Record<string, unknown> };
-    if (call.actionId !== 'read') calls.push(call);
+    const onlyReads = call.actionId === 'mask-mentions' && !call.input.readIds;
+    if (call.actionId !== 'read' && !onlyReads) calls.push(call);
     const run = () => demo.handleInvoke(deviceId, req);
     return (answer ? await answer(call, run) : run()) as ReturnType<typeof run>;
   };

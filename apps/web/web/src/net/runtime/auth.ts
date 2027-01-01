@@ -13,7 +13,8 @@ import {
   invalidateAccountStores,
 } from '../../scopedStorage';
 import { resolveAuthCacheScope, type CacheInvalidationSnapshot } from '../localCache';
-import type { AccountScopeTarget, CloudAuthContext } from '../runtimeContract';
+import { projectUser } from '../browserAuth';
+import type { AccountScopeTarget, CloudAuthContext, SavedAccountView } from '../runtimeContract';
 import { threadDraftSync } from '../../draftSync';
 import { newThreadDraftStore } from '../../newThreadDraftStore';
 import { clearRichAnswerViewState } from '../../richAnswerStore';
@@ -575,7 +576,80 @@ export async function setRegion(
   });
 }
 
-export async function logout(runtime: BrowserRuntimeContext): Promise<void> {
+export function listSavedAccounts(runtime: BrowserRuntimeContext): SavedAccountView[] {
+  const scope = runtime.activeScope ?? runtime.getCurrentScope();
+  return runtime.auth
+    .listSavedAccounts()
+    .filter(({ region, membership }) => `${region}:${membership.id}` !== scope)
+    .map(({ region, membership, refreshToken }) => ({
+      region,
+      user: projectUser(membership),
+      expired: refreshToken === null,
+    }));
+}
+
+/**
+ * Goes on as another account without signing the current one out: its drafts, caches and session
+ * stay. The change itself reaches every tab as an `auth` event, as after a sign-in.
+ */
+export async function switchAccount(
+  runtime: BrowserRuntimeContext,
+  target: AccountScopeTarget,
+): Promise<void> {
+  const originScope = runtime.activeScope ?? runtime.getCurrentScope();
+  const switchLocally = async (): Promise<void> => {
+    let stopped = false;
+    try {
+      await runtime.auth.switchAccount(target, async () => {
+        runtime.clearBackgroundAuthRetry(true);
+        await runtime.localCache.flushPendingWrites(originScope ?? undefined);
+        stopped = true;
+        await runtime.controller.stop();
+      });
+    } catch (err) {
+      if (
+        stopped &&
+        runtime.tabLeader.getState() === 'leader' &&
+        runtime.auth.getState().authenticated
+      ) {
+        void runtime.controller.start();
+      }
+      throw err;
+    }
+    await runtime.activateScope(runtime.getCurrentScope());
+  };
+  const attempt = () => runtime.runOrProxy('switchAccount', [target], switchLocally);
+  try {
+    await attempt();
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code !== 'UNKNOWN_RPC') throw err;
+    // An older tab is in charge, which cannot switch. It hands over to a newer one when asked.
+    const excludeLeaderTabId = runtime.tabLeader.getLeaderTabId() ?? undefined;
+    const handedOver =
+      runtime.tabLeader.requestUpgradeHandoff() &&
+      (await runtime.tabHub.waitForLeader(22_000, { excludeLeaderTabId }).catch(() => null));
+    if (runtime.promotionPromise) await runtime.promotionPromise;
+    if ((runtime.activeScope ?? runtime.getCurrentScope()) !== originScope) {
+      throw createRuntimeError('Account scope changed', { code: 'ACCOUNT_SCOPE_CHANGED' });
+    }
+    if (!handedOver) throw createSwitchUnavailableError();
+    await attempt().catch((retryErr: unknown) => {
+      throw (retryErr as { code?: unknown } | null)?.code === 'UNKNOWN_RPC'
+        ? createSwitchUnavailableError()
+        : retryErr;
+    });
+  }
+}
+
+const createSwitchUnavailableError = (): Error =>
+  createRuntimeError('Reload older tabs to switch accounts', {
+    code: 'ACCOUNT_SWITCH_HANDOFF_UNAVAILABLE',
+  });
+
+export async function logout(
+  runtime: BrowserRuntimeContext,
+  opts?: { samePerson?: boolean },
+): Promise<void> {
   const originScopeGen = runtime.scopeGeneration;
   const originScope = runtime.activeScope ?? runtime.getCurrentScope();
   const originInvalidationSig = runtime.localCache.getPersistedInvalidationSignature(originScope);
@@ -625,10 +699,20 @@ export async function logout(runtime: BrowserRuntimeContext): Promise<void> {
         clearRichAnswerViewState();
         clearThreadPrStatusCache();
       }
-      const clearScopePromise = prevScope ? runtime.localCache.clearScope(prevScope) : null;
+      const savedScopes = runtime.auth
+        .signOutSavedAccounts(opts)
+        .map(({ region, userId }) => `${region}:${userId}`);
+      for (const scope of savedScopes) {
+        threadDraftSync.clearScope(scope);
+        newThreadDraftStore.clearScope(scope);
+        invalidateAccountStores(scope);
+      }
+      const clearScopePromise = Promise.all(
+        [prevScope, ...savedScopes].map((scope) => scope && runtime.localCache.clearScope(scope)),
+      );
       const authLogoutPromise = runtime.auth.logout();
       const [clearResult, authResult] = await Promise.allSettled([
-        clearScopePromise ?? Promise.resolve(),
+        clearScopePromise,
         authLogoutPromise,
       ]);
       if (clearResult.status === 'rejected') {
@@ -647,8 +731,8 @@ export async function logout(runtime: BrowserRuntimeContext): Promise<void> {
   let attemptedLeaderTabId: string | null = null;
   const proxyScopedLogout = (captureLeader: boolean) =>
     runtime.runOrProxy(
-      'logoutScoped',
-      [originScope, originInvalidationSig],
+      'signOutAccounts',
+      opts ? [originScope, originInvalidationSig, opts] : [originScope, originInvalidationSig],
       localLogout,
       captureLeader
         ? {
@@ -812,7 +896,7 @@ async function signOutDeletedAccount(
     (runtime.activeScope ?? runtime.getCurrentScope()) === `${account.region}:${account.userId}`;
   if (!isCurrent()) return;
   try {
-    await runtime.facade.logout();
+    await runtime.facade.logout({ samePerson: true });
   } catch (err) {
     // The server ends the sessions of the account too, which may have signed it out meanwhile.
     // Trying again must only finish the sign-out, never send the request once more.

@@ -161,6 +161,7 @@ describe('Nara URL router', () => {
         expected: '/settings/plugin-market/dev-mac/custom%3Aa%2Fb%23c',
       },
       { route: { kind: 'settings', section: 'mcp' }, expected: '/settings/mcp' },
+      { route: { kind: 'settings', section: 'voice' }, expected: '/settings/voice' },
       { route: { kind: 'settings', section: 'shortcuts' }, expected: '/settings/shortcuts' },
       {
         route: {

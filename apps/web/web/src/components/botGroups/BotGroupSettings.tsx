@@ -19,10 +19,11 @@ import type {
   BotGroupUserErrorKey,
 } from '../../net/botGroups';
 import type { BotGroupSettingsSection } from '../../router';
-import type { BuddyProfile } from '../../types';
+import type { BuddyProfile, RunnerDevice } from '../../types';
 import type { BotGroupSettingsPatch } from '../../useBotGroupChat';
 import { OverlayPanelModal, type OverlayPanelNavItem } from '../OverlayPanelModal';
 import { PluginConfirmDialog, type PluginConfirmPrompt } from '../PluginDialogs';
+import { useAssistantComputers } from './BotGroupComputerWait';
 import { BotGroupEndings } from './BotGroupEndings';
 import { BotGroupJoinRequests } from './BotGroupJoinRequests';
 import { BotGroupMembers } from './BotGroupMembers';
@@ -112,6 +113,7 @@ export function BotGroupSettings({
   group: stored,
   section,
   buddies,
+  runners,
   executorId,
   fallbackName,
   writable,
@@ -122,6 +124,8 @@ export function BotGroupSettings({
   actionErrorKey,
   onUpdate,
   onNotificationMode,
+  onAssistantEnabled,
+  onAssistantComputer,
   onAddMember,
   onRemoveMember,
   onEnd,
@@ -133,6 +137,7 @@ export function BotGroupSettings({
   group: BotGroupRemoteChatData | null;
   section: BotGroupSettingsSection;
   buddies: readonly BuddyProfile[];
+  runners: readonly RunnerDevice[];
   executorId: string | null;
   fallbackName: string;
   /** False while `group` is only what this browser remembers, or another computer told. */
@@ -144,6 +149,8 @@ export function BotGroupSettings({
   actionErrorKey: BotGroupUserErrorKey | null;
   onUpdate: (patch: BotGroupSettingsPatch, expectedRevision?: number) => Promise<boolean>;
   onNotificationMode: (mode: NotificationMode) => Promise<boolean>;
+  onAssistantEnabled: (on: boolean, expectedRevision?: number) => Promise<boolean>;
+  onAssistantComputer: (deviceId: string) => Promise<boolean>;
   onAddMember: (botId: string) => Promise<boolean>;
   onRemoveMember: (actorId: string, expectedRevision?: number) => Promise<boolean>;
   onEnd: (ending: BotGroupEnding, input?: Record<string, unknown>) => Promise<boolean>;
@@ -170,6 +177,8 @@ export function BotGroupSettings({
 
   const group = stored && pending ? { ...stored, ...pending } : stored;
   const locked = !writable || busy || pending !== null;
+  const computers = useAssistantComputers(group, runners);
+  const computer = computers.find((item) => item.id === group?.assistantDeviceId);
 
   const run = async (shown: Partial<BotGroupRemoteChatData>, write: () => Promise<boolean>) => {
     if (locked) return false;
@@ -362,6 +371,19 @@ export function BotGroupSettings({
               on={shown.botReplyInThread === true}
               disabled={locked}
               onChange={(botReplyInThread) => void update({ botReplyInThread })}
+            />
+          )}
+          {shown.supportsAssistantManagement && (
+            <SwitchRow
+              label={t('botGroup.settings.assistant')}
+              hint={t('botGroup.settings.assistantHint')}
+              on={shown.assistantEnabled === true}
+              disabled={locked}
+              onChange={(assistantEnabled) =>
+                void run({ assistantEnabled }, () =>
+                  onAssistantEnabled(assistantEnabled, stored?.revision),
+                )
+              }
             />
           )}
           {shown.supportsMentionAudiences && chatGroupMembership(shown).owner && (
@@ -604,6 +626,27 @@ export function BotGroupSettings({
                       }
                     />
                   )}
+                  {!group.dissolvedAt &&
+                    group.supportsGroupExecution !== false &&
+                    computers.length > 0 && (
+                      <ChoiceRow
+                        label={t('botGroup.settings.computer')}
+                        value={computer?.id ?? ''}
+                        options={[
+                          ...(computer
+                            ? []
+                            : [['', t('botGroup.settings.chooseComputer')] as const]),
+                          ...computers.map((item) => [item.id, item.name] as const),
+                        ]}
+                        disabled={locked || group.archived === true}
+                        onChange={(assistantDeviceId) => {
+                          if (!assistantDeviceId) return;
+                          void run({ assistantDeviceId }, () =>
+                            onAssistantComputer(assistantDeviceId),
+                          );
+                        }}
+                      />
+                    )}
                 </Card>
                 {manageable && managementCards(group)}
                 <BotGroupEndings group={group} locked={locked} step={step} />

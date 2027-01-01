@@ -39,6 +39,7 @@ import type {
 import type {
   AppStateResponse,
   AuthState,
+  AuthUser,
   CreateThreadPayload,
   CreateThreadResult,
   DeleteMessageResult,
@@ -186,6 +187,13 @@ export interface CloudAuthContext {
 export interface AccountScopeTarget {
   region: AuthRegion;
   userId: string;
+}
+
+/** What may be shown of an account kept in this browser; its tokens stay in `accountVault.ts`. */
+export interface SavedAccountView {
+  region: AuthRegion;
+  user: AuthUser;
+  expired: boolean;
 }
 
 export function isAccountScopeTarget(value: unknown): value is AccountScopeTarget {
@@ -393,7 +401,11 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
     discovery?: SsoDiscovery,
   ): Promise<PendingSsoLogin>;
   completeAuthCallback(input: CompleteWebAuthCallbackInput): Promise<PendingSsoLogin>;
-  logout(): Promise<void>;
+  /** Signs out every account of this browser, with `samePerson` only those of the person in use. */
+  logout(opts?: { samePerson?: boolean }): Promise<void>;
+  listSavedAccounts(): SavedAccountView[];
+  /** Goes on as a saved account; `SAVED_ACCOUNT_EXPIRED` when that one has to sign in again. */
+  switchAccount(target: AccountScopeTarget): Promise<void>;
   /** Deletes `account` and signs out; `ACCOUNT_DELETION_UNCLEAR` when the answer got lost. */
   confirmAccountDeletion(
     account: AccountScopeTarget,

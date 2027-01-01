@@ -2660,7 +2660,7 @@ describe('Nara Cloudflare Worker thin edge proxy', () => {
     expect(apiRes.headers.get('x-frame-options')).toBe('DENY');
     expect(apiRes.headers.get('referrer-policy')).toBe('strict-origin-when-cross-origin');
     expect(apiRes.headers.get('permissions-policy')).toBe(
-      'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+      'camera=(), microphone=(self), geolocation=(), payment=(), usb=()',
     );
     expect(apiRes.headers.get('strict-transport-security')).toBe('max-age=31536000');
     expect(apiRes.headers.get('content-security-policy')).toBe("default-src 'none'; frame-ancestors 'none'");
