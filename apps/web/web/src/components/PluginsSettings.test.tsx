@@ -763,6 +763,28 @@ describe('PluginsSettings', () => {
       expect(about()).toBeNull();
     });
 
+    it.each([true, false])('says that there are no settings only without settings for tasks: %s', async (tasks) => {
+      listOverrideRef.current = (deviceId) => {
+        const list = demoHostRef.current!.handleList(deviceId);
+        return { ...list, items: list.items.map((item) => ({ ...item, actions: [] })) };
+      };
+      invokeOverrideRef.current = (deviceId, req) =>
+        req.actionId === 'management:snapshot'
+          ? JSON.parse(
+              JSON.stringify(demoHostRef.current!.handleInvoke(deviceId, req as never)).replace(/"settingsHtml":"[^"]*"/g, '"settingsHtml":""'),
+            )
+          : undefined;
+      let answer = (_value: unknown) => {};
+      getOverrideRef.current = () => new Promise((resolve) => (answer = resolve));
+      render('cindy-github');
+      await settle();
+      expect(container.textContent).not.toContain('No settings available for this plugin');
+      answer({ blocks: [{ id: 'capabilities', data: { tasks } }] });
+      await settle();
+      expect(container.textContent!.includes('No settings available for this plugin')).toBe(!tasks);
+      expect(Boolean(container.querySelector('[data-testid="nara-plugin-task-settings"]'))).toBe(tasks);
+    });
+
     it('says when a computer did not answer, and nothing when it is too old to', async () => {
       getOverrideRef.current = () => Promise.reject(new Error('RPC timed out'));
       render('cindy-github');

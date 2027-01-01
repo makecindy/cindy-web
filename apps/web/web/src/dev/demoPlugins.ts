@@ -23,6 +23,7 @@ import {
 } from '@cindy/device-link';
 import { uint8ArrayToBase64 } from '../net/browserCrypto';
 import { createDemoPluginMarket } from './demoPluginMarket';
+import { createDemoPluginTaskSettings } from './demoPluginTaskSettings';
 import { createDemoPluginOperations, type DemoPluginUpdate } from './demoPluginOperations';
 import {
   NaraOauthBox,
@@ -146,6 +147,8 @@ interface DemoPluginRecord {
   oauthConnected: boolean;
   oauthAccount?: string;
   directoryPath?: string;
+  /** It creates tasks on its own. */
+  tasks?: true;
   readme?: { path: string; markdown: string; images: Record<string, string> };
   tools?: { name: string; description: string }[];
   permissions?: { title: string; description: string }[];
@@ -640,6 +643,7 @@ export function createDemoPluginsHost(opts?: {
           oauthConnected: true,
           oauthAccount: '@alexchen',
           directoryPath: '/workspace/cindy',
+          tasks: true,
           readme: GITHUB_README,
           tools: [
             { name: 'github_list_pulls', description: 'List pull requests of a repository, newest first.' },
@@ -812,6 +816,7 @@ export function createDemoPluginsHost(opts?: {
     );
   };
 
+  const taskSettingsByPlugin = createDemoPluginTaskSettings();
   const market = createDemoPluginMarket((deviceId) => listFor(deviceId).flatMap((plugin) => toMarketItem(plugin) || []));
 
   const toCollectionItem = (deviceId: string, plugin: DemoPluginRecord): RemoteCollectionItem => {
@@ -887,6 +892,7 @@ export function createDemoPluginsHost(opts?: {
             usage,
             tools: plugin.tools ?? [],
             permissions: plugin.permissions ?? [],
+            tasks: plugin.tasks === true && !isHeadlessDevice(deviceId),
             ...(plugin.readme ? { readme: true } : {}),
           },
         },
@@ -1295,6 +1301,9 @@ export function createDemoPluginsHost(opts?: {
         effects: [{ kind: 'refresh-collection', collectionId: PLUGIN_COLLECTION }],
       };
     }
+
+    const taskSettings = plugin.tasks && taskSettingsByPlugin.invoke(deviceId, request);
+    if (taskSettings) return taskSettings;
 
     if (request.actionId === 'readme:get') return { effects: [], result: plugin.readme ?? null };
 

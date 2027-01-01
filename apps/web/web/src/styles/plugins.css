@@ -276,6 +276,29 @@
   }
 }
 
+.nara-plugin-task-choice {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.nara-plugin-task-choice .nara-btn-secondary {
+  min-width: 0;
+}
+
+.nara-plugin-task-choice .nara-btn-secondary > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-plugin-task-choice .nara-btn-secondary > svg {
+  flex: none;
+}
+
 .nara-plugin-market-tools {
   display: flex;
   gap: 8px;

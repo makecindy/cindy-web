@@ -5,6 +5,8 @@ import { createPluginClientDescriptor, invokePluginAction, type PluginApiPort } 
 /** What a plugin says about itself, in the language of the request where the computer has it. */
 export interface PluginDetails {
   hasReadme: boolean;
+  /** Whether the user can choose the model and permissions of the tasks that it creates. */
+  hasTaskSettings: boolean;
   tools: { name: string; description: string }[];
   permissions: { title: string; description: string }[];
 }
@@ -42,6 +44,7 @@ export async function loadPluginDetails(
   if (!data) return null;
   return {
     hasReadme: data.readme === true,
+    hasTaskSettings: data.tasks === true,
     tools: entries(data.tools, 'name'),
     permissions: entries(data.permissions, 'title').map(({ name, description }) => ({ title: name, description })),
   };

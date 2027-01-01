@@ -50,7 +50,7 @@ describe('the details of a plugin', () => {
   it('leaves out what it cannot read', async () => {
     await expect(
       read({ readme: 'yes', tools: [{ name: 'run' }, { description: 'x' }, null], permissions: 'all' }),
-    ).resolves.toEqual({ hasReadme: false, tools: [{ name: 'run', description: '' }], permissions: [] });
+    ).resolves.toEqual({ hasReadme: false, hasTaskSettings: false, tools: [{ name: 'run', description: '' }], permissions: [] });
   });
 
   it('knows when an older computer does not tell', async () => {

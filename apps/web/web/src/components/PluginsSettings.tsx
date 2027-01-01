@@ -14,13 +14,12 @@ import {
   Store,
   Trash2,
 } from 'lucide-react';
-import { REMOTE_RESOURCE_CHANGED_CHANNEL, PLUGIN_COLLECTION } from '@cindy/device-link';
-import { api } from '../api';
 import { useI18n } from '../i18n';
 import {
   formatPluginAuthScopeKey,
   syncPluginCleanupContext,
 } from '../plugins/pluginCleanupScope';
+import { watchPluginChanges } from '../plugins/pluginChanges';
 import {
   listRunnerPlugins,
   setPluginEnabled,
@@ -207,6 +206,8 @@ export function PluginsSettings({
     Record<string, { loading: boolean; state: RunnerPluginCatalogState | null }>
   >({});
   const [reconcilingRunners, setReconcilingRunners] = useState<ReadonlySet<string>>(() => new Set());
+  /** The plugin page that is known to have no settings for tasks either. */
+  const [withoutTaskSettings, setWithoutTaskSettings] = useState<string | null>(null);
   const [togglingKeys, setTogglingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const scopeGenRef = useRef(0);
   const prevAuthScopeKeyRef = useRef(authScopeKey);
@@ -375,29 +376,7 @@ export function PluginsSettings({
       loadedRunnersRef.current.add(id);
       void loadRunner(id, alreadyLoaded);
     }
-    const onFocusOrVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      for (const id of ids) {
-        void loadRunner(id, true);
-      }
-    };
-    window.addEventListener('focus', onFocusOrVisible);
-    document.addEventListener('visibilitychange', onFocusOrVisible);
-    const unsub = api.subscribeEvents((event) => {
-      if (event.type !== 'remote-push') return;
-      const data = event.data as { deviceId?: unknown; channel?: unknown; payload?: unknown } | null;
-      if (data?.channel !== REMOTE_RESOURCE_CHANGED_CHANNEL) return;
-      const payload = data.payload as { collectionId?: unknown } | null;
-      if (payload?.collectionId !== PLUGIN_COLLECTION) return;
-      if (typeof data.deviceId === 'string' && ids.includes(data.deviceId)) {
-        void loadRunner(data.deviceId, true);
-      }
-    });
-    return () => {
-      window.removeEventListener('focus', onFocusOrVisible);
-      document.removeEventListener('visibilitychange', onFocusOrVisible);
-      unsub();
-    };
+    return watchPluginChanges(ids, (id) => void loadRunner(id, true));
   }, [authScopeKey, clearConflictRetryTimer, loadRunner, onlineRunnerIdsKey]);
 
   const handleToggleEnabled = useCallback(
@@ -592,6 +571,7 @@ export function PluginsSettings({
     const catalog = entry?.state ?? null;
     const plugin = catalog?.plugins.find((p) => p.id === selectedPluginId) ?? null;
     const toggleKey = `${selectedRunnerId}::${selectedPluginId}`;
+    const aboutKey = `${toggleKey}:${plugin?.version}:${plugin?.approvalToken}`;
     const operation = operationOf(selectedRunnerId, selectedPluginId);
     const busy = operation?.phase === 'running';
     const problem = problemOf(operation, plugin?.version);
@@ -857,9 +837,9 @@ export function PluginsSettings({
                     <span className="nara-working-light" aria-hidden="true" />
                     <span>{t('plugins.loading')}</span>
                   </div>
-                ) : (
+                ) : withoutTaskSettings === aboutKey ? (
                   <div className="nara-plugin-state-note">{t('plugins.settings.noSettingsUi')}</div>
-                )}
+                ) : null}
               </>
             );
           })()}
@@ -867,9 +847,11 @@ export function PluginsSettings({
 
         {plugin && runnerOnline && !busy && (
           <PluginAbout
-            key={`${toggleKey}:${plugin.version}:${plugin.approvalToken}`}
+            key={aboutKey}
             deviceId={selectedRunnerId}
             pluginId={plugin.id}
+            running={plugin.enabled && plugin.approval.state === 'approved'}
+            onKnown={(hasTaskSettings) => setWithoutTaskSettings(hasTaskSettings ? null : aboutKey)}
           />
         )}
       </div>
