@@ -345,6 +345,7 @@ const zhTW: MessageCatalog = {
   'terminal.closed': '終端機已關閉',
   'terminal.truncated': '較早的輸出已略過',
   'terminal.restart': '新增 Shell',
+  'terminal.pasteLines': '傳送多行內容？指令可能會立即執行。',
   'remoteDesktop.connecting': '連線中',
   'remoteDesktop.reconnecting': '重新連線中',
   'remoteDesktop.offline': '裝置離線',

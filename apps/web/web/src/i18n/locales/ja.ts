@@ -345,6 +345,7 @@ const ja: MessageCatalog = {
   'terminal.closed': 'ターミナルを閉じました',
   'terminal.truncated': '以前の出力は省略されました',
   'terminal.restart': '新しいシェル',
+  'terminal.pasteLines': '複数行を送信しますか？コマンドがすぐに実行される場合があります。',
   'remoteDesktop.connecting': '接続中',
   'remoteDesktop.reconnecting': '再接続中',
   'remoteDesktop.offline': 'デバイスはオフラインです',

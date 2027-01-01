@@ -345,6 +345,7 @@ const ko: MessageCatalog = {
   'terminal.closed': '터미널이 닫혔습니다',
   'terminal.truncated': '이전 출력은 생략되었습니다',
   'terminal.restart': '새 셸',
+  'terminal.pasteLines': '여러 줄을 보낼까요? 명령이 바로 실행될 수 있습니다.',
   'remoteDesktop.connecting': '연결 중',
   'remoteDesktop.reconnecting': '다시 연결 중',
   'remoteDesktop.offline': '기기 오프라인',

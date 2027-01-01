@@ -96,6 +96,19 @@
   flex: none;
 }
 
+.nara-terminal-lines {
+  margin: 0;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--nara-border);
+  border-radius: 8px;
+  color: var(--nara-fg);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .nara-terminal-screen {
     transition: none;

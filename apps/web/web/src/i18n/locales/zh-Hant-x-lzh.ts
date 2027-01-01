@@ -345,6 +345,7 @@ const zhHantLzh: MessageCatalog = {
   'terminal.closed': '終端已閉',
   'terminal.truncated': '先出之行已略',
   'terminal.restart': '新啟 Shell',
+  'terminal.pasteLines': '欲傳送多行文字乎？命令或即行。',
   'remoteDesktop.connecting': '連接中',
   'remoteDesktop.reconnecting': '重連中',
   'remoteDesktop.offline': '裝置離線',
