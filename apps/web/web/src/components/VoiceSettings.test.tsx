@@ -179,6 +179,8 @@ it('plays a voice before it is chosen, and stops once another one is', async () 
   await render(<VoiceSettings runners={[device('a')]} />);
   await act(async () => field('Realtime voice: Voice').click());
   expect(field('Preview Cedar').title).toContain('usage');
+  const described = field('Realtime voice: Voice').getAttribute('aria-describedby')!;
+  expect(document.getElementById(described)!.textContent).toBe('Marin');
   await act(async () => field('Preview Cedar').click());
   expect(voiceRequest).toHaveBeenLastCalledWith('a', {
     op: 'preview-voice',

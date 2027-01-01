@@ -136,17 +136,19 @@ function VoiceChoice({
           aria-label={`${group}: ${label}`}
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
+          aria-describedby={`${listId}-chosen`}
           onClick={() => {
             if (open && player.preview?.id.startsWith(`${listId}:`)) stopVoicePreview();
             setOpen(!open);
           }}
         >
-          <span>{chosen?.label ?? value}</span>
+          <span id={`${listId}-chosen`}>{chosen?.label ?? value}</span>
           <ChevronDown size={14} aria-hidden="true" />
         </button>
       </Row>
       {open && (
         <div id={listId} className="nara-voice-list" role="group" aria-label={`${group}: ${label}`}>
+          <p className="nara-voice-cost">{t('settings.voice.previewCost')}</p>
           {options.map((option) => {
             const on = option.value === value;
             const id = `${listId}:${option.value}`;

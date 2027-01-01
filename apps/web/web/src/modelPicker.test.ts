@@ -2723,7 +2723,7 @@ describe('speeds of plugin engines', () => {
 
   it('still recognizes a favorite saved at the speed it keeps', () => {
     const catalog = catalogWith(undefined, {
-      favorites: [{ uid: 'f', providerId, modelId: 'm', agent: 'acp', effort: 'low', fast: true }],
+      favorites: [{ uid: 'f', providerId, modelId: 'm', agent: 'cc', effort: 'low', fast: true }],
     });
     const speedOf = (from: typeof catalog) =>
       from.primaryItems.find((item) => item.modelId === 'm')!.defaultSpeed;
@@ -2744,7 +2744,7 @@ describe('speeds of plugin engines', () => {
 
   it('carries the speed of a favorite', () => {
     const catalog = catalogWith(['standard', 'fast'], {
-      favorites: [{ uid: 'f', providerId, modelId: 'm', agent: 'acp', effort: 'low', fast: true }],
+      favorites: [{ uid: 'f', providerId, modelId: 'm', agent: 'cc', effort: 'low', fast: true }],
     });
     expect(selectionForItem(catalog.primaryItems.find((item) => item.modelId === 'm')!).speed).toBe(true);
   });

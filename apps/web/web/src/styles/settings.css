@@ -591,6 +591,20 @@
   flex-shrink: 0;
 }
 
+.nara-voice-cost {
+  display: none;
+  margin: 0;
+  padding: 2px 8px 4px;
+  font-size: 0.75rem;
+  color: var(--nara-fg-muted);
+}
+
+@media (hover: none) {
+  .nara-voice-cost {
+    display: block;
+  }
+}
+
 @media (pointer: coarse) {
   .nara-voice-option .nara-icon-btn {
     width: 40px;
