@@ -1,5 +1,5 @@
 import { clipPreviewText } from '@cindy/maker-shared/message-search';
-import { Fragment, type RefObject } from 'react';
+import { Fragment, useRef, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import { Check, ChevronLeft, ChevronRight, PenLine, Sparkles } from 'lucide-react';
 import { isImeComposing } from '../../ime';
 import {
@@ -345,6 +345,18 @@ export function AskUserOptionsList({
   onPrimaryAction: () => void;
   t: TranslateFn;
 }) {
+  const optionPressRef = useRef<{ x: number; y: number } | null>(null);
+  const isSelectionRelease = (event: ReactMouseEvent<HTMLElement>): boolean => {
+    const start = optionPressRef.current;
+    optionPressRef.current = null;
+    if (!start || event.detail === 0 || (start.x === event.clientX && start.y === event.clientY)) {
+      return false;
+    }
+    const selection = document.getSelection();
+    return Boolean(
+      selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode),
+    );
+  };
   return (
     <div
       className="nara-icard-options"
@@ -367,7 +379,12 @@ export function AskUserOptionsList({
               className={`nara-icard-option ${selected ? 'is-selected' : ''} ${
                 recommended ? 'is-recommended' : ''
               }`}
-              onClick={() => onOptionClick(opt.label)}
+              onMouseDown={(event) => {
+                optionPressRef.current = { x: event.clientX, y: event.clientY };
+              }}
+              onClick={(event) => {
+                if (!isSelectionRelease(event)) onOptionClick(opt.label);
+              }}
             >
               <span
                 className={`nara-icard-indicator ${

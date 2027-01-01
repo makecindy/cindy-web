@@ -144,6 +144,18 @@ describe('renderMermaidDiagram', () => {
     expect(hexPolygon!.classList.contains('decision')).toBe(false);
   });
 
+  it.each([
+    { dark: true, config: {}, mark: '<svg data-nara-surface="dark"' },
+    { dark: false, config: {}, mark: '<svg data-nara-surface="light"' },
+    { dark: true, config: { theme: 'forest' }, mark: '<svg data-nara-surface="light"' },
+    { dark: true, config: { themeVariables: { background: '#fff' } }, mark: '<svg id="seq"' },
+  ])('marks a sequence diagram with the theme it was drawn in: $dark $config', async ({ dark, config, mark }) => {
+    mermaidMock.parse.mockResolvedValue({ diagramType: 'sequence', config });
+    mermaidMock.render.mockResolvedValue({ svg: '<svg id="staging-seq"></svg>' });
+    const svg = await renderMermaidDiagram('seq', 'sequenceDiagram\n  A->>B: hi', dark, () => false);
+    expect(svg).toContain(mark);
+  });
+
   it('rewrites database cylinders into rounded icon cards and inserts database icons', async () => {
     const source = 'flowchart TD\n  D[(PostgreSQL)]\n  E@{ shape: db, label: "Archive" }';
     mermaidMock.mermaidAPI.getDiagramFromText.mockResolvedValue({
@@ -152,6 +164,7 @@ describe('renderMermaidDiagram', () => {
           new Map([
             ['D', { id: 'D', type: 'cylinder' }],
             ['E', { id: 'E', type: 'db' }],
+            ['db:prod/eu', { id: 'db:prod/eu', type: 'cylinder' }],
           ]),
       },
     });
@@ -169,7 +182,7 @@ describe('renderMermaidDiagram', () => {
     const renderedSource = mermaidMock.render.mock.calls[0]![1] as string;
     expect(renderedSource).toContain('D@{ shape: rect }');
     expect(renderedSource).toContain('E@{ shape: rect }');
-    expect(renderedSource).toContain('class D,E cindyDatabaseCard');
+    expect(renderedSource).toContain('class D,E,db:prod/eu cindyDatabaseCard');
 
     const styledInit = mermaidMock.initialize.mock.calls[1]![0];
     expect(styledInit.themeCSS).toContain('.database-icon path');

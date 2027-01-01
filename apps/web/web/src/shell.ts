@@ -90,6 +90,7 @@ import {
   richAnswerMemory,
   richAnswerStillSignedIn,
   richAnswerSubmissions,
+  watchRichAnswerMemory,
 } from './richAnswerStore';
 
 // Dev-only `?demo=` scenarios run on a fake runtime and must not touch the real one.
@@ -204,6 +205,7 @@ const runtimeModules: ShellRuntimeModuleContract = {
     richAnswerMemory,
     richAnswerStillSignedIn,
     richAnswerSubmissions,
+    watchRichAnswerMemory,
   },
   modelNameCache: {
     clearScopedModelNameCache,

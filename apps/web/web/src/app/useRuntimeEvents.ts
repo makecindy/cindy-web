@@ -14,6 +14,7 @@ import {
   restartPresenceCheck,
 } from '../executorPresence';
 import type { MessageKey } from '../i18n';
+import { patchEndsInterruptedQuestion } from '../interruptedQuestion';
 import { parseMessageTimestamp } from '../messageOrder';
 import {
   listAttentionThreadsForBuddy,
@@ -327,6 +328,7 @@ function applySessionMetadataPatchToThreads(
       inboxHandledAt: _inboxHandledAt,
       imInboxBound: _imInboxBound,
       interruptedTurnStartedAt: _interruptedTurnStartedAt,
+      interruptedAwaitingAnswerAt,
       autoContinuePending: _autoContinuePending,
       ...rest
     } = th;
@@ -346,6 +348,9 @@ function applySessionMetadataPatchToThreads(
       ...(nextImInboxBound ? { imInboxBound: true } : {}),
       ...(nextInterruptedTurnStartedAt !== undefined
         ? { interruptedTurnStartedAt: nextInterruptedTurnStartedAt }
+        : {}),
+      ...(interruptedAwaitingAnswerAt != null && !patchEndsInterruptedQuestion(th, patch)
+        ? { interruptedAwaitingAnswerAt }
         : {}),
       ...(nextAutoContinuePending !== undefined
         ? { autoContinuePending: nextAutoContinuePending }
@@ -2177,6 +2182,9 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
             'inboxHandledAt' in patch ||
             'imInboxBound' in patch ||
             'interruptedTurnStartedAt' in patch ||
+            'activeTurnStartedAt' in patch ||
+            'lastTurnEndedAt' in patch ||
+            'clearedAt' in patch ||
             'autoContinuePending' in patch
           ) {
             updateThreads((prev) => applySessionMetadataPatchToThreads(prev, threadKey, patch));

@@ -20,6 +20,8 @@ import {
   getThreadRecencyTimestamp,
   GROUP_BY_PROJECT_STORAGE_KEY,
   groupThreadsByProject,
+  hasActiveFilters,
+  HIDE_GROUP_CHATS_STORAGE_KEY,
   listProjectFacets,
   loadThreadFilters,
   matchesWaitingOn,
@@ -298,9 +300,9 @@ describe('threadFilters persistence', () => {
   it('persists and restores timeRange, project, waitingOn, and groupByProject across reloads', () => {
     const storage = createMemoryStorage();
     const cases: ThreadFiltersState[] = [
-      { timeRange: '24h', project: 'cindy', waitingOn: 'user', groupByProject: false },
-      { timeRange: '6h', project: NO_PROJECT_KEY, waitingOn: 'schedule', groupByProject: true },
-      { timeRange: '72h', project: 'all', waitingOn: 'anything', groupByProject: false },
+      { timeRange: '24h', project: 'cindy', waitingOn: 'user', groupByProject: false, hideGroupChats: false },
+      { timeRange: '6h', project: NO_PROJECT_KEY, waitingOn: 'schedule', groupByProject: true, hideGroupChats: false },
+      { timeRange: '72h', project: 'all', waitingOn: 'anything', groupByProject: false, hideGroupChats: false },
       { ...DEFAULT_THREAD_FILTERS },
     ];
 
@@ -321,7 +323,7 @@ describe('threadFilters persistence', () => {
   it('isolates saved project filters by account scope so switching accounts never leaks projects', () => {
     const storage = createMemoryStorage();
     saveThreadFilters(
-      { timeRange: '24h', project: 'secret-repo', waitingOn: 'user', groupByProject: false },
+      { timeRange: '24h', project: 'secret-repo', waitingOn: 'user', groupByProject: false, hideGroupChats: false },
       ACCOUNT_A,
       storage,
     );
@@ -332,17 +334,19 @@ describe('threadFilters persistence', () => {
       project: 'all',
       waitingOn: 'user',
       groupByProject: false,
+      hideGroupChats: false,
     });
     expect(loadThreadFilters('', storage)).toEqual({
       timeRange: '24h',
       project: 'all',
       waitingOn: 'user',
       groupByProject: false,
+      hideGroupChats: false,
     });
 
     // Account B can store its own project without clobbering Account A.
     saveThreadFilters(
-      { timeRange: '24h', project: 'other-repo', waitingOn: 'user', groupByProject: false },
+      { timeRange: '24h', project: 'other-repo', waitingOn: 'user', groupByProject: false, hideGroupChats: false },
       ACCOUNT_B,
       storage,
     );
@@ -360,6 +364,7 @@ describe('threadFilters persistence', () => {
       project: 'all',
       waitingOn: 'user',
       groupByProject: false,
+      hideGroupChats: false,
     });
     expect(loadThreadFilters(ACCOUNT_B, storage).project).toBe('other-repo');
     expect(loadThreadFilters(ACCOUNT_A_PREFIX_COLLISION, storage).project).toBe('sibling-repo');
@@ -394,6 +399,7 @@ describe('threadFilters persistence', () => {
     expect(loadThreadFilters(ACCOUNT_A, storage)).toEqual({
       ...DEFAULT_THREAD_FILTERS,
       groupByProject: false,
+      hideGroupChats: false,
     });
 
     // Tab 1 writes timeRange and Tab 2 writes waitingOn without reading each other's key (no RMW race).
@@ -404,6 +410,7 @@ describe('threadFilters persistence', () => {
       project: 'all',
       waitingOn: 'user',
       groupByProject: false,
+      hideGroupChats: false,
     });
 
     // Older tab toggling only nara_group_by_project stays authoritative on reload.
@@ -413,6 +420,7 @@ describe('threadFilters persistence', () => {
       project: 'all',
       waitingOn: 'user',
       groupByProject: true,
+      hideGroupChats: false,
     });
 
     // Explicit Clear filters patch clears timeRange, project, and waitingOn even if the caller's tab was stale.
@@ -430,6 +438,7 @@ describe('threadFilters persistence', () => {
       project: 'all',
       waitingOn: 'all',
       groupByProject: true,
+      hideGroupChats: false,
     });
 
     // Cross-tab storage events read the live value from storage so a queued stale event
@@ -441,6 +450,7 @@ describe('threadFilters persistence', () => {
       project: 'in-memory-project',
       waitingOn: 'all',
       groupByProject: true,
+      hideGroupChats: false,
     };
     expect(
       applyThreadFilterStorageEvent(current, TIME_RANGE_STORAGE_KEY, ACCOUNT_A, storage),
@@ -479,6 +489,7 @@ describe('threadFilters persistence', () => {
       project: '@taptap',
       waitingOn: 'all',
       groupByProject: false,
+      hideGroupChats: false,
     });
 
     const throwingStorage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = {
@@ -840,5 +851,34 @@ describe('running tasks and persisted ordering', () => {
     expect(search('cafe')).toEqual(['dev-a::nfd']);
     expect(search('café'.normalize('NFD'))).toEqual(['dev-a::nfd']);
     expect(search(nfdResume.slice(0, -1))).toEqual(['dev-a::nfd']);
+  });
+});
+
+describe('hideGroupChats', () => {
+  const group = { createdBySession: { sessionId: 'lane', groupId: 'g1', groupName: 'Release' } };
+  const threads = [
+    makeThread({ id: 'dev-a::own', title: 'own' }),
+    makeThread({ id: 'dev-a::group', title: 'group', ...group }),
+    makeThread({ id: 'dev-a::kept', title: 'kept', pinned: true, ...group }),
+    makeThread({ id: 'dev-a::buddy', title: 'buddy', createdBySession: { sessionId: 's', botId: 'bot' } }),
+  ];
+  const titles = (hideGroupChats: boolean) =>
+    filterThreads(threads, { filters: { ...DEFAULT_THREAD_FILTERS, hideGroupChats }, searchQuery: '', statusFilter: 'all', now: NOW }).map(
+      (thread) => thread.title,
+    );
+
+  it('hides tasks made in group chats and keeps pinned and private ones', () => {
+    expect(titles(false)).toHaveLength(4);
+    expect(titles(true)).toEqual(['buddy', 'kept', 'own']);
+  });
+
+  it('is remembered, counts as a filter and follows other tabs', () => {
+    const storage = createMemoryStorage({});
+    saveThreadFiltersPatch({ hideGroupChats: true }, null, storage);
+    const loaded = loadThreadFilters(null, storage);
+    expect(loaded.hideGroupChats).toBe(true);
+    expect(hasActiveFilters(loaded)).toBe(true);
+    storage.removeItem(HIDE_GROUP_CHATS_STORAGE_KEY);
+    expect(applyThreadFilterStorageEvent(loaded, HIDE_GROUP_CHATS_STORAGE_KEY, null, storage).hideGroupChats).toBe(false);
   });
 });

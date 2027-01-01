@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Globe2, Pencil } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { isImeComposing } from '../../ime';
 import { issueConfirmDraftStore, type IssueConfirmDraft } from '../../interactionQuestionModel';
 import type { InteractionRequest } from '../../types';
 import { MarkdownProse } from '../MarkdownProse';
@@ -256,7 +257,7 @@ export function IssueConfirmInteractionCard({
   return (
     <div
       onKeyDown={(event) => {
-        if (submitting || event.repeat || event.nativeEvent.isComposing) return;
+        if (submitting || event.repeat || isImeComposing(event)) return;
         if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
           event.preventDefault();
           event.stopPropagation();

@@ -354,7 +354,10 @@ export function MobileDrawerDock({
             <button
               type="button"
               className="nara-mobile-search-clear"
-              onClick={() => onSearchChange('')}
+              onClick={() => {
+                onSearchChange('');
+                searchInputRef?.current?.focus();
+              }}
               aria-label={t('threads.clearSearch')}
             >
               <X size={14} />

@@ -125,6 +125,7 @@ export interface LiveSessionFieldPatch {
   activeTurnStartedAt?: number | null;
   lastTurnEndedAt?: number | null;
   interruptedTurnStartedAt?: number | null;
+  clearedAt?: number | null;
   autoContinuePending?: boolean;
   pluginPageActivityPhase?: PluginPageActivityPhase;
 }

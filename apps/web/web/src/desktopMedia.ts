@@ -122,6 +122,7 @@ export type ResolvedDesktopMediaTarget =
       mimeType?: string;
       mediaKind: 'video' | 'audio' | 'file';
       line?: number;
+      fragment?: string;
     }
   | { kind: 'unresolvable' };
 
@@ -654,7 +655,7 @@ export function resolveDesktopMediaTarget(
   if (/^file:\/\//i.test(trimmed)) {
     const absPath = extractPathFromFileUrl(linked.href);
     if (!absPath || TRAILING_SEP_RE.test(absPath)) return { kind: 'unresolvable' };
-    return withLinkedLine(resolvePathTarget(absPath, ctx, kindHint), linked.line);
+    return withLinkedPlace(resolvePathTarget(absPath, ctx, kindHint), linked);
   }
 
   // 6. Reject any other unknown URL scheme (e.g. `javascript:`, `ftp:`, `data:text/html`)
@@ -704,11 +705,18 @@ export function resolveDesktopMediaTarget(
   }
 
   if (!resolvedAbs) return { kind: 'unresolvable' };
-  return withLinkedLine(resolvePathTarget(resolvedAbs, ctx, kindHint), linked.line);
+  return withLinkedPlace(resolvePathTarget(resolvedAbs, ctx, kindHint), fromMarkdown ? linked : {});
 }
 
-function withLinkedLine(target: ResolvedDesktopMediaTarget, line: number | undefined): ResolvedDesktopMediaTarget {
-  return line !== undefined && target.kind === 'desktop-file' ? { ...target, line } : target;
+function withLinkedPlace(
+  target: ResolvedDesktopMediaTarget,
+  { href, line }: { href?: string; line?: number },
+): ResolvedDesktopMediaTarget {
+  if (target.kind !== 'desktop-file') return target;
+  if (line !== undefined) return { ...target, line };
+  const cut = href?.indexOf('#') ?? -1;
+  const fragment = cut >= 0 ? safeDecodeURIComponent(href!.slice(cut + 1)) : '';
+  return fragment ? { ...target, fragment } : target;
 }
 
 export function resolveScopedRelativeMediaUrl(

@@ -1,7 +1,7 @@
-import { stripGoalVerdictBlock } from '@cindy/maker-shared/goal-verdict';
+import { stripStrictGoalVerdictBlock } from '@cindy/maker-shared/goal-verdict';
 
 const GOAL_STATUSES = ['complete', 'continue', 'blocked', 'waiting'] as const;
-const GOAL_SETUP_TRUE_RE = /"goal_setup"\s*:\s*true/g;
+const GOAL_STATUS_VALUE_RE = /"goal_status"\s*:\s*"[A-Za-z]+"/g;
 
 function isWhitespace(ch: string): boolean {
   const code = ch.charCodeAt(0);
@@ -48,52 +48,38 @@ interface LiveVerdictTailMatch {
   hasClose: boolean;
 }
 
-function matchLiveVerdictTail(text: string): LiveVerdictTailMatch | null {
-  const lastClose = text.lastIndexOf('}');
-  let searchStart: number;
-  let bodyEnd: number;
-  let hasClose: boolean;
-  if (lastClose === -1) {
-    searchStart = 0;
-    bodyEnd = text.length;
-    hasClose = false;
-  } else if (isLiveCloseTail(text, lastClose + 1)) {
-    searchStart = lastClose > 0 ? text.lastIndexOf('}', lastClose - 1) + 1 : 0;
-    bodyEnd = lastClose;
-    hasClose = true;
-  } else {
-    searchStart = lastClose + 1;
-    bodyEnd = text.length;
-    hasClose = false;
+function findFlatObjectClose(text: string, start: number): number | null {
+  let inString = false;
+  for (let pos = start; pos < text.length; pos += 1) {
+    const ch = text[pos];
+    if (inString) {
+      if (ch === '\\') pos += 1;
+      else if (ch === '"') inString = false;
+    } else if (ch === '"') inString = true;
+    else if (ch === '}') return pos;
+    else if (ch === '{') return null;
   }
+  return text.length;
+}
 
-  let pos = searchStart;
-  while (pos < bodyEnd) {
-    const bracePos = text.indexOf('{', pos);
-    if (bracePos === -1 || bracePos >= bodyEnd) return null;
-    let cursor = skipWhitespace(text, bracePos + 1, bodyEnd);
-    let key: 'goal_status' | 'goal_setup' | null = null;
-    if (cursor + 13 <= bodyEnd && text.startsWith('"goal_status"', cursor)) {
-      key = 'goal_status';
-      cursor += 13;
-    } else if (cursor + 12 <= bodyEnd && text.startsWith('"goal_setup"', cursor)) {
-      key = 'goal_setup';
-      cursor += 12;
-    }
-    if (!key) {
-      pos = cursor;
-      continue;
-    }
-    cursor = skipWhitespace(text, cursor, bodyEnd);
-    if (cursor >= bodyEnd || text[cursor] !== ':') {
-      pos = cursor;
-      continue;
-    }
-    cursor = skipWhitespace(text, cursor + 1, bodyEnd);
+function matchLiveVerdictTail(text: string): LiveVerdictTailMatch | null {
+  for (let at = text.lastIndexOf('"goal_s'); at > 0; at = text.lastIndexOf('"goal_s', at - 1)) {
+    const key = (['goal_status', 'goal_setup'] as const).find((name) => text.startsWith(`"${name}"`, at));
+    if (!key) continue;
+    let brace = at - 1;
+    while (brace > 0 && isWhitespace(text[brace]!)) brace -= 1;
+    const colon = skipWhitespace(text, at + key.length + 2, text.length);
+    if (text[brace] !== '{' || text[colon] !== ':') continue;
+    const valueStart = skipWhitespace(text, colon + 1, text.length);
+    const close = findFlatObjectClose(text, valueStart);
+    if (close === null) return null;
+    const hasClose = close < text.length;
+    if (hasClose && !isLiveCloseTail(text, close + 1)) return null;
+    if (hasClose && withoutSavedVerdict(text.slice(brace, close + 1))) return null;
     return {
-      index: findLiveFenceStart(text, bracePos),
+      index: findLiveFenceStart(text, brace),
       key,
-      rest: text.slice(cursor, bodyEnd),
+      rest: text.slice(valueStart, close),
       hasClose,
     };
   }
@@ -134,17 +120,6 @@ function skipJsoncTrivia(text: string, start: number, allowIncompleteComment: bo
   return pos;
 }
 
-function hasValidVerdict(tail: string): boolean {
-  GOAL_SETUP_TRUE_RE.lastIndex = 0;
-  let setupMatch: RegExpExecArray | null;
-  while ((setupMatch = GOAL_SETUP_TRUE_RE.exec(tail)) !== null) {
-    const after = skipJsoncTrivia(tail, setupMatch.index + setupMatch[0].length, false);
-    if (tail[after] === ',' || tail[after] === '}') return true;
-  }
-  const match = /"goal_status"\s*:\s*"([A-Za-z]+)"/.exec(tail);
-  return match !== null && isGoalStatusValue(match[1]!);
-}
-
 function isLiveVerdictTail(
   key: 'goal_status' | 'goal_setup',
   rest: string,
@@ -170,6 +145,12 @@ function isLiveVerdictTail(
   return after === rest.length || rest[after] === ',';
 }
 
+function withoutSavedVerdict(text: string): string {
+  const source = text.replace(GOAL_STATUS_VALUE_RE, (field) => field.toLowerCase());
+  const stripped = stripStrictGoalVerdictBlock(source);
+  return stripped === source ? text : text.slice(0, stripped.length);
+}
+
 export function withoutGoalVerdict(text: string, live = false): string {
   if (!text.includes('goal_s')) return text;
   if (live) {
@@ -178,6 +159,5 @@ export function withoutGoalVerdict(text: string, live = false): string {
       return text.slice(0, match.index).trimEnd();
     }
   }
-  const stripped = stripGoalVerdictBlock(text);
-  return stripped !== text && hasValidVerdict(text.slice(stripped.length)) ? stripped : text;
+  return withoutSavedVerdict(text);
 }

@@ -12,7 +12,8 @@ import type { MessageKey } from '../i18n';
 import { base64ToUint8Array } from '../net/browserCrypto';
 import { isRecord } from '../record';
 import { flattenMessage } from '../transcript/flatten';
-import { parseContent, type TranscriptUserFile, type TranscriptUserImage } from '../transcriptModel';
+import { parseMessageContent } from '../transcript/contentParsing';
+import type { TranscriptUserFile, TranscriptUserImage } from '../transcriptModel';
 import type { RawMessage } from '../types';
 
 export interface MessageAttachments {
@@ -62,8 +63,8 @@ function inlineImage({ url, name }: TranscriptUserImage): File | null {
   }
 }
 
-function countAttachments({ content }: RawMessage): number {
-  const parsed = parseContent(content);
+function countAttachments({ role, content }: RawMessage): number {
+  const parsed = parseMessageContent(role, content);
   if (Array.isArray(parsed)) {
     return parsed.filter((item) => isRecord(item) && (item.type === 'image' || item.type === 'file')).length;
   }
