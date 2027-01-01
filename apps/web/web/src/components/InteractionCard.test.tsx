@@ -184,6 +184,78 @@ describe('InteractionCard and transcript history cards', () => {
     });
   });
 
+  it('leaves text selected in an option alone and still takes clicks and keys', async () => {
+    const onResolve = vi.fn().mockResolvedValue(undefined);
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <InteractionCard
+            entry={{
+              request: {
+                requestId: 'req-select',
+                kind: 'ask_user_question',
+                questions: [{ question: 'Which?', options: [{ label: 'First' }, { label: 'Second' }] }],
+              },
+            }}
+            onResolve={onResolve}
+          />
+        </I18nProvider>,
+      );
+    });
+    const option = [...container.querySelectorAll<HTMLElement>('.nara-icard-option')].find((item) =>
+      item.textContent?.includes('First'),
+    )!;
+    const label = option.querySelector('.nara-icard-option-label')!;
+    const click = async (to: number, detail = 1) => {
+      await act(async () => {
+        if (detail) label.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 10, clientY: 5 }));
+        document.getSelection()!.selectAllChildren(label);
+        label.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail, clientX: to, clientY: 5 }));
+      });
+    };
+    const chosen = () => option.getAttribute('aria-checked') === 'true' || onResolve.mock.calls.length > 0;
+    await click(60);
+    expect(chosen()).toBe(false);
+    await click(10);
+    expect(chosen()).toBe(true);
+    document.getSelection()!.removeAllRanges();
+  });
+
+  it('shows where files go, which ones, and the raw request on demand', async () => {
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <InteractionCard
+            entry={{
+              request: {
+                requestId: 'req-files',
+                kind: 'permission',
+                toolName: 'mcp__cindy_helper__send_group_message',
+                input: { groupId: 'g1', text: 'Please check', files: ['/tmp/notes.pdf'] },
+                metadata: {
+                  hostOwnedConfirmation: 'task_action',
+                  attachmentSummary: {
+                    groupName: 'Release crew',
+                    isExternal: true,
+                    threadTitle: 'Friday',
+                    files: [{ name: 'quarterly-notes.pdf', size: 2_048 }],
+                    totalBytes: 2_048,
+                  },
+                },
+              },
+            }}
+            onResolve={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    const card = container.querySelector('.nara-icard-attach.is-external')!;
+    for (const text of ['Release crew', 'Friday', '2.0 KB', 'Please check']) expect(card.textContent).toContain(text);
+    expect(card.querySelector('[title="quarterly-notes.pdf"]')?.textContent).toBe('quarterly-notes.pdf');
+    expect(container.textContent).not.toContain('/tmp/notes.pdf');
+    expect(container.querySelector('details, [aria-expanded="false"]')).not.toBeNull();
+  });
+
   it('arms high-risk shell permissions for two-step confirmation before resolving', async () => {
     const onResolve = vi.fn(async () => {});
     const entry: PendingInteractionEntry = {

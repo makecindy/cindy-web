@@ -7354,11 +7354,11 @@ describe('BrowserNaraRuntime & review regressions', () => {
       recordRunnerMetaModelNames(scopeA, sampleMeta as never);
       recordRunnerMetaModelNames(scopeB, sampleMeta as never);
       saveThreadFilters(
-        { timeRange: '24h', project: 'secret-repo', waitingOn: 'user', groupByProject: false },
+        { timeRange: '24h', project: 'secret-repo', waitingOn: 'user', groupByProject: false, hideGroupChats: false },
         scopeA,
       );
       saveThreadFilters(
-        { timeRange: '24h', project: 'other-repo', waitingOn: 'user', groupByProject: false },
+        { timeRange: '24h', project: 'other-repo', waitingOn: 'user', groupByProject: false, hideGroupChats: false },
         scopeB,
       );
 
@@ -7381,6 +7381,7 @@ describe('BrowserNaraRuntime & review regressions', () => {
         project: 'all',
         waitingOn: 'user',
         groupByProject: false,
+        hideGroupChats: false,
       });
       expect(loadThreadFilters(scopeB).project).toBe('other-repo');
 

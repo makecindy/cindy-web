@@ -14,6 +14,7 @@ import { DEMO_AUTO_RESUME_SESSION_ID, buildDemoAutoResumeMessages } from './demo
 import { buildDemoBuddyDirectLines } from './demoBuddyDirect';
 import { DEMO_RESTORED_QUESTIONS } from './demoRestoredQuestions';
 import { buildDemoTailNoticeRecords } from './demoTailNotice';
+import { buildDemoWaitingQuestionRecords } from './demoWaitingQuestions';
 import {
   DEMO_QUEUE_SESSION_ID,
   buildDemoQueueMessages,
@@ -1140,6 +1141,33 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
           input: {
             command: 'pnpm --filter @cindy/nara cf:dry-run',
             cwd: '/workspace/cindy/apps/nara',
+          },
+        },
+      },
+      {
+        request: {
+          requestId: 'req-send-files-1',
+          kind: 'permission',
+          toolName: 'mcp__cindy_helper__send_group_message',
+          description: 'Send a message with files to a group.',
+          input: {
+            groupId: 'group-release',
+            text: 'The notes for Friday are ready. Please check the second page.',
+            files: ['/workspace/cindy/out/release-notes.pdf', '/workspace/cindy/out/screens.zip'],
+          },
+          metadata: {
+            hostOwnedConfirmation: 'task_action',
+            attachmentSummary: {
+              groupName: 'Release crew',
+              isExternal: true,
+              threadTitle: 'Friday release',
+              files: [
+                { name: 'release-notes-for-the-web-app-and-the-desktop-app-2026-12-final.pdf', size: 2_411_724 },
+                { name: 'screens.zip', size: 18_874_368 },
+                { name: 'checklist.md', size: 812 },
+              ],
+              totalBytes: 21_286_904,
+            },
           },
         },
       },
@@ -2468,6 +2496,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
   });
 
   buildDemoTailNoticeRecords(now, !allOffline).forEach(addRecord);
+  buildDemoWaitingQuestionRecords(now, !allOffline).forEach(addRecord);
 
   addRecord({
     thread: {

@@ -106,7 +106,6 @@ import { AuthorizationCardHostContext } from './BotAuthorizationCard';
 import { PastQuestionContext } from './interactions/PastQuestion';
 import { RestoredQuestionsBar } from './interactions/RestoredQuestionsBar';
 import { collectQuestionReplies, findRestoredQuestions, type QuestionReply } from '../questionReplies';
-import { findQuestionSource } from '../questionSource';
 import {
   ImageLightbox,
   useComposerAttachments,
@@ -168,6 +167,7 @@ import {
   type ThreadViewProps,
 } from './thread/types';
 import { useMessageDeepLink } from './thread/useMessageDeepLink';
+import { useQuestionSource } from './thread/useQuestionSource';
 import {
   beginScopedSendDispatch,
   endScopedSendDispatch,
@@ -1781,6 +1781,8 @@ export function ThreadView({
       openMessageRef.current(`#msg=${encodeURIComponent(clientId)}`),
   });
 
+  const reportMessageNotFound = (status: 'exhausted' | 'failed') =>
+    onToast?.(t(status === 'failed' ? 'thread.messageLocateFailed' : 'thread.messageNotFound'), 'error');
   const deepLink = useMessageDeepLink({
     activeThread,
     embedded,
@@ -1795,6 +1797,7 @@ export function ThreadView({
     displayRowsRef,
     scroll,
     onLoadMessageAroundClientId,
+    onMessageNotFound: reportMessageNotFound,
   });
   openMessageRef.current = deepLink.handleThreadHashNavigate;
 
@@ -2423,16 +2426,20 @@ export function ThreadView({
     [activeThread.id, canAnswerPastQuestions, openQuestionId, questionRepliesKey, showMessage],
   );
 
-  const questionSourceId = useMemo(
-    () => findQuestionSource(activeInteractionEntry, messages, transcriptItems),
-    [activeInteractionEntry, messages, transcriptItems],
-  );
-  const showQuestionSource = () => {
-    if (!questionSourceId) return;
-    // On a narrow page the card would cover most of what it leads to.
-    if (isMobile) setInteractionsCollapsed(true);
-    showMessage(`#msg=${encodeURIComponent(questionSourceId)}`);
-  };
+  const showQuestionSource = useQuestionSource({
+    threadId: activeThread.id,
+    online: activeThread.executorOnline,
+    entry: activeInteractionEntry,
+    messages,
+    transcriptItems,
+    hasMoreOlder,
+    onShow: (clientId) => {
+      // On a narrow page the card would cover most of what it leads to.
+      if (isMobile) setInteractionsCollapsed(true);
+      showMessage(`#msg=${encodeURIComponent(clientId)}`);
+    },
+    onNotFound: reportMessageNotFound,
+  });
 
   const rightSidebarButton = useMemo(
     () =>
@@ -2772,7 +2779,7 @@ export function ThreadView({
           setActiveInteractionId={setActiveInteractionId}
           setInteractionsCollapsed={setInteractionsCollapsed}
           onResolveInteraction={onResolveInteraction}
-          onShowQuestionSource={questionSourceId ? showQuestionSource : undefined}
+          onShowQuestionSource={showQuestionSource}
           authIdentity={authIdentity}
           onOpenRemoteDesktop={openRemoteDesktop}
           onOpenHandoffLiveView={

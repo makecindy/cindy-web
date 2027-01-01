@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { AgentNetPromptMode } from '../../agentNetPrompt';
 import { formatThreadDisplayTitle, useI18n } from '../../i18n';
+import { isImeComposing } from '../../ime';
 import type { ThreadPrEntry } from '../../prStatus';
 import type { StatusTab } from '../../router';
 import type { RightSidebarAttention } from '../../threadSidebarUsage';
@@ -206,7 +207,7 @@ export const ThreadHeader = memo(function ThreadHeader({
       setTrayThreadId(null);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || isImeComposing(event)) return;
       if (mobileHeaderRef.current?.querySelector('.nara-mobile-tray [aria-expanded="true"]')) return;
       event.preventDefault();
       setTrayThreadId(null);

@@ -22,6 +22,7 @@ import {
   History,
   ListChecks,
   ListFilter,
+  MessagesSquare,
   Pin,
   Search,
   SquarePen,
@@ -86,6 +87,7 @@ import {
 } from '../threadFilters';
 import { focusFirstThreadListRow, handleThreadListKeyDown } from '../threadListNavigation';
 import { useHorizontalScrollStrip } from '../useHorizontalScrollStrip';
+import { threadNeedsYou } from '../interruptedQuestion';
 import { loadCollapsedOrcaLeads, saveCollapsedOrcaLeads, teamNeedsYou } from '../orca';
 import { isPluginPageThread } from '../pluginPageActivity';
 import { formatOrcaWorkerName } from '../orcaWorkerName';
@@ -812,7 +814,7 @@ export function ThreadSidebar({
 
   const filtersActive = hasActiveFilters(filters);
   const filterBadge = useMemo(() => {
-    const activeLabels: Array<{ kind: 'project' | 'time' | 'waiting'; label: string }> = [];
+    const activeLabels: Array<{ kind: 'project' | 'time' | 'waiting' | 'groups'; label: string }> = [];
     if (filters.project !== 'all') {
       activeLabels.push({
         kind: 'project',
@@ -831,6 +833,9 @@ export function ThreadSidebar({
         label: t(WAITING_ON_LABEL_KEYS[filters.waitingOn]),
       });
     }
+    if (filters.hideGroupChats) {
+      activeLabels.push({ kind: 'groups', label: t('threads.filter.hideGroupChats') });
+    }
     if (activeLabels.length === 0) return { active: false as const, kind: null, label: '' };
     if (activeLabels.length === 1) return { active: true as const, ...activeLabels[0]! };
     return {
@@ -839,6 +844,10 @@ export function ThreadSidebar({
       label: `${activeLabels[0]!.label} +${activeLabels.length - 1}`,
     };
   }, [filters, t]);
+
+  const filterLabel = filterBadge.active
+    ? `${t('threads.filters')}: ${filterBadge.label}`
+    : t('threads.filters');
 
   const selectedProjectLabel =
     filters.project === 'all'
@@ -857,19 +866,20 @@ export function ThreadSidebar({
 
   const renderWorkerRow = (lead: UnifiedThread, worker: UnifiedThread) => {
     const active = worker.id === selectedThreadId;
+    const workerNeedsYou = threadNeedsYou(worker);
     const unreachable =
       worker.orcaWorkerState === 'unreachable' ||
       resolvePresence(worker.executorId, worker.executorOnline) === 'offline';
     const iconClass = [
       'nara-thread-icon-wrap',
       worker.running && !unreachable ? 'running' : '',
-      worker.needsYou ? 'needs-you' : '',
+      workerNeedsYou ? 'needs-you' : '',
       unreachable ? 'offline' : '',
     ]
       .filter(Boolean)
       .join(' ');
     const workerUnread =
-      Boolean(scopedBuddy) && worker.unreadAttention === true && !worker.running && !worker.needsYou;
+      Boolean(scopedBuddy) && worker.unreadAttention === true && !worker.running && !workerNeedsYou;
     const displayTitle = resolveWorkerName(worker, lead.orcaWorkers ?? []);
     hoverEntries.set(worker.id, { thread: worker, displayTitle });
     return (
@@ -893,7 +903,7 @@ export function ThreadSidebar({
             threadRowHref(lead, { workerId: worker.sessionId, statusMode }),
             () => onSelectWorker?.(lead, worker),
           )}
-          className={`nara-thread-row ${active ? 'active' : ''} ${worker.needsYou ? 'needs-you' : ''}`}
+          className={`nara-thread-row ${active ? 'active' : ''} ${workerNeedsYou ? 'needs-you' : ''}`}
           aria-current={active ? 'true' : undefined}
           onPointerDown={(e) => {
             if (e.button === 0) prefetchIntent.now(worker);
@@ -939,7 +949,7 @@ export function ThreadSidebar({
     const rowRunning = hasTree && !treeCollapsed && thread.orcaLeadOwn ? thread.orcaLeadOwn.running : thread.running;
     const rowOffline = resolvePresence(thread.executorId, thread.executorOnline) === 'offline';
     const task = taskById.get(thread.id);
-    const rowNeedsYou = treeCollapsed ? teamNeedsYou(thread) : thread.needsYou;
+    const rowNeedsYou = treeCollapsed ? teamNeedsYou(thread) : threadNeedsYou(thread);
     const taskStatus = task?.status === 'pending' && task.isRunning ? t('buddy.tasks.status.running') : task?.status === 'pending' ? task.unreadDone ? t('buddy.tasks.status.unreadDone') : null : task ? t(`buddy.tasks.status.${task.status}` as MessageKey) : null;
     const rowUnread = Boolean(
       task?.unreadDone && (!hasTree || treeCollapsed || thread.unreadAttention === true),
@@ -1317,7 +1327,10 @@ export function ThreadSidebar({
                   type="button"
                   className="nara-icon-btn"
                   style={{ position: 'absolute', right: 2, width: 24, height: 24 }}
-                  onClick={() => onSearchChange('')}
+                  onClick={() => {
+                    onSearchChange('');
+                    searchInputRef.current?.focus();
+                  }}
                   aria-label={t('threads.clearSearch')}
                 >
                   <X size={12} />
@@ -1438,17 +1451,21 @@ export function ThreadSidebar({
               setMenuOpen((v) => !v);
               setOpenSubmenu(null);
             }}
-            aria-label={t('threads.filters')}
+            aria-label={filterLabel}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            title={t('threads.filters')}
+            title={filterLabel}
           >
             <ListFilter size={14} />
             {filterBadge.active && (
               <>
                 {filterBadge.kind === 'project' && <FolderClosed size={12} />}
                 {filterBadge.kind === 'time' && <Clock size={12} />}
-                <span className="nara-filter-badge-label">{filterBadge.label}</span>
+                {filterBadge.kind === 'groups' ? (
+                  <MessagesSquare size={12} />
+                ) : (
+                  <span className="nara-filter-badge-label">{filterBadge.label}</span>
+                )}
               </>
             )}
           </button>
@@ -1640,6 +1657,20 @@ export function ThreadSidebar({
                 </button>
               )}
 
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={filters.hideGroupChats}
+                className="nara-filter-row nara-filter-check-row"
+                onMouseEnter={() => setOpenSubmenu(null)}
+                onClick={() => updateFilters({ hideGroupChats: !filters.hideGroupChats })}
+              >
+                <span className={`nara-filter-checkbox ${filters.hideGroupChats ? 'checked' : ''}`}>
+                  {filters.hideGroupChats && <Check size={11} strokeWidth={2.6} />}
+                </span>
+                <span className="nara-filter-row-label">{t('threads.filter.hideGroupChats')}</span>
+              </button>
+
               {bulk && selection.selectableCount > 0 && (
                 <button
                   type="button"
@@ -1671,6 +1702,7 @@ export function ThreadSidebar({
                           timeRange: DEFAULT_THREAD_FILTERS.timeRange,
                           project: DEFAULT_THREAD_FILTERS.project,
                           waitingOn: DEFAULT_THREAD_FILTERS.waitingOn,
+                          hideGroupChats: DEFAULT_THREAD_FILTERS.hideGroupChats,
                         },
                         true,
                       )

@@ -611,6 +611,25 @@ describe('AutomationDetailView', () => {
     expect(list).toHaveBeenLastCalledWith('dev-1::sch-2', 30);
   });
 
+  it('says the runs could not be loaded and reads them again once the computer is back', async () => {
+    const list = vi.spyOn(api, 'listScheduleRuns').mockRejectedValueOnce(new Error('timeout'));
+    await renderView(makeSchedule());
+    expect(container.querySelector('.nara-auto-runs-empty[role="alert"]')?.textContent).toBe('Couldn’t load runs');
+    expect(container.textContent).not.toContain('No runs yet');
+    const calls = list.mock.calls.length;
+    list.mockResolvedValue([makeRun(1)]);
+    const presence = (deviceId: string) =>
+      act(async () => {
+        eventListeners.forEach((listener) => listener({ type: 'presence', data: { deviceId, becameConnectable: true } }));
+        await flushMicrotasks();
+      });
+    await presence('another-computer');
+    expect(list).toHaveBeenCalledTimes(calls);
+    await presence(makeSchedule().executorId);
+    expect(container.querySelector('.nara-auto-runs-empty')).toBeNull();
+    expect(container.querySelector('.nara-auto-runs-list')).not.toBeNull();
+  });
+
   it('offers no older runs when the history is already complete', async () => {
     vi.spyOn(api, 'listScheduleRuns').mockResolvedValue(Array.from({ length: 29 }, (_, i) => makeRun(i)));
     await renderView(makeSchedule());

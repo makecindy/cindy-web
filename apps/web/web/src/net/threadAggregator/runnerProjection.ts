@@ -1,6 +1,7 @@
 import { normalizeTaskTags } from '@cindy/maker-shared';
 import { parsePluginSessionSource } from '@cindy/maker-shared/mcp-apps';
 import {
+  pendingSessionInterruptionKind,
   reconcileLegacySessionErrorDeadline,
   type SessionErrorAttentionDeadline,
   type SessionInterruptionState,
@@ -553,6 +554,17 @@ function buildUnifiedThread(
         : isBuddyThread
           ? 'active'
           : params.status;
+  const interruptedAwaitingAnswerAt =
+    pendingSessionInterruptionKind({
+      status: effectiveStatus,
+      activeTurnStartedAt: turnTimes.activeTurnStartedAt,
+      lastTurnEndedAt: turnTimes.lastTurnEndedAt,
+      clearedAt: asIsoTimestampOrNull(row.clearedAt),
+      interruptedTurnStartedAt: effectiveInterruptedTurnStartedAt,
+      interruptedAwaitingAnswerAt: readPositiveTimeMs(row.interruptedAwaitingAnswerAt),
+    }) === 'awaiting-answer'
+      ? effectiveInterruptedTurnStartedAt
+      : null;
 
   const modelGroupRouteName = asTrimmedStringOrNull(row.modelGroupRouteName);
   let effectiveCompletionToken =
@@ -665,6 +677,7 @@ function buildUnifiedThread(
     ...(effectiveInterruptedTurnStartedAt !== undefined
       ? { interruptedTurnStartedAt: effectiveInterruptedTurnStartedAt }
       : {}),
+    ...(interruptedAwaitingAnswerAt !== null ? { interruptedAwaitingAnswerAt } : {}),
     ...(effectiveAutoContinuePending !== undefined
       ? { autoContinuePending: effectiveAutoContinuePending }
       : {}),

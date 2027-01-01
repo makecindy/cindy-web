@@ -1,5 +1,6 @@
 import { normalizeTaskTags } from '@cindy/maker-shared';
 import { reconcileLegacySessionErrorDeadline } from '@cindy/maker-shared/session-activity';
+import { patchEndsInterruptedQuestion } from '../../interruptedQuestion';
 import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
 import { parseThreadTaskMove } from '../../taskMoveRecord';
 import { readExtraDirs } from '../../threadExtraDirs';
@@ -853,6 +854,11 @@ function applySessionFieldPatchToThread(
       ctx.liveTouchedThreads.add(key);
       changed = true;
     }
+  }
+  if (patchEndsInterruptedQuestion(thread, patch)) {
+    delete thread.interruptedAwaitingAnswerAt;
+    ctx.liveTouchedThreads.add(key);
+    changed = true;
   }
   if ('interruptedTurnStartedAt' in patch) {
     const nextInterrupted = readPositiveTimeMs(patch.interruptedTurnStartedAt) ?? null;
