@@ -836,17 +836,19 @@ export function ThreadSidebar({
     if (filters.hideGroupChats) {
       activeLabels.push({ kind: 'groups', label: t('threads.filter.hideGroupChats') });
     }
-    if (activeLabels.length === 0) return { active: false as const, kind: null, label: '' };
-    if (activeLabels.length === 1) return { active: true as const, ...activeLabels[0]! };
+    const names = activeLabels.map(({ label }) => label).join(', ');
+    if (activeLabels.length === 0) return { active: false as const, kind: null, label: '', names };
+    if (activeLabels.length === 1) return { active: true as const, ...activeLabels[0]!, names };
     return {
       active: true as const,
       kind: 'multi' as const,
+      names,
       label: `${activeLabels[0]!.label} +${activeLabels.length - 1}`,
     };
   }, [filters, t]);
 
   const filterLabel = filterBadge.active
-    ? `${t('threads.filters')}: ${filterBadge.label}`
+    ? `${t('threads.filters')}: ${filterBadge.names}`
     : t('threads.filters');
 
   const selectedProjectLabel =

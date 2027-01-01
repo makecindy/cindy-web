@@ -61,6 +61,30 @@ describe('useQuestionSource', () => {
     expect(onNotFound).not.toHaveBeenCalled();
   });
 
+  it('reads further back when only tool steps surround the question', async () => {
+    const steps = Array.from({ length: 3 }, (_, i) => row(`tool-${i}`, 'tool_use', { name: 'Bash', input: {} }));
+    const read = vi
+      .spyOn(api, 'getMessagesAroundClientId')
+      .mockResolvedValueOnce([...steps.slice(1), AROUND[2]!])
+      .mockResolvedValueOnce([AROUND[0]!, AROUND[1]!, ...steps, AROUND[2]!]);
+    await render();
+    await press();
+    expect(read).toHaveBeenLastCalledWith('dev::t1', 'tool-1', expect.any(Number));
+    expect(onShow).toHaveBeenCalledWith('a1');
+    expect(onNotFound).not.toHaveBeenCalled();
+  });
+
+  it('does not call the message missing when it stops before the start of the task', async () => {
+    let n = 1000;
+    const step = () => row(`tool-${(n -= 1)}`, 'tool_use', { name: 'Bash', input: {} });
+    vi.spyOn(api, 'getMessagesAroundClientId').mockImplementation(async (_threadId, clientId) =>
+      clientId === 'ask-1' ? [step(), AROUND[2]!] : [step(), row(clientId, 'tool_use', { name: 'Bash', input: {} })],
+    );
+    await render();
+    await press();
+    expect(onNotFound).toHaveBeenLastCalledWith('failed');
+  });
+
   it('offers nothing when the question cannot be read', async () => {
     await render({ online: false });
     expect(show).toBeUndefined();

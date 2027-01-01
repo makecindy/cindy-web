@@ -331,6 +331,8 @@ describe('Thread list keyboard navigation', () => {
     expect(onFiltersChange.mock.calls[0]![0]).toMatchObject({ hideGroupChats: true });
     renderThreadSidebar({ threads, filters: { ...DEFAULT_THREAD_FILTERS, hideGroupChats: true } });
     expect(container.querySelector('button[aria-label="Filters: Hide tasks from group chats"]')).not.toBeNull();
+    renderThreadSidebar({ threads, filters: { ...DEFAULT_THREAD_FILTERS, project: 'cindy', hideGroupChats: true } });
+    expect(container.querySelector('button[aria-label="Filters: cindy, Hide tasks from group chats"]')).not.toBeNull();
   });
 
   it('keeps a Lead in view when the search names one of its Workers as shown', () => {

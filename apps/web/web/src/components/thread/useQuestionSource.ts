@@ -6,6 +6,32 @@ import type { TranscriptItem } from '../../transcript/types';
 import type { PendingInteractionEntry, RawMessage } from '../../types';
 
 const SURROUNDING_MESSAGES = 40;
+const OLDER_MESSAGES = 200;
+const MAX_OLDER_READS = 5;
+
+async function readQuestionSource(
+  threadId: string,
+  questionId: string,
+  entry: PendingInteractionEntry | null,
+  isCurrent: () => boolean,
+): Promise<string | null> {
+  let rows = await api.getMessagesAroundClientId(threadId, questionId, SURROUNDING_MESSAGES);
+  for (let reads = 0; isCurrent(); reads += 1) {
+    const found = findQuestionSource(entry, rows, buildTranscriptItems(rows, null, false), {
+      assumeNewerMessages: true,
+    });
+    if (found) return found;
+    const anchorAt = rows.findIndex((row) => row.clientId);
+    const anchorId = rows[anchorAt]?.clientId;
+    if (!anchorId) return null;
+    if (reads === MAX_OLDER_READS) throw new Error('The source is further back than was read');
+    const wider = await api.getMessagesAroundClientId(threadId, anchorId, OLDER_MESSAGES);
+    const older = wider.slice(0, Math.max(0, wider.findIndex((row) => row.clientId === anchorId)));
+    if (older.length === 0) return null;
+    rows = [...older, ...rows.slice(anchorAt)];
+  }
+  return null;
+}
 
 export function useQuestionSource({
   threadId,
@@ -59,13 +85,9 @@ export function useQuestionSource({
       if (lookupRef.current === requestKey) lookupRef.current = null;
       if (latestRef.current.key === requestKey) finish();
     };
-    api.getMessagesAroundClientId(threadId, unloadedId, SURROUNDING_MESSAGES).then(
-      (rows) => {
-        const found = findQuestionSource(entry, rows, buildTranscriptItems(rows, null, false), {
-          assumeNewerMessages: true,
-        });
-        settle(() => (found ? latestRef.current.onShow(found) : latestRef.current.onNotFound('exhausted')));
-      },
+    readQuestionSource(threadId, unloadedId, entry, () => latestRef.current.key === requestKey).then(
+      (found) =>
+        settle(() => (found ? latestRef.current.onShow(found) : latestRef.current.onNotFound('exhausted'))),
       () => settle(() => latestRef.current.onNotFound('failed')),
     );
   };

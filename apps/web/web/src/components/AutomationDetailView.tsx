@@ -296,15 +296,15 @@ export function AutomationDetailView({
     };
   }, [scheduleId, executorOnline, lastFiredAt, latestRunStatus, isRunning, onLatestRunLoaded, olderRuns, runsRetry]);
 
-  const runsLoadFailed = runsState.loadError !== null;
+  const runsNeverLoaded = runsState.limit === 0;
   useEffect(() => {
-    if (!executorId || !runsLoadFailed) return;
+    if (!executorId || !runsNeverLoaded) return;
     return api.subscribeEvents((event) => {
       if (event.type !== 'presence') return;
       const data = event.data as { deviceId?: unknown; becameConnectable?: unknown } | null;
       if (data?.deviceId === executorId && data.becameConnectable) setRunsRetry((n) => n + 1);
     });
-  }, [executorId, runsLoadFailed]);
+  }, [executorId, runsNeverLoaded]);
 
   useEffect(() => {
     scheduleRef.current = schedule;
