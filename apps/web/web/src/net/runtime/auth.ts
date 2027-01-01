@@ -646,12 +646,7 @@ export async function confirmAccountDeletion(
       });
     }
   }
-  try {
-    await signOutDeletedAccount(runtime, account);
-  } catch (err) {
-    // Trying again must only finish the sign-out, never send the request once more.
-    throw Object.assign(err as Error, { deletionTaken: true });
-  }
+  await signOutDeletedAccount(runtime, account);
 }
 
 export async function settleAccountDeletion(
@@ -674,7 +669,8 @@ async function signOutDeletedAccount(
     await runtime.facade.logout();
   } catch (err) {
     // The server ends the sessions of the account too, which may have signed it out meanwhile.
-    if (isCurrent()) throw err;
+    // Trying again must only finish the sign-out, never send the request once more.
+    if (isCurrent()) throw Object.assign(err as Error, { deletionTaken: true });
   }
 }
 

@@ -113,7 +113,11 @@ function AccountDeletionNotice() {
   if (!status || dismissed) return null;
   return (
     <div className="nara-login-notice" role="status" aria-live="polite">
-      <Info size={14} className="nara-login-notice-icon" aria-hidden="true" />
+      {status.status === 'processing' ? (
+        <Spinner size={14} className="nara-login-notice-icon" />
+      ) : (
+        <Info size={14} className="nara-login-notice-icon" aria-hidden="true" />
+      )}
       <span style={{ flex: 1 }}>
         {status.status === 'completed'
           ? t('accountDeletion.status.completed')

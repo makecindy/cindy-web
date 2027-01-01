@@ -234,6 +234,22 @@ describe('LoginView enterprise SSO region auto-switch', () => {
     expect(container.querySelector('.nara-login-notice')).toBeNull();
   });
 
+  it('shows that a deletion is being processed', async () => {
+    vi.spyOn(api, 'getProviders').mockRejectedValue(new Error('offline'));
+    vi.spyOn(api, 'getAccountDeletionStatus').mockResolvedValue({
+      status: 'processing',
+      requestedAt: '2030-01-01T12:00:00.000Z',
+      deleteAfter: '2030-01-31T12:00:00.000Z',
+    });
+    root.render(
+      <I18nProvider>
+        <LoginView region="global" onRegionChange={async () => undefined} onAuthenticated={() => undefined} />
+      </I18nProvider>,
+    );
+    await flushUi();
+    expect(container.querySelector('.nara-login-notice .nara-spin')).not.toBeNull();
+  });
+
   it('keeps a dismissed notice closed when a check was still on its way', async () => {
     vi.useFakeTimers();
     onTestFinished(() => void vi.useRealTimers());

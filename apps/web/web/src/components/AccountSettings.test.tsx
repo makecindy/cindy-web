@@ -79,6 +79,7 @@ describe('AccountSettings', () => {
   };
 
   beforeEach(() => {
+    vi.useFakeTimers();
     vi.resetAllMocks();
     api.settleAccountDeletion.mockResolvedValue(false);
     api.getAccountDeletionAvailability.mockResolvedValue(AVAILABLE);
@@ -92,6 +93,7 @@ describe('AccountSettings', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    vi.useRealTimers();
   });
 
   it('offers the deletion only when the server says so', async () => {
@@ -145,13 +147,38 @@ describe('AccountSettings', () => {
     expect(button('Delete account')).toBeUndefined();
 
     // Still offline: the way to confirm again must not come back.
+    api.settleAccountDeletion.mockClear();
     api.settleAccountDeletion.mockRejectedValueOnce(failure('NETWORK_ERROR'));
-    await click('Check again');
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(api.settleAccountDeletion).toHaveBeenCalledTimes(1);
     expect(button('Delete account')).toBeUndefined();
+    expect(button('Resend code')).toBeUndefined();
+    expect(container.querySelector('.nara-spin')).not.toBeNull();
+
+    // The request did arrive, but another tab is in the way of signing out.
+    api.settleAccountDeletion.mockRejectedValueOnce(
+      Object.assign(failure('LOGOUT_HANDOFF_UNAVAILABLE'), { deletionTaken: true }),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(container.querySelector('[role=alert]')?.textContent).toContain('close older tabs');
 
     api.settleAccountDeletion.mockResolvedValueOnce(true);
-    await click('Check again');
-    expect(api.confirmAccountDeletion).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(onDeleted).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(600_000));
+    expect(api.settleAccountDeletion).toHaveBeenCalledTimes(3);
+    expect(api.confirmAccountDeletion).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the user start again once the request turns out not to have arrived', async () => {
+    await openCodeStep();
+    await typeCode('123456');
+    await act(async () => container.querySelector<HTMLInputElement>('[type=checkbox]')!.click());
+    api.confirmAccountDeletion.mockRejectedValue(failure('ACCOUNT_DELETION_UNCLEAR'));
+    await click('Delete account');
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(button('Send code')!.disabled).toBe(false);
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    expect(onDeleted).not.toHaveBeenCalled();
   });
 });

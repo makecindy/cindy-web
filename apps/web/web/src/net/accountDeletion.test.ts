@@ -185,6 +185,11 @@ describe('account deletion', () => {
     await expect(
       confirmAccountDeletion(second.runtime, ACCOUNT, CHALLENGE, CODE),
     ).rejects.toMatchObject({ message: 'still signed in', deletionTaken: true });
+    second.logout.mockRejectedValue(new Error('again'));
+    await expect(settleAccountDeletion(second.runtime, ACCOUNT)).rejects.toMatchObject({
+      message: 'again',
+      deletionTaken: true,
+    });
   });
 
   it('never acts for another account than the one the page was opened for', async () => {

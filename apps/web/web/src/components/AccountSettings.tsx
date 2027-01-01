@@ -21,6 +21,11 @@ const ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
   UNKNOWN_RPC: 'account.signOutReloadOtherTabs',
 };
 
+const DELETION_CHECK_MS = 5_000;
+const DELETION_CHECK_MAX_MS = 60_000;
+
+const deletionTaken = (err: unknown): boolean =>
+  (err as { deletionTaken?: unknown } | null)?.deletionTaken === true;
 const errorCode = (err: unknown): string =>
   String((err as { code?: unknown } | null)?.code ?? '');
 
@@ -93,23 +98,43 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
       try {
         await api.confirmAccountDeletion(account, challenge, code);
       } catch (err) {
-        const taken = (err as { deletionTaken?: unknown } | null)?.deletionTaken === true;
-        if (mounted.current && (taken || errorCode(err) === 'ACCOUNT_DELETION_UNCLEAR')) setSent(true);
+        const unclear = errorCode(err) === 'ACCOUNT_DELETION_UNCLEAR';
+        if (mounted.current && (unclear || deletionTaken(err))) setSent(true);
         throw err;
       }
       onDeletedRef.current();
     });
 
-  const checkAgain = () =>
-    run(async () => {
-      if (await api.settleAccountDeletion(account)) {
-        onDeletedRef.current();
-        return;
+  useEffect(() => {
+    if (!sent) return;
+    let active = true;
+    let delay = DELETION_CHECK_MS;
+    let timer: number | undefined;
+    const check = async () => {
+      try {
+        const deleted = await api.settleAccountDeletion(account);
+        if (!active) return;
+        if (deleted) {
+          onDeletedRef.current();
+          return;
+        }
+        setSent(false);
+        setChallenge(null);
+        setError(null);
+      } catch (err) {
+        if (!active) return;
+        // The request was taken, and only signing out fails: say why.
+        if (deletionTaken(err)) setError(errorCode(err) || 'FAILED');
+        delay = Math.min(delay * 2, DELETION_CHECK_MAX_MS);
+        timer = window.setTimeout(() => void check(), delay);
       }
-      if (!mounted.current) return;
-      setSent(false);
-      setChallenge(null);
-    });
+    };
+    timer = window.setTimeout(() => void check(), delay);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [account, sent]);
 
   const verification = availability?.available ? availability.verification : undefined;
   const errorText = error && (
@@ -234,31 +259,24 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
             )}
             {errorText}
 
-            <div className="nara-buddy-settings-actions">
-              <button
-                type="button"
-                className="nara-btn-secondary nara-buddy-settings-btn"
-                disabled={busy}
-                onClick={() => {
-                  setOpen(false);
-                  setChallenge(null);
-                  setCode('');
-                  setAcknowledged(false);
-                  setError(null);
-                }}
-              >
-                {t('common.cancel')}
-              </button>
-              {sent ? (
+            {sent ? (
+              <Spinner />
+            ) : (
+              <div className="nara-buddy-settings-actions">
                 <button
                   type="button"
                   className="nara-btn-secondary nara-buddy-settings-btn"
                   disabled={busy}
-                  onClick={() => void checkAgain()}
+                  onClick={() => {
+                    setOpen(false);
+                    setChallenge(null);
+                    setCode('');
+                    setAcknowledged(false);
+                    setError(null);
+                  }}
                 >
-                  {t('accountDeletion.checkAgain')}
+                  {t('common.cancel')}
                 </button>
-              ) : (
                 <button
                   type="button"
                   className="nara-btn-secondary nara-buddy-settings-btn"
@@ -268,19 +286,19 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
                   {busy && !challenge && <Spinner size={13} />}
                   {t(challenge ? 'login.resendCode' : 'login.sendCode')}
                 </button>
-              )}
-              {challenge && !sent && (
-                <button
-                  type="button"
-                  className="nara-btn-danger nara-buddy-settings-btn"
-                  disabled={busy || !acknowledged || code.length !== 6}
-                  onClick={() => void confirm()}
-                >
-                  {busy && <Spinner size={13} />}
-                  {t('accountDeletion.title')}
-                </button>
-              )}
-            </div>
+                {challenge && (
+                  <button
+                    type="button"
+                    className="nara-btn-danger nara-buddy-settings-btn"
+                    disabled={busy || !acknowledged || code.length !== 6}
+                    onClick={() => void confirm()}
+                  >
+                    {busy && <Spinner size={13} />}
+                    {t('accountDeletion.title')}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         </section>
       )}
