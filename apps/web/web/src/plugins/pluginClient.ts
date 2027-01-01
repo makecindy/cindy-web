@@ -20,6 +20,11 @@ import { api } from '../api';
 import { parseComposerPlugins, type ComposerPlugin } from '../pluginCommands';
 import { parsePluginSource, type PluginUpdate } from './pluginConsent';
 import { base64ToUint8Array, uint8ArrayToBase64 } from '../net/browserCrypto';
+import {
+  isDeviceMissingChannelError,
+  isTransportOrAccessRefusalError,
+  readHostErrorCode,
+} from '../net/channelErrors';
 
 export type NaraPluginPageSurface = PluginPageSurface | 'taskView';
 
@@ -101,30 +106,38 @@ export function pluginApprovalToken(approval: PluginApproval): string {
   return approval.state;
 }
 
+function readPluginErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (
+    error &&
+    typeof error === 'object' &&
+    typeof (error as { message?: unknown }).message === 'string'
+  ) {
+    return (error as { message: string }).message;
+  }
+  return String(error ?? '');
+}
+
 export function isRemotePluginsUnsupportedError(error: unknown): boolean {
-  const code =
-    error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
-      ? error.code
-      : '';
-  const msg = error instanceof Error ? error.message : String(error ?? '');
+  if (isTransportOrAccessRefusalError(error)) return false;
+  if (isDeviceMissingChannelError(error)) return true;
+  const code = readHostErrorCode(error) ?? '';
+  const msg = readPluginErrorMessage(error);
   return (
-    code === 'CHANNEL_NOT_ALLOWED' ||
-    code === 'NOT_FOUND' ||
     code === 'UNSUPPORTED_CAPABILITY' ||
     code === 'METHOD_NOT_FOUND' ||
-    /CHANNEL_NOT_ALLOWED|UNSUPPORTED_CAPABILITY|METHOD_NOT_FOUND|No handler|not supported|unsupported|unknown channel|COLLECTION_NOT_FOUND|Unknown collection/i.test(
+    code === 'COLLECTION_NOT_FOUND' ||
+    /UNSUPPORTED_CAPABILITY|METHOD_NOT_FOUND|No handler|not supported|unsupported|unknown channel|COLLECTION_NOT_FOUND|Unknown collection/i.test(
       msg,
     )
   );
 }
 
 export function isRemotePluginActionUnsupportedError(error: unknown): boolean {
+  if (isTransportOrAccessRefusalError(error)) return false;
   if (isRemotePluginsUnsupportedError(error)) return true;
-  const code =
-    error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
-      ? error.code
-      : '';
-  const msg = error instanceof Error ? error.message : String(error ?? '');
+  const code = readHostErrorCode(error) ?? '';
+  const msg = readPluginErrorMessage(error);
   return (
     code === 'ACTION_NOT_FOUND' ||
     code === 'UNSUPPORTED_ACTION' ||
@@ -510,8 +523,9 @@ export async function isPluginUsableInTasks(
       ref: { collectionId: PLUGIN_COLLECTION, kind: 'plugin', id: pluginId },
     });
   } catch (error) {
+    if (isRemotePluginsUnsupportedError(error)) return true;
     if (pluginErrorCode(error) === 'NOT_FOUND') return false;
-    return isRemotePluginsUnsupportedError(error) ? true : null;
+    return null;
   }
   if (!resource) return false;
   const reported = asRecord(resource.blocks?.find((block) => block.id === 'capabilities')?.data)?.usage;

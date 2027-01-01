@@ -46,6 +46,7 @@ import {
 import { api } from '../../api';
 import { sanitizeAttachmentFilename } from '../../attachments';
 import { usePluginResultCard } from '../../ghostCards/useGhostCard';
+import { normalizePluginExternalUrl } from '../../plugins/pluginSandboxFrame';
 import { msUntilNextSecondBoundary, useDocumentVisible } from '../../useDocumentVisible';
 import { unreadableFileCode } from '../../fileReadability';
 import { useI18n, type MessageKey } from '../../i18n';
@@ -187,18 +188,6 @@ function readMailField(mail: MailCardData, name: string): string {
 
 function isModelPickerAction(action: StructuredAction): boolean {
   return Boolean(action.modelSelect || action.clearAction || action.id === 'prset:modelPick');
-}
-
-function isLoopbackHostname(hostname: string): boolean {
-  const normalized = hostname.toLowerCase();
-  return (
-    normalized === 'localhost' ||
-    normalized === '127.0.0.1' ||
-    normalized === '0.0.0.0' ||
-    normalized === '::1' ||
-    normalized === '[::1]' ||
-    normalized.endsWith('.localhost')
-  );
 }
 
 function resolvePrState(
@@ -810,20 +799,18 @@ export function PluginCardActions({
             return;
           }
           if (intent.kind === 'preview') {
-            try {
-              const parsedUrl = new URL(intent.url);
-              if (
-                (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') &&
-                !isLoopbackHostname(parsedUrl.hostname)
-              ) {
-                setPreviewLinkIntents((prev) =>
-                  prev.some((entry) => entry.id === intent.id)
-                    ? prev
-                    : [...prev, { id: intent.id, url: parsedUrl.href, host: parsedUrl.host }],
-                );
-                return;
-              }
-            } catch {
+            const safeUrl = normalizePluginExternalUrl(intent.url, {
+              allowLoopback: false,
+              allowHttp: true,
+            });
+            if (safeUrl) {
+              const host = new URL(safeUrl).host;
+              setPreviewLinkIntents((prev) =>
+                prev.some((entry) => entry.id === intent.id)
+                  ? prev
+                  : [...prev, { id: intent.id, url: safeUrl, host }],
+              );
+              return;
             }
             void lease.ackIntent(intent.id);
             onToastRef.current?.(tRef.current('ghostCard.openInDesktop'), 'info');

@@ -129,6 +129,7 @@ describe('a turn that ended with a saved error', () => {
     ['the context is full', 'prompt too large', 'context-overflow'],
     ['sign-in is needed', 'codex not authenticated: no_oauth', null],
     ['the request was refused', 'refused', 'provider-safety-refusal'],
+    ['the ACP policy refused the request', 'policy refusal', 'acp-policy-refusal'],
     [
       'the refusal carries a transport prefix',
       '[IPC_ERROR] The model provider blocked this response under its safety policy.',

@@ -304,7 +304,7 @@ describe('ThreadDraftSyncStore', () => {
     winB.dispose();
   });
 
-  it('preserves sendClientId while ignoring legacy reuploadOnRestore on stashed drafts', () => {
+  it('ignores legacy reuploadOnRestore and sendClientId fields on stashed drafts', () => {
     const sanitized = sanitizeThreadDraft({
       text: '',
       attachments: [],
@@ -327,7 +327,6 @@ describe('ThreadDraftSyncStore', () => {
         text: 'failed message',
         attachments: [],
         createdAt: 1000,
-        sendClientId: 'cid-42',
       },
     ]);
   });

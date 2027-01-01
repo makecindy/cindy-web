@@ -155,6 +155,39 @@ describe('startedTaskFromTool', () => {
         ?.title,
     ).toBe('X');
   });
+
+  it('skips unrelated objects, ignores tool_use_error wrappers, and bounds receipt recursion depth', () => {
+    expect(
+      startedTaskFromTool('mcp__cindy_helper__send_to_session', {}, [
+        [
+          { type: 'text', text: JSON.stringify({ ok: false, error: 'ignored' }) },
+          { type: 'text', text: JSON.stringify({ foo: 'bar' }) },
+          { type: 'text', text: receipt({ target_title: 'Found' }) },
+        ],
+      ])?.title,
+    ).toBe('Found');
+    expect(
+      startedTaskFromTool('mcp__cindy_helper__send_to_session', {}, [
+        `${JSON.stringify({ ok: false })}\n${receipt({ target_title: 'Line2' })}`,
+      ])?.title,
+    ).toBe('Line2');
+    expect(
+      startedTaskFromTool('mcp__cindy_helper__send_to_session', {}, [
+        `<tool_use_error>${receipt({})}</tool_use_error>`,
+      ]),
+    ).toBeNull();
+    expect(
+      startedTaskFromTool('mcp__cindy_helper__send_to_session', {}, [
+        `<tool_use_error>\n${receipt({})}\n</tool_use_error>`,
+      ]),
+    ).toBeNull();
+    let nestedArray: unknown = { ok: true, target_session_id: 'sess-deep' };
+    for (let i = 0; i < 10; i += 1) nestedArray = [nestedArray];
+    expect(startedTaskFromTool('mcp__cindy_helper__send_to_session', {}, [nestedArray])).toBeNull();
+    let nestedJson = receipt({});
+    for (let i = 0; i < 10; i += 1) nestedJson = JSON.stringify(nestedJson);
+    expect(startedTaskFromTool('mcp__cindy_helper__send_to_session', {}, [nestedJson])).toBeNull();
+  });
 });
 
 describe('startedTaskLink', () => {

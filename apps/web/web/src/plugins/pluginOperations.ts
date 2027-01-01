@@ -115,18 +115,27 @@ let version = 0;
 
 const placeKey = ({ scope, runnerId }: OperationPlace) => `${scope}:${runnerId}`;
 
-function publish(place: OperationPlace, next: readonly PluginOperation[]): void {
-  if (next.length > 0) operations.set(placeKey(place), next);
-  else operations.delete(placeKey(place));
+function notify(): void {
   version += 1;
   for (const listener of [...listeners]) listener();
 }
 
+function publish(place: OperationPlace, next: readonly PluginOperation[]): void {
+  if (next.length > 0) operations.set(placeKey(place), next);
+  else operations.delete(placeKey(place));
+  notify();
+}
+
 registerAccountStoreInvalidator('memory:nara.pluginOperations', (scope, onlyIfStale) => {
   if (onlyIfStale) return;
+  let removed = false;
   for (const key of [...operations.keys()]) {
-    if (scope === null || key.startsWith(`${scope}:`)) operations.delete(key);
+    if (scope === null || key.startsWith(`${scope}:`)) {
+      operations.delete(key);
+      removed = true;
+    }
   }
+  if (removed) notify();
 });
 
 export const listPluginOperations = (place: OperationPlace): readonly PluginOperation[] =>

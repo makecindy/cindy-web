@@ -2345,4 +2345,18 @@ describe('MailCardView & PluginCardActions mail states', () => {
     expect(outDoc.querySelector('img[alt="RawNul"]')?.getAttribute('src')).toBeNull();
     expect(outDoc.querySelector('img[alt="RawSurrogate"]')?.getAttribute('src')).toBeNull();
   });
+
+  it('rejects mail bodies exceeding shared HTML or text validation limits', () => {
+    const oversizedHtmlDoc = new DOMParser().parseFromString(
+      `<html><body><p title="${'a'.repeat(65_000)}">short</p></body></html>`,
+      'text/html',
+    );
+    expect(mailBodySerializer(oversizedHtmlDoc, '<p>short</p>')()).toBeNull();
+
+    const oversizedTextDoc = new DOMParser().parseFromString(
+      `<html><body><p>${'b'.repeat(16_001)}</p></body></html>`,
+      'text/html',
+    );
+    expect(mailBodySerializer(oversizedTextDoc, '<p>short</p>')()).toBeNull();
+  });
 });

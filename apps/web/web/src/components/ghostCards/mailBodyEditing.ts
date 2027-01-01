@@ -2,6 +2,7 @@ import {
   externalMailImageUrl,
   mailTextParagraphs,
   safeMailDocument,
+  validateMailBodyContent,
   type MailInlineImage,
 } from '@cindy/maker-shared/mail-text-edit';
 import {
@@ -142,8 +143,6 @@ export function mailBodySerializer(
     const text = mailTextParagraphs(html)
       .map((paragraph) => paragraph.text)
       .join('\n\n');
-    return html.length <= 64000 && text.length <= 16000 && !text.includes('\0')
-      ? { html, text }
-      : null;
+    return validateMailBodyContent(html, text) === null ? { html, text } : null;
   };
 }

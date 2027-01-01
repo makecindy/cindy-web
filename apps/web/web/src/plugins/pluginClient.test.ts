@@ -4,7 +4,9 @@ import { uint8ArrayToBase64 } from '../net/browserCrypto';
 import {
   isModelPickerResultRejected,
   isPluginLeaseInvalidatedError,
+  isPluginUsableInTasks,
   isRemotePluginActionUnsupportedError,
+  isRemotePluginsUnsupportedError,
   listRunnerPlugins,
   loadPluginPageAssets,
   pluginApprovalToken,
@@ -289,6 +291,109 @@ describe('pluginClient', () => {
         Object.assign(new Error('Update Cindy'), { code: 'UNSUPPORTED_CAPABILITY' }),
       ),
     ).toBe(true);
+  });
+
+  it('does not misclassify transport/access refusals or generic NOT_FOUND as unsupported', async () => {
+    const nonUnsupportedErrors: unknown[] = [
+      Object.assign(new Error('Encrypted transport required'), { code: 'CHANNEL_NOT_ALLOWED' }),
+      Object.assign(new Error('Transport disabled by current host policy'), {
+        code: 'CHANNEL_NOT_ALLOWED',
+      }),
+      Object.assign(new Error('Untrusted transport mode'), { code: 'CHANNEL_NOT_ALLOWED' }),
+      { code: 'CHANNEL_NOT_ALLOWED', message: 'Encrypted transport required' },
+      new Error('[IPC_ERROR] [CHANNEL_NOT_ALLOWED] Transport disabled by current host policy'),
+      Object.assign(new Error('Caller is not allowed'), { code: 'audience_denied' }),
+      { error: 'audience_denied', message: 'Forbidden' },
+      Object.assign(new Error('Plugin not found'), { code: 'NOT_FOUND' }),
+      { code: 'NOT_FOUND', message: 'Device not found' },
+      Object.assign(new Error('[NOT_FOUND] Plugin page is no longer available'), {
+        code: 'IPC_ERROR',
+      }),
+      new Error('User wrote [CHANNEL_NOT_ALLOWED] inside text'),
+    ];
+    for (const err of nonUnsupportedErrors) {
+      expect(isRemotePluginsUnsupportedError(err)).toBe(false);
+      expect(isRemotePluginActionUnsupportedError(err)).toBe(false);
+    }
+
+    const genuineUnsupportedErrors: unknown[] = [
+      Object.assign(new Error("no local IPC handler for channel 'remote-resource:list'"), {
+        code: 'NOT_FOUND',
+      }),
+      new Error("[IPC_ERROR] [NOT_FOUND] no local IPC handler for channel 'remote-resource:list'"),
+      Object.assign(new Error("[CHANNEL_NOT_ALLOWED] channel 'remote-resource:list' not allowed remotely"), {
+        code: 'CHANNEL_NOT_ALLOWED',
+      }),
+      new Error('[IPC_ERROR] [COLLECTION_NOT_FOUND] Unknown collection: plugins'),
+    ];
+    for (const err of genuineUnsupportedErrors) {
+      expect(isRemotePluginsUnsupportedError(err)).toBe(true);
+      expect(isRemotePluginActionUnsupportedError(err)).toBe(true);
+    }
+
+    const policyRefusalPort: PluginApiPort = {
+      remoteResourceGet: vi.fn(async () => null),
+      remoteResourceList: vi.fn(async () => {
+        throw Object.assign(new Error('Encrypted transport required'), {
+          code: 'CHANNEL_NOT_ALLOWED',
+        });
+      }),
+      remoteResourceInvoke: vi.fn(async () => {
+        throw Object.assign(new Error('Transport disabled by current host policy'), {
+          code: 'CHANNEL_NOT_ALLOWED',
+        });
+      }),
+    };
+    const policyRefusalResult = await listRunnerPlugins('runner-policy', { port: policyRefusalPort });
+    expect(policyRefusalResult.status).toBe('error');
+    expect(policyRefusalResult.errorCode).toBe('CHANNEL_NOT_ALLOWED');
+
+    const genericNotFoundPort: PluginApiPort = {
+      remoteResourceGet: vi.fn(async () => null),
+      remoteResourceList: vi.fn(async () => {
+        throw Object.assign(new Error('Device not found'), { code: 'NOT_FOUND' });
+      }),
+      remoteResourceInvoke: vi.fn(async () => {
+        throw Object.assign(new Error('Device not found'), { code: 'NOT_FOUND' });
+      }),
+    };
+    const genericNotFoundResult = await listRunnerPlugins('runner-missing', {
+      port: genericNotFoundPort,
+    });
+    expect(genericNotFoundResult.status).toBe('error');
+    expect(genericNotFoundResult.errorCode).toBe('NOT_FOUND');
+
+    expect(
+      await isPluginUsableInTasks('runner-policy', 'cindy-github', {
+        port: {
+          remoteResourceGet: vi.fn(async () => {
+            throw Object.assign(new Error('Encrypted transport required'), {
+              code: 'CHANNEL_NOT_ALLOWED',
+            });
+          }),
+        },
+      }),
+    ).toBeNull();
+    expect(
+      await isPluginUsableInTasks('runner-old', 'cindy-github', {
+        port: {
+          remoteResourceGet: vi.fn(async () => {
+            throw Object.assign(new Error("no local IPC handler for channel 'remote-resource:get'"), {
+              code: 'NOT_FOUND',
+            });
+          }),
+        },
+      }),
+    ).toBe(true);
+    expect(
+      await isPluginUsableInTasks('runner-cur', 'cindy-github', {
+        port: {
+          remoteResourceGet: vi.fn(async () => {
+            throw Object.assign(new Error('[NOT_FOUND] Plugin not found'), { code: 'IPC_ERROR' });
+          }),
+        },
+      }),
+    ).toBe(false);
   });
 
   it('reassembles multi-chunk plugin page assets and aborts cleanly when superseded', async () => {

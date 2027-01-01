@@ -4,6 +4,7 @@ import {
 } from '@cindy/maker-shared/context-overflow-error';
 import {
   ACP_ACTION_REQUIRED_REASON,
+  ACP_POLICY_REFUSAL_REASON,
   isAcpTransientExecutorStepErrorMessage,
   isProviderSafetyRefusalError,
   isRemoteCompactEncryptedContentError,
@@ -147,7 +148,6 @@ const AGENT_NOT_AUTHENTICATED_RE =
   /^(?:\[[A-Z_]+\] )?(?:[A-Z][A-Z0-9_]*: )?(?:claude-code|codex|pi) not authenticated: ?(.*)$/;
 const SHARED_CODEX_LINK_DOWN = 'codex_shared_auth_link_unavailable';
 const SHARE_PAUSED_RE = /\[REMOTE_AGENT_(?:OWNER_TOKEN_LIMIT|MEMBER_TOKEN_LIMIT|MEMBER_BUDGET)_PAUSED\]/;
-const ACP_POLICY_REFUSAL_REASON = 'acp-policy-refusal';
 
 function canContinueAfterError(raw: string, reason: string | null): boolean {
   const text = stripTransportPrefix(raw);
