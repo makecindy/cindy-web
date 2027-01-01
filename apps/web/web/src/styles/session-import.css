@@ -161,7 +161,7 @@
 .nara-session-import-bar > span {
   display: block;
   height: 100%;
-  background: var(--nara-accent);
+  background: var(--nara-accent-text);
   transition: width 240ms ease;
 }
 

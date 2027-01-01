@@ -88,7 +88,7 @@
   --nara-user-bubble-purple: var(--nara-purple);
   --nara-user-bubble-ring: var(--nara-ring);
 
-  /* The accent where it has to be readable as text or a thin line, as in plugin pages. */
+  /* The accent where it has to be readable as text or a thin line, as in plugin pages and progress bars. */
   --nara-accent-text: var(--nara-accent);
 
   /* The send button while there is nothing to send. */
