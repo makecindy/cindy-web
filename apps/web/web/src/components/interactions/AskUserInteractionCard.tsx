@@ -13,6 +13,7 @@ import {
 } from '../../interactionQuestionModel';
 import { stripRedundantQuestionPrefix } from '../../transcriptModel';
 import type { InteractionRequest } from '../../types';
+import { answerByVoice } from '../../voice/voiceCall';
 import { withdrawnQuestionStore } from '../../withdrawnQuestionStore';
 import { QuestionMarkdown, type MarkdownMediaContext } from '../MarkdownProse';
 import { Spinner } from '../Spinner';
@@ -406,9 +407,12 @@ export function AskUserInteractionCard({
   );
 
   const handleCustomChange = useCallback(
-    (nextValue: string) => {
+    (nextValue: string, add = false) => {
       cancelPendingAdvance();
-      setCustomTexts((prev) => setOwnKey(prev, currentKey, nextValue));
+      setCustomTexts((prev) => {
+        const before = add ? (ownGet(prev, currentKey) ?? '').trimEnd() : '';
+        return setOwnKey(prev, currentKey, before ? `${before} ${nextValue}` : nextValue);
+      });
       if (!currentIsMulti && nextValue.trim()) {
         setSelectedOptions((prev) =>
           ownGet(prev, currentKey)?.length ? setOwnKey(prev, currentKey, []) : prev,
@@ -423,6 +427,15 @@ export function AskUserInteractionCard({
       }
     },
     [cancelPendingAdvance, currentIsMulti, currentKey, skippedKeys],
+  );
+
+  const hearAnswer = useRef<(text: string) => void>(() => undefined);
+  hearAnswer.current = (text) => {
+    if (!submitting) handleCustomChange(text, true);
+  };
+  useEffect(
+    () => (threadId ? answerByVoice(threadId, (text) => hearAnswer.current(text)) : undefined),
+    [threadId],
   );
 
   useEffect(() => {

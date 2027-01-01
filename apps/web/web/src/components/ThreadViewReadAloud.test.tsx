@@ -69,4 +69,6 @@ it('stops reading when another view covers the task', async () => {
   expect(stop).not.toHaveBeenCalled();
   await show(true);
   expect(stop).toHaveBeenCalledWith(start.mock.calls[0]![0]);
+  await show(false);
+  expect(api.voiceRequest).toHaveBeenCalledOnce();
 });

@@ -167,6 +167,14 @@ describe('ThreadView session controls', () => {
       el.getAttribute('aria-label'),
     );
 
+  it('offers a call while there is nothing to send', async () => {
+    vi.spyOn(api, 'voiceRequest').mockResolvedValue({ available: true });
+    await render();
+    expect(dockButtons()).toEqual(['Start voice call']);
+    await type('hi');
+    expect(dockButtons()).toEqual(['Send']);
+  });
+
   it('shows only Stop while running with an empty composer and only Send once there is text', async () => {
     await render({ inTurn: true });
     expect(dockButtons()).toEqual(['Stop']);

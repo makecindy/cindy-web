@@ -1,9 +1,5 @@
-import { createContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { isScopedPeer } from '@cindy/device-link';
-import { api } from '../api';
+import { createContext, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useI18n } from '../i18n';
-import { isBuddyPersonalThread } from '../net/buddyTasks';
-import type { UnifiedThread } from '../types';
 import {
   getReplyReading,
   startReplyReading,
@@ -11,6 +7,7 @@ import {
   subscribeReplyReading,
   type ReplyAddress,
 } from './replyReader';
+import type { VoiceAccess } from './useVoiceAccess';
 import { voiceErrorKey } from './voiceErrors';
 
 export interface ReadAloud {
@@ -24,48 +21,26 @@ export interface ReadAloud {
 /** Null where the computer cannot read aloud. */
 export const ReadAloudContext = createContext<ReadAloud | null>(null);
 
-export function useReadAloud({
-  thread,
-  accountScope,
-  enabled,
-  onToast,
-}: {
-  thread: UnifiedThread;
-  accountScope: string;
-  enabled: boolean;
-  onToast?: (message: string, kind?: 'info' | 'error') => void;
-}): ReadAloud | null {
+export function useReadAloud(
+  voice: VoiceAccess | null,
+  onToast?: (message: string, kind?: 'info' | 'error') => void,
+): ReadAloud | null {
   const { t } = useI18n();
-  const { executorId: deviceId, sessionId } = thread;
-  const botId = (isBuddyPersonalThread(thread) && thread.companionId) || undefined;
-  const key =
-    enabled && sessionId && !isScopedPeer(deviceId)
-      ? JSON.stringify([accountScope, deviceId, sessionId, botId])
-      : null;
-  const [readyKey, setReadyKey] = useState<string | null>(null);
   const started = useRef<ReplyAddress | null>(null);
   const tell = useRef({ t, onToast });
   tell.current = { t, onToast };
   const reading = useSyncExternalStore(subscribeReplyReading, getReplyReading);
 
-  useEffect(() => {
-    if (!key) return undefined;
-    let live = true;
-    void api
-      .voiceRequest(deviceId, { op: 'probe', sessionId, ...(botId ? { botId } : {}) })
-      .then((answer) => {
-        if (live && (answer as { readAloud?: unknown } | null)?.readAloud === true) setReadyKey(key);
-      })
-      // A computer that cannot tell cannot read aloud either.
-      .catch(() => undefined);
-    return () => {
-      live = false;
+  useEffect(
+    () => () => {
       if (started.current) stopReplyReading(started.current);
-    };
-  }, [key, deviceId, sessionId, botId]);
+    },
+    [voice?.key],
+  );
 
   return useMemo(() => {
-    if (!key || readyKey !== key) return null;
+    if (!voice?.canRead) return null;
+    const { deviceId, sessionId, botId } = voice;
     const mine =
       reading?.address.deviceId === deviceId && reading.address.sessionId === sessionId
         ? reading
@@ -83,5 +58,5 @@ export function useReadAloud({
         });
       },
     };
-  }, [key, readyKey, reading, deviceId, sessionId, botId]);
+  }, [voice, reading]);
 }

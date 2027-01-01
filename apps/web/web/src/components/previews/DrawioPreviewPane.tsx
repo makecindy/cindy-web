@@ -330,6 +330,7 @@ export default function DrawioPreviewPane({
             className="nara-fp-drawio-frame"
             title={fileName}
             sandbox="allow-scripts"
+            allow="microphone 'none'"
             referrerPolicy="no-referrer"
             srcDoc={srcDoc}
           />

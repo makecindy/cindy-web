@@ -8,6 +8,7 @@ import { base64ToUint8Array, randomUuid } from '../net/browserCrypto';
 import { PcmPlayer } from './pcmPlayer';
 import { pushedVoiceError } from './voiceErrors';
 import { losesDevice } from './voiceLink';
+import { releaseVoice, voiceReleased } from './voiceRelease';
 
 export interface ReplyAddress {
   deviceId: string;
@@ -32,8 +33,6 @@ const NEXT_PART_S = 5;
 
 let current: Run | null = null;
 let reading: ReplyReading | null = null;
-/** The computer does one reading at a time, so the next one waits until it let go of the last. */
-let released: Promise<unknown> = Promise.resolve();
 const listeners = new Set<() => void>();
 
 function publish(next: ReplyReading | null): void {
@@ -95,7 +94,7 @@ export function startReplyReading(address: ReplyAddress, onFailed: (error: unkno
       if (opening) {
         const ended = end();
         // It may have come too early for the computer to have anything to end.
-        released = opened ? ended : opening.then(end, () => ended);
+        releaseVoice(opened ? ended : opening.then(end, () => ended));
       }
       publish(null);
     },
@@ -133,7 +132,7 @@ export function startReplyReading(address: ReplyAddress, onFailed: (error: unkno
   };
 
   void (async () => {
-    await released;
+    await voiceReleased();
     if (!isCurrent()) return;
     opening = api.voiceRequest(deviceId, {
       op: 'open-reply',

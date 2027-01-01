@@ -52,6 +52,8 @@ export function hasUnsentFormOrModal(): boolean {
   if (leavingLosesOutbox()) return true;
   if (withdrawnQuestionStore.hasAny()) return true;
   if (document.querySelector('[data-composer-busy="true"]')) return true;
+  // Reloading would hang up.
+  if (document.querySelector('[data-voice-call-active="true"]')) return true;
   if (document.querySelector('[data-plugin-sandbox-active="true"]')) return true;
   // Reloading would end its shell.
   if (document.querySelector('[data-terminal-active="true"]')) return true;

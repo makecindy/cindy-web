@@ -45,6 +45,7 @@ import {
   UsageSettings,
 } from './lazyViews';
 import { ToastNotice } from '../components/ToastNotice';
+import { VoiceCallBar } from '../components/VoiceCallBar';
 import { useSettledDeviceWakes } from '../deviceWake';
 import { TaskOpsModals } from '../components/taskOps/TaskOpsModals';
 import { taskSelection } from '../taskOps/taskSelection';
@@ -778,6 +779,11 @@ export function AppModals(props: AppModalsProps) {
         bulk={props.bulk}
         onOpenThread={(threadId) => void actions.handleOpenThreadById(threadId)}
         onProjectChanged={props.projectsPage.reload}
+      />
+
+      <VoiceCallBar
+        key={authScopeKey}
+        onOpenThread={(threadId) => actions.handleOpenThreadById(threadId)}
       />
 
       {toastNotice?.kind === 'error' ? (
