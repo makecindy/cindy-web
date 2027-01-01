@@ -294,6 +294,62 @@ describe('MarkdownComposer & NewThreadModal React #185 regression', () => {
     expect(editor.state.doc.lastChild!.textContent).toBe('@b.ts ');
   });
 
+  it('turns a pasted table into Markdown in one undo step and leaves the clipboard picture out', async () => {
+    const onPasteFiles = vi.fn();
+    act(() => {
+      root.render(
+        <MarkdownComposer value="before" onChange={vi.fn()} onPasteFiles={onPasteFiles} ariaLabel="c" />,
+      );
+    });
+    await flushUi();
+    const el = container.querySelector('.ProseMirror') as HTMLElement & { editor: any };
+    const picture = new File(['x'], 'image.png', { type: 'image/png' });
+    const paste = (html: string, text: string, files: File[] = [picture]) => {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.assign(event, {
+        clipboardData: {
+          files,
+          items: files.map((file) => ({ kind: 'file', type: file.type, getAsFile: () => file })),
+          types: ['text/html', 'text/plain'],
+          getData: (type: string) => (type === 'text/html' ? html : type === 'text/plain' ? text : ''),
+        },
+      });
+      act(() => void el.dispatchEvent(event));
+    };
+    const table =
+      '<table><tr><td>Item</td><td>Link</td></tr><tr><td>A</td><td><a href="https://example.com/a">open</a></td></tr></table>';
+    const lines = () => {
+      const all: string[] = [];
+      el.editor.state.doc.forEach((node: any) => all.push(node.textContent));
+      return all;
+    };
+
+    act(() => el.editor.commands.focus('end'));
+    paste(table, 'Item\tLink\nA\topen');
+    expect(lines()).toEqual([
+      'before',
+      '',
+      '| Item | Link |',
+      '| --- | --- |',
+      '| A | [open](https://example.com/a) |',
+    ]);
+    expect(onPasteFiles).not.toHaveBeenCalled();
+    act(() => el.editor.commands.undo());
+    expect(lines()).toEqual(['before']);
+
+    paste('<p>plain</p>', '');
+    expect(onPasteFiles).toHaveBeenCalledWith([picture]);
+    onPasteFiles.mockClear();
+    paste(table, '', [new File(['x'], 'book.xlsx')]);
+    expect(onPasteFiles).toHaveBeenCalledTimes(1);
+    expect(lines()).toEqual(['before']);
+
+    act(() => el.editor.commands.setContent('<pre><code>code</code></pre>'));
+    act(() => el.editor.commands.focus('end'));
+    paste(table, 'Item\tLink', []);
+    expect(el.editor.state.doc.textContent).not.toContain('| --- |');
+  });
+
   it('keeps ImageLightbox Escape handling working without re-running effect on parent re-renders', async () => {
     let closeCalls = 0;
     let triggerRerender: (() => void) | null = null;

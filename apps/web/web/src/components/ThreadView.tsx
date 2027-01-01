@@ -36,7 +36,8 @@ import { requestPrFocus } from '../prFocus';
 import { derivePrSignal } from '../prStatus';
 import { useQueueMove } from '../queueMove';
 import { isBuddyPersonalThread } from '../net/buddyTasks';
-import { resolveQueuePauseState, withoutHiddenQueueItems } from '../queuePauseState';
+import { getDraftQuote } from '../draftQuote';
+import { latestEditableQueuedItem, resolveQueuePauseState, withoutHiddenQueueItems } from '../queuePauseState';
 import { splitAtFork } from '../forkOrigin';
 import { foldRelayRounds, isRelayFoldOpen, type RelayFoldRow } from '../relayFold';
 import {
@@ -556,6 +557,7 @@ export function ThreadView({
     scopeKey: activeThread.id,
     enabled: activeThread.executorOnline,
     discardOnScopeChange: false,
+    keepUnfinishedFor: accountScope,
   });
   const pendingSend = useIdempotentSend(attachments.reuploadProtectedItems);
   const { clientIdRef: pendingSendClientIdRef, invalidate: invalidatePendingSend } = pendingSend;
@@ -1067,12 +1069,37 @@ export function ThreadView({
     handleSubmit();
   };
   const transcriptItemsRef = useRef<readonly TranscriptItem[]>([]);
+  const latestEditable =
+    onWithdrawQueuedInput &&
+    acceptsInput &&
+    activeThread.executorOnline &&
+    !creationPending &&
+    !aborting &&
+    queueEditor.removingClientId === null &&
+    queueEditor.steeringClientId === null
+      ? latestEditableQueuedItem(inputProjection)
+      : null;
+  const editLatestQueued = (repeat: boolean): boolean => {
+    if (withdrawingEditClientId !== null) return true;
+    if (
+      repeat ||
+      !latestEditable ||
+      attachments.hasItems() ||
+      attachments.isChecking() ||
+      getDraftQuote(accountScope, activeThread.id)
+    ) {
+      return false;
+    }
+    void queueEditor.handleEditQueuedItem(latestEditable);
+    return true;
+  };
   const recallPrompt = usePromptHistory({
     threadId: activeThread.id,
     itemsRef: transcriptItemsRef,
     draftRef: draftBridge.draftRef,
     blocked: slash.open || mentions.open || plugins.open,
     composerRef,
+    onEditQueued: editLatestQueued,
   });
   const handleComposerKeyDown = (event: KeyboardEvent): boolean => {
     if (

@@ -238,6 +238,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   remoteResourceInvoke: 1,
   readBuddyTopicHome: 1,
   listBuddyTopics: 1,
+  readBuddyTopicTasks: 1,
   openBuddyTopic: 1,
   readBuddyHomeVersion: 1,
   readBuddyDirectThread: 1,

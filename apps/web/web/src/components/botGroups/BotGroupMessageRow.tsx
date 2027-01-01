@@ -9,6 +9,7 @@ import {
 import {
   botGroupMessageSummaryText,
   botGroupQuoteExcerpt,
+  groupPluginSummary,
   isBotGroupMessageQuotable,
   isBotGroupQuoteSource,
   parseBotGroupSelectionQuotes,
@@ -45,6 +46,7 @@ import {
 import { useGalleryImage, withMessageGallery } from '../desktopMedia/imageGallery';
 import { BotGroupMessageActions } from './BotGroupMessageActions';
 import { BotGroupPlanCard } from './BotGroupPlanCard';
+import { BotGroupPluginCard, sharedPluginOf } from './BotGroupPluginCard';
 import { BotGroupReadReceipt } from './BotGroupReadReceipt';
 import { BotGroupMessageTasks, BotGroupTaskCard } from './BotGroupTaskCard';
 import { BotGroupSelectionQuoteBlock } from './BotGroupSelectionQuotes';
@@ -409,6 +411,7 @@ function ThreadShareContent({
     return <span className="nara-bg-deleted-text">{t('botGroup.thread.unavailable')}</span>;
   }
   const { name } = groupAuthor(members, share);
+  const { caption, plugin } = sharedPluginOf(share);
   return (
     <div className="nara-bg-thread-share">
       <div className="nara-bg-thread-share-label">
@@ -425,11 +428,11 @@ function ThreadShareContent({
         )}
       </div>
       {share.authorKind === 'bot' ? (
-        share.content.trim() && (
+        caption.trim() && (
           <div className="nara-bg-bot-text" data-selection-quote-author={name || undefined}>
             <RichAnswerHostProvider value={readOnlyHost}>
               <AssistantBody
-                text={share.content}
+                text={caption}
                 streaming={false}
                 messageKey={messageKey}
                 mediaContext={mediaContext}
@@ -438,7 +441,10 @@ function ThreadShareContent({
           </div>
         )
       ) : (
-        <HumanMessageText content={share.content} authorName={name} mentionLabels={mentionLabels} />
+        <HumanMessageText content={caption} authorName={name} mentionLabels={mentionLabels} />
+      )}
+      {plugin && (
+        <BotGroupPluginCard plugin={plugin} executorId={executorId} online={hostOnline} />
       )}
       <GroupMessageAttachments
         attachments={share.attachments}
@@ -672,7 +678,7 @@ export function BotGroupMessageRow({
                         ? `${cleaned}…`
                         : cleaned;
                     })()
-                  : resolvedQuote.excerpt || '') ||
+                  : groupPluginSummary(resolvedQuote.excerpt || '', t('settings.tab.plugins'))) ||
               resolvedQuote.attachmentName ||
               '…'}
         </span>
@@ -682,6 +688,10 @@ export function BotGroupMessageRow({
   const mediaContext = executorId
     ? { executorId, executorOnline: hostOnline, onPreviewFile: onOpenFile }
     : undefined;
+  const { caption, plugin } = sharedPluginOf(message);
+  const pluginNode = plugin && (
+    <BotGroupPluginCard plugin={plugin} executorId={executorId} online={hostOnline} />
+  );
   const shareNode = message.threadShare ? (
     <ThreadShareContent
       share={message.threadShare}
@@ -772,10 +782,11 @@ export function BotGroupMessageRow({
                     shareNode ?? <>
                       {message.title && <h3 className="nara-bg-topic-title">{message.title}</h3>}
                       <HumanMessageText
-                        content={message.content}
+                        content={caption}
                         authorName={message.authorName || selfName}
                         mentionLabels={mentionLabels}
                       />
+                      {pluginNode}
                     </>
                   )}
                 </div>
@@ -885,19 +896,20 @@ export function BotGroupMessageRow({
           ) : message.authorKind === 'bot' ? (
             <div className="nara-bg-bot-content">
               {message.title && <h3 className="nara-bg-topic-title">{message.title}</h3>}
-              {message.content.trim() && (
+              {caption.trim() && (
                 <div
                   className="nara-bg-bot-text"
                   data-selection-quote-author={displayName}
                 >
                   <AssistantBody
-                    text={message.content}
+                    text={caption}
                     streaming={false}
                     messageKey={`bg:${group.id}:${message.id}`}
                     mediaContext={mediaContext}
                   />
                 </div>
               )}
+              {pluginNode}
               {message.task && (
                 <BotGroupTaskCard
                   title={message.task.title}
@@ -918,10 +930,11 @@ export function BotGroupMessageRow({
             <div className="nara-bg-other-bubble">
               {message.title && <h3 className="nara-bg-topic-title">{message.title}</h3>}
               <HumanMessageText
-                content={message.content}
+                content={caption}
                 authorName={displayName}
                 mentionLabels={mentionLabels}
               />
+              {pluginNode}
               <GroupMessageAttachments
                 attachments={message.attachments}
                 executorId={executorId}

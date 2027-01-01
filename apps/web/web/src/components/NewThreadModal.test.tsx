@@ -1092,6 +1092,116 @@ describe('NewThreadModal per-directory model/harness/effort memory', () => {
     );
   });
 
+  describe('a computer too busy to send its models', () => {
+    const failed = (error: string, models: boolean): RunnerMetaResponse => {
+      const meta = makeRunnerMeta('dev-mac', ['/workspace/repo-a']);
+      return { ...meta, ...(models ? {} : { agents: [], providers: [] }), agentsLoadError: error };
+    };
+    let read: ReturnType<typeof vi.fn>;
+    const visibility = (state: DocumentVisibilityState) => {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    };
+    const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const open = async (shown = runners) => {
+      act(() =>
+        root.render(
+          <I18nProvider initialLocale="en">
+            <NewThreadModal
+              open
+              accountScope="acct-dir-mem"
+              runners={shown}
+              initialExecutorId="dev-mac"
+              initialWorkingDir="/workspace/repo-a"
+              initialPrompt="hello"
+              onClose={vi.fn()}
+              onSubmitDraft={vi.fn()}
+            />
+          </I18nProvider>,
+        ),
+      );
+      await pass(0);
+      read.mockClear();
+    };
+    const send = () => container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      read = vi.spyOn(api, 'getRunnerMeta').mockImplementation(async (id) => metaByDevice.get(id)!) as never;
+      vi.spyOn(api, 'getRunnerRemoteCatalogs').mockResolvedValue(undefined as never);
+      vi.spyOn(api, 'getDeviceConfigSnapshot').mockImplementation((id) => {
+        const meta = metaByDevice.get(id);
+        return meta && !meta.agentsLoadError
+          ? ({ primaryLoaded: true, coreReady: true, remoteCatalogsFresh: true, meta } as never)
+          : null;
+      });
+    });
+
+    it('asks again at growing intervals and becomes ready on its own', async () => {
+      metaByDevice.set('dev-mac', failed('Request timed out', false));
+      await open();
+      expect(container.textContent).toContain('Request timed out');
+      expect(send().disabled).toBe(true);
+      await pass(1_999);
+      expect(read).not.toHaveBeenCalled();
+      await pass(1);
+      expect(read).toHaveBeenCalledTimes(1);
+      await pass(4_999);
+      expect(read).toHaveBeenCalledTimes(1);
+      metaByDevice.set('dev-mac', makeRunnerMeta('dev-mac', ['/workspace/repo-a']));
+      await pass(1);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(container.textContent).not.toContain('Request timed out');
+      expect(send().disabled).toBe(false);
+      await pass(120_000);
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+
+    it('can send with a model it already knows', async () => {
+      vi.spyOn(api, 'peekCachedRunnerMeta').mockReturnValue(metaByDevice.get('dev-mac')!);
+      metaByDevice.set('dev-mac', failed('Request timed out', false));
+      await open();
+      expect(send().disabled).toBe(false);
+      expect(container.textContent).not.toContain('Request timed out');
+    });
+
+    it('waits while hidden or unreachable', async () => {
+      metaByDevice.set('dev-mac', failed('Request timed out', false));
+      await open();
+      visibility('hidden');
+      await pass(60_000);
+      expect(read).not.toHaveBeenCalled();
+      visibility('visible');
+      read.mockClear();
+      await pass(2_000);
+      expect(read).toHaveBeenCalledTimes(1);
+
+      await open(runners.map((runner) => ({ ...runner, online: false })));
+      await pass(120_000);
+      expect(read).not.toHaveBeenCalled();
+    });
+
+    it('stops and blocks sending when a later answer is a refusal', async () => {
+      vi.spyOn(api, 'peekCachedRunnerMeta').mockReturnValue(metaByDevice.get('dev-mac')!);
+      metaByDevice.set('dev-mac', failed('Request timed out', false));
+      await open();
+      read.mockRejectedValue(new Error('[CHANNEL_NOT_ALLOWED] maker:list-available-agents'));
+      await pass(2_000);
+      expect(send().disabled).toBe(true);
+      await pass(120_000);
+      expect(read).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask again after the computer refused', async () => {
+      vi.spyOn(api, 'peekCachedRunnerMeta').mockReturnValue(metaByDevice.get('dev-mac')!);
+      metaByDevice.set('dev-mac', failed('[CHANNEL_NOT_ALLOWED] maker:list-available-agents', false));
+      await open();
+      await pass(120_000);
+      expect(read).not.toHaveBeenCalled();
+      expect(send().disabled).toBe(true);
+    });
+  });
+
   it('does not restore an automatic peer default as the user choice after a reload', async () => {
     const full = makeRunnerMeta('dev-mac', ['/workspace/repo-a', '/workspace/repo-b']);
     const localOnly: RunnerMetaResponse = {

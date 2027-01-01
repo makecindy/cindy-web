@@ -50,6 +50,11 @@ const REV_FLOOR_PREFIX = 'nara_draft_rev_floor_v1::';
 const MAX_STORED_DRAFTS_PER_SCOPE = 40;
 const DEFAULT_PERSIST_DEBOUNCE_MS = 180;
 
+export interface UnfinishedAttachment {
+  file: File;
+  state: 'checking' | 'waiting' | 'failed';
+}
+
 export class ThreadDraftSyncStore {
   readonly tabId: string;
   private readonly persistDebounceMs: number;
@@ -62,6 +67,8 @@ export class ThreadDraftSyncStore {
   private readonly quoteListeners = new Map<string, Set<(draft: SyncedThreadDraft) => void>>();
   private readonly outboundListeners = new Set<(event: ThreadDraftOutboundEvent) => void>();
   private readonly cloudSeqByKey = new Map<string, number>();
+  private readonly unfinished = new Map<string, readonly UnfinishedAttachment[]>();
+  private readonly takenUnfinished = new Set<{ scope: string }>();
   private readonly persistScheduler = new DebouncedKeyedScheduler();
   private readonly localInFlightAttachments = new Map<string, number>();
   private readonly remoteInFlightAttachments = new Map<string, Set<string>>();
@@ -420,6 +427,26 @@ export class ThreadDraftSyncStore {
     }));
   }
 
+  takeUnfinished(
+    scope: string,
+    threadId: string,
+  ): {
+    files: readonly UnfinishedAttachment[];
+    putBack: (files: readonly UnfinishedAttachment[]) => void;
+  } {
+    const key = makeCompositeKey(scope, threadId);
+    const files = this.unfinished.get(key) ?? [];
+    this.unfinished.delete(key);
+    const taken = { scope };
+    this.takenUnfinished.add(taken);
+    return {
+      files,
+      putBack: (left) => {
+        if (this.takenUnfinished.delete(taken) && scope && left.length > 0) this.unfinished.set(key, left);
+      },
+    };
+  }
+
   clearScope(scope: string): void {
     if (!scope) return;
     this.transport.start();
@@ -505,6 +532,13 @@ export class ThreadDraftSyncStore {
   }
 
   private clearInMemoryScope(scope: string): void {
+    for (const taken of this.takenUnfinished) {
+      if (matchesAccountScopePrefix(scope, taken.scope)) this.takenUnfinished.delete(taken);
+    }
+    for (const key of [...this.unfinished.keys()]) {
+      const parts = splitCompositeKey(key);
+      if (parts && matchesAccountScopePrefix(scope, parts.scope)) this.unfinished.delete(key);
+    }
     this.imeHolds.deleteMatching((key) => {
       const parts = splitCompositeKey(key);
       return Boolean(parts && matchesAccountScopePrefix(scope, parts.scope));

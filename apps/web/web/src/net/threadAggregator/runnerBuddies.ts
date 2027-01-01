@@ -143,6 +143,16 @@ export function reconcileRunnerBuddies(
                 botId: bot.botId,
                 threadId: canonicalThreadId,
                 lastReadAt: bot.lastReadAt,
+                ...(bot.unreadCount !== undefined || bot.topicUnreadCount !== undefined
+                  ? {
+                      replies: {
+                        lastReplyAt: bot.lastReplyAt ?? 0,
+                        unreadCount: bot.unreadCount,
+                        topicUnreadCount: bot.topicUnreadCount,
+                        topicTimestamp: bot.topicTimestamp,
+                      },
+                    }
+                  : {}),
               },
             ],
           }

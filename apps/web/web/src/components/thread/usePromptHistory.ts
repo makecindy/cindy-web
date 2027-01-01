@@ -32,12 +32,14 @@ export function usePromptHistory({
   draftRef,
   blocked,
   composerRef,
+  onEditQueued,
 }: {
   threadId: string;
   itemsRef: RefObject<readonly TranscriptItem[]>;
   draftRef: RefObject<string>;
   blocked: boolean;
   composerRef: RefObject<MarkdownComposerHandle | null>;
+  onEditQueued?: (repeat: boolean) => boolean;
 }): (event: KeyboardEvent) => boolean {
   const viewerAccountId = useContext(ViewerAccountContext);
   const cursorRef = useRef<HistoryCursor | null>(null);
@@ -52,6 +54,10 @@ export function usePromptHistory({
       if (!cursor || cursor.threadId !== threadId || cursor.shown !== draft) {
         cursorRef.current = null;
         if (event.key !== 'ArrowUp' || blocked || draft.trim()) return false;
+        if (!draft && onEditQueued?.(event.repeat)) {
+          event.preventDefault();
+          return true;
+        }
         const entries = collectSentPrompts(itemsRef.current, viewerAccountId);
         if (entries.length === 0) return false;
         cursor = { threadId, entries, index: entries.length, shown: draft };
@@ -67,6 +73,6 @@ export function usePromptHistory({
       event.preventDefault();
       return true;
     },
-    [blocked, composerRef, draftRef, itemsRef, threadId, viewerAccountId],
+    [blocked, composerRef, draftRef, itemsRef, onEditQueued, threadId, viewerAccountId],
   );
 }

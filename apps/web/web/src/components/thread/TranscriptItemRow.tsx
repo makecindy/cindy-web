@@ -880,7 +880,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         forking={forking}
         onFork={
           canFork && clientId && onFork
-            ? () => onFork(clientId, sender ? undefined : (item.hookSource?.userText || item.text) || undefined)
+            ? () => onFork(clientId, sender ? undefined : item.hookSource?.userText || item.text || '')
             : undefined
         }
         onDelete={canDelete && clientId && onDelete ? () => onDelete(clientId) : undefined}

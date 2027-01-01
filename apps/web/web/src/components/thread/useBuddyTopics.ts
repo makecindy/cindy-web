@@ -1,5 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { isScopedPeer } from '@cindy/device-link';
+import type { DmTopicOrder } from '@cindy/maker-shared';
 import { chatReplyQuoteExcerpt } from '@cindy/maker-shared/chat-reply-quote';
 import { api } from '../../api';
 import { buddyReadReports } from '../../buddyReadReports';
@@ -69,8 +70,10 @@ export function useTopicRowKeys(
 export interface BuddyTopics {
   /** The topics of this chat by the message they are about. */
   byMessage: ReadonlyMap<string, BuddyTopicSummary>;
-  /** The topics of the buddy whose chat this is, unread ones first. */
+  /** The topics of the buddy whose chat this is. */
   list: readonly BuddyTopic[];
+  online: boolean;
+  onToast?: ThreadViewProps['onToast'];
   hrefOf: (sessionId: string) => string;
   /** Opens a topic about a message that has none yet. */
   start?: (clientId: string) => void;
@@ -130,9 +133,11 @@ const isSeen = (executorId: string, botId: string, topic: BuddyTopic): boolean =
   buddyReadReports.position({ executorId, botId, topicSessionId: topic.sessionId }) >=
     topic.lastMessageAt;
 
-const byUnreadThenNewest = (a: BuddyTopic, b: BuddyTopic): number =>
-  Number(b.unreadCount > 0) - Number(a.unreadCount > 0) ||
-  (b.lastMessageAt ?? 0) - (a.lastMessageAt ?? 0);
+export const topicOrder = (topic: BuddyTopic, pinnedAt?: string | null): DmTopicOrder => ({
+  pinnedAt,
+  unread: topic.unreadCount > 0,
+  at: topic.lastMessageAt ?? 0,
+});
 
 const NO_TOPICS: ReadonlyMap<string, BuddyTopicSummary> = new Map();
 
@@ -243,8 +248,9 @@ export function useBuddyTopics({
         ? all
             .filter((topic) => topic.active)
             .map((topic) => (isSeen(executorId, botId!, topic) ? { ...topic, unreadCount: 0 } : topic))
-            .sort(byUnreadThenNewest)
         : [],
+      online,
+      onToast,
       hrefOf,
       startingId,
       ...(topics && online && acceptsInput && !startingId
@@ -266,6 +272,6 @@ export function useBuddyTopics({
           }
         : {}),
     }),
-    [topics, all, hrefOf, startingId, online, acceptsInput, start, ref, keepsReads, message, buddyName, executorId, botId, threadId, sessionId],
+    [topics, all, hrefOf, startingId, online, onToast, acceptsInput, start, ref, keepsReads, message, buddyName, executorId, botId, threadId, sessionId],
   );
 }

@@ -1,9 +1,10 @@
 import { CreationButton } from './BuddyCreation';
 import { handleMenuKeyDown } from './menuNavigation';
 import { useDismissableLayer } from './useDismissableLayer';
-import { useContext, useLayoutEffect, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useLayoutEffect, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { MessageSquareDashed } from 'lucide-react';
 import { createPortal } from 'react-dom';
+import { buddyReadReports } from '../buddyReadReports';
 import { useI18n } from '../i18n';
 import type { BotGroupRemoteChatData } from '@cindy/maker-shared/botGroupChat';
 import {
@@ -149,7 +150,8 @@ export function BuddyStrip({
     buddyId: string,
   ) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, tp, locale } = useI18n();
+  const reads = useSyncExternalStore(buddyReadReports.subscribe, buddyReadReports.getVersion);
   const presence = useExecutorPresence();
   const outboxCounts = useContext(OutboxCountsContext);
   const unsentLabel = useUnsentLabel();
@@ -183,6 +185,7 @@ export function BuddyStrip({
         time: buddy.lastReplyAt ?? 0,
         matches: buddyMatchesQuery(buddy, primary, dispatched, query),
         needs: buddy.needsYou,
+        unread: buddyReadReports.unreadCount(buddy.readMarks),
         running: buddy.running,
         failed:
           stages?.[buddy.id] === 'failed' || dispatched.some((item) => item.status === 'error'),
@@ -222,6 +225,7 @@ export function BuddyStrip({
           query,
         ),
         needs: !unread.muted && (run.awaiting || (group.id !== activeGroupId && unread.unread)),
+        unread: 0,
         running: !unread.muted && run.running,
         failed: false,
         offline: !group.hasOnlineHost,
@@ -251,6 +255,7 @@ export function BuddyStrip({
     presence,
     activeGroupId,
     stages,
+    reads,
   ]);
   const ordered = frozen
     ? [...entries].sort((a, b) => {
@@ -272,7 +277,7 @@ export function BuddyStrip({
   const pinBoundary =
     firstUnpinned > 0 && visible.slice(firstUnpinned).every((item) => !item.pin) ? firstUnpinned : -1;
   const signature =
-    visible.map((item) => item.key + Number(item.needs)).join('|') + '#' + pinBoundary;
+    visible.map((item) => item.key + Number(item.needs || item.unread > 0)).join('|') + '#' + pinBoundary;
   const numberTargets = useRef({ visible, onSelectBuddy, onSelectGroup });
   numberTargets.current = { visible, onSelectBuddy, onSelectGroup };
   const numberKeys = visible.map((item) => item.key).join('|');
@@ -322,7 +327,7 @@ export function BuddyStrip({
         right = left + strip.clientWidth;
       strip.classList.toggle('left', left > 1);
       strip.classList.toggle('right', right < strip.scrollWidth - 1);
-      const needs = [...strip.querySelectorAll<HTMLElement>('.needs')];
+      const needs = [...strip.querySelectorAll<HTMLElement>('.needs, .unread')];
       strip.parentElement!.classList.toggle(
         'before',
         needs.some((el) => el.offsetLeft + el.offsetWidth / 2 < left),
@@ -460,7 +465,7 @@ export function BuddyStrip({
           }
         }}
       >
-        {visible.map(({ key, name, pin, buddy, group, primary, avatar, needs, running, offline, failed }, i) => {
+        {visible.map(({ key, name, pin, buddy, group, primary, avatar, needs, unread, running, offline, failed }, i) => {
           const unsent = sumUnsent(
             outboxCounts,
             (id) =>
@@ -472,6 +477,7 @@ export function BuddyStrip({
             pin && t('buddy.pinned'),
             offline && t('buddy.offlineLabel', { name }),
             needs && t('threads.needYou'),
+            unread > 0 && tp(unread, 'botGroup.thread.newReplyOne', 'botGroup.thread.newReplies'),
             running && t('threads.running'),
             failed && t('buddy.tasks.status.error'),
             unsentLabel(unsent),
@@ -496,6 +502,7 @@ export function BuddyStrip({
                 i === pinBoundary && 'after-pins',
                 offline && 'offline',
                 needs && 'needs',
+                unread > 0 && 'unread',
                 running && 'running',
                 buddy && (pinningId === buddy.id || stages?.[buddy.id] === 'preparing') && 'preparing',
               ]
@@ -525,6 +532,8 @@ export function BuddyStrip({
                   <b className="is-waiting">
                     <MessageSquareDashed size={9} strokeWidth={2.6} aria-hidden="true" />
                   </b>
+                ) : unread > 0 ? (
+                  <b className="is-count">{unread > 99 ? '99+' : unread}</b>
                 ) : null}
               </span>
               <span className="nara-strip-name">{name}</span>

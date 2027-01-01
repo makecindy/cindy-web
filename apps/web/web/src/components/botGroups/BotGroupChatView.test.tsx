@@ -1290,6 +1290,7 @@ describe('BuddyStrip and BotGroupChatView', () => {
       ref: botGroupResourceRef(DEMO_HOUSEHOLD_GROUP_ID),
     })!;
     const data = resource.blocks[0]!.data as unknown as BotGroupRemoteChatData;
+    data.messages.splice(0, data.messages.findIndex((message) => message.replyCount));
     let messages = data.messages;
     vi.spyOn(api, 'remoteResourceGet').mockImplementation(async () => ({
       ...resource,

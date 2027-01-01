@@ -244,11 +244,14 @@ import { editProjectDirectory } from './projectDirectories';
 import { parseBuddyDirectThread } from './buddyDirect';
 import {
   parseBuddyTopicHome,
+  parseBuddyTopicTasks,
   parseBuddyTopics,
   parseOpenedBuddyTopic,
   type BuddyTopicHome,
   type BuddyTopicSummary,
+  type BuddyTopicTask,
 } from './buddyTopics';
+import { BUDDY_SESSION_BATCH_SIZE } from './threadAggregator/normalize';
 import { previewTaskLink, type TaskLinkPreview } from './taskReferences';
 import { actOnProjectImport, cloneRunnerProject, parseProjectFolderPreview } from './projectImports';
 import type { ThreadLiveSnapshot } from './threadLiveState';
@@ -1999,6 +2002,27 @@ export const HOST_ENDPOINTS = {
     invokeOptions: () => ({ noResultCache: true }),
     payload: (botId, rootSessionId) => [{ botId, rootSessionId }],
     parse: (raw, { args: [, , rootSessionId] }) => parseBuddyTopics(raw, rootSessionId),
+  }),
+  readBuddyTopicTasks: proxyEndpoint<
+    [deviceId: string, sessionIds: readonly string[]],
+    Record<string, BuddyTopicTask>
+  >({
+    retryOnFailover: true,
+    timeout: 'runnerInvoke',
+    local: async (host, deviceId, sessionIds) => {
+      const chunks: string[][] = [];
+      for (let start = 0; start < sessionIds.length; start += BUDDY_SESSION_BATCH_SIZE) {
+        chunks.push(sessionIds.slice(start, start + BUDDY_SESSION_BATCH_SIZE));
+      }
+      const answers = await Promise.all(
+        chunks.map((chunk) =>
+          host.controller.invoke(deviceId, 'local-db:sessions:get-many', [chunk], {
+            noResultCache: true,
+          }),
+        ),
+      );
+      return Object.assign({}, ...answers.map(parseBuddyTopicTasks));
+    },
   }),
   /** The topic about a message, started when there is none; resolves to its session. */
   openBuddyTopic: deviceEndpoint<

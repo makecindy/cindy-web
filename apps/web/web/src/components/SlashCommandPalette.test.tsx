@@ -236,6 +236,59 @@ describe('SlashCommandPalette in NewThreadModal', () => {
     });
   });
 
+  it('offers only skills after text, sends on Enter, and inserts the one picked with the arrows', async () => {
+    const onSubmitDraft = vi.fn();
+    root.render(
+      <I18nProvider>
+        <NewThreadModal
+          open={true}
+          accountScope="acct-1"
+          runners={runners}
+          sendShortcut="⌘Enter"
+          sendMode="enter"
+          onClose={vi.fn()}
+          onSubmitDraft={onSubmitDraft}
+        />
+      </I18nProvider>,
+    );
+    await flushUi();
+    const editorEl = container.querySelector('.ProseMirror') as HTMLElement & { editor: any };
+    const { view } = editorEl.editor;
+    const type = async (text: string) => {
+      for (const char of text) {
+        const { from, to } = view.state.selection;
+        if (!view.someProp('handleTextInput', (handle: any) => handle(view, from, to, char))) {
+          view.dispatch(view.state.tr.insertText(char));
+        }
+      }
+      await flushUi();
+    };
+    const press = async (key: string) => {
+      editorEl.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      await flushUi();
+    };
+    const names = () =>
+      [...container.querySelectorAll('[role="option"] .nara-slash-palette-name')].map((el) => el.textContent);
+
+    await type('请用/');
+    expect(names()).toEqual(['learn', 'repo-unloaded']);
+    expect(container.querySelector('[role="option"][aria-selected="true"]')).toBeNull();
+    await type('le');
+    expect(names()).toEqual(['learn']);
+    await press('ArrowDown');
+    await press('Enter');
+    expect(onSubmitDraft).not.toHaveBeenCalled();
+    expect(view.state.doc.textContent).toBe('请用 /learn ');
+    expect(editorEl.querySelector('.slash-cmd-pill')?.textContent).toBe('/learn');
+
+    await type('src/app');
+    expect(names()).toEqual([]);
+    await type(' and/le');
+    expect(names()).toEqual(['learn']);
+    await press('Enter');
+    expect(onSubmitDraft).toHaveBeenCalledTimes(1);
+  });
+
   it('triggers on leading `、` and Escape dismisses only the palette without closing NewThreadModal', async () => {
     const onClose = vi.fn();
 

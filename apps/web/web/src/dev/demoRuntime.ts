@@ -248,6 +248,7 @@ export type DemoNaraRuntime = NaraRuntime & {
   emit(event: NaraRuntimeEvent): void;
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
+  setBusy(deviceId: string, busy: boolean): void;
   revokeDesktopPermissions(): void;
   removeRemoteDesktop(): void;
   loseEncryption(): void;
@@ -934,6 +935,7 @@ function createDemoController(
   buddiesForSnapshot(now: number): BuddyProfile[];
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
+  setBusy(deviceId: string, busy: boolean): void;
   revokeDesktopPermissions(): void;
   removeRemoteDesktop(): void;
   loseEncryption(): void;
@@ -946,6 +948,7 @@ function createDemoController(
   const listeners = new Set<(event: BrowserControllerEvent) => void>();
   const activeTimers = new Map<string, Array<ReturnType<typeof setTimeout>>>();
   const freshSessions = new Set<string>();
+  const busyDevices = new Set<string>();
   const projectsByDevice = new Map<string, DemoDeviceProjects>();
   const tagsByRunner = new Map<string, TaskTag[]>();
   const sharedTasks = new Map<string, { sharedTaskId: string; title: string }>();
@@ -2429,7 +2432,26 @@ function createDemoController(
           return demoPluginsHost.handleList(deviceId);
         }
         if (req?.collectionId === 'teammates') {
-          return buddySettings.handleList(deviceId, req);
+          const buddies = buddySettings.handleList(deviceId, req);
+          return {
+            ...buddies,
+            items: buddies.items.map((item) => {
+              const { lastReadAt } = item.display;
+              const target = item.links?.find(({ rel }) => rel === 'conversation')?.target;
+              if (typeof lastReadAt !== 'number' || target?.kind !== 'session') return item;
+              const messages = records.get(makeThreadKey(deviceId, target.sessionId))?.messages ?? [];
+              return {
+                ...item,
+                display: {
+                  ...item.display,
+                  unreadCount: messages.filter(
+                    ({ role, createdAt }) => role === 'assistant' && Number(createdAt) > lastReadAt,
+                  ).length,
+                  topicUnreadCount: buddyTopics.unreadCount(deviceId, item.ref.id),
+                },
+              };
+            }),
+          };
         }
         return demoSessionResources.list(req);
       }
@@ -2470,9 +2492,13 @@ function createDemoController(
         }
         const cardRes = ghostCards.handleInvoke(deviceId, req);
         if (cardRes !== undefined) return cardRes;
+        const topicRead = buddyTopics.read(deviceId, req);
+        if (topicRead) {
+          pushRemote(deviceId, REMOTE_RESOURCE_CHANGED_CHANNEL, { collectionId: 'teammates' });
+          return topicRead;
+        }
         return (
           demoSessionResources.invoke(deviceId, req) ??
-          buddyTopics.read(deviceId, req) ??
           buddySettings.handleInvoke(deviceId, req)
         );
       }
@@ -3256,6 +3282,7 @@ function createDemoController(
         return { kind: /\/removed-/.test(resolvedPath) ? 'missing' : 'file', resolvedPath };
       }
       case 'maker:list-available-agents':
+        if (busyDevices.has(deviceId)) throw demoError('Request timed out', { code: 'INVOKE_TIMEOUT' });
         return DEMO_AGENTS;
       case 'maker:get-capabilities': {
         const agent = String(args[0] ?? '');
@@ -3919,6 +3946,11 @@ function createDemoController(
     ...runner,
     online: runner.online && linkUp,
   });
+  const setBusy = (deviceId: string, busy: boolean): void => {
+    if (busy) busyDevices.add(deviceId);
+    else busyDevices.delete(deviceId);
+  };
+
   const assertLink = (): void => {
     if (!linkUp) {
       throw demoError('not connected to relay', { code: 'NOT_CONNECTED', uncertainDelivery: false });
@@ -4111,6 +4143,8 @@ function createDemoController(
       assertLink();
       if (file.size <= 0) throw new Error('Cannot upload an empty file');
       opts?.onProgress?.(Math.floor(file.size / 2), file.size);
+      if (file.name.includes('#slow')) await new Promise((resolve) => setTimeout(resolve, 8_000));
+      opts?.signal?.throwIfAborted();
       const sha256 = await sha256BlobHex(file, { signal: opts?.signal });
       opts?.onProgress?.(file.size, file.size);
       const attachment = buildUploadedAttachment({
@@ -4179,6 +4213,7 @@ function createDemoController(
     loadRemoteDesktopIce: async () => ({ kind: 'stun' }),
     focusDemoWindowDisplay,
     setOnline,
+    setBusy,
     revokeDesktopPermissions,
     removeRemoteDesktop: () => {
       remoteDesktopRemoved = true;
@@ -4336,6 +4371,7 @@ export function createDemoRuntime(requested: DemoScenario): DemoNaraRuntime {
     baseEmit(event);
   };
   demo.setOnline = controller.setOnline;
+  demo.setBusy = controller.setBusy;
   demo.revokeDesktopPermissions = controller.revokeDesktopPermissions;
   demo.removeRemoteDesktop = controller.removeRemoteDesktop;
   demo.loseEncryption = controller.loseEncryption;
