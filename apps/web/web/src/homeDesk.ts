@@ -1,3 +1,4 @@
+import { awaitsAnswer } from './interruptedQuestion';
 import { getThreadRecencyTimestamp } from './threadFilters';
 import { findWaitingWorker, teamNeedsYou } from './orca';
 import type { UnifiedThread } from './types';
@@ -6,7 +7,7 @@ export type AttentionKind = 'awaiting' | 'error' | 'unreadDone';
 
 export function attentionKind(thread: UnifiedThread): AttentionKind {
   if (thread.pendingInteractionCount > 0 || thread.waitingOn === 'user') return 'awaiting';
-  if (findWaitingWorker(thread)) return 'awaiting';
+  if (awaitsAnswer(thread) || findWaitingWorker(thread)) return 'awaiting';
   if (thread.hasError) return 'error';
   return 'unreadDone';
 }

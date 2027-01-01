@@ -286,7 +286,8 @@ export function MoveProjectSubmenu({
               <button
                 key={proj.path}
                 type="button"
-                role="menuitem"
+                role="menuitemradio"
+                aria-checked={isCurrent}
                 disabled={isCurrent}
                 className="nara-ctx-item nara-ctx-project-item"
                 title={proj.path}

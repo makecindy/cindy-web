@@ -303,6 +303,38 @@ describe('Thread list keyboard navigation', () => {
     expect(threadRows().map((row) => row.classList.contains('needs-you'))).toEqual([true]);
   });
 
+  it('counts a question cut off by the app exiting as needing you', () => {
+    const cutOff = makeThread({ id: 'cut', interruptedTurnStartedAt: 5, interruptedAwaitingAnswerAt: 5 });
+    renderThreadSidebar({ threads: [cutOff, makeThread({ id: 'idle' })], filter: 'needs_you' });
+    expect(container.querySelector('.nara-status-btn .nara-status-count')?.textContent).toBe('1');
+    expect(threadRows().map((row) => row.classList.contains('needs-you'))).toEqual([true]);
+  });
+
+  it('returns focus to the search box after clearing it', () => {
+    const onSearchChange = vi.fn();
+    renderThreadSidebar({ threads: [makeThread({ id: 'a' })], searchOpen: true, searchQuery: 'x', onSearchChange });
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]')!.click());
+    expect(onSearchChange).toHaveBeenCalledWith('');
+    expect(document.activeElement).toBe(container.querySelector('input'));
+  });
+
+  it('hides group chat tasks from the filter menu and names the active filter', () => {
+    const onFiltersChange = vi.fn();
+    const threads = [makeThread({ id: 'a' })];
+    renderThreadSidebar({ threads, onFiltersChange });
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Filters"]')!.click());
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((el) =>
+      el.textContent?.includes('group chats'),
+    )!;
+    expect(item.getAttribute('aria-checked')).toBe('false');
+    act(() => item.click());
+    expect(onFiltersChange.mock.calls[0]![0]).toMatchObject({ hideGroupChats: true });
+    renderThreadSidebar({ threads, filters: { ...DEFAULT_THREAD_FILTERS, hideGroupChats: true } });
+    expect(container.querySelector('button[aria-label="Filters: Hide tasks from group chats"]')).not.toBeNull();
+    renderThreadSidebar({ threads, filters: { ...DEFAULT_THREAD_FILTERS, project: 'cindy', hideGroupChats: true } });
+    expect(container.querySelector('button[aria-label="Filters: cindy, Hide tasks from group chats"]')).not.toBeNull();
+  });
+
   it('keeps a Lead in view when the search names one of its Workers as shown', () => {
     const buddyWorker = makeThread({
       id: 'w-buddy',

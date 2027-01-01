@@ -851,6 +851,7 @@ export function SidebarConversationSearch({
                     href={headerHref}
                     data-search-nav-item="true"
                     className="nara-search-card-head"
+                    aria-current={isSelected ? 'page' : undefined}
                     onClick={(event) => {
                       if (isModifiedLinkClick(event)) return;
                       event.preventDefault();

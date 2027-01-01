@@ -143,6 +143,7 @@ export function AppIconRail({
         <button
           type="button"
           className={`nara-rail-btn nara-rail-auto-btn ${workspaceNavSection === 'buddy' || workspaceNavSection === 'threads' ? 'active' : ''}`}
+          aria-current={workspaceNavSection === 'buddy' || workspaceNavSection === 'threads' ? 'page' : undefined}
           onClick={onSelectThreads}
           title={threadsTitle}
           aria-label={threadsTitle}
@@ -156,6 +157,7 @@ export function AppIconRail({
         <button
           type="button"
           className={`nara-rail-btn nara-rail-auto-btn ${workspaceNavSection === 'automations' ? 'active' : ''}`}
+          aria-current={workspaceNavSection === 'automations' ? 'page' : undefined}
           onClick={onSelectAutomations}
           title={automationsRailTitle}
           aria-label={automationsRailTitle}

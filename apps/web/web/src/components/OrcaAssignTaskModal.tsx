@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Send } from 'lucide-react';
 import { localizeCodedError } from '../codedError';
 import { useI18n } from '../i18n';
+import { isImeComposing } from '../ime';
 import type { OrcaAssignmentFailure } from '../orcaAssignment';
 import { ActionModal } from './ActionModal';
 import { Spinner } from './Spinner';
@@ -93,7 +94,7 @@ export function OrcaAssignTaskModal({
             onChange={(event) => setTask(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey)) return;
-              if (event.nativeEvent.isComposing) return;
+              if (isImeComposing(event)) return;
               event.preventDefault();
               void submit();
             }}

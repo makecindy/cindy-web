@@ -141,6 +141,7 @@ export function ProjectsSidebar({
           type="button"
           role="listitem"
           className={`nara-thread-row nara-project-row ${selectedProjectId ? '' : 'active'}`}
+          aria-current={selectedProjectId ? undefined : 'page'}
           onClick={onShowOverview}
         >
           <div className="nara-thread-icon-wrap">
@@ -179,6 +180,7 @@ export function ProjectsSidebar({
                   type="button"
                   role="listitem"
                   className={`nara-thread-row nara-project-row ${project.id === selectedProjectId ? 'active' : ''}`}
+                  aria-current={project.id === selectedProjectId ? 'page' : undefined}
                   onClick={() => onSelectProject(project)}
                   title={project.dir}
                 >
