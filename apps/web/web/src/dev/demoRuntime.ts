@@ -11,6 +11,8 @@ import {
   MODEL_FAVORITES_GET,
   ORCA_EXECUTION_DEVICES_CHANNEL,
   ORCA_WORKER_PERMISSION_PREFERENCE,
+  ORCA_WORKER_ROLES_APPLY,
+  ORCA_WORKER_ROLES_GET,
   PLUGIN_COLLECTION,
   PLUGIN_OAUTH_CHANNEL,
   PR_REFS_CHANGED_CHANNEL,
@@ -3561,6 +3563,10 @@ function createDemoController(
             })),
         };
       }
+      case ORCA_WORKER_ROLES_GET:
+        return orcaWorkerPrefs.roles(deviceId);
+      case ORCA_WORKER_ROLES_APPLY:
+        return orcaWorkerPrefs.applyRoles(deviceId, args[0]);
       case ORCA_WORKER_PERMISSION_PREFERENCE:
         return orcaWorkerPrefs.permission(deviceId, args[0] as { kind?: string; confirmedFullAccess?: boolean } | undefined);
       case 'maker:session:enable-orca': {

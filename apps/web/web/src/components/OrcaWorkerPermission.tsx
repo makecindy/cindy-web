@@ -14,13 +14,16 @@ export type WorkerPermissionChoice = 'default' | OrcaWorkerPermissionMode;
 export function useOrcaWorkerPermission({
   executorId,
   leadPermissionMode,
+  role,
   enabled,
 }: {
   executorId: string;
   leadPermissionMode: string | null | undefined;
+  /** What the shown role was last given, and whether the role was picked by hand. */
+  role: { permission: OrcaWorkerPermissionMode | undefined; picked: boolean };
   enabled: boolean;
 }) {
-  const [choice, setChoice] = useState<WorkerPermissionChoice>('default');
+  const [choice, setChoice] = useState<WorkerPermissionChoice | null>(null);
   const [preference, setPreference] = useState<OrcaWorkerPermissionPreference | null>(null);
   const [answered, setAnswered] = useState(false);
   const [reads, setReads] = useState(0);
@@ -58,7 +61,10 @@ export function useOrcaWorkerPermission({
   const defaultMode: OrcaWorkerPermissionMode | null = leadFullAccess
     ? 'bypassPermissions'
     : (preference?.defaultMode ?? null);
-  const explicit = choice !== 'default' ? choice : leadFullAccess ? null : (preference?.override ?? null);
+  const override = preference?.override ?? null;
+  const roleMode = choice === null && (role.picked || override) ? role.permission : undefined;
+  const explicit =
+    choice && choice !== 'default' ? choice : leadFullAccess ? null : (roleMode ?? override);
   const mode = explicit ?? defaultMode;
   const alreadyFull =
     preference?.canSkipFullAccessConfirmation === true && preference.override === 'bypassPermissions';
@@ -93,8 +99,10 @@ export function useOrcaWorkerPermission({
     defaultMode,
     explicit,
     mode,
-    /** The default may be full access, so nothing is created before the computer had its say. */
-    asking: enabled && !answered && explicit === null,
+    /** Under a Lead with full access, only a permission picked here differs from the default. */
+    takesRolePermission: !leadFullAccess && (answered || !enabled),
+    /** Until the computer had its say, only a permission picked here is certain. */
+    asking: enabled && !answered && (choice === null || choice === 'default'),
     restoring,
     restoreNeedsConfirmation,
     setChoice,
@@ -189,7 +197,7 @@ export function OrcaWorkerPermissionSelect({
   );
 }
 
-function OrcaWorkerConfirm({
+export function OrcaWorkerConfirm({
   title,
   description,
   cancelLabel,
