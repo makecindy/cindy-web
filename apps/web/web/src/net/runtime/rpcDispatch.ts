@@ -55,7 +55,7 @@ export function createHubRpcDispatcher(runtime: BrowserRuntimeContext): (
       };
       return payload;
     },
-    logoutScoped: ([rawScope, rawInvalidationSig]) => {
+    logoutScoped: ([rawScope, rawInvalidationSig, opts]) => {
       const expectedScope =
         typeof rawScope === 'string' && rawScope.trim() ? rawScope.trim() : null;
       const expectedInvalidationSig =
@@ -72,7 +72,7 @@ export function createHubRpcDispatcher(runtime: BrowserRuntimeContext): (
           uncertainDelivery: false,
         });
       }
-      return runtime.logout();
+      return runtime.logout(opts);
     },
     logout: () => {
       if (runtime.tabHub.hasCrossedAccountBoundary()) {

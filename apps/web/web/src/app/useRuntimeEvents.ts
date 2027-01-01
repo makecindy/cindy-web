@@ -72,6 +72,7 @@ import {
   type HeartbeatBackoffState,
 } from '../syncDiagnostics';
 import { settledStoredCreations } from '../pendingCreationStore';
+import { reloadAtHome } from './reloadAtHome';
 import { readExtraDirs } from '../threadExtraDirs';
 import { isThreadOnDevice, parseThreadKey } from '../threadKey';
 import {
@@ -1621,6 +1622,8 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
             notifications.clearActiveAttention?.();
           }
         }
+        // Going on as another account starts afresh, so that nothing of the last one stays around.
+        if (authScopeSwitched) reloadAtHome();
         if (!next.authenticated || authScopeSwitched) {
           diagnosticsReporter.clearPendingQueue();
           shared.lastControllerIssueSigRef.current = null;

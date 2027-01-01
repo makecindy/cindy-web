@@ -334,7 +334,7 @@ export interface RuntimeCoordinators {
   ): void;
   syncDraftCloudSocket(): void;
   getStateSnapshot(): AppStateResponse;
-  logout(): Promise<void>;
+  logout(opts?: { samePerson?: boolean }): Promise<void>;
   collectRenameOverrides(sinceEpoch: number): Map<string, string>;
   listThreadsForCaller(
     status: 'active' | 'archived' | undefined,
