@@ -221,11 +221,7 @@ export function HomeView({
       ).slice(0, HOME_TIMELINE_LANES),
     [schedules],
   );
-  const devices = useMemo(
-    () => [...runners].sort((a, b) => Number(b.online) - Number(a.online) || Number(b.busy) - Number(a.busy)),
-    [runners],
-  );
-  const vitals = useDeviceVitals(devices, { active: true });
+  const vitals = useDeviceVitals(runners, { active: true });
   const history = useTimelineRunHistory(upcoming, HOME_TIMELINE_PAST_HOURS * 3_600_000);
   const quiet = desk.attention.length === 0 && desk.running.length === 0;
   const buddyOwners = useMemo(() => createBuddyOwnerResolver(buddies), [buddies]);
@@ -287,10 +283,10 @@ export function HomeView({
               </div>
             </DeskSection>
           )}
-          {devices.length > 0 && (
+          {runners.length > 0 && (
             <DeskSection title={t('status.tab.devices')} onMore={onOpenRunners}>
               <div className="nara-desk-panel nara-desk-devices" role="list">
-                {devices.map((runner) => {
+                {runners.map((runner) => {
                   const state = runnerStateKind(runner);
                   return (
                     <div key={runner.deviceId} role="listitem">

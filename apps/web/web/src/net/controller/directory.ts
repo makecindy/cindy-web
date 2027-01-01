@@ -490,14 +490,7 @@ export async function listControllerDevices(ctx: ControllerContext): Promise<Run
     }
   }
 
-  const devices = [...byId.values()]
-    .filter((d) => !d.isSelf)
-    .sort(
-      (a, b) =>
-        Number(b.online) - Number(a.online) ||
-        Number(b.remoteControlEnabled) - Number(a.remoteControlEnabled) ||
-        b.lastSeenAt - a.lastSeenAt,
-    );
+  const devices = [...byId.values()].filter((d) => !d.isSelf);
   const snapshotPresenceEpoch = ctx.presenceEpoch;
   const superseded = directorySeq < ctx.lastDirectoryCompletedSeq;
   if (

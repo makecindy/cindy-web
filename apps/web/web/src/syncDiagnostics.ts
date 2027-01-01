@@ -25,12 +25,7 @@ export function mergePartialRunners(
       merged.push(runner);
     }
   }
-  return merged.sort(
-    (a, b) =>
-      Number(b.online) - Number(a.online) ||
-      Number(b.remoteControlEnabled) - Number(a.remoteControlEnabled) ||
-      b.lastSeenAt - a.lastSeenAt,
-  );
+  return merged;
 }
 
 export interface AuthSyncDecisionInput {
