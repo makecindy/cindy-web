@@ -375,6 +375,7 @@ export interface UnifiedThread {
   inboxHandledAt?: string | null;
   imInboxBound?: boolean;
   interruptedTurnStartedAt?: number | null;
+  interruptedAwaitingAnswerAt?: number | null;
   autoContinuePending?: boolean;
   tags?: TaskTag[];
   /** Folders the agent may read besides the task's own; absent when its computer does not report them. */

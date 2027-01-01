@@ -10,6 +10,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { api } from '../api';
 import { threadDraftSync } from '../draftSync';
 import { I18nProvider } from '../i18n';
+import { readSelectionContent } from '../selectionContent';
 import { clearRichAnswerViewState, mergeRichAnswerViewState } from '../richAnswerHost';
 import { buildTranscriptItems, type TranscriptItem } from '../transcriptModel';
 import type { RawMessage, StreamingState, UnifiedThread } from '../types';
@@ -449,6 +450,52 @@ describe('Answer components in assistant replies', () => {
     renderRow({ kind: 'assistant', key: 'm-deep', text: fence(chain) });
     expect(container.querySelectorAll('.rich-answer-text')).toHaveLength(1);
     expect(container.querySelector('.rich-answer-text')?.textContent).toBe('bottom of the chain');
+  });
+
+  it('offers the source of a part that failed once the reply is complete, and leaves its control out of copies', () => {
+    const source = [...lines([{ id: 'first', kind: 'text', props: { text: 'Before' } }]), '{"seq":2,'].join('\n');
+    const text = `\`\`\`cindy-ui\n${source}\n`;
+    renderRow({ kind: 'assistant', key: 'm-failed', text, isLive: true }, { streaming: true });
+    expect(container.querySelector('.rich-answer-source')).toBeNull();
+    renderRow({ kind: 'assistant', key: 'm-failed', text: `${text}\`\`\`` });
+    const details = container.querySelector<HTMLDetailsElement>('.rich-answer-source')!;
+    expect(details.querySelector('pre')).toBeNull();
+    const range = document.createRange();
+    const answer = container.querySelector('[data-rich-answer]')!;
+    range.selectNodeContents(answer);
+    expect(readSelectionContent(range, answer).text).not.toContain('View block source');
+    act(() => {
+      details.open = true;
+      details.dispatchEvent(new Event('toggle'));
+    });
+    expect(details.querySelector('pre')?.textContent).toBe(source);
+  });
+
+  it('says which table column was left out while the others stay', () => {
+    renderRow({
+      kind: 'assistant',
+      key: 'm-column',
+      text: fence([
+        { id: 'costs', kind: 'table', props: { columns: [{ key: '金额(元)' }, { key: 'No.' }], rows: [{ '金额(元)': 12, 'No.': 1 }] } },
+      ]),
+    });
+    expect([...container.querySelectorAll('th')].map((cell) => cell.textContent)).toEqual(['金额(元)']);
+    expect(container.querySelector('.rich-answer > [role="status"]')?.textContent).toContain('id=costs');
+    expect(container.querySelector('.rich-answer-source')).toBeNull();
+  });
+
+  it('shows a quoted passage without its marker', () => {
+    renderRow({ kind: 'user', key: 'u-quote', text: '> <!-- cindy-composer-quote -->\r\n> quoted\r\n\r\nwhy?' });
+    expect(container.querySelector('.nara-msg-user-text blockquote')?.textContent).toBe('quoted');
+    expect(container.textContent).not.toContain('cindy-composer-quote');
+  });
+
+  it('draws a reply that is only multi-line JSON as written, also while it streams in', () => {
+    const json = '{\n  "id": 12345678901234567890,\n  "price": 1.00\n}';
+    for (const streaming of [true, false]) {
+      renderRow({ kind: 'assistant', key: 'm-json', text: json, ...(streaming ? { isLive: true } : {}) }, { streaming });
+      expect(container.querySelector('pre')?.textContent).toBe(json);
+    }
   });
 
   it.each([

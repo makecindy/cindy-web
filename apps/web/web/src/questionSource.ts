@@ -4,15 +4,11 @@ import { parseContent } from './transcript/contentParsing';
 import type { TranscriptItem } from './transcript/types';
 import type { PendingInteractionEntry, RawMessage } from './types';
 
-/**
- * The message a waiting question follows, or shows a picture from. Only messages the conversation
- * shows count, so there is always a place to go to. Null when the question is the latest thing said.
- */
-export function findQuestionSource(
+function questionContext(
   entry: PendingInteractionEntry | null,
   messages: readonly RawMessage[],
   items: readonly TranscriptItem[],
-): string | null {
+) {
   const request = unwrapInteractionRequest(entry);
   if (request?.kind !== 'ask_user_question' || request.withdrawalReason !== undefined) return null;
   const shown = new Map<string, AskQuestionContextMessage>();
@@ -34,21 +30,49 @@ export function findQuestionSource(
   });
   const { requestId } = request;
   const persistId = entry?.persistId ?? request.persistId;
-  const isLoaded = context.some(
+  const askedAt = context.findLastIndex(
     (message) =>
       message.role === 'ask_user' &&
       (message.askUserRequestId === requestId || (persistId && [message.id, message.clientId].includes(persistId))),
   );
-  if (!isLoaded) return null;
+  return { request, shown, context, requestId, persistId, askedAt };
+}
+
+/**
+ * The message a waiting question follows, or shows a picture from. Only messages the conversation
+ * shows count, so there is always a place to go to. Null when the question is the latest thing said.
+ */
+export function findQuestionSource(
+  entry: PendingInteractionEntry | null,
+  messages: readonly RawMessage[],
+  items: readonly TranscriptItem[],
+  options: { assumeNewerMessages?: boolean } = {},
+): string | null {
+  const question = questionContext(entry, messages, items);
+  if (!question || question.askedAt < 0) return null;
+  const { request, shown, context, requestId, persistId } = question;
   const target = findAskQuestionContextTarget(context, {
     persistId,
     requestId,
     questions: normalizeAskQuestions(request.questions),
     isPending: true,
+    assumeNewerMessages: options.assumeNewerMessages,
   });
   if (!target) return null;
   if (shown.has(target.clientId)) return target.clientId;
   // Nothing was said before it in this turn, so it goes back to what the user asked for.
   const asked = context.findIndex((message) => message.clientId === target.clientId);
   return context.slice(0, asked).findLast((message) => message.role === 'user')?.clientId ?? null;
+}
+
+export function findUnloadedQuestion(
+  entry: PendingInteractionEntry | null,
+  messages: readonly RawMessage[],
+  items: readonly TranscriptItem[],
+): string | null {
+  const question = questionContext(entry, messages, items);
+  if (!question?.persistId) return null;
+  return question.context.slice(question.askedAt + 1).some((message) => message.role !== 'ask_user')
+    ? question.persistId
+    : null;
 }

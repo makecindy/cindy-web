@@ -143,6 +143,7 @@ export function DesktopSidebarHeader({
             onClick={onToggleSearch}
             data-tooltip={searchLabel}
             aria-label={searchLabel}
+            aria-expanded={searchOpen}
           >
             <Search size={15} />
           </button>

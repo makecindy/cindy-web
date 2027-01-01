@@ -1,11 +1,13 @@
 import { normalizeTaskTags } from '@cindy/maker-shared';
 import { parsePluginSessionSource } from '@cindy/maker-shared/mcp-apps';
 import {
+  pendingSessionInterruptionKind,
   reconcileLegacySessionErrorDeadline,
   type SessionErrorAttentionDeadline,
   type SessionInterruptionState,
 } from '@cindy/maker-shared/session-activity';
 import { getImSidebarSessionChannel } from '@cindy/maker-shared/session-list';
+import { parseMessageTimestamp } from '../../messageOrder';
 import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
 import { forkOriginOf } from '../../forkOrigin';
 import { sideChatCreatedAtOf } from '../../sideChatHistory';
@@ -553,6 +555,21 @@ function buildUnifiedThread(
         : isBuddyThread
           ? 'active'
           : params.status;
+  const clearedAt =
+    patchedFields && 'clearedAt' in patchedFields
+      ? patchedFields.clearedAt
+      : parseMessageTimestamp(row.clearedAt);
+  const interruptedAwaitingAnswerAt =
+    pendingSessionInterruptionKind({
+      status: effectiveStatus,
+      activeTurnStartedAt: turnTimes.activeTurnStartedAt,
+      lastTurnEndedAt: turnTimes.lastTurnEndedAt,
+      clearedAt: asIsoTimestampOrNull(clearedAt),
+      interruptedTurnStartedAt: effectiveInterruptedTurnStartedAt,
+      interruptedAwaitingAnswerAt: readPositiveTimeMs(row.interruptedAwaitingAnswerAt),
+    }) === 'awaiting-answer'
+      ? effectiveInterruptedTurnStartedAt
+      : null;
 
   const modelGroupRouteName = asTrimmedStringOrNull(row.modelGroupRouteName);
   let effectiveCompletionToken =
@@ -665,6 +682,7 @@ function buildUnifiedThread(
     ...(effectiveInterruptedTurnStartedAt !== undefined
       ? { interruptedTurnStartedAt: effectiveInterruptedTurnStartedAt }
       : {}),
+    ...(interruptedAwaitingAnswerAt !== null ? { interruptedAwaitingAnswerAt } : {}),
     ...(effectiveAutoContinuePending !== undefined
       ? { autoContinuePending: effectiveAutoContinuePending }
       : {}),

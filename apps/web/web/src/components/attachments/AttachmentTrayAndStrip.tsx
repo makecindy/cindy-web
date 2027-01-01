@@ -7,6 +7,7 @@ import {
 import { AlertCircle, Image as ImageIcon, RotateCw, X } from 'lucide-react';
 import { Spinner } from '../Spinner';
 import {
+  attachmentTypeName,
   categorizeAttachment,
   formatAttachmentBytes,
   isFetchableDesktopMediaUrl,
@@ -524,11 +525,12 @@ export function UserMessageAttachments({
               kindHint: 'file',
             });
             if (resolved.kind === 'desktop-file' || resolved.kind === 'desktop-image') {
+              const typeName = attachmentTypeName(file.name, resolved.fileName);
               const mediaKind = resolved.kind === 'desktop-file' ? resolved.mediaKind : 'file';
               const previewTarget =
                 onPreviewFile && resolved.kind === 'desktop-file'
                   ? resolveLinkedFilePreviewTarget(
-                      { fetchUrl: resolved.fetchUrl, fileName: file.name, mediaKind },
+                      { fetchUrl: resolved.fetchUrl, fileName: typeName, mediaKind },
                       mediaContext,
                     )
                   : null;
@@ -547,7 +549,7 @@ export function UserMessageAttachments({
                   >
                     <span className="nara-msg-attach-chip-icon" aria-hidden="true">
                       <MediaCategoryIcon
-                        category={categorizeAttachment(file.name)}
+                        category={categorizeAttachment(typeName)}
                         mediaKind={mediaKind}
                         size={12.5}
                       />

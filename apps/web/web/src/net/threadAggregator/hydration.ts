@@ -71,6 +71,7 @@ export function hydrateFromCache(
       activityCompletionToken: _activityCompletionToken,
       hasError: _hasError,
       autoContinuePending: _autoContinuePending,
+      interruptedAwaitingAnswerAt: _interruptedAwaitingAnswerAt,
       pluginPageActivityPhase: _pluginPageActivityPhase,
       ...persistedThread
     } = thread;

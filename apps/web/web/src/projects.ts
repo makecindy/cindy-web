@@ -11,6 +11,7 @@ import {
 } from '@cindy/maker-shared/project-alias-sync';
 import { matchesSearchText, normalizeSearchText } from '@cindy/maker-shared/search-text';
 import { isTeammateProjectPath } from '@cindy/maker-shared/teammate-project';
+import { threadNeedsYou } from './interruptedQuestion';
 import { collapseWorktreeDir, extractProjectBasename } from './net/projectNaming';
 import { compareThreadsByRecency, getThreadRecencyTimestamp } from './threadFilters';
 import { makeThreadKey, parseThreadKey } from './threadKey';
@@ -277,7 +278,7 @@ export function buildProjects(input: {
     if (!project) continue;
     project.threads.push(thread);
     if (thread.running) project.runningCount += 1;
-    if (thread.needsYou) project.needsYouCount += 1;
+    if (threadNeedsYou(thread)) project.needsYouCount += 1;
     const threadActiveAt = getThreadRecencyTimestamp(thread);
     project.lastActiveAt = Math.max(project.lastActiveAt ?? 0, threadActiveAt) || null;
     for (const day of new Set([thread.createdAt, thread.updatedAt].map((at) => Math.floor(at / DAY_MS)))) {

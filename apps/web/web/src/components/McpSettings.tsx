@@ -516,7 +516,7 @@ function McpServerRow({
                   onClearError();
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === 'Escape' && confirmingUrl !== null) {
+                  if (event.key === 'Escape' && confirmingUrl !== null && !isImeComposing(event)) {
                     event.stopPropagation();
                     setConfirmingUrl(null);
                   }

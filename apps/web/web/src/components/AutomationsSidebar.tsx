@@ -175,7 +175,10 @@ export function AutomationsSidebar({
                   type="button"
                   className="nara-icon-btn"
                   style={{ position: 'absolute', right: 2, width: 24, height: 24 }}
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => {
+                    setSearchQuery('');
+                    searchInputRef.current?.focus();
+                  }}
                   aria-label={t('threads.clearSearch')}
                 >
                   <X size={12} />
@@ -327,6 +330,7 @@ export function AutomationsSidebar({
                   type="button"
                   role="listitem"
                   className={`nara-thread-row nara-auto-row ${active ? 'active' : ''}`}
+                  aria-current={active ? 'page' : undefined}
                   onClick={() => onSelectSchedule(schedule)}
                   title={
                     schedule.executorOnline

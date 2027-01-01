@@ -1,6 +1,7 @@
 import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRightLeft, ArrowUpRight, Check, ChevronRight, CircleSlash, Clock, RefreshCw, RotateCcw, X } from 'lucide-react';
 import type { BotLearningReceipt } from '@cindy/maker-shared/bot-learning';
+import { stripChatQuoteMarkerLines } from '@cindy/maker-shared/chat-quotes';
 import { sameMessageSender, type MessageSender } from '@cindy/maker-shared/message-sender';
 import type { SettingsNavigationTarget } from '@cindy/maker-shared/settings-navigation';
 import {
@@ -871,7 +872,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
     const actionBar = showActionBar ? (
       <MessageActionBar
         align={sender || origin || item.hookSource ? 'left' : 'right'}
-        copyText={item.hookSource?.userText || item.text}
+        copyText={stripChatQuoteMarkerLines(item.hookSource?.userText || item.text)}
         copyLinkText={copyLinkText}
         createdAtMs={item.createdAtMs}
         executorOnline={executorOnline}

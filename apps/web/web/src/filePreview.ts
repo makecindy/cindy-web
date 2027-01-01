@@ -93,6 +93,7 @@ export interface FilePreviewTarget {
   markdown: boolean;
   html?: boolean;
   line?: number;
+  fragment?: string;
 }
 
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:[\\/]/;
@@ -126,7 +127,7 @@ function targetFor(
   fileName: string,
   kind: FilePreviewTarget['kind'],
   ctx: DesktopMediaContext,
-  line?: number,
+  { line, fragment }: Pick<FilePreviewTarget, 'line' | 'fragment'> = {},
 ): FilePreviewTarget {
   let absPath = '';
   try {
@@ -136,18 +137,20 @@ function targetFor(
   }
   const ext = extractFileExt(fileName);
   const absDir = absPath ? parentDir(absPath) : '';
+  const markdown = kind === 'text' && MARKDOWN_EXTS.has(ext);
   return {
     kind,
     fetchUrl,
     fileName,
     dir: absDir ? displayDir(absDir, ctx.workingDir) : '',
     absDir,
-    markdown: kind === 'text' && MARKDOWN_EXTS.has(ext),
+    markdown,
     html: kind === 'text' && HTML_EXTS.has(ext),
     ...((kind === 'text' || kind === 'drawio' || (kind === 'model' && isTextualModelFileName(fileName))) &&
     line !== undefined
       ? { line }
       : {}),
+    ...(markdown && line === undefined && fragment ? { fragment } : {}),
   };
 }
 
@@ -172,12 +175,12 @@ export function resolveFilePreviewTarget(
  * text is drawn, anything else is offered there as a download.
  */
 export function resolveLinkedFilePreviewTarget(
-  resolved: { fetchUrl: string; fileName: string; mediaKind?: 'video' | 'audio' | 'file'; line?: number },
+  resolved: { fetchUrl: string; fileName: string; mediaKind?: 'video' | 'audio' | 'file'; line?: number; fragment?: string },
   ctx: DesktopMediaContext,
 ): FilePreviewTarget | null {
   if (ctx.remoteHostId?.trim()) return null;
   const kind = classifyFilePreviewKind(resolved.fileName, resolved.mediaKind ?? 'file');
-  return targetFor(resolved.fetchUrl, resolved.fileName, kind, ctx, resolved.line);
+  return targetFor(resolved.fetchUrl, resolved.fileName, kind, ctx, resolved);
 }
 
 const FILE_TAB_PREFIX = 'file:';
@@ -212,6 +215,7 @@ export function fileTabForTarget(target: FilePreviewTarget, openedAt?: number): 
       name: target.fileName,
       kind: target.kind,
       ...(target.line !== undefined ? { line: String(target.line) } : {}),
+      ...(target.fragment ? { fragment: target.fragment } : {}),
       ...(openedAt !== undefined ? { opened: String(openedAt) } : {}),
     },
   };
@@ -234,7 +238,9 @@ export function withRememberedFileLine(route: NaraRoute, tabs: ThreadTabsMap): N
 
 export function withFileTabLine(tab: ThreadFeatureTab, line: number | undefined): ThreadFeatureTab {
   const { line: _previous, ...params } = tab.params ?? {};
-  return { ...tab, params: line !== undefined ? { ...params, line: String(line) } : params };
+  if (line === undefined) return { ...tab, params };
+  const { fragment: _place, ...rest } = params;
+  return { ...tab, params: { ...rest, line: String(line) } };
 }
 
 const FILE_TAB_KINDS: ReadonlySet<string> = new Set(['text', 'pdf', 'xlsx', 'drawio', 'model', 'binary']);
@@ -256,7 +262,7 @@ export function resolveFileTabTarget(tab: ThreadFeatureTab, ctx: DesktopMediaCon
       resolvedKind = inferred;
     }
   }
-  return targetFor(url, name, resolvedKind, ctx, fileTabLine(tab));
+  return targetFor(url, name, resolvedKind, ctx, { line: fileTabLine(tab), fragment: tab.params?.fragment });
 }
 
 /** How a text file is drawn when it is not shown as plain source. */

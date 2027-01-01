@@ -22,6 +22,7 @@ import {
   readLeadRosterWorkerIds,
   type ArchiveBoundSchedule,
 } from '../archiveBoundSchedules';
+import type { MessageLocateStatus } from '../components/thread/types';
 import { updateCachedTagCatalog } from '../components/ThreadContextMenu';
 import { MAX_ATTACHMENTS, type NaraSerializedAttachment } from '../attachments';
 import { threadDraftSync } from '../draftSync';
@@ -1337,26 +1338,21 @@ export function useThreadActions({
     async (
       threadId: string,
       messageClientId: string,
-    ): Promise<'found' | 'more' | 'exhausted'> => {
+    ): Promise<MessageLocateStatus> => {
       const batchPages = 6;
       for (let page = 0; page < batchPages; page += 1) {
-        if (store.getTargetThreadId() !== threadId) return 'exhausted';
+        if (store.getTargetThreadId() !== threadId) return 'interrupted';
         const snap = store.getSnapshot();
         if (snap.messages.some((m) => m.clientId === messageClientId)) return 'found';
         if (!snap.hasMoreOlder) return 'exhausted';
         const res = await handleLoadOlderMessages();
-        if (store.getTargetThreadId() !== threadId) return 'exhausted';
+        if (store.getTargetThreadId() !== threadId) return 'interrupted';
         if (store.getSnapshot().messages.some((m) => m.clientId === messageClientId)) {
           return 'found';
         }
-        if (
-          !res.hasMoreOlder ||
-          res.loadedCount === 0 ||
-          res.failed ||
-          res.cacheExhaustedOffline
-        ) {
-          return 'exhausted';
-        }
+        if (res.failed || res.cacheExhaustedOffline) return 'failed';
+        if (!res.hasMoreOlder) return 'exhausted';
+        if (res.loadedCount === 0) return 'interrupted';
       }
       const after = store.getSnapshot();
       if (after.messages.some((m) => m.clientId === messageClientId)) return 'found';

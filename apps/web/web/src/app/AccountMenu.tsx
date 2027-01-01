@@ -186,6 +186,7 @@ export function AccountMenu({
         <button
           type="button"
           className={`nara-account-item ${navSection === 'status' ? 'active' : ''}`}
+          aria-current={navSection === 'status' ? 'page' : undefined}
           title={statusMenuTitle}
           onClick={onOpenStatus}
         >
@@ -203,6 +204,7 @@ export function AccountMenu({
         <button
           type="button"
           className={`nara-account-item ${navSection === 'usage' ? 'active' : ''}`}
+          aria-current={navSection === 'usage' ? 'page' : undefined}
           onClick={onOpenUsage}
         >
           <Gauge size={14} />
@@ -212,6 +214,7 @@ export function AccountMenu({
         <button
           type="button"
           className={`nara-account-item ${navSection === 'settings' ? 'active' : ''}`}
+          aria-current={navSection === 'settings' ? 'page' : undefined}
           title={preferencesMenuTitle}
           onClick={onOpenSettings}
         >
