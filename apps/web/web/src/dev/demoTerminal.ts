@@ -34,7 +34,7 @@ function shellsOfLastPage(): Array<[string, DemoShell]> {
   }
 }
 
-/** A pretend shell with `ls`, `pwd`, `echo`, `colors`, `seq`, `clear` and `exit`. */
+/** A pretend shell with `ls`, `pwd`, `echo`, `colors`, `seq`, `clear`, `exit` and `idle`, which ends it as the idle limit does. */
 export function createDemoTerminals(
   emit: (data: RemoteTerminalEvent) => void,
   refuse: (code: string, message: string) => Error,
@@ -67,6 +67,10 @@ export function createDemoTerminals(
       case 'exit':
         shell.exit = { code: Number(args[0]) || 0, signal: null };
         push(shell, { type: 'exit', exit: shell.exit, cursor: newest(shell) });
+        return;
+      case 'idle':
+        push(shell, { type: 'closed', reason: 'idle-timeout' });
+        shells.delete(shell.sessionId);
         return;
       case 'ls':
         print(

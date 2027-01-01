@@ -72,6 +72,7 @@ export function buildSandboxHostJs(parentOrigin: string | null): string {
   'use strict';
   const PRODUCTION_ORIGIN = ${allowedOrigin};
   const DEV_LOOPBACK = ${devFlag};
+  const MESSAGE_GRANT_MS = 10000;
   const KEY_RE = /^[a-f0-9]{32,128}$/;
 
   function parseFragment() {
@@ -111,6 +112,7 @@ export function buildSandboxHostJs(parentOrigin: string | null): string {
   let guestLoaded = false;
   let guestInitialized = false;
   let pendingThemeContext = null;
+  let messageGrantUntil = -1;
   let disposed = false;
   const queuedToGuest = [];
 
@@ -221,6 +223,11 @@ export function buildSandboxHostJs(parentOrigin: string | null): string {
         });
         return;
       }
+      const activation = navigator.userActivation;
+      if (data && (data.type === 'cindy:resource-activation' || data.type === 'cindy:resource-interaction')) {
+        if (activation && activation.isActive) messageGrantUntil = performance.now() + MESSAGE_GRANT_MS;
+        return;
+      }
       if (
         !data ||
         typeof data !== 'object' ||
@@ -228,6 +235,26 @@ export function buildSandboxHostJs(parentOrigin: string | null): string {
         (typeof data.method === 'string' && data.method.startsWith('ui/notifications/sandbox-'))
       ) {
         return;
+      }
+      if (data.method === 'ui/initialize') {
+        messageGrantUntil = -1;
+      } else if (data.method === 'ui/message') {
+        if (activation && !activation.isActive && performance.now() > messageGrantUntil) {
+          if ('id' in data) {
+            innerFrame.contentWindow.postMessage(
+              {
+                jsonrpc: '2.0',
+                id: data.id,
+                error: { code: -32000, message: 'MCP_APP_USER_ACTION_REQUIRED' },
+              },
+              '*',
+            );
+          }
+          return;
+        }
+        messageGrantUntil = -1;
+      } else if (activation && activation.isActive) {
+        messageGrantUntil = performance.now() + MESSAGE_GRANT_MS;
       }
       if (data.method === 'ui/notifications/initialized') {
         guestInitialized = true;

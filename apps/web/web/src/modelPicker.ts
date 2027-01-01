@@ -6,13 +6,14 @@ export {
   favoriteMutation,
   type FavoriteChoice,
 } from './modelPicker/favorites';
-export { parseAvailableAgents } from './modelPicker/items';
+export { parseAvailableAgents, speedChoicesOf } from './modelPicker/items';
 export { listedModelCatalog, type ListedSourceCurrent } from './modelPicker/listedSources';
 export {
   filterCatalogForThread,
   filterModelItems,
   findLastThreadModelSelectionForDir,
   formatFallbackModelDisplay,
+  keepUnlistedSpeeds,
   matchThreadModelSelection,
   reconcileModelSelection,
   resolveSelectedModel,

@@ -5,11 +5,12 @@ import { Terminal } from '@xterm/xterm';
 import { REMOTE_TERMINAL_MAX_COLS, REMOTE_TERMINAL_MAX_ROWS } from '@cindy/device-link';
 import { api } from '../api';
 import { isDocumentVisible } from '../browserUtils';
-import type { useI18n, MessageKey } from '../i18n';
+import type { useI18n } from '../i18n';
 import { detectIsMac } from '../shortcuts';
 import { controlKey, pastedText } from './input';
+import { renewScreen } from './renewScreen';
 import { openTerminals, type TerminalPlace } from './openTerminals';
-import { RemoteTerminalSession, type TerminalScreenNote, type TerminalState } from './session';
+import { RemoteTerminalSession, type TerminalState } from './session';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -30,11 +31,6 @@ export const STARTING: TerminalView = {
   link: null,
   ctrl: false,
   lines: null,
-};
-
-const NOTE_KEYS: Record<TerminalScreenNote, MessageKey> = {
-  truncated: 'terminal.truncated',
-  'new-shell': 'terminal.closedIdle',
 };
 
 /** The canvas of Cindy Desktop, which is dark in every theme: shells pick colors for it. */
@@ -122,16 +118,24 @@ export class LiveTerminal implements TerminalPlace {
     };
     fit();
 
+    let renewal = Promise.resolve();
     this.session = new RemoteTerminalSession({
       deviceId,
       ...(cwd ? { cwd } : {}),
       takeKeptSession: () => openTerminals.takeKept(this, deviceId),
       screen: {
         size: () => ({ cols: terminal.cols, rows: terminal.rows }),
-        write: (data) => new Promise((resolve) => terminal.write(data, resolve)),
+        write: (data) =>
+          renewal.then(() => new Promise((resolve) => terminal.write(data, resolve))),
         reset: (note) => {
-          terminal.reset();
-          if (note) terminal.write(`\x1b[2m${this.t(NOTE_KEYS[note])}\x1b[0m\r\n`);
+          if (note === 'new-shell') {
+            renewal = renewal.then(() => renewScreen(terminal, this.t('terminal.closedIdle')));
+            return;
+          }
+          void renewal.then(() => {
+            terminal.reset();
+            if (note) terminal.write(`\x1b[2m${this.t('terminal.truncated')}\x1b[0m\r\n`);
+          });
         },
       },
       request: (request) => api.remoteTerminalRequest(deviceId, request),

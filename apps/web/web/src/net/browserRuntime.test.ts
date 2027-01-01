@@ -9599,6 +9599,16 @@ describe('Orca Worker project capability re-read', () => {
     expect(sent()).toEqual([]);
   });
 
+  it('says that nothing was sent when the computer does not answer before the request', async () => {
+    const { runtime, sent } = stubLeadHost(() => Object.assign(new Error('no answer'), { code: 'INVOKE_TIMEOUT', inFlight: true }));
+    const refused = { uncertainDelivery: false, inFlight: false };
+    await expect(runtime.createOrcaWorker('dev-1::lead', worker)).rejects.toMatchObject(refused);
+    await expect(
+      runtime.enableOrcaTeam('dev-1::lead', { workerAgent: 'claude-code', role: 'developer', label: 'developer' }),
+    ).rejects.toMatchObject(refused);
+    expect(sent()).toEqual([]);
+  });
+
   it('refuses a dialogue Worker when only the project capability is declared', async () => {
     const { runtime, sent } = stubLeadHost(() => ({
       supportsOrcaWorkerPermissionMode: true,

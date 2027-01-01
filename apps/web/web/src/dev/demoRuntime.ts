@@ -180,7 +180,12 @@ import { demoWorkspaceFileText, invokeDemoFileBrowser, invokeDemoGitReview } fro
 import { seedDemoOutbox } from './demoOutbox';
 import type { ForkRequest } from '@cindy/maker-shared/fork-request';
 import { settleDemoRestoredQuestions } from './demoRestoredQuestions';
-import { failDemoSendOnce } from './demoSendFailure';
+import {
+  DEMO_ANSWER_LOST_MARK,
+  DEMO_LINK_DROP_MARK,
+  DEMO_REFUSED_MARK,
+  failDemoSendOnce,
+} from './demoSendFailure';
 import { createDemoForkRequests } from './demoFork';
 import { createDemoOrcaWorkerPrefs, demoModelGroups } from './demoOrcaWorkerPrefs';
 import { createDemoMcpManagement } from './demoMcpManagement';
@@ -245,6 +250,7 @@ export type DemoNaraRuntime = NaraRuntime & {
   setOnline(online: boolean): void;
   setBusy(deviceId: string, busy: boolean): void;
   revokeDesktopPermissions(): void;
+  removeRemoteDesktop(): void;
   loseEncryption(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
 };
@@ -871,6 +877,7 @@ function demoPluginEnginesForHost(scenario: DemoScenario, deviceId: string): unk
           description: 'Repo debugging, tool-heavy tasks',
           efforts: ['low', 'medium', 'high'],
           defaultEffort: 'high',
+          speeds: ['standard', 'fast', 'ultrafast'],
         },
         {
           id: 'claude-sonnet-5-thinking',
@@ -878,6 +885,7 @@ function demoPluginEnginesForHost(scenario: DemoScenario, deviceId: string): unk
           description: 'Claude through Antigravity',
           efforts: ['low', 'medium', 'high'],
           defaultEffort: 'medium',
+          speeds: ['fast', 'ultrafast'],
         },
       ],
       permissionModes: [
@@ -929,6 +937,7 @@ function createDemoController(
   setOnline(online: boolean): void;
   setBusy(deviceId: string, busy: boolean): void;
   revokeDesktopPermissions(): void;
+  removeRemoteDesktop(): void;
   loseEncryption(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
   dispose(): void;
@@ -1892,6 +1901,7 @@ function createDemoController(
   };
   const desktopVideo = createDemoDesktopVideo(desktopFrame, desktopInput);
 
+  let remoteDesktopRemoved = false;
   let desktopPermissions: { guideAt: number | null } | null = null;
   const revokeDesktopPermissions = () => {
     desktopPermissions = { guideAt: null };
@@ -1907,7 +1917,28 @@ function createDemoController(
     };
   };
 
+  const answerDemoWorkerCreation = <T>(task: string | undefined, create: () => T): T => {
+    if (task?.includes(DEMO_REFUSED_MARK)) {
+      throw demoError('[IPC_ERROR] [WORKER_LIMIT_HARD_EXCEEDED] worker limit reached', {
+        code: 'IPC_ERROR',
+        deviceAnswered: true,
+      });
+    }
+    const lost = task?.includes(DEMO_ANSWER_LOST_MARK);
+    const answer = lost ? null : create();
+    if (lost || task?.includes(DEMO_LINK_DROP_MARK)) {
+      throw demoError('Request timed out', { code: 'INVOKE_TIMEOUT', inFlight: true });
+    }
+    return answer as T;
+  };
+
   const handleRemoteDesktop = async (deviceId: string, request: RemoteDesktopRequest): Promise<unknown> => {
+    if (remoteDesktopRemoved) {
+      throw demoError('[IPC_ERROR] [NOT_SUPPORTED] requestRemoteDesktop is not available on this Host', {
+        code: 'IPC_ERROR',
+        deviceAnswered: true,
+      });
+    }
     if (request.op === 'privacyScreen') await new Promise((resolve) => setTimeout(resolve, 1200));
     switch (request.op) {
       case 'sessions':
@@ -3695,11 +3726,11 @@ function createDemoController(
       case 'maker:session:enable-orca': {
         const leadSessionId = String(args[0] ?? '');
         const options = args[1] as OrcaEnableTeamOptions;
-        return spawnOrcaWorker(
+        return answerDemoWorkerCreation(options.delegateTask, () => spawnOrcaWorker(
           makeThreadKey(deviceId, leadSessionId),
           { ...options, agent: options.workerAgent, task: options.delegateTask },
           true,
-        );
+        ));
       }
       case 'maker:session:disable-orca': {
         const leadThreadId = makeThreadKey(deviceId, String(args[0] ?? ''));
@@ -3718,11 +3749,11 @@ function createDemoController(
       }
       case 'maker:worker:create': {
         const { leadSessionId, ...options } = args[0] as OrcaCreateWorkerOptions & { leadSessionId: string };
-        return spawnOrcaWorker(
+        return answerDemoWorkerCreation(options.initialTask, () => spawnOrcaWorker(
           makeThreadKey(deviceId, leadSessionId),
           { ...options, task: options.initialTask },
           false,
-        );
+        ));
       }
       case 'maker:worker:switch-focus': {
         const { leadSessionId, workerIdOrLabel } = args[0] as { leadSessionId: string; workerIdOrLabel: string };
@@ -4161,6 +4192,9 @@ function createDemoController(
     setOnline,
     setBusy,
     revokeDesktopPermissions,
+    removeRemoteDesktop: () => {
+      remoteDesktopRemoved = true;
+    },
     loseEncryption: () => {
       encrypted = false;
       terminals.loseEncryption();
@@ -4316,6 +4350,7 @@ export function createDemoRuntime(requested: DemoScenario): DemoNaraRuntime {
   demo.setOnline = controller.setOnline;
   demo.setBusy = controller.setBusy;
   demo.revokeDesktopPermissions = controller.revokeDesktopPermissions;
+  demo.removeRemoteDesktop = controller.removeRemoteDesktop;
   demo.loseEncryption = controller.loseEncryption;
   demo.withdrawQuestion = controller.withdrawQuestion;
   const followBrowser = () => controller.setOnline(navigator.onLine);

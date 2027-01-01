@@ -103,6 +103,7 @@ function resolvePluginFavorite(
     engine,
     model,
     requestedEffort: fav.effort,
+    requestedSpeed: fav.fast,
     favoriteUid: fav.uid,
     favoriteTarget: { providerId: fav.providerId, modelId: fav.modelId },
   });

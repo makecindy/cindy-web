@@ -1,8 +1,10 @@
-import { useState, type ReactNode } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
+import { Check, ChevronDown, Play, RotateCcw, Square } from 'lucide-react';
 import type { RemoteVoiceCallModelOption, RemoteVoiceCallVoiceOption } from '@cindy/device-link';
 import { useI18n } from '../i18n';
 import type { RunnerDevice } from '../types';
+import { stopVoicePreview, type VoicePreviewSelection } from '../voice/voicePreview';
+import { useVoicePreview } from '../voice/useVoicePreview';
 import { listSpeechVoices, useSpeechVoices, useVoiceSettings } from '../voice/useVoiceSettings';
 import {
   buddyView,
@@ -20,6 +22,7 @@ import {
   voicesWith,
 } from '../voice/voiceSettings';
 import { ConfirmIconButton } from './ConfirmIconButton';
+import { Spinner } from './Spinner';
 
 function Row({ label, hint, children }: { label: string; hint?: string | null; children: ReactNode }) {
   return (
@@ -93,6 +96,113 @@ function Toggle({
   );
 }
 
+interface VoiceChoiceOption {
+  value: string;
+  label: string;
+  voice: string;
+}
+
+const choicesOf = (voices: readonly RemoteVoiceCallVoiceOption[]): VoiceChoiceOption[] =>
+  voices.map(({ id, name }) => ({ value: id, label: name || id, voice: id }));
+
+function VoiceChoice({
+  group,
+  value,
+  options,
+  saving,
+  player,
+  selectionFor,
+  onChange,
+}: {
+  group: string;
+  value: string;
+  options: readonly VoiceChoiceOption[];
+  saving: boolean;
+  player: ReturnType<typeof useVoicePreview>;
+  selectionFor: (voice: string) => VoicePreviewSelection;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  const label = t('settings.voice.voice');
+  const chosen = options.find((option) => option.value === value);
+  return (
+    <>
+      <Row label={label}>
+        <button
+          type="button"
+          className="nara-settings-select nara-voice-select nara-voice-trigger"
+          aria-label={`${group}: ${label}`}
+          aria-expanded={open}
+          aria-controls={open ? listId : undefined}
+          aria-describedby={`${listId}-chosen`}
+          onClick={() => {
+            if (open && player.preview?.id.startsWith(`${listId}:`)) stopVoicePreview();
+            setOpen(!open);
+          }}
+        >
+          <span id={`${listId}-chosen`}>{chosen?.label ?? value}</span>
+          <ChevronDown size={14} aria-hidden="true" />
+        </button>
+      </Row>
+      {open && (
+        <div id={listId} className="nara-voice-list" role="group" aria-label={`${group}: ${label}`}>
+          <p className="nara-voice-cost">{t('settings.voice.previewCost')}</p>
+          {options.map((option) => {
+            const on = option.value === value;
+            const id = `${listId}:${option.value}`;
+            const active = player.preview?.id === id;
+            const action = t(active ? 'settings.voice.previewStop' : 'settings.voice.preview', {
+              voice: option.label,
+            });
+            const note = player.inCall
+              ? t('settings.voice.previewAfterCall')
+              : active
+                ? action
+                : `${action}\n${t('settings.voice.previewCost')}`;
+            return (
+              <div key={option.value} className={`nara-voice-option${on ? ' is-on' : ''}`}>
+                <button
+                  type="button"
+                  className="nara-voice-option-name"
+                  aria-pressed={on}
+                  aria-disabled={saving || undefined}
+                  onClick={() => {
+                    if (!saving && !on) onChange(option.value);
+                  }}
+                >
+                  <span>{option.label}</span>
+                  {on && <Check size={14} aria-hidden="true" />}
+                </button>
+                {option.voice && (
+                  <button
+                    type="button"
+                    className="nara-icon-btn"
+                    title={note}
+                    aria-label={action}
+                    aria-busy={(active && !player.preview?.playing) || undefined}
+                    disabled={player.inCall}
+                    onClick={() => player.toggle(id, selectionFor(option.voice))}
+                  >
+                    {!active ? (
+                      <Play size={14} aria-hidden="true" />
+                    ) : player.preview?.playing ? (
+                      <Square size={12} fill="currentColor" aria-hidden="true" />
+                    ) : (
+                      <Spinner size={14} />
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
 const voiceOptions = (voices: readonly RemoteVoiceCallVoiceOption[]) =>
   voices.map((voice) => (
     <option key={voice.id} value={voice.id}>
@@ -147,6 +257,10 @@ function DeviceVoice({ device }: { device: RunnerDevice }) {
   const { settings, state, saving, saveFailed, load, saveForAll } = useVoiceSettings(deviceId);
   const speech = settings && speechView(settings);
   const speechVoices = useSpeechVoices(deviceId, speech?.model);
+  const player = useVoicePreview(
+    deviceId,
+    JSON.stringify(settings && [realtimeView(settings).selection, speech?.selection]),
+  );
   if (!settings || !speech) {
     return (
       <section className="nara-settings-card">
@@ -252,7 +366,18 @@ function DeviceVoice({ device }: { device: RunnerDevice }) {
               </option>
             ))}
           </Choice>
-          {realtime.voices.length > 0 && (
+          {realtime.voices.length > 0 && settings.voicePreview && realtime.selection && (
+            <VoiceChoice
+              group={live}
+              value={realtime.selection.voice}
+              options={choicesOf(realtime.voices)}
+              saving={saving}
+              player={player}
+              selectionFor={(voice) => ({ ...realtime.selection!, voice })}
+              onChange={(voice) => saveForAll(chooseRealtimeVoice(realtime, { voice }))}
+            />
+          )}
+          {realtime.voices.length > 0 && !(settings.voicePreview && realtime.selection) && (
             <Choice
               group={live}
               label={t('settings.voice.voice')}
@@ -310,17 +435,31 @@ function DeviceVoice({ device }: { device: RunnerDevice }) {
         </Choice>
         {speech.selection && speech.protocol && (
           <>
-            <Choice
-              group={read}
-              label={t('settings.voice.voice')}
-              value={speech.selection.voice}
-              disabled={saving}
-              onChange={(voice) =>
-                saveForAll({ speechSelection: { ...speech.selection!, protocol: speech.protocol, voice } })
-              }
-            >
-              {voiceOptions(voicesWith(speechVoices, speech.selection.voice))}
-            </Choice>
+            {settings.voicePreview ? (
+              <VoiceChoice
+                group={read}
+                value={speech.selection.voice}
+                options={choicesOf(voicesWith(speechVoices, speech.selection.voice))}
+                saving={saving}
+                player={player}
+                selectionFor={(voice) => ({ ...speech.selection!, protocol: speech.protocol, voice })}
+                onChange={(voice) =>
+                  saveForAll({ speechSelection: { ...speech.selection!, protocol: speech.protocol, voice } })
+                }
+              />
+            ) : (
+              <Choice
+                group={read}
+                label={t('settings.voice.voice')}
+                value={speech.selection.voice}
+                disabled={saving}
+                onChange={(voice) =>
+                  saveForAll({ speechSelection: { ...speech.selection!, protocol: speech.protocol, voice } })
+                }
+              >
+                {voiceOptions(voicesWith(speechVoices, speech.selection.voice))}
+              </Choice>
+            )}
             {speech.speeds.length > 0 && (
               <Choice
                 group={read}
@@ -345,9 +484,9 @@ function DeviceVoice({ device }: { device: RunnerDevice }) {
           onChange={(sentencePlayback) => saveForAll({ sentencePlayback })}
         />
       </section>
-      {saveFailed && (
+      {(saveFailed || player.failure) && (
         <div className="nara-mcp-error" role="alert">
-          {t('settings.voice.saveFailed')}
+          {saveFailed ? t('settings.voice.saveFailed') : player.failure}
         </div>
       )}
     </>
@@ -361,11 +500,17 @@ export function BuddyVoice({ deviceId, botId }: { deviceId: string; botId: strin
   const view = settings && buddyView(settings);
   const isSpeech = view?.mode === 'speech';
   const speechVoices = useSpeechVoices(deviceId, isSpeech ? view.speech.model : undefined);
+  const selection = view && (isSpeech ? view.speech.selection : view.realtime.selection);
+  const player = useVoicePreview(deviceId, JSON.stringify([selection, view?.ownVoice]));
   if (!settings || !view || !(view.canRealtime || view.speech.model)) return null;
   const title = t('settings.tab.voice');
   const common = t('settings.voice.common');
   const voices = isSpeech ? speechVoices : (view.realtime.model?.systemVoices ?? []);
   const commonVoice = voices.find((voice) => voice.id === view.commonVoice)?.name || view.commonVoice;
+  const commonLabel = commonVoice ? `${common} · ${commonVoice}` : common;
+  const offersVoice = isSpeech
+    ? Boolean(view.speech.model)
+    : Boolean(view.realtime.model) && view.realtime.voices.length > 0;
   return (
     <div className="nara-settings-card">
       <div className="nara-settings-card-head">{title}</div>
@@ -384,7 +529,27 @@ export function BuddyVoice({ deviceId, botId }: { deviceId: string; botId: strin
         {view.canRealtime && <option value="realtime">{t('settings.voice.realtime')}</option>}
         <option value="speech">{t('settings.voice.speech')}</option>
       </Choice>
-      {(isSpeech ? view.speech.model : view.realtime.model && view.realtime.voices.length > 0) && (
+      {offersVoice && settings.voicePreview && selection && (
+        <VoiceChoice
+          group={title}
+          value={view.ownVoice ?? DEFAULT}
+          options={[
+            { value: DEFAULT, label: commonLabel, voice: view.commonVoice },
+            ...choicesOf(voicesWith(voices, view.ownVoice ?? '')),
+          ]}
+          saving={saving}
+          player={player}
+          selectionFor={(voice) =>
+            isSpeech
+              ? { ...view.speech.selection!, protocol: view.speech.protocol, voice }
+              : { ...view.realtime.selection!, voice }
+          }
+          onChange={(value) =>
+            saveForBuddy(chooseBuddyVoice(settings, view, value === DEFAULT ? null : value))
+          }
+        />
+      )}
+      {offersVoice && !(settings.voicePreview && selection) && (
         <Choice
           group={title}
           label={t('settings.voice.voice')}
@@ -394,13 +559,13 @@ export function BuddyVoice({ deviceId, botId }: { deviceId: string; botId: strin
             saveForBuddy(chooseBuddyVoice(settings, view, value === DEFAULT ? null : value))
           }
         >
-          <option value={DEFAULT}>{commonVoice ? `${common} · ${commonVoice}` : common}</option>
+          <option value={DEFAULT}>{commonLabel}</option>
           {voiceOptions(voicesWith(voices, view.ownVoice ?? ''))}
         </Choice>
       )}
-      {saveFailed && (
+      {(saveFailed || player.failure) && (
         <div className="nara-mcp-error" role="alert">
-          {t('settings.voice.saveFailed')}
+          {saveFailed ? t('settings.voice.saveFailed') : player.failure}
         </div>
       )}
     </div>

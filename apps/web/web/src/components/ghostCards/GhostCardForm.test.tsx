@@ -69,6 +69,34 @@ describe('GhostCardRecipients', () => {
     expect(isValidRecipientAddress('bad@localhost')).toBe(false);
   });
 
+  it('shows who gets a blind copy, and the real address behind a misleading name', () => {
+    const field = (name: string, label: string, value: string, collapsed?: boolean): GhostCardFormField => ({
+      name,
+      label,
+      value,
+      kind: 'recipients',
+      ...(collapsed ? { collapsed } : {}),
+    });
+    const original = 'Team <team@company.example> <other@example.test>';
+    const fields = [
+      field('to', 'To', '"team@company.example" <other@example.test>'),
+      field('cc', 'Cc', original),
+      field('bcc', 'Bcc', 'private@example.test', true),
+    ];
+    mount(<GhostCardRecipients fields={fields} disabled={false} onChange={vi.fn()} />);
+    const chip = (label: string) => container!.querySelector(`[aria-label^="${label}: "]`);
+    expect(chip('To')?.textContent).toBe('other@example.test');
+    expect(chip('Cc')?.textContent).toBe(original);
+    expect(chip('Cc')?.classList.contains('is-unresolved')).toBe(true);
+    expect(chip('To')?.classList.contains('is-unresolved')).toBe(false);
+    expect(chip('Bcc')?.textContent).toBe('private@example.test');
+
+    mount(
+      <GhostCardRecipients fields={[fields[0]!, { ...fields[2]!, value: '' }]} disabled={false} onChange={vi.fn()} />,
+    );
+    expect(chip('Bcc')).toBeNull();
+  });
+
   it('tokenizes on Enter, comma, blur, and paste, removes chips, and handles Backspace deletion', () => {
     let value = 'alice@cindy.app';
     const onChange = vi.fn((_name: string, next: string) => {

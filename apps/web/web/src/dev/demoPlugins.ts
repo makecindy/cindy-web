@@ -140,6 +140,7 @@ interface DemoPluginRecord {
   iconDataUrl: string;
   statusLabel?: string;
   statusTone?: 'neutral' | 'positive' | 'warning';
+  accountReconnect?: 'here' | 'source';
   hasSettingsHtml: boolean;
   surfaces: Array<'mainView' | 'panel'>;
   kv: Record<string, unknown>;
@@ -671,6 +672,7 @@ export function createDemoPluginsHost(opts?: {
           builtin: true,
           approvalRevision: 'rev-fs-182',
           iconDataUrl: FEISHU_ICON_URL,
+          accountReconnect: 'here',
           statusLabel: 'Online',
           statusTone: 'positive',
           hasSettingsHtml: true,
@@ -713,6 +715,7 @@ export function createDemoPluginsHost(opts?: {
           enabled: true,
           approvalRevision: 'rev-dp-094',
           iconDataUrl: DEPLOY_ICON_URL,
+          accountReconnect: 'source',
           hasSettingsHtml: true,
           surfaces: [],
           kv: {},
@@ -1267,6 +1270,7 @@ export function createDemoPluginsHost(opts?: {
             ...(p.builtin ? { builtin: true } : {}),
             approval: { state: 'approved', revision: p.approvalRevision },
             iconDataUrl: p.iconDataUrl,
+            ...(p.accountReconnect ? { accountReconnect: p.accountReconnect } : {}),
           })),
           market: {
             items: plugins.flatMap((p) => toMarketItem(p) || []),
