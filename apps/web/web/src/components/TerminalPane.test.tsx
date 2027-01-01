@@ -363,11 +363,12 @@ describe('TerminalPane', () => {
       openTerminals.end(() => true);
     });
 
-    it.each(['the connection tells so', 'a ping is refused'])(
+    it.each(['the connection tells so', 'a ping is refused', 'it was before the reload'])(
       'tells about lost encryption in a tab not shown since, when %s',
       async (how) => {
         await render();
         await act(async () => root.render(<div />));
+        if (how === 'it was before the reload') emit({ type: 'encryption-lost' });
         openTerminals.leave();
         vi.useFakeTimers();
         openTerminals.start();
@@ -375,7 +376,7 @@ describe('TerminalPane', () => {
           refuse = Object.assign(new Error('refused'), { code: REMOTE_TERMINAL_ENCRYPTION_REQUIRED });
           await vi.advanceTimersByTimeAsync(REMOTE_TERMINAL_PING_INTERVAL_MS);
           refuse = null;
-        } else emit({ type: 'encryption-lost' });
+        } else if (how === 'the connection tells so') emit({ type: 'encryption-lost' });
         vi.useRealTimers();
         expect(openTerminals.busy).toBe(false);
         // Also when the page is reloaded once more.
@@ -391,6 +392,18 @@ describe('TerminalPane', () => {
         expect(requests.filter(({ op }) => op === 'open')).toHaveLength(2);
       },
     );
+
+    it('forgets lost encryption with its tab, and asks the computer nothing', async () => {
+      await render();
+      await act(async () => root.render(<div />));
+      emit({ type: 'encryption-lost' });
+      const next = reload();
+      expect(next.titlesOn('dev-1')).toEqual([]);
+      const sent = requests.length;
+      next.end(() => true);
+      expect(requests).toHaveLength(sent);
+      expect(next.takeUnencrypted({ threadId: 't1', tabId: 'terminal' })).toBe(false);
+    });
 
     it('keeps nothing when the browser brings the same page back', async () => {
       await render();

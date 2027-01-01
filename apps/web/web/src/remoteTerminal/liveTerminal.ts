@@ -144,6 +144,12 @@ export class LiveTerminal implements TerminalPlace {
     return ['connecting', 'running', 'reconnecting'].includes(this.view.state.phase);
   }
 
+  /** It ended with the encryption. */
+  get unencrypted(): boolean {
+    const { state } = this.view;
+    return state.phase === 'ended' && state.reason === 'encryption-lost';
+  }
+
   connect(): void {
     if (openTerminals.takeUnencrypted(this)) this.session.finish('encryption-lost');
     else void this.session.connect();

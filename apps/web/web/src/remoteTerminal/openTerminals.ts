@@ -20,6 +20,7 @@ export interface TerminalPlace {
 
 interface KeptShell extends TerminalPlace {
   deviceId: string;
+  /** Empty when it had ended with the encryption before the last page went away. */
   sessionId: string;
   title: string;
   /** What was heard about it; it is taken for running until then. */
@@ -115,6 +116,7 @@ export class OpenTerminals {
     this.kept = this.kept.filter((shell) => !kept.includes(shell));
     for (const terminal of live) terminal.end();
     for (const { deviceId, sessionId } of kept) {
+      if (!sessionId) continue;
       void api.remoteTerminalRequest(deviceId, { op: 'close', sessionId }).catch(() => undefined);
     }
   }
@@ -133,8 +135,11 @@ export class OpenTerminals {
   onPageHide(): void {
     const shells = [...this.live, ...this.kept].flatMap((shell) => {
       const { threadId, tabId, deviceId, sessionId, title } = shell;
-      const state = 'state' in shell && shell.state === 'unencrypted' ? { state: shell.state } : {};
-      return sessionId ? [{ threadId, tabId, deviceId, sessionId, title, ...state }] : [];
+      const place = { threadId, tabId, deviceId, title };
+      if ('unencrypted' in shell ? shell.unencrypted : shell.state === 'unencrypted') {
+        return [{ ...place, sessionId: sessionId ?? '', state: 'unencrypted' }];
+      }
+      return sessionId ? [{ ...place, sessionId }] : [];
     });
     try {
       if (shells.length > 0) sessionStorage.setItem(KEY, JSON.stringify(shells));
