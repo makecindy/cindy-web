@@ -296,6 +296,24 @@ describe('remote terminal session', () => {
     expect(second?.sessionId).toBe(first?.sessionId);
   });
 
+  it('shows the exit of a shell that ends while the terminal returns to it', async () => {
+    const { session, host } = terminal;
+    await session.connect();
+    session.setOnline(false);
+    let answer = () => {};
+    host.after = (request) =>
+      request.op === 'open' ? new Promise<void>((resolve) => (answer = resolve)) : undefined;
+    session.setOnline(true);
+    await settle();
+    host.exit = { code: 3, signal: null };
+    host.print('bye');
+    host.push({ type: 'exit', exit: host.exit, cursor: 1 });
+    answer();
+    await settle();
+    expect(terminal.state()).toEqual({ phase: 'exited', exit: { code: 3, signal: null } });
+    expect(terminal.shown()).toBe('bye');
+  });
+
   it('starts over when the computer has closed the shell in the meantime', async () => {
     const { session, host } = terminal;
     await session.connect();

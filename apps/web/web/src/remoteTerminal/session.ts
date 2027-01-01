@@ -267,10 +267,15 @@ export class RemoteTerminalSession {
   }
 
   private async adopt(opened: RemoteTerminalOpenReply, attempt: number): Promise<void> {
-    if (opened.generation !== this.generation) this.shown = 0;
+    // Of the same shell, pushes may already have told more than this answer knows.
+    if (opened.generation !== this.generation) {
+      this.shown = 0;
+      this.known = 0;
+      this.exit = null;
+    }
     this.generation = opened.generation;
-    this.known = Math.max(opened.cursor, this.shown);
-    this.exit = opened.status === 'exited' ? (opened.exit ?? UNKNOWN_EXIT) : null;
+    this.known = Math.max(this.known, opened.cursor);
+    if (opened.status === 'exited') this.exit = opened.exit ?? UNKNOWN_EXIT;
     this.shell = opened.shellDisplayName;
     const { early } = this;
     this.early = [];
