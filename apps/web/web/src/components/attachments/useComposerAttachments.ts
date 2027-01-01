@@ -25,12 +25,15 @@ export function useComposerAttachments({
   scopeKey,
   enabled = true,
   discardOnScopeChange = true,
+  keepUnfinishedFor = '',
 }: {
   executorId: string;
   scopeKey: string;
   enabled?: boolean;
   discardOnScopeChange?: boolean;
+  keepUnfinishedFor?: string;
 }) {
+  const scope = `${keepUnfinishedFor}\u0000${scopeKey}`;
   const { t } = useI18n();
   const [items, setItems] = useState<ComposerAttachmentItem[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
@@ -56,7 +59,7 @@ export function useComposerAttachments({
   const submittedPathsRef = useRef<Set<string>>(new Set());
   const activeCountRef = useRef(0);
   const queueRef = useRef<string[]>([]);
-  const prevScopeKeyRef = useRef(scopeKey);
+  const prevScopeKeyRef = useRef(scope);
   const prevExecutorIdRef = useRef(executorId);
   const generationRef = useRef(0);
   const uploadErrorNoticeRef = useRef<string | null>(null);
@@ -67,6 +70,7 @@ export function useComposerAttachments({
     reset: resetIntake,
     checking,
     isChecking,
+    filesInCheck,
     unreadable,
   } = useLocalFileIntake({
     room: () => MAX_ATTACHMENTS - itemsRef.current.length,
@@ -328,9 +332,9 @@ export function useComposerAttachments({
   );
 
   useEffect(() => {
-    const scopeChanged = prevScopeKeyRef.current !== scopeKey;
+    const scopeChanged = prevScopeKeyRef.current !== scope;
     const prevExec = prevExecutorIdRef.current;
-    prevScopeKeyRef.current = scopeKey;
+    prevScopeKeyRef.current = scope;
     prevExecutorIdRef.current = executorId;
 
     if (scopeChanged) {
@@ -391,7 +395,43 @@ export function useComposerAttachments({
         .map((item) => item.localId);
       pumpQueueRef.current();
     }
-  }, [scopeKey, executorId, t, clearAll, discardIfUnsubmitted]);
+  }, [scope, executorId, t, clearAll, discardIfUnsubmitted]);
+
+  useEffect(() => {
+    if (!keepUnfinishedFor) return;
+    const { files, putBack } = threadDraftSync.takeUnfinished(keepUnfinishedFor, scopeKey);
+    const failed = new Set(files.flatMap((entry) => (entry.state === 'failed' ? entry.file : [])));
+    const { accepted, nextNotice } = prepareIncomingAttachments(
+      files.flatMap(({ file, state }) => (state === 'checking' ? [] : file)),
+      Math.max(
+        itemsRef.current.length,
+        threadDraftSync.getDraft(keepUnfinishedFor, scopeKey).attachments.length,
+      ),
+      executorIdRef.current,
+      t,
+    );
+    const restored = accepted.map((item) =>
+      item.file && failed.has(item.file)
+        ? { ...item, status: 'error' as const, error: t('composer.attachErrFailed') }
+        : item,
+    );
+    if (nextNotice) setNotice(nextNotice);
+    if (restored.length > 0) {
+      itemsRef.current = [...itemsRef.current, ...restored];
+      setItems(itemsRef.current);
+      enqueueUniqueAndPump(
+        restored.filter((item) => item.status === 'queued').map((item) => item.localId),
+      );
+    }
+    addPickedFiles(files.flatMap(({ file, state }) => (state === 'checking' ? file : [])));
+    return () =>
+      putBack([
+        ...itemsRef.current.flatMap(({ file, status }) =>
+          file && status !== 'ready' ? [{ file, state: status === 'error' ? ('failed' as const) : ('waiting' as const) }] : [],
+        ),
+        ...filesInCheck().map((file) => ({ file, state: 'checking' as const })),
+      ]);
+  }, [keepUnfinishedFor, scopeKey]);
 
   useEffect(() => {
     if (items.some((item) => item.status === 'error')) return;

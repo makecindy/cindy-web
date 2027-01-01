@@ -19,13 +19,13 @@ import { slashCommandRuntimePrefixLength } from '@cindy/maker-shared/composer-pa
 import type { NaraSlashCommand } from './slashCommands';
 
 export type SlashTriggerState =
-  | { kind: 'slash'; query: string; from: number }
+  | { kind: 'slash'; query: string; from: number; inlineSkill?: true }
   | { kind: 'none' };
 
 export function slashTriggersEqual(a: SlashTriggerState, b: SlashTriggerState): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === 'none' || b.kind === 'none') return true;
-  return a.from === b.from && a.query === b.query;
+  return a.from === b.from && a.query === b.query && a.inlineSkill === b.inlineSkill;
 }
 
 const SLASH_IME_ALIAS_CHARS = ['、'] as const;
@@ -75,7 +75,15 @@ export function readTriggerTextBeforeCaret(state: EditorState): string | null {
   return textSoFar;
 }
 
-export function detectSlashTrigger(state: EditorState): SlashTriggerState {
+function isInlineSkillPrefix(textBeforeSlash: string): boolean {
+  const prefix = /\S*$/.exec(textBeforeSlash)![0];
+  return Boolean(prefix) && !/[\\/]/.test(prefix) && !prefix.endsWith(':') && !/^[\d.]+$/.test(prefix);
+}
+
+export function detectSlashTrigger(
+  state: EditorState,
+  typedSlashAt: number | null = null,
+): SlashTriggerState {
   const textSoFar = readTriggerTextBeforeCaret(state);
   if (textSoFar === null) return { kind: 'none' };
   const pos = state.selection.from;
@@ -91,6 +99,14 @@ export function detectSlashTrigger(state: EditorState): SlashTriggerState {
         query: afterSlash,
         from: pos - (textSoFar.length - slashIdx),
       };
+    }
+    const from = pos - (textSoFar.length - slashIdx);
+    if (
+      from === typedSlashAt &&
+      !/\s/.test(afterSlash) &&
+      isInlineSkillPrefix(textSoFar.slice(0, slashIdx))
+    ) {
+      return { kind: 'slash', query: afterSlash, from, inlineSkill: true };
     }
   }
 

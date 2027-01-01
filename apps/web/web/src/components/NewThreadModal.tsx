@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { Paperclip } from 'lucide-react';
 import { api } from '../api';
+import { isTemporaryReadError } from '../net/channelErrors';
 import { useI18n } from '../i18n';
 import {
   buildModelPickerCatalog,
@@ -66,6 +67,7 @@ import { useRestoreNewThreadDraft } from './newThread/useRestoreNewThreadDraft';
 import { useThreadLaunchOptions } from './newThread/useThreadLaunchOptions';
 import { useRunnerLiveRefresh } from './newThread/useRunnerLiveRefresh';
 import { useRunnerMetaHandlers } from './newThread/useRunnerMetaHandlers';
+import { useRosterRetry } from './newThread/useRosterRetry';
 import { useRunnerMetaHydration } from './newThread/useRunnerMetaHydration';
 
 export type { AgentOption };
@@ -444,7 +446,6 @@ export function NewThreadModal({
 
   const { applyMetaState, triggerWorkdirRefresh } = useRunnerMetaHandlers({
     accountScope,
-    t,
     refs,
     setters,
   });
@@ -499,7 +500,6 @@ export function NewThreadModal({
     awaitingTargetExecutor,
     rosterReloadNonce,
     applyMetaState,
-    t,
     refs,
     setters,
   });
@@ -540,6 +540,14 @@ export function NewThreadModal({
     if (reloadsRoster && !wasReachableRef.current) setRosterReloadNonce((n) => n + 1);
     wasReachableRef.current = targetReachable;
   }, [reloadsRoster, targetReachable]);
+  const rosterErrorTemporary = rosterLoadError !== null && isTemporaryReadError(rosterLoadError);
+  useRosterRetry({
+    enabled: reloadsRoster && rosterErrorTemporary && !awaitingTargetExecutor,
+    accountScope,
+    executorId,
+    applyMetaState,
+    setRosterLoadError,
+  });
 
   useEffect(() => {
     if (!showPermissionMenu && openPicker === 'permission') {
@@ -553,13 +561,15 @@ export function NewThreadModal({
 
   const deferrable = Boolean(onSubmitDraft);
   const rosterPending = targetReachable || !resolvedModel;
-  const visibleRosterError = rosterPending ? rosterLoadError : null;
+  const rosterBlocked = rosterPending && !(resolvedModel && rosterErrorTemporary);
+  const visibleRosterError =
+    rosterBlocked && rosterLoadError ? t('newThread.errLoadRoster', { error: rosterLoadError }) : null;
   const hasSendableInput =
     Boolean(prompt.trim()) ||
     (deferrable ? attachments.count > 0 : attachments.readyAttachments.length > 0);
   const targetSettled =
     Boolean(executorId) &&
-    !(rosterPending && (rosterLoadError || loadingRoster)) &&
+    !visibleRosterError &&
     !submitting &&
     !launch.busy &&
     Boolean(resolvedModel);
@@ -621,7 +631,7 @@ export function NewThreadModal({
     accountScope,
     executorId,
     submitting,
-    loadingRoster: rosterPending && loadingRoster,
+    loadingRoster: loadingRoster && !resolvedModel,
     rosterLoadError: visibleRosterError,
     targetReachable,
     resolvedModel,

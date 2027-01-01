@@ -62,6 +62,20 @@ describe('slashCommandEditor', () => {
     });
   });
 
+  it('offers skills for a slash just typed after text, but not for paths, links or numbers', () => {
+    const typed = (md: string) => {
+      const state = stateFromMarkdownAtEnd(md);
+      return detectSlashTrigger(state, 1 + state.doc.textContent.lastIndexOf('/'));
+    };
+    expect(typed('请用/le')).toEqual({ kind: 'slash', query: 'le', from: 3, inlineSkill: true });
+    expect(typed('run/')).toEqual({ kind: 'slash', query: '', from: 4, inlineSkill: true });
+    expect(typed('please /le')).not.toHaveProperty('inlineSkill');
+    for (const text of ['src/app/', 'https:/', 'https://', 'C:\\\\dir/', '1/', '2026.12/', '`run/`']) {
+      expect(typed(text), text).toEqual({ kind: 'none' });
+    }
+    expect(detectSlashTrigger(stateFromMarkdownAtEnd('请用/le'), 2)).toEqual({ kind: 'none' });
+  });
+
   it('supports Chinese IME alias `、` only at document position 1', () => {
     expect(detectSlashTrigger(stateFromMarkdownAtEnd('、'))).toEqual({
       kind: 'slash',

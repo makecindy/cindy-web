@@ -117,6 +117,15 @@ export function isExplicitUnsupportedChannelError(error: unknown): boolean {
   return EXPLICIT_UNSUPPORTED_CHANNEL_RE.test(`${code ?? ''} ${message}`);
 }
 
+export const isTemporaryReadError = (error: unknown): boolean =>
+  !isTransportOrAccessRefusalError(error) && !isExplicitUnsupportedChannelError(error);
+
+export function describeReadError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const code = extractErrorCode(error);
+  return code && isTemporaryReadError(message) && !isTemporaryReadError(error) ? `[${code}] ${message}` : message;
+}
+
 const MISSING_IPC_HANDLER_RE = /\bno local IPC handler\b/i;
 const OWNER_BOUNDARY_CHANGED_RE =
   /\b(?:account|owner|identity|scope|session\s+boundary)\s+(?:changed|pending)\b/i;

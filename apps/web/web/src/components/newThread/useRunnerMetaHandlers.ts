@@ -15,19 +15,16 @@ import {
 } from './prefs';
 import type {
   ApplyMetaStateFn,
-  TranslateFn,
   NewThreadSetters,
 } from './types';
 import type { NewThreadSharedRefs } from './sharedRefs';
 
 export function useRunnerMetaHandlers({
   accountScope,
-  t,
   refs,
   setters,
 }: {
   accountScope: string;
-  t: TranslateFn;
   refs: NewThreadSharedRefs;
   setters: NewThreadSetters;
 }): {
@@ -51,7 +48,7 @@ export function useRunnerMetaHandlers({
       }
 
       if (meta.agentsLoadError) {
-        setRosterLoadError(t('newThread.errLoadRoster', { error: meta.agentsLoadError }));
+        setRosterLoadError(meta.agentsLoadError);
         return;
       }
 
@@ -162,14 +159,13 @@ export function useRunnerMetaHandlers({
         }
       }
       if (nextCatalog.allItems.length === 0 && meta.providersLoadError) {
-        setRosterLoadError(t('newThread.errLoadRoster', { error: meta.providersLoadError }));
+        setRosterLoadError(meta.providersLoadError);
       } else if (opts.isLive) {
         setRosterLoadError(null);
       }
     },
     [
       accountScope,
-      t,
       refs,
       setRecentDirs,
       setProjectAliases,

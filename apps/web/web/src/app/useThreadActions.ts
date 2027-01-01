@@ -24,7 +24,9 @@ import {
 } from '../archiveBoundSchedules';
 import type { MessageLocateStatus } from '../components/thread/types';
 import { updateCachedTagCatalog } from '../components/ThreadContextMenu';
+import { MAX_ATTACHMENTS, type NaraSerializedAttachment } from '../attachments';
 import { threadDraftSync } from '../draftSync';
+import { readMessageAttachments, type MessageAttachments } from '../messageTools/messageAttachments';
 import { withFileTabLine } from '../filePreview';
 import { formatThreadDisplayTitle, type MessageKey } from '../i18n';
 import { removeDeletedMessages } from '../messageOrder';
@@ -1313,10 +1315,15 @@ export function useThreadActions({
         kind: 'fork',
         threadId: th.id,
         messageClientId,
-        ...(draftText ? { draftText } : {}),
+        ...(draftText === undefined
+          ? {}
+          : {
+              draftText,
+              draftAttachments: readMessageAttachments(store.getSnapshot().messages, [messageClientId]),
+            }),
       });
     },
-    [],
+    [store],
   );
 
   const handleOpenDeleteMessageModal = useCallback((th: UnifiedThread, messageClientId: string) => {
@@ -1357,13 +1364,18 @@ export function useThreadActions({
   const executeForkThread = useCallback(
     async (
       thread: UnifiedThread,
-      { messageClientId, draftText }: { messageClientId?: string; draftText?: string },
+      {
+        messageClientId,
+        draftText = '',
+        draftAttachments,
+      }: { messageClientId?: string; draftText?: string; draftAttachments?: MessageAttachments },
       opts: ForkThreadOptions,
       stillWanted: () => boolean,
     ) => {
       const startAuthScope = shared.authScopeKeyRef.current;
       const startAuthSessionGen = shared.authSessionGenRef.current;
       if (messageClientId) setForkingMessageClientId(messageClientId);
+      let unclaimed: NaraSerializedAttachment[] = [];
       try {
         const result = await api.forkThread(thread.id, { ...opts, ...(messageClientId ? { messageClientId } : {}) });
         if (
@@ -1373,13 +1385,28 @@ export function useThreadActions({
         ) {
           return;
         }
-        if (draftText && draftText.trim() && threadDraftScope) {
+        const onDevice = (draftAttachments?.onDevice ?? []).slice(0, MAX_ATTACHMENTS);
+        const inline = (draftAttachments?.inline ?? []).slice(0, MAX_ATTACHMENTS - onDevice.length);
+        const uploads = await Promise.allSettled(
+          inline.map((file) => api.uploadAttachment(result.executorId, file)),
+        );
+        const uploaded = uploads.flatMap((upload) => (upload.status === 'fulfilled' ? upload.value : []));
+        unclaimed = uploaded;
+        if (
+          shared.authSessionGenRef.current !== startAuthSessionGen ||
+          shared.authScopeKeyRef.current !== startAuthScope
+        ) {
+          return;
+        }
+        const attachments = [...onDevice, ...uploaded];
+        if ((draftText.trim() || attachments.length > 0) && threadDraftScope) {
           threadDraftSync.updateDraft(
             threadDraftScope,
             result.threadId,
-            { text: draftText, attachments: [], stashedDrafts: [] },
+            { text: draftText, attachments, stashedDrafts: [] },
             { immediatePersist: true },
           );
+          unclaimed = [];
         }
         if (stillWanted()) {
           await handleThreadCreated(result, startAuthScope, startAuthSessionGen, stillWanted);
@@ -1391,6 +1418,11 @@ export function useThreadActions({
         ) {
           return;
         }
+        const wanted = (draftAttachments?.onDevice.length ?? 0) + (draftAttachments?.inline.length ?? 0);
+        if (draftAttachments?.problem || attachments.length < wanted) {
+          showToast(t('rewind.attachmentsDropped'));
+          return;
+        }
         showToast(
           t(
             result.outcome === 'history-handoff'
@@ -1399,6 +1431,7 @@ export function useThreadActions({
           ),
         );
       } finally {
+        for (const file of unclaimed) void api.discardUploadedAttachment(file).catch(() => undefined);
         setForkingMessageClientId((cur) => (cur === messageClientId ? null : cur));
       }
     },

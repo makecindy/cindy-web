@@ -190,7 +190,7 @@ export function useSlashCommands(options: UseSlashCommandsOptions): UseSlashComm
 
   const [trigger, setTrigger] = useState<SlashTriggerState>({ kind: 'none' });
   const [suppressedAt, setSuppressedAt] = useState<number | null>(null);
-  const [focusedIndex, setFocusedIndex] = useState(0);
+  const [menuIndex, setMenuIndex] = useState(0);
   const listboxId = useId();
 
   const mountedRef = useRef(true);
@@ -474,7 +474,48 @@ export function useSlashCommands(options: UseSlashCommandsOptions): UseSlashComm
     }
   }, [contextReady, trigger.kind]);
 
-  const open = contextReady && trigger.kind === 'slash' && suppressedAt !== trigger.from;
+  const inlineSkill = trigger.kind === 'slash' && trigger.inlineSkill === true;
+  const filteredCommands = useMemo(
+    () =>
+      trigger.kind === 'slash'
+        ? filterSlashCommands(
+            inlineSkill
+              ? commands.filter((command) => command.kind === 'agent-skill' && command.source === 'skill')
+              : commands,
+            trigger.query,
+            'all',
+          )
+        : EMPTY_SLASH_COMMANDS,
+    [commands, inlineSkill, trigger],
+  );
+  const [inlineFocus, setInlineFocus] = useState<{ name: string; keyboard: boolean } | null>(null);
+  useEffect(() => setInlineFocus(null), [trigger]);
+  const focusedIndex = inlineSkill
+    ? filteredCommands.findIndex((command) => command.name === inlineFocus?.name)
+    : menuIndex;
+  const setFocusedIndex = useCallback(
+    (index: number) => {
+      const command = filteredCommands[index];
+      if (!inlineSkill) setMenuIndex(index);
+      else if (command) setInlineFocus({ name: command.name, keyboard: false });
+    },
+    [filteredCommands, inlineSkill],
+  );
+  const moveFocus = useCallback(
+    (delta: 1 | -1) => {
+      if (!inlineSkill) {
+        setMenuIndex((current) => nextAvailableSlashCommandIndex(filteredCommands, current, delta));
+        return;
+      }
+      const from = focusedIndex < 0 && delta === -1 ? 0 : focusedIndex;
+      const command = filteredCommands[nextAvailableSlashCommandIndex(filteredCommands, from, delta)];
+      if (command) setInlineFocus({ name: command.name, keyboard: true });
+    },
+    [filteredCommands, focusedIndex, inlineSkill],
+  );
+
+  const triggered = contextReady && trigger.kind === 'slash' && suppressedAt !== trigger.from;
+  const open = triggered && (!inlineSkill || filteredCommands.length > 0);
   const openRef = useRef(open);
   openRef.current = open;
 
@@ -525,17 +566,9 @@ export function useSlashCommands(options: UseSlashCommandsOptions): UseSlashComm
     });
   }, [contextReady, cacheKey, trimmedExecutorId, trimmedAgentDeviceId, loads, reloadCommands]);
 
-  const filteredCommands = useMemo(
-    () =>
-      trigger.kind === 'slash'
-        ? filterSlashCommands(commands, trigger.query, 'all')
-        : EMPTY_SLASH_COMMANDS,
-    [commands, trigger],
-  );
-
   // Keep focusedIndex clamped and pointing at an available command when filtered list changes.
   useEffect(() => {
-    setFocusedIndex((current) =>
+    setMenuIndex((current) =>
       current < 0 ||
       current >= filteredCommands.length ||
       (filteredCommands[current] && isSlashCommandUnavailable(filteredCommands[current]!))
@@ -546,14 +579,14 @@ export function useSlashCommands(options: UseSlashCommandsOptions): UseSlashComm
 
   // Silent background refresh when `/` palette opens, coalescing with any in-flight lookup for the same scope.
   useEffect(() => {
-    if (!open) return;
+    if (!open || inlineSkill) return;
     void reloadCommands({ forceReload: true, coalesceInFlight: true });
-  }, [open, reloadCommands]);
+  }, [open, inlineSkill, reloadCommands]);
 
   // Retry while Pi runtime capabilities or project skills are still loading, advancing
   // on every settled refresh tick even when a failed refresh preserves the prior snapshot.
   useEffect(() => {
-    if (!open) {
+    if (!triggered) {
       piRetryAttemptRef.current = 0;
       return;
     }
@@ -570,7 +603,7 @@ export function useSlashCommands(options: UseSlashCommandsOptions): UseSlashComm
     }, PI_RUNTIME_SKILL_RETRY_DELAYS_MS[attempt]);
     return () => window.clearTimeout(timer);
   }, [
-    open,
+    triggered,
     cacheKey,
     effectiveAgentKind,
     sessionId,
@@ -609,27 +642,36 @@ export function useSlashCommands(options: UseSlashCommandsOptions): UseSlashComm
           if (filteredCommands.length === 0) return false;
           event.preventDefault();
           event.stopPropagation();
-          setFocusedIndex((current) => nextAvailableSlashCommandIndex(filteredCommands, current, 1));
+          moveFocus(1);
           return true;
         case 'ArrowUp':
           if (filteredCommands.length === 0) return false;
           event.preventDefault();
           event.stopPropagation();
-          setFocusedIndex((current) => nextAvailableSlashCommandIndex(filteredCommands, current, -1));
+          moveFocus(-1);
           return true;
         case 'Enter':
         case 'Tab': {
           // Preserve Shift+Enter (newline) and Shift+Tab (backward focus traversal).
           if (event.shiftKey) return false;
+          if (inlineSkill && event.key === 'Enter' && !inlineFocus?.keyboard) return false;
           event.preventDefault();
           event.stopPropagation();
-          const focused = filteredCommands[focusedIndex];
+          if (inlineSkill && event.key === 'Enter' && focusedIndex < 0) {
+            setInlineFocus(null);
+            return true;
+          }
+          const focused =
+            filteredCommands[
+              focusedIndex < 0 ? firstAvailableSlashCommandIndex(filteredCommands) : focusedIndex
+            ];
           if (!focused) {
             setSuppressedAt(trigger.from);
             return true;
           }
           if (isSlashCommandUnavailable(focused)) {
-            setFocusedIndex(firstAvailableSlashCommandIndex(filteredCommands));
+            if (inlineSkill) moveFocus(1);
+            else setMenuIndex(firstAvailableSlashCommandIndex(filteredCommands));
             if (!hasAvailableSlashCommand(filteredCommands)) {
               setSuppressedAt(trigger.from);
             }
@@ -647,7 +689,7 @@ export function useSlashCommands(options: UseSlashCommandsOptions): UseSlashComm
           return false;
       }
     },
-    [open, trigger, filteredCommands, focusedIndex, onSelectCommand],
+    [open, trigger, inlineSkill, inlineFocus, filteredCommands, focusedIndex, moveFocus, onSelectCommand],
   );
 
   const resolveSendPayload = useCallback(

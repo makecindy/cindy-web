@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveQueuePauseState, withoutHiddenQueueItems } from './queuePauseState';
+import { latestEditableQueuedItem, resolveQueuePauseState, withoutHiddenQueueItems } from './queuePauseState';
 
 const queued = [{ clientId: 'q-1', text: 'Follow-up' }];
 
@@ -91,5 +91,26 @@ describe('withoutHiddenQueueItems', () => {
     const plain = { pendingQueue: queued, queuePaused: false };
     expect(withoutHiddenQueueItems(plain)).toBe(plain);
     expect(withoutHiddenQueueItems(null)).toBeNull();
+  });
+});
+
+describe('latestEditableQueuedItem', () => {
+  const queue = ['q-1', 'q-2', 'q-3'].map((clientId) => ({ clientId, text: clientId }));
+  const pick = (patch: object) =>
+    latestEditableQueuedItem({ pendingQueue: queue, queuePaused: false, ...patch })?.clientId;
+
+  it('takes the last message nobody is editing, sending now or unable to edit', () => {
+    expect(pick({})).toBe('q-3');
+    expect(pick({ queueEditLocks: ['q-3'] })).toBe('q-2');
+    expect(pick({ queueEditLocks: ['q-3'], steeringQueueClientIds: ['q-2'] })).toBe('q-1');
+    expect(
+      pick({ pendingQueue: [queue[0], { ...queue[1], nonEditable: true }, { ...queue[2], synthetic: true }] }),
+    ).toBe('q-1');
+  });
+
+  it('takes nothing from a locked, empty or unknown queue', () => {
+    expect(pick({ queueInteractionLocks: ['other'] })).toBeUndefined();
+    expect(pick({ pendingQueue: [] })).toBeUndefined();
+    expect(latestEditableQueuedItem(null)).toBeNull();
   });
 });

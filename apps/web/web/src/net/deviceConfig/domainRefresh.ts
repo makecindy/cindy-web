@@ -7,6 +7,7 @@ import {
 import { normalizePluginEngines, parseProviderListPayload } from '../../modelPickerPure';
 import type { NaraAgentCapabilitySnapshot, NaraModelFavorite, RunnerMetaResponse } from '../../types';
 import {
+  describeReadError,
   isAgentNotRegisteredError,
   isDeviceMissingChannelError,
   isExplicitUnsupportedChannelError,
@@ -88,7 +89,7 @@ export function refreshAgents(
         state.meta = {
           ...state.meta,
           agents: [],
-          agentsLoadError: err instanceof Error ? err.message : String(err),
+          agentsLoadError: describeReadError(err),
         };
         emitDeviceChange(ctx, deviceId, ['agents']);
       }

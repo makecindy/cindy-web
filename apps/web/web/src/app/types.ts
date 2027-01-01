@@ -1,3 +1,4 @@
+import type { MessageAttachments } from '../messageTools/messageAttachments';
 import type { ListReadState } from '../listReadState';
 import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import type { SharedTaskHostState } from '@cindy/device-link';
@@ -48,6 +49,7 @@ export type ThreadModalState =
       threadId: string;
       messageClientId?: string;
       draftText?: string;
+      draftAttachments?: MessageAttachments;
     }
   | {
       kind: 'delete-message';
