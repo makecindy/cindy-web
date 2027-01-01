@@ -92,6 +92,7 @@ import type { LightboxImageTarget } from '../DesktopMediaViews';
 import { ImageLightbox } from '../attachments/ImageLightbox';
 import { OutboxMarker } from '../OutboxMarker';
 import { SelectionToolbar } from '../SelectionToolbar';
+import { BotGroupComputerWait } from './BotGroupComputerWait';
 import { BotGroupComposer, type BotGroupComposerHandle } from './BotGroupComposer';
 import { BotGroupHeader } from './BotGroupHeader';
 import { BotGroupLiveStrip } from './BotGroupLiveStrip';
@@ -277,6 +278,9 @@ export function BotGroupChatView({
     renameTopic,
     updateSettings,
     setNotificationMode,
+    setAssistantEnabled,
+    setAssistantComputer,
+    cancelComputerWaits,
     addMember,
     removeMember,
     endGroup,
@@ -1630,6 +1634,11 @@ export function BotGroupChatView({
                       onRenameTopic={(msg) =>
                         setRenameTarget({ accountScope, groupId, message: msg })
                       }
+                      onChooseComputer={
+                        canExecute && group.assistantComputers?.length && !group.assistantDeviceId
+                          ? onOpenSettings && (() => onOpenSettings('general'))
+                          : undefined
+                      }
                       onOpenTask={onOpenTask}
                       onJumpToMessage={handleJumpToMessage}
                       onMentionAuthor={handleMentionMember}
@@ -1708,6 +1717,18 @@ export function BotGroupChatView({
         </div>
       )}
 
+      {canWrite && group?.assistantDeviceWaits?.length ? (
+        <BotGroupComputerWait
+          key={`computer:${accountScope ?? ''}:${groupId}`}
+          group={group}
+          runners={runners}
+          busy={busyAction === 'assistantDevice' || busyAction === 'cancelAssistantDeviceWait'}
+          disabled={!writable || busyAction !== null}
+          onContinue={(deviceId) => void setAssistantComputer(deviceId)}
+          onCancel={(executionIds) => void cancelComputerWaits(executionIds)}
+        />
+      ) : null}
+
       <BotGroupComposer
         ref={composerRef}
         accountScope={accountScope}
@@ -1762,6 +1783,7 @@ export function BotGroupChatView({
           group={group}
           section={settingsSection}
           buddies={buddies}
+          runners={runners}
           executorId={activeDeviceId}
           fallbackName={fallbackTitle}
           writable={writable}
@@ -1772,6 +1794,8 @@ export function BotGroupChatView({
           actionErrorKey={actionErrorKey}
           onUpdate={updateSettings}
           onNotificationMode={setNotificationMode}
+          onAssistantEnabled={setAssistantEnabled}
+          onAssistantComputer={setAssistantComputer}
           onAddMember={addMember}
           onRemoveMember={removeMember}
           onEnd={async (ending, input) => {

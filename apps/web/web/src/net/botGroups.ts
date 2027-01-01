@@ -162,6 +162,8 @@ const MAX_PREVIEW_TEXT = 4_096;
 const MAX_TIMESTAMP = 8_640_000_000_000_000;
 const MAX_FILES = 64;
 export const MAX_GROUP_MEMBERS = 1_000;
+const MAX_ASSISTANT_COMPUTERS = 129;
+const MAX_ASSISTANT_WAITS = 20;
 const MAX_PERSISTED_GROUPS = 200;
 const MAX_MEMORY_DETAIL_CACHE = 20;
 const MAX_PERSISTED_DETAILS = 5;
@@ -891,6 +893,7 @@ export function parseBotGroupChatData(value: unknown): BotGroupRemoteChatData | 
           supportsAssistantManagement: record.supportsAssistantManagement === true,
         }
       : {}),
+    ...parseAssistantComputers(record),
     supportsOwnBotRemoval: record.supportsOwnBotRemoval === true,
     ...(typeof record.canInviteBots === 'boolean' ? { canInviteBots: record.canInviteBots } : {}),
     supportsReadReceipts: record.supportsReadReceipts === true,
@@ -914,6 +917,35 @@ export function parseBotGroupChatData(value: unknown): BotGroupRemoteChatData | 
     round: parseRound(record.round),
     plans,
     supportsAttachments: record.supportsAttachments === true,
+  };
+}
+
+function parseAssistantComputers(
+  record: Record<string, unknown>,
+): Pick<
+  BotGroupRemoteChatData,
+  'assistantComputers' | 'assistantDeviceId' | 'assistantDeviceWaits'
+> {
+  if (!Array.isArray(record.assistantComputers)) return {};
+  const waits = Array.isArray(record.assistantDeviceWaits) ? record.assistantDeviceWaits : [];
+  return {
+    assistantDeviceId: optionalId(record.assistantDeviceId),
+    assistantComputers: record.assistantComputers
+      .slice(0, MAX_ASSISTANT_COMPUTERS)
+      .flatMap((raw) => {
+        const device = recordOf(raw);
+        const deviceId = idOf(device?.id);
+        const name = text(device?.name, MAX_NAME);
+        return deviceId && name ? [{ id: deviceId, name }] : [];
+      }),
+    assistantDeviceWaits: waits.slice(0, MAX_ASSISTANT_WAITS).flatMap((raw) => {
+      const wait = recordOf(raw);
+      const executionId = idOf(wait?.executionId);
+      const sourceMessageId = idOf(wait?.sourceMessageId);
+      return executionId && sourceMessageId
+        ? [{ executionId, sourceMessageId, requestText: text(wait?.requestText, 500) ?? '' }]
+        : [];
+    }),
   };
 }
 

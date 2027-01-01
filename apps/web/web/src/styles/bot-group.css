@@ -610,6 +610,56 @@
   color: var(--nara-fg);
 }
 
+.nara-bg-notice > button {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
+.nara-bg-computer-wait {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(760px, 100% - 20px);
+  margin: 0 auto 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--nara-border);
+  border-radius: 12px;
+  background: var(--nara-elevated);
+  font-size: 0.8125rem;
+}
+
+.nara-bg-computer-wait > header,
+.nara-bg-computer-wait > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nara-bg-computer-wait > header > strong {
+  font-weight: 600;
+}
+
+.nara-bg-computer-wait > header > [role='img'] {
+  display: inline-flex;
+  color: var(--nara-fg-muted);
+}
+
+.nara-bg-computer-wait > p {
+  margin: 0;
+  color: var(--nara-fg-muted);
+  overflow-wrap: anywhere;
+}
+
+.nara-bg-computer-wait > div {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.nara-bg-computer-wait select {
+  margin-inline-end: auto;
+  max-width: 100%;
+}
+
 @keyframes nara-bg-locate-flash {
   0% {
     background: color-mix(in srgb, var(--nara-blue) 14%, transparent);

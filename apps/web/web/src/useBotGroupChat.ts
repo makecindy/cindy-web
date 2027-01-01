@@ -138,6 +138,9 @@ export interface UseBotGroupChatResult {
   setNotificationMode: (
     mode: NonNullable<BotGroupRemoteChatData['notificationMode']>,
   ) => Promise<boolean>;
+  setAssistantEnabled: (on: boolean, expectedRevision?: number) => Promise<boolean>;
+  setAssistantComputer: (computerId: string) => Promise<boolean>;
+  cancelComputerWaits: (executionIds: readonly string[]) => Promise<boolean>;
   addMember: (botId: string) => Promise<boolean>;
   removeMember: (actorId: string, expectedRevision?: number) => Promise<boolean>;
   /** Leaves, dissolves, archives, deletes or hides the group. True once it is over for this user. */
@@ -764,27 +767,58 @@ export function useBotGroupChat({
     [invokeAction],
   );
 
-  const readMembers = useCallback(
+  const readGroup = useCallback(
     async (deviceId: string) => {
       const read = getRemoteBotGroupOnDevice(deviceId, groupId!, localeRef.current);
-      return (await read.catch(() => null))?.data.members;
+      return (await read.catch(() => null))?.data;
     },
     [groupId],
+  );
+  const setAssistantEnabled = useCallback(
+    (assistant: boolean, expectedRevision?: number) =>
+      invokeAction('set-assistant', { assistant, expectedRevision }, {
+        settle: async (deviceId, error) =>
+          isAnswerLost(error) && (await readGroup(deviceId))?.assistantEnabled === assistant,
+      }),
+    [invokeAction, readGroup],
+  );
+  const setAssistantComputer = useCallback(
+    (computerId: string) =>
+      invokeAction('assistantDevice', { deviceId: computerId }, {
+        settle: async (deviceId, error) =>
+          isAnswerLost(error) && (await readGroup(deviceId))?.assistantDeviceId === computerId,
+      }),
+    [invokeAction, readGroup],
+  );
+  const cancelComputerWaits = useCallback(
+    async (executionIds: readonly string[]) => {
+      for (const executionId of executionIds) {
+        const cancelled = await invokeAction('cancelAssistantDeviceWait', { executionId }, {
+          settle: async (deviceId) => {
+            const waits = (await readGroup(deviceId))?.assistantDeviceWaits;
+            return Boolean(waits && !waits.some((wait) => wait.executionId === executionId));
+          },
+        });
+        if (!cancelled) return false;
+      }
+      return true;
+    },
+    [invokeAction, readGroup],
   );
   const addMember = useCallback(
     (botId: string) =>
       invokeAction('add-member', { botId }, {
         settle: async (deviceId, error) =>
           isAnswerLost(error) &&
-          Boolean((await readMembers(deviceId))?.some((member) => member.botId === botId)),
+          Boolean((await readGroup(deviceId))?.members.some((member) => member.botId === botId)),
       }),
-    [invokeAction, readMembers],
+    [invokeAction, readGroup],
   );
   const removeMember = useCallback(
     (actorId: string, expectedRevision?: number) =>
       invokeAction('remove-member', { actorId, expectedRevision }, {
         settle: async (deviceId, error) => {
-          const members = isAnswerLost(error) ? await readMembers(deviceId) : null;
+          const members = isAnswerLost(error) ? (await readGroup(deviceId))?.members : null;
           return Boolean(
             members &&
               members.length < MAX_GROUP_MEMBERS &&
@@ -792,7 +826,7 @@ export function useBotGroupChat({
           );
         },
       }),
-    [invokeAction, readMembers],
+    [invokeAction, readGroup],
   );
   const endGroup = useCallback(
     (ending: BotGroupEnding, input?: Record<string, unknown>) =>
@@ -866,6 +900,9 @@ export function useBotGroupChat({
     renameTopic,
     updateSettings,
     setNotificationMode,
+    setAssistantEnabled,
+    setAssistantComputer,
+    cancelComputerWaits,
     addMember,
     removeMember,
     endGroup,
