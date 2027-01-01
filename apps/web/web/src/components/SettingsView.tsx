@@ -7,6 +7,7 @@ import {
 } from 'react';
 import {
   AppWindow,
+  AudioLines,
   Bell,
   Bug,
   Check,
@@ -34,6 +35,7 @@ import { AccountSettings } from './AccountSettings';
 import { McpSettings } from './McpSettings';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 import { PluginsSettings } from './PluginsSettings';
+import { VoiceSettings } from './VoiceSettings';
 import { permissionModeLabelKey } from './PermissionPicker';
 import {
   SETTINGS_PERMISSION_MODES,
@@ -388,6 +390,12 @@ export function SettingsView({
       title: t('settings.tab.mcp'),
     },
     {
+      id: 'voice',
+      label: t('settings.tab.voice'),
+      icon: <AudioLines size={15} />,
+      title: t('settings.tab.voice'),
+    },
+    {
       id: 'shortcuts',
       label: t('settings.tab.shortcuts'),
       icon: <Keyboard size={15} />,
@@ -411,11 +419,13 @@ export function SettingsView({
         ? t('settings.tab.plugins')
         : section === 'mcp'
           ? t('settings.tab.mcp')
-          : section === 'shortcuts'
-            ? t('settings.tab.shortcuts')
-            : section === 'account'
-              ? t('settings.tab.account')
-              : t('settings.tab.general');
+          : section === 'voice'
+            ? t('settings.tab.voice')
+            : section === 'shortcuts'
+              ? t('settings.tab.shortcuts')
+              : section === 'account'
+                ? t('settings.tab.account')
+                : t('settings.tab.general');
 
   return (
     <OverlayPanelModal
@@ -891,6 +901,8 @@ export function SettingsView({
         {section === 'account' && (
           <AccountSettings key={authScopeKey} auth={auth} onDeleted={onClose} />
         )}
+
+        {section === 'voice' && <VoiceSettings key={authScopeKey} runners={runners} />}
 
         {section === 'shortcuts' && (
           <div className="nara-settings-stack">
