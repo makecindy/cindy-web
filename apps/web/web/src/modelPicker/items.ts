@@ -237,6 +237,7 @@ export function makePluginItem(opts: {
     defaultHarness: 'acp',
     defaultEffort: reconcileEffortForHarness(opts.requestedEffort, harness),
     defaultSpeed: reconcileSpeedForHarness(opts.requestedSpeed, harness),
+    ...(opts.requestedSpeed ? { requestedSpeed: opts.requestedSpeed } : {}),
     defaultPermissionMode: opts.engine.defaultPermissionMode,
     permissionModes: opts.engine.permissionModes.map((m) => m.id),
     ...(opts.favoriteUid ? { favoriteUid: opts.favoriteUid } : {}),

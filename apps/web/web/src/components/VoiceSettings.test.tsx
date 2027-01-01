@@ -208,3 +208,16 @@ it('stops the voice when the page is left', async () => {
   expect(getVoicePreview()).toBeNull();
   vi.unstubAllGlobals();
 });
+
+it('keeps playing when another list of voices is closed', async () => {
+  computers.a = listening();
+  await render(<VoiceSettings runners={[device('a')]} />);
+  await act(async () => field('Read replies aloud: Voice').click());
+  await act(async () => field('Realtime voice: Voice').click());
+  await act(async () => field('Preview Cedar').click());
+  await act(async () => field('Read replies aloud: Voice').click());
+  expect(getVoicePreview()).not.toBeNull();
+  await act(async () => field('Realtime voice: Voice').click());
+  expect(getVoicePreview()).toBeNull();
+  vi.unstubAllGlobals();
+});

@@ -92,6 +92,7 @@ export interface ModelPickerItem {
   defaultHarness: PickerHarnessId;
   defaultEffort: string;
   defaultSpeed: ModelSpeed;
+  requestedSpeed?: ModelSpeed;
   defaultPermissionMode?: string;
   permissionModes?: string[];
   favoriteUid?: string;

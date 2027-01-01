@@ -137,7 +137,7 @@ function VoiceChoice({
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
           onClick={() => {
-            if (open) stopVoicePreview();
+            if (open && player.preview?.id.startsWith(`${listId}:`)) stopVoicePreview();
             setOpen(!open);
           }}
         >

@@ -2715,8 +2715,20 @@ describe('speeds of plugin engines', () => {
     expect(keepUnlistedSpeeds(catalog, [{ ...route, agentDeviceId: 'elsewhere' }], 'dev')).toBe(catalog);
     expect(keepUnlistedSpeeds(catalog, [{ ...route, providerId: 'acp-plugin:x:y' }], 'dev')).toBe(catalog);
     expect(keepUnlistedSpeeds(catalog, [{ ...route, fastMode: false }], 'dev')).toBe(catalog);
+    const pending = { ...route, fastMode: false as const };
+    expect(speedFor(keepUnlistedSpeeds(catalog, [pending, route], 'dev'))).toBe(true);
     const listed = catalogWith(['standard', 'ultrafast']);
     expect(keepUnlistedSpeeds(listed, [route], 'dev')).toBe(listed);
+  });
+
+  it('still recognizes a favorite saved at the speed it keeps', () => {
+    const catalog = catalogWith(undefined, {
+      favorites: [{ uid: 'f', providerId, modelId: 'm', agent: 'acp', effort: 'low', fast: true }],
+    });
+    const speedOf = (from: typeof catalog) =>
+      from.primaryItems.find((item) => item.modelId === 'm')!.defaultSpeed;
+    expect(speedOf(catalog)).toBe(false);
+    expect(speedOf(keepUnlistedSpeeds(catalog, [route], 'dev'))).toBe(true);
   });
 
   it('changes only the effort of a fast task, and only the speed when that is what changed', () => {
