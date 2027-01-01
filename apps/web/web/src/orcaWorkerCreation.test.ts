@@ -6,7 +6,7 @@ import { createOrcaTeamWorker, orcaWorkerErrorKey, startOrcaTeam } from './orcaW
 const LEAD = 'dev-1::lead';
 const team = (...labels: string[]) =>
   parseNaraOrcaTeamWorkers(
-    labels.map((label) => ({ id: `w-${label}`, sessionId: `s-${label}`, role: 'developer', label, status: 'running' })),
+    labels.map((label) => ({ id: `w-${label}`, sessionId: `s-${label}`, role: 'developer', label, status: 'running', session: { agentKind: 'codex' } })),
   );
 const refusal = (message: string) =>
   Object.assign(new Error(`[IPC_ERROR] ${message}`), { code: 'IPC_ERROR', deviceAnswered: true });
@@ -61,7 +61,7 @@ describe('creating a Worker', () => {
     expect(list).not.toHaveBeenCalled();
   });
 
-  it.each([{ role: 'tester' }, { model: 'gpt-y' }, { executionDeviceId: 'dev-2' }])(
+  it.each([{ role: 'tester' }, { agent: 'pi' as const }, { model: 'gpt-y' }, { executionDeviceId: 'dev-2' }])(
     'does not take a Worker for its own that differs in %j',
     async (requested) => {
       list.mockResolvedValue(team('dev-2').map((worker) => ({ ...worker, model: 'gpt-x' })));
@@ -75,6 +75,15 @@ describe('creating a Worker', () => {
       expect(orcaWorkerErrorKey(await created)).toBe('orca.error.unconfirmed');
     },
   );
+
+  it('does not take a Worker whose model is not known for the requested one', async () => {
+    list.mockResolvedValue(team('dev-2'));
+    const created = createOrcaTeamWorker(LEAD, { role: 'developer', label: 'dev-2', agent: 'codex', model: 'gpt-x' }).catch(
+      (error: unknown) => error,
+    );
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(orcaWorkerErrorKey(await created)).toBe('orca.error.unconfirmed');
+  });
 
   it('stops waiting for a list that does not come', async () => {
     list.mockReturnValue(new Promise(() => undefined));

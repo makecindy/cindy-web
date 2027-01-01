@@ -38,7 +38,9 @@ export function orcaWorkerErrorKey(error: unknown): MessageKey | null {
 interface RequestedWorker {
   role?: string;
   label?: string;
+  agent?: string;
   model?: string;
+  modelGroup?: string;
   executionDeviceId?: string;
 }
 
@@ -46,7 +48,8 @@ function isRequested(worker: OrcaTeamWorker, requested: RequestedWorker): boolea
   return (
     worker.label?.toLowerCase() === requested.label?.toLowerCase() &&
     (!requested.role || worker.role === requested.role) &&
-    (!requested.model || !worker.model || worker.model === requested.model) &&
+    (!requested.agent || Boolean(requested.modelGroup) || worker.agentKind === requested.agent) &&
+    (!requested.model || worker.model === requested.model) &&
     worker.executionDevice?.deviceId === requested.executionDeviceId
   );
 }
@@ -113,7 +116,12 @@ export async function startOrcaTeam(
   } catch (error) {
     if (readHostErrorCode(error) === 'ALREADY_EXISTS') throw unconfirmed(error);
     if (!isAnswerLost(error)) throw error;
-    return confirmCreation(leadThreadId, error, options, options.delegateTask);
+    return confirmCreation(
+      leadThreadId,
+      error,
+      { ...options, agent: options.workerAgent },
+      options.delegateTask,
+    );
   }
 }
 
