@@ -470,6 +470,7 @@ export function BotGroupMessageRow({
   onCopyFailed,
   onLockTopic,
   onRenameTopic,
+  onChooseComputer,
   onOpenTask,
   onJumpToMessage,
   onMentionAuthor,
@@ -501,6 +502,7 @@ export function BotGroupMessageRow({
   onCopyFailed: () => void;
   onLockTopic: (messageId: string, locked: boolean) => void;
   onRenameTopic: (message: BotGroupMessageView) => void;
+  onChooseComputer?: () => void;
   onOpenTask?: (threadId: string) => void;
   onJumpToMessage: (messageId: string) => void;
   onMentionAuthor: (member: BotGroupMemberView) => void;
@@ -565,6 +567,15 @@ export function BotGroupMessageRow({
         <div className="nara-bg-notice is-warn" data-bot-group-msg-id={message.id}>
           <AlertCircle size={14} aria-hidden="true" />
           <span>{noticeText}</span>
+          {message.canChooseAssistantDevice && onChooseComputer && (
+            <button
+              type="button"
+              className="nara-bg-btn-quiet nara-bg-btn-xs"
+              onClick={onChooseComputer}
+            >
+              {t('botGroup.settings.chooseComputer')}
+            </button>
+          )}
         </div>
       );
     }

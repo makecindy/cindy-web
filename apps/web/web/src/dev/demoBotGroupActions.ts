@@ -35,6 +35,22 @@ export function runDemoGroupAction(
     case 'notifications':
       detail.notificationMode = input.mode as BotGroupDetail['notificationMode'];
       return true;
+    case 'set-assistant':
+      detail.assistantEnabled = input.assistant === true;
+      if (detail.revision !== undefined) detail.revision += 1;
+      return true;
+    case 'assistantDevice':
+      if (!detail.assistantComputers?.some((computer) => computer.id === input.deviceId)) {
+        return refuseDemoGroupAction('INVALID_PARAMS', 'DEVICE_UNAVAILABLE');
+      }
+      detail.assistantDeviceId = String(input.deviceId);
+      detail.assistantDeviceWaits = [];
+      return true;
+    case 'cancelAssistantDeviceWait':
+      detail.assistantDeviceWaits = detail.assistantDeviceWaits?.filter(
+        (wait) => wait.executionId !== input.executionId,
+      );
+      return true;
     case 'add-member': {
       const bot = roster.find((item) => item.id === input.botId);
       if (!bot || detail.members.some((member) => member.botId === bot.id)) {

@@ -238,6 +238,20 @@ function buildClubGroup(now: number, base: BotGroupDetail): BotGroupDetail {
     slowmodeSeconds: 0,
     topicPostSlowmodeSeconds: 300,
     supportsBotReplyInThread: true,
+    supportsGroupAssistant: true,
+    assistantEnabled: true,
+    assistantDeviceId: null,
+    assistantComputers: [
+      { id: 'runner-studio', name: 'MacBook Pro · Studio' },
+      { id: 'runner-linux', name: 'Linux' },
+    ],
+    assistantDeviceWaits: [
+      {
+        executionId: 'club-execution-1',
+        sourceMessageId: 'club-topic-2',
+        requestText: 'Find a café near the river that is open until nine',
+      },
+    ],
     supportsMemberMentionAll: true,
     allowMemberMentionAll: false,
     orgName: 'Riverside Library',
@@ -997,6 +1011,7 @@ function toRemoteChatData(detail: BotGroupDetail, deviceId: string): BotGroupRem
     supportsDissolve: detail.serverBacked === true,
     supportsListRemoval: detail.serverBacked === true,
     supportsSettingsManagement: detail.serverBacked === true,
+    supportsAssistantManagement: isDesktop && detail.supportsGroupAssistant === true,
     supportsTopicLockManagement: detail.supportsTopicLock === true,
     supportsTopicRenameManagement: detail.supportsTopicRename === true,
   };
