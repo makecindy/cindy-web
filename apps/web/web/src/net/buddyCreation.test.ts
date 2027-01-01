@@ -27,7 +27,10 @@ function setup(scenario: 'default' | 'legacy' = 'default') {
       const manifest = bots.handleManifest(id);
       return { ...manifest, collections: [...manifest.collections, groups.collectionDescriptor] };
     },
-    remoteResourceGet: async (id, req) => bots.handleGet(id, req),
+    remoteResourceGet: async (id, req) =>
+      req.ref.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID
+        ? groups.handleGet(id, req)
+        : bots.handleGet(id, req),
     remoteResourceInvoke: async (id, req) =>
       req.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID
         ? groups.handleInvoke(id, req)
@@ -178,6 +181,33 @@ describe('remote creation', () => {
       expect(invoke).toHaveBeenCalledOnce();
     });
 
+    it('leaves a group alone that somebody else made with one more buddy', async () => {
+      vi.useFakeTimers();
+      const { transport } = setup();
+      const run = transport.remoteResourceInvoke;
+      const other = (...[id, req]: Parameters<typeof run>) =>
+        run(id, {
+          ...req,
+          input: { name: 'Nara', botIds: ['bot-clara', 'bot-cindy', 'bot-dash'] },
+        } as typeof req);
+      let arrives = false;
+      vi.spyOn(transport, 'remoteResourceInvoke').mockImplementation(async (...args) => {
+        await other(...args);
+        if (arrives) await run(...args);
+        throw lost();
+      });
+      expect(await settle(create(transport))).toMatchObject({ code: 'UNCONFIRMED' });
+
+      arrives = true;
+      const id = await settle(create(transport));
+      expect(id).toEqual(expect.any(String));
+      const group = await transport.remoteResourceGet(device, {
+        client: {} as never,
+        ref: { collectionId: BOT_GROUP_REMOTE_COLLECTION_ID, kind: 'bot-group', id: id as string },
+      });
+      expect(JSON.stringify(group)).not.toContain('bot-dash');
+    });
+
     it('finds a group that the computer finishes late', async () => {
       vi.useFakeTimers();
       const { transport } = setup();
@@ -226,6 +256,9 @@ describe('remote creation', () => {
         const item = answer.items.find((row) => row.ref.id === model)!;
         return appeared ? { ...answer, items: [...answer.items, ...appear(item)] } : answer;
       };
+      const get = transport.remoteResourceGet;
+      transport.remoteResourceGet = (id, req) =>
+        get(id, { ...req, ref: { ...req.ref, id: model } });
       const invoke = vi.spyOn(transport, 'remoteResourceInvoke').mockImplementation(async () => {
         appeared = true;
         throw lost();

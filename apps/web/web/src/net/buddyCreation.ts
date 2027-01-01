@@ -6,7 +6,11 @@ import { serializeModelRoutes, type CompanionModelRoute } from '@cindy/maker-sha
 import type { RemoteActionInvokeResponse } from '@cindy/device-link';
 import { api } from '../api';
 import type { BuddyProfile } from '../types';
-import { botGroupMemberLinks, buildBotGroupClientDescriptor } from './botGroups';
+import {
+  botGroupMemberLinks,
+  buildBotGroupClientDescriptor,
+  getRemoteBotGroupOnDevice,
+} from './botGroups';
 import {
   BuddySettingsError,
   parseBuddySettingsError,
@@ -18,7 +22,8 @@ import { isAnswerLost } from './uncertainDelivery';
 
 const GROUP_LIST_LIMIT = 200;
 const LOST_GROUP_READS_MS = [0, 2_000, 5_000];
-type GroupCreationTransport = BuddySettingsTransport & Pick<typeof api, 'remoteResourceList'>;
+type GroupCreationTransport = BuddySettingsTransport &
+  Pick<typeof api, 'remoteResourceGet' | 'remoteResourceList'>;
 
 export type CreationKind = 'buddy' | 'group';
 export type CreationTarget = { deviceId: string; buddy: boolean; group: boolean };
@@ -124,6 +129,22 @@ async function listGroups(deviceId: string, locale: string, transport: GroupCrea
   return list.nextCursor || list.items.length >= GROUP_LIST_LIMIT ? null : list.items;
 }
 
+/** Whether a group has nobody but these buddies, the user and the group's own Cindy. */
+async function hasOnly(
+  deviceId: string,
+  locale: string,
+  groupId: string,
+  botIds: string[],
+  transport: GroupCreationTransport,
+): Promise<boolean> {
+  const group = await getRemoteBotGroupOnDevice(deviceId, groupId, locale, transport);
+  return Boolean(
+    group?.data.members.every(
+      (member) => botIds.includes(member.botId) || member.isSelf || member.assistant,
+    ),
+  );
+}
+
 export async function createGroup(
   deviceId: string,
   locale: string,
@@ -158,16 +179,20 @@ export async function createGroup(
   const known = new Set(before?.map((item) => item.ref.id));
   for (const delay of before ? LOST_GROUP_READS_MS : []) {
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
-    const items = await listGroups(deviceId, locale, transport).catch(() => null);
-    const created = items?.filter((item) => {
-      const members = new Set(botGroupMemberLinks(item, locale).map((member) => member.botId));
-      return (
-        !known.has(item.ref.id) &&
-        item.display.title === name &&
-        botIds.every((id) => members.has(id))
-      );
-    });
-    if (created?.length === 1) return created[0]!.ref.id;
+    try {
+      const items = await listGroups(deviceId, locale, transport);
+      const created: string[] = [];
+      for (const item of items ?? []) {
+        const { id } = item.ref;
+        if (known.has(id) || item.display.title !== name) continue;
+        const members = new Set(botGroupMemberLinks(item, locale).map((member) => member.botId));
+        if (!botIds.every((botId) => members.has(botId))) continue;
+        if (await hasOnly(deviceId, locale, id, botIds, transport)) created.push(id);
+      }
+      if (created.length === 1) return created[0]!;
+    } catch {
+      // The next reading tries again.
+    }
   }
   throw new BuddySettingsError('UNCONFIRMED', 'No single new group to open');
 }

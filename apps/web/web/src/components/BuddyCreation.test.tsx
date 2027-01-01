@@ -63,6 +63,9 @@ describe('creating a group chat', () => {
     vi.spyOn(api, 'remoteResourceList').mockImplementation(async (id, req) =>
       groups.handleList(id, req),
     );
+    vi.spyOn(api, 'remoteResourceGet').mockImplementation(async (id, req) =>
+      groups.handleGet(id, req),
+    );
     vi.spyOn(api, 'remoteResourceInvoke').mockImplementation(async (id, req) =>
       groups.handleInvoke(id, req),
     );

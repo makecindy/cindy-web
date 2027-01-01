@@ -1341,6 +1341,7 @@ export async function getRemoteBotGroupOnDevice(
   deviceId: string,
   groupId: string,
   locale: string,
+  transport: Pick<typeof api, 'remoteResourceGet'> = api,
 ): Promise<{
   data: BotGroupRemoteChatData;
   executionTier: BotGroupExecutionTier;
@@ -1350,7 +1351,7 @@ export async function getRemoteBotGroupOnDevice(
     client: buildBotGroupClientDescriptor(locale),
     ref: botGroupResourceRef(groupId),
   };
-  const resource = await api.remoteResourceGet(deviceId, req);
+  const resource = await transport.remoteResourceGet(deviceId, req);
   if (!resource) return null;
   const data = botGroupChatDataFromResource(resource);
   if (!data) return null;
