@@ -8,6 +8,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { api } from '../api';
+import { hasUnsentFormOrModal } from '../app/useAppLifecycle';
 import { I18nProvider } from '../i18n';
 import {
   clearCapturedAuthCallback,
@@ -306,10 +307,14 @@ describe('LoginView enterprise SSO region auto-switch', () => {
       expect(btn).toBeTruthy();
       return btn!;
     });
+    expect(hasUnsentFormOrModal()).toBe(true);
     orgAccountBtn.click();
     await vi.waitFor(() => {
       expect(selectSpy).toHaveBeenCalledWith('login-cb-1', 'acc-org');
       expect(onAuthenticated).toHaveBeenCalledTimes(1);
+    });
+    await vi.waitFor(() => {
+      expect(hasUnsentFormOrModal()).toBe(false);
     });
 
     // Also verify callback error rendering

@@ -1116,7 +1116,7 @@ export function App() {
     routeActions,
     session,
     pendingState,
-    authenticated: Boolean(auth?.authenticated),
+    authenticated: Boolean(auth?.authenticated) && !isMatchedWebAuthCallback(pendingAuthCallback),
     locale,
     isMac,
     pwaEnv: notifications.pwaEnv,

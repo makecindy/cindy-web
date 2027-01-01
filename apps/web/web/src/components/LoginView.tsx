@@ -7,6 +7,7 @@ import { api } from '../api';
 import { useI18n, type MessageKey } from '../i18n';
 import {
   clearCapturedAuthCallback,
+  isMatchedWebAuthCallback,
   runAuthCallbackExchangeOnce,
   webAuthNavigator,
   type CapturedWebAuthCallback,
@@ -619,8 +620,16 @@ export function LoginView({
 
   const authBaseUrl = REGION_PUBLIC_ENDPOINTS[region].authApiBaseUrl;
 
+  const authCallbackActive =
+    isMatchedWebAuthCallback(initialAuthCallback) ||
+    pending?.status === 'select_account' ||
+    pending?.status === 'sso_verification_required';
+
   return (
-    <div className="nara-login-shell">
+    <div
+      className="nara-login-shell"
+      data-auth-callback-active={authCallbackActive ? 'true' : undefined}
+    >
       <div className="nara-login-card">
         <div className="nara-login-header">
           <div className="nara-login-header-text">
