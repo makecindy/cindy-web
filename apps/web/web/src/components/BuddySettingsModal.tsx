@@ -13,6 +13,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   BookOpen,
+  CalendarClock,
   Brain,
   Check,
   Cpu,
@@ -78,6 +79,7 @@ import {
 } from './BuddyAvatar';
 import { BuddyHomeRow, BuddyMoveProgress } from './BuddyHomeRow';
 import { MEMORY_TYPE_LABEL_KEYS } from './memoryTypeLabels';
+import { BuddyAutomations } from './BuddyAutomations';
 import { BuddyProjects } from './BuddyProjects';
 import { BuddySkills } from './BuddySkills';
 import { ModelPicker } from './ModelPicker';
@@ -96,6 +98,7 @@ export interface BuddySettingsModalProps {
   /** The buddy now runs on `deviceId`; show it there. */
   onBuddyMoved: (buddy: BuddyProfile, deviceId: string) => void;
   onBuddyDeleted: (buddyId: string, deviceId: string, botId: string) => void;
+  onAutomationsChanged: (deviceId: string) => void;
   onToast: (message: string, kind?: 'info' | 'error') => void;
   onClose: () => void;
 }
@@ -277,6 +280,7 @@ export function BuddySettingsModal({
   onBuddyUpdated,
   onBuddyMoved,
   onBuddyDeleted,
+  onAutomationsChanged,
   onToast,
   onClose,
 }: BuddySettingsModalProps) {
@@ -1327,6 +1331,11 @@ export function BuddySettingsModal({
         icon: <BookOpen size={15} />,
       },
       {
+        id: 'automations',
+        label: t('buddy.settings.tab.automations'),
+        icon: <CalendarClock size={15} />,
+      },
+      {
         id: 'permissions',
         label: t('buddy.settings.tab.permissions'),
         icon: <Shield size={15} />,
@@ -2064,6 +2073,33 @@ export function BuddySettingsModal({
               </div>
             ) : (
               section === 'skills' && (
+                <div className="nara-buddy-settings-state">
+                  <AlertCircle size={18} aria-hidden="true" />
+                  <div className="nara-buddy-settings-state-desc">
+                    {t('buddy.settings.sectionUnavailable')}
+                  </div>
+                </div>
+              )
+            )}
+
+            {snapshot.capabilities.canSwitchAutomations ? (
+              <div hidden={section !== 'automations'}>
+                <div className="nara-settings-stack">
+                  <BuddyAutomations
+                    key={targetKey}
+                    executorId={targetExecutorId}
+                    botId={targetBotId}
+                    buddyName={snapshot.profile.name}
+                    active={section === 'automations'}
+                    online={targetOnline}
+                    describeError={describeError}
+                    trackWork={trackListWork}
+                    onChanged={() => onAutomationsChanged(targetExecutorId)}
+                  />
+                </div>
+              </div>
+            ) : (
+              section === 'automations' && (
                 <div className="nara-buddy-settings-state">
                   <AlertCircle size={18} aria-hidden="true" />
                   <div className="nara-buddy-settings-state-desc">

@@ -331,6 +331,7 @@
   padding: 10px 14px;
   border-bottom: 1px solid var(--nara-border);
   text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: background 0.12s ease;
 }
@@ -371,6 +372,19 @@
     position: absolute;
     inset: -11px -8px;
   }
+}
+
+.nara-buddy-automation + .nara-buddy-automation {
+  border-top: 1px solid var(--nara-border);
+}
+
+.nara-buddy-automation > .nara-buddy-inline-confirm {
+  display: flex;
+  padding: 10px 14px;
+}
+
+.nara-buddy-automation > .nara-buddy-inline-confirm > span {
+  flex: 1 1 300px;
 }
 
 .nara-buddy-memory-row-top {

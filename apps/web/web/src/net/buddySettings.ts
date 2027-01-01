@@ -110,6 +110,7 @@ export interface BuddySettingsCapabilities {
   canManageMemories: boolean;
   canManageSkills?: boolean;
   canLinkProjects?: boolean;
+  canSwitchAutomations?: boolean;
   canEditPermissions: boolean;
   canRestart: boolean;
   canResume: boolean;
@@ -599,6 +600,7 @@ function buildResourceSnapshot(
       canEditMemory: Boolean(memoryBlock && !memoryBlock.action.disabled),
       canManageMemories: hasMemoriesEntry,
       canLinkProjects: findBlock(resource, 'projects') !== null,
+      canSwitchAutomations: findBlock(resource, 'automations') !== null,
       canEditPermissions: permissionsInfo.editable,
       canRestart: Boolean(restartBlock && !restartBlock.action.disabled),
       canResume: Boolean(resumeBlock && !resumeBlock.action.disabled),
@@ -687,6 +689,7 @@ export async function loadBuddySettings(
               ops.has('memory.delete'),
             canManageSkills: SKILL_OPS.every((op) => ops.has(op)),
             canLinkProjects: findBlock(resource, 'projects') !== null,
+            canSwitchAutomations: findBlock(resource, 'automations') !== null,
             canEditPermissions: resourcePerms.editable,
             canRestart: ops.has('lifecycle.run') && profile.status !== 'paused',
             canResume: ops.has('lifecycle.run') && profile.status === 'paused',

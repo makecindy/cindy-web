@@ -23,6 +23,7 @@ export type BuddySettingsSection =
   | 'model'
   | 'memory'
   | 'skills'
+  | 'automations'
   | 'permissions'
   | 'lifecycle';
 export type PluginPageRouteSurface = 'mainView' | 'panel' | 'taskView' | 'settings';
@@ -46,6 +47,7 @@ export const BUDDY_SETTINGS_SECTIONS: readonly BuddySettingsSection[] = [
   'model',
   'memory',
   'skills',
+  'automations',
   'permissions',
   'lifecycle',
 ];

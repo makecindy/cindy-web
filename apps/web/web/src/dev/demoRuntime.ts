@@ -280,6 +280,12 @@ const DEMO_FAVORITES: RemoteModelFavorite[] = [
   { uid: 'demo-fav-astra', providerId: 'openai', modelId: 'gpt-6.2-astra', agent: 'codex', effort: 'high', fast: true },
 ];
 
+/** The automations in Cindy's project, worded as her computer does. */
+const DEMO_BUDDY_CADENCE: Readonly<Record<string, string>> = {
+  'sch-morning-pr': 'Mon, Wed, Fri at 09:00',
+  'sch-weekly-deps': 'Monday at 10:30',
+  'sch-standup-digest': 'Daily at 09:00',
+};
 const DEMO_DISPLAYS = [
   { id: 'demo-1', name: 'Built-in Display', width: 1440, height: 900 },
   { id: 'demo-2', name: 'Studio Display', width: 1920, height: 1080 },
@@ -1236,6 +1242,27 @@ function createDemoController(
           thread: { ...rec.thread, id, executorId: toDeviceId, executorName },
         });
       }
+    },
+    {
+      list: (deviceId, botId) =>
+        botId !== 'bot-cindy'
+          ? []
+          : schedules.flatMap((s) => {
+              const cadence = DEMO_BUDDY_CADENCE[s.scheduleId];
+              if (!cadence || s.executorId !== deviceId) return [];
+              const active = s.status === 'active';
+              const detail = active ? cadence : `${cadence} · Paused`;
+              // One is always in the middle of a run, to try the question before it is stopped.
+              const running = active && s.scheduleId === 'sch-morning-pr';
+              return [{ id: s.scheduleId, name: s.name, detail, active, running }];
+            }),
+      setActive: (deviceId, id, active) => {
+        schedules = schedules.map((s) =>
+          s.id === makeThreadKey(deviceId, id)
+            ? { ...s, status: active ? 'active' : 'paused', running: false, nextFireAt: active ? Date.now() + 2 * HOUR : null }
+            : s,
+        );
+      },
     },
   );
   const demoSessionResources = createDemoSessionResources((deviceId, collectionId, ref) => {

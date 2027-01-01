@@ -342,6 +342,7 @@ export function AppModals(props: AppModalsProps) {
             )
           }
           onBuddyDeleted={props.onBuddyDeleted}
+          onAutomationsChanged={(deviceId) => sync.scheduleSchedulesSync(false, deviceId)}
           onToast={showToast}
           onClose={closeOverlayPanel}
         />
