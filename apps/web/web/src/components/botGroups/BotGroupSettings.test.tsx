@@ -20,7 +20,7 @@ const refusal = (reason: string) =>
 describe('group settings', () => {
   let host: ReturnType<typeof createBotGroupHost>;
   const open = (groupId: string) =>
-    host.show(groupId, { settingsOpen: true, onCloseSettings: vi.fn() });
+    host.show(groupId, { settingsSection: 'general', onCloseSettings: vi.fn() });
   const panel = () => document.querySelector<HTMLElement>('[data-testid="nara-group-settings-modal"]')!;
   const select = (label: string) =>
     panel().querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`);
@@ -135,7 +135,11 @@ describe('group settings', () => {
 
   it('changes nothing on another computer before that one has answered', async () => {
     const linux = { ...STUDIO, deviceId: 'runner-linux', name: 'Linux' };
-    const props = { settingsOpen: true, onCloseSettings: vi.fn(), runners: [STUDIO, linux] };
+    const props = {
+      settingsSection: 'general' as const,
+      onCloseSettings: vi.fn(),
+      runners: [STUDIO, linux],
+    };
     await host.show(DEMO_HOUSEHOLD_GROUP_ID, props);
     expect(nameField()!.disabled).toBe(false);
     const get = host.demo.handleGet;

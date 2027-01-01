@@ -35,11 +35,13 @@ export function handleMenuKeys(event: KeyboardEvent<HTMLElement>, close: () => v
 
 export function HeaderMoreMenu({
   items,
+  icon,
   label: ownLabel,
   className = '',
   disabled = false,
 }: {
   items: readonly HeaderMenuItem[];
+  icon?: ReactNode;
   label?: string;
   className?: string;
   disabled?: boolean;
@@ -61,7 +63,7 @@ export function HeaderMoreMenu({
         aria-expanded={menuOpen}
         onClick={() => setMenuOpen((value) => !value)}
       >
-        <Ellipsis size={14} />
+        {icon ?? <Ellipsis size={14} />}
       </button>
       {menuOpen &&
         createPortal(

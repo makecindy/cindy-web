@@ -244,6 +244,107 @@
   font-size: 0.84375rem;
 }
 
+.nara-bg-settings-transfer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.nara-bg-settings-empty {
+  padding: 18px 16px;
+  color: var(--nara-fg-muted);
+  font-size: 0.8125rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.nara-bg-ending {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 16px;
+  color: var(--nara-fg);
+  font-size: 0.84375rem;
+  text-align: start;
+}
+
+.nara-bg-ending.is-danger {
+  color: var(--nara-red);
+}
+
+.nara-bg-ending:hover:not(:disabled) {
+  background: var(--nara-hover);
+}
+
+.nara-bg-ending:disabled {
+  opacity: 0.5;
+}
+
+.nara-bg-members-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nara-bg-members-tools .nara-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.nara-bg-members-page {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 8px;
+}
+
+.nara-bg-members-page .nara-bg-member-row {
+  min-height: 42px;
+}
+
+.nara-bg-member-remove:hover:not(:disabled) {
+  color: var(--nara-red);
+}
+
+.nara-bg-request-row {
+  align-items: flex-start;
+}
+
+.nara-bg-request-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.nara-bg-request-name {
+  font-weight: 500;
+}
+
+.nara-bg-request-details,
+.nara-bg-request-note {
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+}
+
+.nara-bg-request-note {
+  color: var(--nara-fg-secondary);
+}
+
+.nara-bg-request-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.nara-bg-request-approve {
+  color: var(--nara-green);
+}
+
 .nara-bg-members-trigger {
   width: auto;
   padding: 0 8px;
@@ -1732,6 +1833,16 @@ button.nara-bg-task-head::after {
     content: '';
     position: absolute;
     inset: -10px -1px;
+  }
+
+  .nara-bg-members-tools .nara-icon-btn,
+  .nara-bg-members-page .nara-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .nara-bg-request-actions {
+    margin-inline-end: -8px;
   }
 }
 

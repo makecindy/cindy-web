@@ -1591,6 +1591,17 @@ export function App() {
     [routing.navigate, session.selectBuddy, sync.scheduleThreadsSync],
   );
 
+  const handleBotGroupEnded = (groupId: string) => {
+    // The answer may come after another account has signed in.
+    if (authScopeKeyRef.current !== authScopeKey) return;
+    botGroupsState.forgetGroup(groupId);
+    const shown = routing.backgroundRouteRef.current;
+    if (shown.kind !== 'bot-group' || shown.groupId !== groupId) return;
+    const buddy = pickDefaultBuddy(buddiesRef.current);
+    if (buddy) session.selectBuddy(buddy, { replaceHistory: true });
+    else routing.navigate({ kind: 'threads', statusMode: statusModeRef.current }, true);
+  };
+
   const handleSelectThreadsNav = useCallback(() => {
     prefs.setSidebarOpen(true);
     if (workspaceNavSection === 'buddy') {
@@ -2387,11 +2398,18 @@ export function App() {
                         allowMarkRead={
                           !routing.isOverlayOpen && !(prefs.isMobile && prefs.mobileDrawerOpen)
                         }
-                        settingsOpen={routing.route.kind === 'bot-group-settings'}
-                        onOpenSettings={() =>
-                          routing.navigate({ kind: 'bot-group-settings', groupId: activeBotGroupId })
+                        settingsSection={
+                          routing.route.kind === 'bot-group-settings' ? routing.route.section : null
+                        }
+                        onOpenSettings={(section) =>
+                          routing.navigate({
+                            kind: 'bot-group-settings',
+                            groupId: activeBotGroupId,
+                            section,
+                          })
                         }
                         onCloseSettings={routing.closeOverlayPanel}
+                        onEnded={handleBotGroupEnded}
                         isMobile={prefs.isMobile}
                         leadingControl={sidebarToggleControl}
                         onDetailLoaded={botGroupsState.recordGroupDetail}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertCircle, Settings } from 'lucide-react';
+import { AlertCircle, Settings, UserPlus, Users } from 'lucide-react';
 import {
   BOT_GROUP_NAME_MAX_CHARS,
   BOT_GROUP_SLOWMODE_PRESET_SECONDS,
@@ -12,11 +12,28 @@ import {
 } from '@cindy/maker-shared/botGroupChat';
 import { chatGroupMembership } from '@cindy/maker-shared/botGroupPresentation';
 import { useI18n, type MessageKey } from '../../i18n';
-import type { BotGroupUserErrorKey } from '../../net/botGroups';
+import type {
+  BotGroupEnding,
+  BotGroupJoinDecision,
+  BotGroupJoinRequest,
+  BotGroupUserErrorKey,
+} from '../../net/botGroups';
+import type { BotGroupSettingsSection } from '../../router';
+import type { BuddyProfile } from '../../types';
 import type { BotGroupSettingsPatch } from '../../useBotGroupChat';
-import { OverlayPanelModal } from '../OverlayPanelModal';
+import { OverlayPanelModal, type OverlayPanelNavItem } from '../OverlayPanelModal';
 import { PluginConfirmDialog, type PluginConfirmPrompt } from '../PluginDialogs';
-import { Card, ChoiceRow, SettingRow, SwitchRow } from './BotGroupSettingRows';
+import { BotGroupEndings } from './BotGroupEndings';
+import { BotGroupJoinRequests } from './BotGroupJoinRequests';
+import { BotGroupMembers } from './BotGroupMembers';
+import {
+  Card,
+  ChoiceRow,
+  SettingRow,
+  SwitchRow,
+  type BotGroupSettingsAction,
+  type BotGroupSettingsStep,
+} from './BotGroupSettingRows';
 
 /** Whether the user may change how this group works, and not only how it notifies them. */
 export function canManageBotGroup(group: BotGroupRemoteChatData): boolean {
@@ -93,6 +110,9 @@ const VERIFICATIONS: readonly BotGroupJoinVerification[] = [
 
 export function BotGroupSettings({
   group: stored,
+  section,
+  buddies,
+  executorId,
   fallbackName,
   writable,
   hostOnline,
@@ -102,9 +122,18 @@ export function BotGroupSettings({
   actionErrorKey,
   onUpdate,
   onNotificationMode,
+  onAddMember,
+  onRemoveMember,
+  onEnd,
+  listJoinRequests,
+  onDecideJoinRequest,
+  onSection,
   onClose,
 }: {
   group: BotGroupRemoteChatData | null;
+  section: BotGroupSettingsSection;
+  buddies: readonly BuddyProfile[];
+  executorId: string | null;
   fallbackName: string;
   /** False while `group` is only what this browser remembers, or another computer told. */
   writable: boolean;
@@ -115,6 +144,12 @@ export function BotGroupSettings({
   actionErrorKey: BotGroupUserErrorKey | null;
   onUpdate: (patch: BotGroupSettingsPatch, expectedRevision?: number) => Promise<boolean>;
   onNotificationMode: (mode: NotificationMode) => Promise<boolean>;
+  onAddMember: (botId: string) => Promise<boolean>;
+  onRemoveMember: (actorId: string, expectedRevision?: number) => Promise<boolean>;
+  onEnd: (ending: BotGroupEnding, input?: Record<string, unknown>) => Promise<boolean>;
+  listJoinRequests: () => Promise<BotGroupJoinRequest[]>;
+  onDecideJoinRequest: (requestId: string, decision: BotGroupJoinDecision) => Promise<boolean>;
+  onSection: (section: BotGroupSettingsSection) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -122,9 +157,9 @@ export function BotGroupSettings({
   const [failed, setFailed] = useState(false);
   const [confirm, setConfirm] = useState<{
     prompt: PluginConfirmPrompt;
-    patch: BotGroupSettingsPatch;
-    revision: number | undefined;
+    action: BotGroupSettingsAction;
   } | null>(null);
+  const [decisions, setDecisions] = useState(0);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -149,6 +184,28 @@ export function BotGroupSettings({
   const update = (patch: BotGroupSettingsPatch, revision = stored?.revision) => {
     const { disablePublicAddress: _, ...shown } = patch;
     return run(shown, () => onUpdate(patch, revision));
+  };
+  const perform = (action: BotGroupSettingsAction) => {
+    switch (action.kind) {
+      case 'update':
+        return update(action.patch, action.revision);
+      case 'add':
+        return run({}, () => onAddMember(action.botId));
+      case 'remove':
+        return run({}, () => onRemoveMember(action.actorId, action.revision));
+      case 'decide':
+        return run({}, () =>
+          onDecideJoinRequest(action.requestId, action.decision).finally(() =>
+            setDecisions((count) => count + 1),
+          ),
+        );
+      case 'end':
+        return run({}, () => onEnd(action.ending, action.input));
+    }
+  };
+  const step: BotGroupSettingsStep = (action, ask) => {
+    if (ask) setConfirm({ prompt: { id: action.kind, danger: true, ...ask }, action });
+    else void perform(action);
   };
 
   const slowmodeOptions = (current: number): Array<readonly [string, string]> =>
@@ -211,16 +268,19 @@ export function BotGroupSettings({
         void update({ chatMode: on ? 'topic' : 'standard' });
         return;
       }
-      setConfirm({
-        prompt: {
-          id: 'topic-mode',
+      step(
+        {
+          kind: 'update',
+          patch: { chatMode: 'topic', replyMode: 'mentioned' },
+          revision: shown.revision,
+        },
+        {
           title: t('botGroup.settings.topicModeConfirmTitle'),
           body: t('botGroup.settings.topicModeConfirmBody'),
           confirmText: t('botGroup.settings.topicModeConfirm'),
+          danger: false,
         },
-        patch: { chatMode: 'topic', replyMode: 'mentioned' },
-        revision: shown.revision,
-      });
+      );
     };
     const changeJoinScope = (next: 'any' | 'org_only') => {
       const outsiders = shown.members.some(
@@ -242,9 +302,9 @@ export function BotGroupSettings({
         void update(patch);
         return;
       }
-      setConfirm({
-        prompt: {
-          id: 'join-scope',
+      step(
+        { kind: 'update', patch, revision: shown.revision },
+        {
           title: t('botGroup.settings.joinScope.confirmTitle'),
           body: [
             outsiders && t('botGroup.settings.joinScope.external'),
@@ -253,10 +313,9 @@ export function BotGroupSettings({
             .filter(Boolean)
             .join(' '),
           confirmText: t('plugins.confirm.continue'),
+          danger: false,
         },
-        patch,
-        revision: shown.revision,
-      });
+      );
     };
 
     return (
@@ -432,6 +491,29 @@ export function BotGroupSettings({
   };
 
   const manageable = group !== null && canManageBotGroup(group);
+  const answersRequests =
+    manageable &&
+    group.serverBacked === true &&
+    group.supportsJoinControl === true &&
+    group.supportsGroupExecution !== false;
+  const items: OverlayPanelNavItem<BotGroupSettingsSection>[] =
+    !group || group.conversationKind === 'direct'
+      ? []
+      : [
+          { id: 'general', label: t('settings.tab.general'), icon: <Settings size={15} /> },
+          { id: 'members', label: t('botGroup.members.title'), icon: <Users size={15} /> },
+          ...(answersRequests
+            ? [
+                {
+                  id: 'requests' as const,
+                  label: t('botGroup.requests.title'),
+                  icon: <UserPlus size={15} />,
+                  badge: group.pendingJoinRequestCount,
+                },
+              ]
+            : []),
+        ];
+  const active = items.find((item) => item.id === section) ?? items[0];
   const notice = group?.dissolvedAt
     ? 'botGroup.state.dissolved'
     : group?.archived
@@ -450,12 +532,15 @@ export function BotGroupSettings({
           pending ? <span className="nara-working-light" /> : <Settings size={16} />
         }
         navAriaLabel={t('botGroup.settings.title')}
-        items={[]}
-        activeId=""
-        activeTitle={t('botGroup.settings.title')}
+        items={items}
+        activeId={active?.id ?? section}
+        activeTitle={active?.label ?? t('botGroup.settings.title')}
         closeLabel={t('overlay.close')}
         testId="nara-group-settings-modal"
-        onSelect={() => undefined}
+        onSelect={(next) => {
+          setFailed(false);
+          onSection(next);
+        }}
         onClose={onClose}
       >
         {!group || group.conversationKind === 'direct' ? (
@@ -474,34 +559,56 @@ export function BotGroupSettings({
                 <span className="nara-buddy-settings-alert-text">{t(notice)}</span>
               </div>
             )}
-            <Card>
-              {manageable ? (
-                <NameRow
-                  name={stored!.name}
-                  disabled={locked}
-                  onSave={(name) => update({ name })}
-                />
-              ) : (
-                <SettingRow label={t('botGroup.settings.name')} className="nara-bg-settings-inline">
-                  <span className="nara-bg-settings-value">{group.name || fallbackName}</span>
-                </SettingRow>
-              )}
-              {!group.dissolvedAt && group.supportsNotificationSettings && group.notificationMode && (
-                <ChoiceRow
-                  label={t('botGroup.settings.notifications')}
-                  hint={t(`botGroup.settings.notifications.${group.notificationMode}Hint`)}
-                  value={group.notificationMode}
-                  options={NOTIFICATION_MODES.map(
-                    (mode) => [mode, t(`botGroup.settings.notifications.${mode}`)] as const,
+            {active?.id === 'members' ? (
+              <BotGroupMembers
+                group={group}
+                buddies={buddies}
+                executorId={executorId}
+                hostOnline={hostOnline}
+                locked={locked}
+                step={step}
+              />
+            ) : active?.id === 'requests' ? (
+              <BotGroupJoinRequests
+                group={stored!}
+                list={listJoinRequests}
+                version={decisions}
+                locked={locked}
+                step={step}
+              />
+            ) : (
+              <>
+                <Card>
+                  {manageable ? (
+                    <NameRow
+                      name={stored!.name}
+                      disabled={locked}
+                      onSave={(name) => update({ name })}
+                    />
+                  ) : (
+                    <SettingRow label={t('botGroup.settings.name')} className="nara-bg-settings-inline">
+                      <span className="nara-bg-settings-value">{group.name || fallbackName}</span>
+                    </SettingRow>
                   )}
-                  disabled={locked || group.archived === true}
-                  onChange={(notificationMode) =>
-                    void run({ notificationMode }, () => onNotificationMode(notificationMode))
-                  }
-                />
-              )}
-            </Card>
-            {manageable && managementCards(group)}
+                  {!group.dissolvedAt && group.supportsNotificationSettings && group.notificationMode && (
+                    <ChoiceRow
+                      label={t('botGroup.settings.notifications')}
+                      hint={t(`botGroup.settings.notifications.${group.notificationMode}Hint`)}
+                      value={group.notificationMode}
+                      options={NOTIFICATION_MODES.map(
+                        (mode) => [mode, t(`botGroup.settings.notifications.${mode}`)] as const,
+                      )}
+                      disabled={locked || group.archived === true}
+                      onChange={(notificationMode) =>
+                        void run({ notificationMode }, () => onNotificationMode(notificationMode))
+                      }
+                    />
+                  )}
+                </Card>
+                {manageable && managementCards(group)}
+                <BotGroupEndings group={group} locked={locked} step={step} />
+              </>
+            )}
           </div>
         )}
       </OverlayPanelModal>
@@ -510,7 +617,7 @@ export function BotGroupSettings({
           confirm={confirm.prompt}
           onDecision={(accepted) => {
             setConfirm(null);
-            if (accepted) void update(confirm.patch, confirm.revision);
+            if (accepted) void perform(confirm.action);
           }}
         />
       )}

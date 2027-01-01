@@ -29,7 +29,9 @@ export interface GroupActionCall {
 
 /** The group view against the demo computer. `answer` may refuse, delay or drop single actions. */
 export function createBotGroupHost() {
-  const demo = createDemoBotGroups('default', () => undefined, () => []);
+  const demo = createDemoBotGroups('default', () => undefined, () => [
+    { id: 'bot-dash', name: 'Dash' },
+  ]);
   const calls: GroupActionCall[] = [];
   let answer: ((call: GroupActionCall, run: () => unknown) => unknown) | null = null;
   let container: HTMLDivElement;
