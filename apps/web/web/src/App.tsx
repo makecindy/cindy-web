@@ -116,6 +116,7 @@ import {
   latestFailedRunForThread,
 } from './schedules';
 import type { ListReadState } from './listReadState';
+import { sortRunners } from './runnerOrder';
 import { selectableRunners } from './runnerSelection';
 import { detectIsMac } from './shortcuts';
 import { historyAfterBoundary, sideChatHistoryBoundary } from './sideChatHistory';
@@ -311,7 +312,8 @@ export function App() {
   const activeBuddyIdRef = useRef<string | null>(activeBuddyId);
   activeBuddyIdRef.current = activeBuddyId;
 
-  const [runners, setRunners] = useState<RunnerDevice[]>([]);
+  const [knownRunners, setRunners] = useState<RunnerDevice[]>([]);
+  const runners = useMemo(() => sortRunners(knownRunners), [knownRunners]);
   const runnersRef = useRef<RunnerDevice[]>(runners);
   runnersRef.current = runners;
   const [runnersFresh, setRunnersFresh] = useState(false);
