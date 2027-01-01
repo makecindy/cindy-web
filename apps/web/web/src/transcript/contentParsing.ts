@@ -42,19 +42,20 @@ const USER_CONTENT_KEYS = new Set([
   'agentReferences',
   'replyQuote',
 ]);
-const CONTENT_BLOCK_TYPES = new Set(['text', 'thinking', 'tool_use', 'tool_result', 'image', 'file']);
+const PROCESS_BLOCK_TYPES = new Set<unknown>(['thinking', 'tool_use', 'tool_result']);
+const CONTENT_BLOCK_TYPES = new Set<unknown>([...PROCESS_BLOCK_TYPES, 'text', 'image', 'file']);
 
 function isContentBlocks(value: unknown): boolean {
   if (!Array.isArray(value)) return false;
   const types = value.filter((item) => typeof item !== 'string').map((item) => asRecord(item)?.type);
   return (
-    types.every((type) => typeof type === 'string') &&
-    types.some((type) => CONTENT_BLOCK_TYPES.has(type as string))
+    types.some((type) => PROCESS_BLOCK_TYPES.has(type)) ||
+    (types.every((type) => typeof type === 'string') && types.some((type) => CONTENT_BLOCK_TYPES.has(type)))
   );
 }
 
 function isSharedEnvelope(obj: Record<string, unknown>): boolean {
-  if (obj.type === 'thinking' || obj.type === 'tool_use' || obj.type === 'tool_result') return true;
+  if (PROCESS_BLOCK_TYPES.has(obj.type)) return true;
   if (Object.keys(obj).length !== 2) return false;
   return obj.type === 'text'
     ? typeof obj.text === 'string'
@@ -62,14 +63,13 @@ function isSharedEnvelope(obj: Record<string, unknown>): boolean {
 }
 
 function isUserEnvelope(obj: Record<string, unknown>): boolean {
-  const keys = Object.keys(obj);
-  if (!keys.every((key) => USER_CONTENT_KEYS.has(key))) return false;
+  const hasAttachments = [obj.images, obj.files, obj.attachments].some((list) => Array.isArray(list));
+  const isKnown = (key: string) =>
+    USER_CONTENT_KEYS.has(key) || (key === 'content' && hasAttachments && typeof obj.content === 'string');
+  if (!Object.keys(obj).every(isKnown)) return false;
   if (obj.text !== undefined && typeof obj.text !== 'string') return false;
   if (obj.ghostAgent !== undefined && typeof asRecord(obj.ghostAgent)?.ghostId !== 'string') return false;
-  return (
-    typeof obj.text === 'string' ||
-    [obj.images, obj.files, obj.attachments].some((list) => Array.isArray(list))
-  );
+  return typeof obj.text === 'string' || hasAttachments;
 }
 
 function isAssistantEnvelope(obj: Record<string, unknown>): boolean {

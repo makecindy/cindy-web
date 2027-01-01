@@ -3811,9 +3811,13 @@ it('reads what a queued file is from its path when its title has no type', () =>
 });
 
 it('keeps reading a message stored as text next to its files', () => {
-  const content = JSON.stringify(['See attached', { type: 'file', path: '/work/report.pdf' }]);
-  const items = buildTranscriptItems([{ id: 'm', role: 'user', content } as RawMessage]);
-  expect(items[0]).toMatchObject({ kind: 'user', text: 'See attached', files: [{ path: '/work/report.pdf' }] });
+  for (const stored of [
+    ['See attached', { type: 'file', path: '/work/report.pdf' }],
+    { content: 'See attached', files: [{ name: 'report.pdf', path: '/work/report.pdf' }] },
+  ]) {
+    const items = buildTranscriptItems([{ id: 'm', role: 'user', content: JSON.stringify(stored) } as RawMessage]);
+    expect(items[0]).toMatchObject({ kind: 'user', text: 'See attached', files: [{ path: '/work/report.pdf' }] });
+  }
   const list = '["one","two"]';
   expect(buildTranscriptItems([{ id: 'l', role: 'user', content: list } as RawMessage])[0]).toMatchObject({ text: list });
 });
