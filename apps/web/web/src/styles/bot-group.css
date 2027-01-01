@@ -634,6 +634,14 @@
   text-align: center;
 }
 
+.nara-buddy-direct-note.is-problem {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--nara-fg);
+}
+
 .nara-bg-author-name:disabled {
   cursor: default;
 }

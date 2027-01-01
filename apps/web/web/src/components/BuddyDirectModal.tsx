@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import type { BotDirectMessageThreadView } from '@cindy/maker-shared/botDirectMessage';
 import { formatBotMessageGroupTime } from '@cindy/maker-shared/botTimeline';
@@ -37,6 +37,11 @@ export function BuddyDirectModal({
     Boolean(runner?.online && runner.remoteControlEnabled),
   );
   const online = presence === 'online';
+  // Images, files and links in the messages are on that computer.
+  const mediaContext = useMemo(
+    () => ({ executorId: deviceId, executorOnline: online }),
+    [deviceId, online],
+  );
   const [thread, setThread] = useState<BotDirectMessageThreadView | null | undefined>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -49,11 +54,12 @@ export function BuddyDirectModal({
     let current = true;
     let timer = 0;
     const read = async () => {
-      setFailed(false);
+      if (!goingOnRef.current) setFailed(false);
       try {
         const next = await api.readBuddyDirectThread(deviceId, directId, botId);
         if (!current) return;
         setThread(next);
+        setFailed(false);
         if (next?.status !== 'active') return;
       } catch {
         if (!current) return;
@@ -89,6 +95,7 @@ export function BuddyDirectModal({
   const title =
     pair.map((side) => identity(side.id, side.name).name).join(' ⇄ ') || t('buddyDirect.title');
 
+  const offlineText = t('sessionImport.offline', { device: runner?.name || deviceId });
   const notice = (text: string, retry?: () => void) => (
     <div className="nara-buddy-settings-state">
       <AlertCircle size={18} aria-hidden="true" />
@@ -135,6 +142,7 @@ export function BuddyDirectModal({
                       text={forwardedRequestDisplayText(message.content)}
                       streaming={false}
                       messageKey={`direct:${deviceId}:${directId}:${message.id}`}
+                      mediaContext={mediaContext}
                     />
                   </div>
                 </div>
@@ -144,6 +152,12 @@ export function BuddyDirectModal({
           {thread.messages.length === 0 && (
             <p className="nara-buddy-direct-note">{t('buddyDirect.empty')}</p>
           )}
+          {thread.status === 'active' && (presence === 'offline' || failed) && (
+            <p className="nara-buddy-direct-note is-problem" role="status">
+              <AlertCircle size={13} aria-hidden="true" />
+              {presence === 'offline' ? offlineText : t('buddyDirect.loadFailed')}
+            </p>
+          )}
           {thread.closeReason === 'message-limit' && (
             <p className="nara-buddy-direct-note">{t('buddyDirect.limit')}</p>
           )}
@@ -151,7 +165,7 @@ export function BuddyDirectModal({
       ) : thread === null ? (
         notice(t('buddyDirect.unavailable'))
       ) : presence === 'offline' ? (
-        notice(t('sessionImport.offline', { device: runner?.name || deviceId }))
+        notice(offlineText)
       ) : failed ? (
         notice(t('buddyDirect.loadFailed'), () => setAttempt((n) => n + 1))
       ) : (

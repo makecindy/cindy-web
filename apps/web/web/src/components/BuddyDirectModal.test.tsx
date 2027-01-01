@@ -163,6 +163,21 @@ describe('BuddyDirectModal', () => {
     expect(container.querySelectorAll('article')).toHaveLength(2);
   });
 
+  it('says that a conversation still going on may have more when the computer leaves', async () => {
+    vi.spyOn(api, 'readBuddyDirectThread').mockResolvedValue({ ...thread, status: 'active' });
+    await render();
+    await render(false);
+    expect(container.querySelectorAll('article')).toHaveLength(2);
+    expect(container.querySelector('.is-problem')!.textContent).toContain('Studio is offline');
+  });
+
+  it('opens files in the messages on the computer they are on', async () => {
+    const messages = [item(1, 'dash', 'See [the log](/Users/dash/build.log)')];
+    vi.spyOn(api, 'readBuddyDirectThread').mockResolvedValue({ ...thread, messages });
+    await render();
+    expect(container.querySelector('button.nara-md-file-link')!.textContent).toBe('the log');
+  });
+
   it('offers another try after a failure, but not while offline or for a conversation that is gone', async () => {
     const read = vi
       .spyOn(api, 'readBuddyDirectThread')
@@ -190,11 +205,15 @@ describe('BuddyDirectModal', () => {
         .mockResolvedValueOnce({ ...thread, status: 'active', messages: thread.messages.slice(0, 1) })
         .mockRejectedValueOnce(new Error('timeout'))
         .mockResolvedValue(thread);
+      const problem = () => container.querySelector('.is-problem')?.textContent;
       await render();
+      expect(problem()).toBeUndefined();
       await act(() => vi.advanceTimersByTimeAsync(15_000));
       expect(container.querySelectorAll('article')).toHaveLength(1);
+      expect(problem()).toBe('Couldn’t load this conversation');
       await act(() => vi.advanceTimersByTimeAsync(15_000));
       expect(container.querySelectorAll('article')).toHaveLength(2);
+      expect(problem()).toBeUndefined();
       await act(() => vi.advanceTimersByTimeAsync(60_000));
       expect(read).toHaveBeenCalledTimes(3);
     } finally {
