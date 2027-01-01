@@ -532,6 +532,9 @@ function createDemoAuth(scenario: DemoScenario): BrowserAuthPort {
       authenticated = false;
       notify();
     },
+    listSavedAccounts: () => [],
+    switchAccount: async () => undefined,
+    signOutSavedAccounts: () => [],
     getAccountDeletionAvailability: async () => ({
       available: true,
       verification: DEMO_DELETION_TARGET,

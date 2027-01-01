@@ -35,6 +35,7 @@ export type { RpcEndpoint, RpcHandlerContext, RpcHandlerMap, RpcSchema };
 const DIRECT_CUSTOM_RPC_METHODS = [
   'setRegion',
   'logout',
+  'switchAccount',
   'createThread',
   'getThreadMessages',
   'getThreadInputProjection',
@@ -101,7 +102,19 @@ type CustomWireRpcSchema<TFullSync> = {
     CloudAuthContext | null
   >;
   logoutScoped: RpcEndpoint<
-    [expectedScope: string | null, expectedInvalidationSig?: string | null],
+    [
+      expectedScope: string | null,
+      expectedInvalidationSig?: string | null,
+    ],
+    void
+  >;
+  /** `logoutScoped` of an older leader signs out only the account in use, hence the other name. */
+  signOutAccounts: RpcEndpoint<
+    [
+      expectedScope: string | null,
+      expectedInvalidationSig?: string | null,
+      opts?: { samePerson?: boolean },
+    ],
     void
   >;
   listThreads: RpcEndpoint<
@@ -276,6 +289,7 @@ export function createSharedNaraRpcHandlers(
     >),
     getDiagnosticsAuthContext: ([opts]) => runtime.getCloudAuthContext(opts),
     logoutScoped: () => runtime.logout(),
+    signOutAccounts: ([, , opts]) => runtime.logout(opts),
     listThreads: ([status, limit, executorId, force, onlyRunnerIds]) =>
       runtime.listThreads(status, limit, executorId, force, onlyRunnerIds),
     loadOlderThreadMessages: ([threadId, opts]) =>
