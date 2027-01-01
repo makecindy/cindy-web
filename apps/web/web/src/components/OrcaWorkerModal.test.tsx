@@ -986,6 +986,29 @@ describe('OrcaWorkerModal saved roles', () => {
     expect(q('.nara-orca-modal-error')).toBeNull();
   });
 
+  it.each(['answers', 'refuses'] as const)('drops the saved model of a role when Default is chosen and the computer %s', async (forget) => {
+    if (forget === 'refuses') vi.mocked(api.applyOrcaWorkerRoles).mockRejectedValueOnce(new Error('No'));
+    const { onCreateWorker } = await open([
+      {
+        role: 'tester',
+        permission: 'auto',
+        model: { agent: 'codex', agentDeviceId: null, model: 'gpt-x', effort: '', fast: false, providerId: 'openai' },
+      },
+    ]);
+    const model = q<HTMLSelectElement>('select[aria-label="Model"]')!;
+    expect(model.value).toBe('role');
+    act(() => {
+      model.value = '';
+      model.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await submit();
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('model');
+    expect(vi.mocked(api.applyOrcaWorkerRoles).mock.calls).toEqual([
+      ['dev-1', { kind: 'forget', role: 'tester' }],
+      ['dev-1', { kind: 'remember', role: 'tester', permission: 'auto' }],
+    ]);
+  });
+
   it('removes a role after a confirmation', async () => {
     await open();
     await click(q('.nara-orca-role-remove'));

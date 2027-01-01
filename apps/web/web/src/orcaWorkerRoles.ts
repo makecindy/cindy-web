@@ -114,8 +114,13 @@ export function useOrcaWorkerRoles(executorId: string, enabled: boolean) {
     return mountedRef.current;
   };
   /** The Worker exists by now, so a computer that cannot remember its role is no reason to complain. */
-  const remember = (mutation: OrcaWorkerRolesMutation) => {
-    if (!refusedRef.current) void api.applyOrcaWorkerRoles(executorId, mutation).catch(() => undefined);
+  const remember = async (mutation: OrcaWorkerRolesMutation, options: { dropModel?: boolean } = {}) => {
+    if (refusedRef.current) return;
+    const apply = (next: OrcaWorkerRolesMutation) => api.applyOrcaWorkerRoles(executorId, next).catch(() => undefined);
+    // A computer keeps the model of a role that comes without one, and has no word for "no model any more".
+    // It has to forget the role first.
+    if (options.dropModel) await apply({ kind: 'forget', role: mutation.role });
+    await apply(mutation);
   };
 
   return { roles, forget, remember };

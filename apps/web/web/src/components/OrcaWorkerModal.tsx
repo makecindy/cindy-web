@@ -621,16 +621,18 @@ export function OrcaWorkerModal({
           ...dirFields,
         });
       }
-      savedRoles.remember(
+      const dropModel = Boolean(roleRoute) && selectedModelKey === '';
+      void savedRoles.remember(
         rememberOrcaRole({
           role: validatedRole.value,
           task: trimmedTask,
-          permission: permission.explicit ?? undefined,
+          permission: permission.explicit ?? (dropModel ? roleEntry?.permission : undefined),
           model:
             !isSshLead && !remoteExecId && chosenModel
               ? { agent: chosenModel.agent, model: chosenModel.modelId, providerId: chosenModel.providerId }
               : undefined,
         }),
+        { dropModel },
       );
       onClose();
     } catch (err) {
