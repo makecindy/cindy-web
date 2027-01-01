@@ -317,6 +317,8 @@ export interface UnifiedThread {
   projectIcon?: string | null;
   companionId?: string | null;
   companionRole?: string | null;
+  /** The chat platform a buddy's conversation comes from, such as `telegram`. */
+  companionChannel?: string;
   isBuddyThread?: boolean;
   createdBySession?: ThreadCreatedBySession | null;
   agentKind: string | null;

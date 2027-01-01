@@ -340,6 +340,7 @@ function serializeSessionRow(rec: DemoThreadRecord): Record<string, unknown> {
           companion: {
             id: thread.companionId,
             ...(thread.companionRole ? { role: thread.companionRole } : {}),
+            ...(thread.companionChannel ? { channel: thread.companionChannel } : {}),
           },
         }
       : {}),

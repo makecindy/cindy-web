@@ -313,6 +313,7 @@ export function AppModals(props: AppModalsProps) {
           section={route.section}
           deviceId={route.deviceId}
           runners={runners}
+          threads={threads}
           onSectionChange={(nextSection) =>
             navigate({
               kind: 'buddy-settings',

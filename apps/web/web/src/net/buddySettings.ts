@@ -111,6 +111,7 @@ export interface BuddySettingsCapabilities {
   canManageSkills?: boolean;
   canLinkProjects?: boolean;
   canSwitchAutomations?: boolean;
+  canListChannels?: boolean;
   canEditPermissions: boolean;
   canRestart: boolean;
   canResume: boolean;
@@ -690,6 +691,7 @@ export async function loadBuddySettings(
             canManageSkills: SKILL_OPS.every((op) => ops.has(op)),
             canLinkProjects: findBlock(resource, 'projects') !== null,
             canSwitchAutomations: findBlock(resource, 'automations') !== null,
+            canListChannels: ops.has('channels.im.list') && ops.has('channels.im.listLanes'),
             canEditPermissions: resourcePerms.editable,
             canRestart: ops.has('lifecycle.run') && profile.status !== 'paused',
             canResume: ops.has('lifecycle.run') && profile.status === 'paused',
