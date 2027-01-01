@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom';
 import { Paperclip } from 'lucide-react';
 import { api } from '../api';
+import { localizeCodedError } from '../codedError';
 import { isTemporaryReadError } from '../net/channelErrors';
 import { useI18n } from '../i18n';
 import {
@@ -563,7 +564,7 @@ export function NewThreadModal({
   const rosterPending = targetReachable || !resolvedModel;
   const rosterBlocked = rosterPending && !(resolvedModel && rosterErrorTemporary);
   const visibleRosterError =
-    rosterBlocked && rosterLoadError ? t('newThread.errLoadRoster', { error: rosterLoadError }) : null;
+    rosterBlocked && rosterLoadError ? t('newThread.errLoadRoster', { error: localizeCodedError(rosterLoadError, t) }) : null;
   const hasSendableInput =
     Boolean(prompt.trim()) ||
     (deferrable ? attachments.count > 0 : attachments.readyAttachments.length > 0);

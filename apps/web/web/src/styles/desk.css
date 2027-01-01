@@ -441,6 +441,10 @@
   color: var(--nara-fg-muted);
 }
 
+.nara-desk-device.app-closed .nara-desk-device-state {
+  color: var(--nara-amber);
+}
+
 .nara-desk-device.busy .nara-desk-device-state {
   color: var(--nara-green);
 }

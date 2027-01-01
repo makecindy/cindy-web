@@ -86,6 +86,7 @@ describe('StatusView device card helpers', () => {
       runnerStateKind(makeRunner({ deviceId: 'a', remoteControlEnabled: false, busy: true })),
     ).toBe('remote-off');
     expect(runnerStateKind(makeRunner({ deviceId: 'a', busy: true }))).toBe('busy');
+    expect(runnerStateKind(makeRunner({ deviceId: 'a', busy: true, appNotRunning: true }))).toBe('app-closed');
     expect(runnerStateKind(makeRunner({ deviceId: 'a' }))).toBe('connected');
     expect(runnerStateKind(makeRunner({ deviceId: 'a', linked: false }))).toBe('ready');
 

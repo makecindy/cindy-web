@@ -129,6 +129,7 @@ export interface RunnerDevice {
   rttMs: number | null;
   linked: boolean;
   isSelf: boolean;
+  appNotRunning?: boolean;
 }
 
 export type ThreadWaitingOn = 'none' | 'user' | 'schedule';

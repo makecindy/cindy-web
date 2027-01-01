@@ -249,6 +249,7 @@ export type DemoNaraRuntime = NaraRuntime & {
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
   setBusy(deviceId: string, busy: boolean): void;
+  setAppRunning(deviceId: string, running: boolean): void;
   revokeDesktopPermissions(): void;
   removeRemoteDesktop(): void;
   loseEncryption(): void;
@@ -936,6 +937,7 @@ function createDemoController(
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
   setBusy(deviceId: string, busy: boolean): void;
+  setAppRunning(deviceId: string, running: boolean): void;
   revokeDesktopPermissions(): void;
   removeRemoteDesktop(): void;
   loseEncryption(): void;
@@ -949,6 +951,7 @@ function createDemoController(
   const activeTimers = new Map<string, Array<ReturnType<typeof setTimeout>>>();
   const freshSessions = new Set<string>();
   const busyDevices = new Set<string>();
+  const closedApps = new Set<string>();
   const projectsByDevice = new Map<string, DemoDeviceProjects>();
   const tagsByRunner = new Map<string, TaskTag[]>();
   const sharedTasks = new Map<string, { sharedTaskId: string; title: string }>();
@@ -3960,6 +3963,11 @@ function createDemoController(
     else busyDevices.delete(deviceId);
   };
 
+  const setAppRunning = (deviceId: string, running: boolean): void => {
+    if (running) closedApps.delete(deviceId);
+    else closedApps.add(deviceId);
+  };
+
   const assertLink = (): void => {
     if (!linkUp) {
       throw demoError('not connected to relay', { code: 'NOT_CONNECTED', uncertainDelivery: false });
@@ -4116,6 +4124,7 @@ function createDemoController(
       opts?.preSend?.();
       opts?.checkCarrier?.('primary');
       opts?.onRequestWritten?.();
+      if (closedApps.has(deviceId)) throw demoError('CINDY_UPSTREAM_DISCONNECTED', { code: 'IPC_ERROR' });
       return (await dispatch(deviceId, channel, args)) as T;
     },
     recordLog: (level, message) => {
@@ -4225,6 +4234,7 @@ function createDemoController(
     focusDemoWindowDisplay,
     setOnline,
     setBusy,
+    setAppRunning,
     revokeDesktopPermissions,
     removeRemoteDesktop: () => {
       remoteDesktopRemoved = true;
@@ -4383,6 +4393,7 @@ export function createDemoRuntime(requested: DemoScenario): DemoNaraRuntime {
   };
   demo.setOnline = controller.setOnline;
   demo.setBusy = controller.setBusy;
+  demo.setAppRunning = controller.setAppRunning;
   demo.revokeDesktopPermissions = controller.revokeDesktopPermissions;
   demo.removeRemoteDesktop = controller.removeRemoteDesktop;
   demo.loseEncryption = controller.loseEncryption;

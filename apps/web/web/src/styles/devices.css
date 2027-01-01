@@ -113,7 +113,8 @@
   border-color: color-mix(in srgb, var(--nara-amber) 34%, var(--nara-border));
 }
 
-.nara-device-card.is-remote-off {
+.nara-device-card.is-remote-off,
+.nara-device-card.is-app-closed {
   border-color: color-mix(in srgb, var(--nara-amber) 24%, var(--nara-border));
 }
 
@@ -355,7 +356,8 @@
 }
 
 .nara-device-state.is-busy,
-.nara-device-state.is-remote-off {
+.nara-device-state.is-remote-off,
+.nara-device-state.is-app-closed {
   color: var(--nara-amber);
 }
 

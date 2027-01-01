@@ -22,6 +22,7 @@ import {
   uploadLocalAttachment,
   type OutboxEntry,
 } from './outbox';
+import { isLostInClosedApp, isPeerAppUnavailableError } from './peerApp';
 import { INPUT_RETAINED_UNSENT_ERROR_CODE } from './runtimeErrorCodes';
 import {
   extractCacheScope,
@@ -191,7 +192,7 @@ export function setFallbackOutboxRoute(resolve: FallbackRoute): () => void {
 }
 
 export function isLinkError(error: unknown): boolean {
-  if (isMaintenanceRetryError(error)) return true;
+  if (isMaintenanceRetryError(error) || isPeerAppUnavailableError(error)) return true;
   const code = extractErrorCode(error);
   if (code && LINK_ERROR_CODES.has(code)) return true;
   const message = error instanceof Error ? error.message : String(error ?? '');
@@ -435,7 +436,8 @@ async function attempt(
     if (!latest) return true;
     const code = extractErrorCode(error);
     const unanswered = dispatched && isUncertainDeliveryError(error);
-    const uncertain = uncertainBefore || unanswered;
+    const lostInApp = dispatched && isLostInClosedApp(error);
+    const uncertain = uncertainBefore || unanswered || lostInApp;
     if (latest.state === 'withdrawn') {
       if (!uncertain) {
         drop(scope, id, clientId);
@@ -452,6 +454,9 @@ async function attempt(
     }
     if (code === INPUT_RETAINED_UNSENT_ERROR_CODE) {
       return fail(scope, id, clientId, { uncertain, hostKept: true, reason: '' });
+    }
+    if (lostInApp && route.asksBeforeRetry?.(latest)) {
+      return fail(scope, id, clientId, { uncertain, reason: describe(error) });
     }
     const uploadInterrupted = !dispatched && isTransientAgentNetMediaError(error);
     if (unanswered || uploadInterrupted || isLinkError(error)) {

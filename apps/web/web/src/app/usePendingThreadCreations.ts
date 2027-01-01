@@ -48,6 +48,7 @@ import type { SlashCommandRange } from '../slashCommands';
 import { EMPTY_STREAMING } from '../streamingReconcile';
 import { makeThreadKey, parseThreadKey } from '../threadKey';
 import type { ThreadSessionStore } from '../threadSessionStore';
+import { isLostInClosedApp } from '../peerApp';
 import type { DraftChange } from '../pluginCommands';
 import type { UnifiedThread } from '../types';
 import { NewThreadModal, synthesizeDeepLinkThread } from './lazyViews';
@@ -432,12 +433,14 @@ export function usePendingThreadCreations({
         const isCancelledByStop = Boolean(
           err && typeof err === 'object' && (err as { code?: unknown }).code === 'CANCELLED_BY_STOP',
         );
-        const isUncertainTimeout = isUncertainDeliveryError(err);
+        const lostInApp = isLostInClosedApp(err);
+        const isUncertainTimeout = lostInApp || isUncertainDeliveryError(err);
         const sessionCreated = entry.sessionCreated || Boolean(createdThread);
 
         if (
           !isCancelledByStop &&
           actualThreadId === threadId &&
+          !(lostInApp && entry.payload.worktree && !sessionCreated) &&
           (isUncertainTimeout || isLinkError(err)) &&
           waitWithFirstMessage(threadId, {
             uncertain: entry.uncertainTimeout || isUncertainTimeout,

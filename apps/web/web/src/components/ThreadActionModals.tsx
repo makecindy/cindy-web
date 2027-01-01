@@ -31,6 +31,7 @@ import {
   type SharedTaskHostState,
 } from '@cindy/device-link';
 import { api } from '../api';
+import { localizeCodedError } from '../codedError';
 import {
   formatAutomationDisplayName,
   formatThreadDisplayTitle,
@@ -158,7 +159,7 @@ export function ThreadDeleteConfirmModal({
           <span>{t('threadMenu.deleteModal.leadWarning')}</span>
         </div>
       )}
-      {error && <div className="nara-action-modal-err">{error}</div>}
+      {error && <div className="nara-action-modal-err">{localizeCodedError(error, t)}</div>}
     </ActionModal>
   );
 }
@@ -351,7 +352,7 @@ export function ThreadArchiveConfirmModal({
               </span>
             </label>
           )}
-      {error && <div className="nara-action-modal-err">{error}</div>}
+      {error && <div className="nara-action-modal-err">{localizeCodedError(error, t)}</div>}
     </ActionModal>
   );
 }
@@ -869,7 +870,7 @@ export function ThreadTagManagerModal({
             </>
           )}
 
-      {error && <div className="nara-action-modal-err">{error}</div>}
+      {error && <div className="nara-action-modal-err">{localizeCodedError(error, t)}</div>}
     </ActionModal>
   );
 }
@@ -1205,7 +1206,7 @@ export function ThreadShareModal({
             </p>
           )}
 
-      {error && <div className="nara-action-modal-err">{error}</div>}
+      {error && <div className="nara-action-modal-err">{localizeCodedError(error, t)}</div>}
     </ActionModal>
   );
 }
@@ -1276,7 +1277,7 @@ export function DeleteMessageConfirmModal({
       </p>
       {error && (
         <div className="nara-action-modal-err" role="alert">
-          {error}
+          {localizeCodedError(error, t)}
         </div>
       )}
     </ActionModal>

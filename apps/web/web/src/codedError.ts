@@ -3,7 +3,7 @@ import {
   isWorkdirMissingProjectionError,
   readRemoteModelWindowRefusal,
 } from '@cindy/maker-shared/agent-input-projection';
-import { formatRemoteError } from '@cindy/maker-shared/device-link-contract';
+import { appNotRunningTarget, formatRemoteError } from '@cindy/maker-shared/device-link-contract';
 import {
   isAcpModelNotOfferedStartupError,
   isAcpSpeedUnavailableError,
@@ -322,6 +322,10 @@ export function localizeCodedError(
     const unwrapped = stripTransportPrefix(trimmed);
     if (unwrapped === RELAY_NOT_CONNECTED) {
       return t('thread.error.notConnected');
+    }
+    const closedApp = appNotRunningTarget(unwrapped);
+    if (closedApp) {
+      return t(closedApp === 'agent' ? 'thread.error.agentAppNotRunning' : 'thread.error.appNotRunning');
     }
     if (isCompanionModelRequiredError(unwrapped)) {
       return t('thread.companionModelRequired');
