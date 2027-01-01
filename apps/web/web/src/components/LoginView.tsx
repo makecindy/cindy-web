@@ -85,8 +85,10 @@ function SocialProviderIcon({ provider }: { provider: SocialProvider }) {
 function AccountDeletionNotice() {
   const { t, locale } = useI18n();
   const [status, setStatus] = useState<AccountDeletionStatus | null>(null);
+  const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
+    if (dismissed) return;
     let active = true;
     let timer: number | undefined;
     const check = async () => {
@@ -106,9 +108,9 @@ function AccountDeletionNotice() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, []);
+  }, [dismissed]);
 
-  if (!status) return null;
+  if (!status || dismissed) return null;
   return (
     <div className="nara-login-notice" role="status" aria-live="polite">
       <Info size={14} className="nara-login-notice-icon" aria-hidden="true" />
@@ -130,7 +132,7 @@ function AccountDeletionNotice() {
         title={t('announcements.done')}
         onClick={() => {
           api.dismissAccountDeletion();
-          setStatus(null);
+          setDismissed(true);
         }}
       >
         <X size={14} aria-hidden="true" />

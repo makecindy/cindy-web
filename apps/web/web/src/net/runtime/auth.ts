@@ -646,7 +646,12 @@ export async function confirmAccountDeletion(
       });
     }
   }
-  await signOutDeletedAccount(runtime, account);
+  try {
+    await signOutDeletedAccount(runtime, account);
+  } catch (err) {
+    // Trying again must only finish the sign-out, never send the request once more.
+    throw Object.assign(err as Error, { deletionTaken: true });
+  }
 }
 
 export async function settleAccountDeletion(

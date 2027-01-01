@@ -34,8 +34,11 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
   const [challenge, setChallenge] = useState<AccountDeletionChallenge | null>(null);
   const [code, setCode] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
-  /** A confirmation whose outcome is unknown. Only the server's answer ends this, never another try. */
-  const [unclear, setUnclear] = useState(false);
+  /**
+   * The request is out: its outcome is unknown, or only the sign-out is left. Only the server's
+   * answer ends this, never another confirmation.
+   */
+  const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
@@ -90,7 +93,8 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
       try {
         await api.confirmAccountDeletion(account, challenge, code);
       } catch (err) {
-        if (mounted.current && errorCode(err) === 'ACCOUNT_DELETION_UNCLEAR') setUnclear(true);
+        const taken = (err as { deletionTaken?: unknown } | null)?.deletionTaken === true;
+        if (mounted.current && (taken || errorCode(err) === 'ACCOUNT_DELETION_UNCLEAR')) setSent(true);
         throw err;
       }
       onDeletedRef.current();
@@ -103,7 +107,7 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
         return;
       }
       if (!mounted.current) return;
-      setUnclear(false);
+      setSent(false);
       setChallenge(null);
     });
 
@@ -188,7 +192,7 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
               {availability?.manualAppleRevocationRequired && <li>{t('accountDeletion.apple')}</li>}
             </ul>
 
-            {challenge && !unclear && (
+            {challenge && !sent && (
               <>
                 <p className="nara-buddy-danger-desc">
                   {t('accountDeletion.codeSent', { target: challenge.maskedTarget })}
@@ -245,7 +249,7 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
               >
                 {t('common.cancel')}
               </button>
-              {unclear ? (
+              {sent ? (
                 <button
                   type="button"
                   className="nara-btn-secondary nara-buddy-settings-btn"
@@ -265,7 +269,7 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
                   {t(challenge ? 'login.resendCode' : 'login.sendCode')}
                 </button>
               )}
-              {challenge && !unclear && (
+              {challenge && !sent && (
                 <button
                   type="button"
                   className="nara-btn-danger nara-buddy-settings-btn"

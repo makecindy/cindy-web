@@ -133,11 +133,14 @@ describe('AccountSettings', () => {
     expect(onDeleted).toHaveBeenCalledTimes(1);
   });
 
-  it('only checks the status after an unclear answer', async () => {
+  it.each([
+    ['an unclear answer', failure('ACCOUNT_DELETION_UNCLEAR')],
+    ['a sign-out that failed after the request was taken', Object.assign(failure('RPC_TIMEOUT'), { deletionTaken: true })],
+  ])('only checks the status after %s', async (_what, error) => {
     await openCodeStep();
     await typeCode('123456');
     await act(async () => container.querySelector<HTMLInputElement>('[type=checkbox]')!.click());
-    api.confirmAccountDeletion.mockRejectedValue(failure('ACCOUNT_DELETION_UNCLEAR'));
+    api.confirmAccountDeletion.mockRejectedValue(error);
     await click('Delete account');
     expect(button('Delete account')).toBeUndefined();
 

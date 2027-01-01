@@ -5,7 +5,7 @@
 // Tier: unit
 import React, { useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
@@ -232,5 +232,35 @@ describe('LoginView enterprise SSO region auto-switch', () => {
     await flushUi();
     expect(dismiss).toHaveBeenCalledTimes(1);
     expect(container.querySelector('.nara-login-notice')).toBeNull();
+  });
+
+  it('keeps a dismissed notice closed when a check was still on its way', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    vi.spyOn(api, 'getProviders').mockRejectedValue(new Error('offline'));
+    const pending = {
+      status: 'pending',
+      requestedAt: '2030-01-01T12:00:00.000Z',
+      deleteAfter: '2030-01-31T12:00:00.000Z',
+    } as const;
+    let answer!: (status: typeof pending) => void;
+    const check = vi
+      .spyOn(api, 'getAccountDeletionStatus')
+      .mockResolvedValueOnce(pending)
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    vi.spyOn(api, 'dismissAccountDeletion').mockReturnValue(undefined);
+    root.render(
+      <I18nProvider>
+        <LoginView region="global" onRegionChange={async () => undefined} onAuthenticated={() => undefined} />
+      </I18nProvider>,
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersToNextTimerAsync();
+    expect(check).toHaveBeenCalledTimes(2);
+    container.querySelector<HTMLButtonElement>('.nara-login-notice button')!.click();
+    answer(pending);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(container.querySelector('.nara-login-notice')).toBeNull();
+    expect(check).toHaveBeenCalledTimes(2);
   });
 });
