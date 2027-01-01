@@ -34,10 +34,16 @@ export function useBuddyTopicTasks(
       .catch((): Record<string, BuddyTopicTask> => ({}))
       .then((found) => {
         if (!live) return;
+        const isWritten = (id: string) => writesRef.current.get(id) !== writes.get(id);
         setTasks((prev) => ({
-          ...Object.fromEntries(Object.entries(prev).filter(([, task]) => task.title)),
           ...Object.fromEntries(
-            Object.entries(found).filter(([id]) => writesRef.current.get(id) === writes.get(id)),
+            Object.entries(prev).filter(([id, task]) => task.title || isWritten(id)),
+          ),
+          ...Object.fromEntries(
+            Object.entries(found).map(([id, task]) => {
+              const written = isWritten(id) ? prev[id] : undefined;
+              return [id, written ? { ...written, title: written.title || task.title } : task];
+            }),
           ),
         }));
         setAsked(ids);
@@ -59,7 +65,14 @@ export function useBuddyTopicTasks(
       .then((found) => readBuddyTopicTask(found.status === 'found' ? found.session : {}))
       .catch(() => readBuddyTopicTask({}))
       .then((task) => {
-        if (live) setTasks((prev) => ({ ...prev, [untitled]: prev[untitled] ?? task }));
+        if (!live) return;
+        setTasks((prev) => {
+          const present = prev[untitled];
+          return {
+            ...prev,
+            [untitled]: present ? { ...present, title: present.title || task.title } : task,
+          };
+        });
       });
     return () => {
       live = false;

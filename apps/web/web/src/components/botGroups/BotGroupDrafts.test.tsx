@@ -209,8 +209,10 @@ describe('what is written in a group but not sent', () => {
     await type('Also private');
     expect(groupDrafts.read(SCOPE, DEMO_HOUSEHOLD_GROUP_ID)?.text).toBe('Private');
 
+    expect(discard).not.toHaveBeenCalled();
     beginAccountStoreSignOut(SCOPE);
     invalidateAccountStores(SCOPE);
+    expect(discard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'secret.txt' }));
     act(() => root.render(null));
     endAccountStoreSignOut(SCOPE);
     expect(groupDrafts.read(SCOPE, DEMO_HOUSEHOLD_GROUP_ID)).toBeUndefined();

@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { BotGroupMessageView } from '@cindy/maker-shared/botGroupChat';
 import type { BotGroupTrackedMention } from '@cindy/maker-shared/botGroupMentions';
+import { api } from './api';
 import type { NaraSerializedAttachment } from './attachments';
 import {
   extractCacheScope,
@@ -22,7 +23,7 @@ const keyOf = (accountScope: string, groupId: string) => JSON.stringify([account
 export const groupDraftGenerations = (accountScope: string): CacheInvalidationGenerations =>
   readInvalidationGenerations(extractCacheScope(accountScope));
 
-export function createGroupDraftStore<T>(name: string) {
+export function createGroupDraftStore<T>(name: string, onDrop?: (value: T) => void) {
   const drafts = new Map<string, StoredDraft<T>>();
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
@@ -32,6 +33,7 @@ export function createGroupDraftStore<T>(name: string) {
       if (scope !== null && draft.scope !== scope) continue;
       if (onlyIfStale && !isGenerationStale(draft.generations, readInvalidationGenerations(draft.scope))) continue;
       drafts.delete(key);
+      onDrop?.(draft.value);
     }
     notify();
   });
@@ -80,7 +82,11 @@ export interface GroupDraft {
   files: readonly GroupDraftFile[];
 }
 
-export const groupDrafts = createGroupDraftStore<GroupDraft>('group-drafts');
+export const groupDrafts = createGroupDraftStore<GroupDraft>('group-drafts', ({ files }) => {
+  for (const { uploaded, protectedUpload } of files) {
+    if (uploaded && !protectedUpload) void api.discardUploadedAttachment(uploaded).catch(() => undefined);
+  }
+});
 
 export const groupReadingPositions = createGroupDraftStore<{ messageId: string; offset: number }>(
   'group-reading-positions',

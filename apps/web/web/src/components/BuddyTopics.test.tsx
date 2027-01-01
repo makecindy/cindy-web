@@ -420,6 +420,19 @@ describe('the topics of a buddy', () => {
       expect(titles()).toEqual(['Beta', 'Alpha 2']);
     });
 
+    it('takes the title that arrives after a pin', async () => {
+      let late!: (found: Awaited<ReturnType<typeof read>>) => void;
+      read.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+      await render();
+      await click(trigger()!);
+      await act(async () => rows()[1]!.parentElement!.querySelector('button')!.click());
+      await act(async () =>
+        late({ a: { title: 'Alpha', pinnedAt: null }, b: { title: 'Beta', pinnedAt: null } }),
+      );
+      expect(titles()).toEqual(['Beta', 'Alpha']);
+      expect(action('Unpin: Beta')).not.toBeNull();
+    });
+
     it('renames one, but not with the Enter that ends a composition', async () => {
       await render();
       await click(trigger()!);

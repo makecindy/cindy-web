@@ -50,6 +50,7 @@ export class BuddyReadReports {
   private online: ReadonlySet<string> = new Set();
   private recordedOutages = new Set<string>();
   private readTopics = new Map<string, { base: string; counts: Map<string, number> }>();
+  private countedTopics = new Map<string, number>();
   private listeners = new Set<() => void>();
   private version = 0;
 
@@ -98,6 +99,7 @@ export class BuddyReadReports {
     this.online = new Set();
     this.recordedOutages = new Set();
     this.readTopics = new Map();
+    this.countedTopics = new Map();
     this.changed();
   }
 
@@ -140,12 +142,13 @@ export class BuddyReadReports {
     // A computer that keeps the read position of the chat keeps those of its topics.
     if (!this.known.has(keyOf(mark.executorId, mark.botId))) return;
     const key = keyOf(mark.executorId, mark.botId, mark.topicSessionId);
-    if (mark.topicSessionId && mark.unread && mark.unread.upTo !== null && at >= mark.unread.upTo) {
-      const counts = this.readTopics.get(keyOf(mark.executorId, mark.botId))?.counts;
-      if (counts && !counts.has(mark.topicSessionId)) {
-        counts.set(mark.topicSessionId, mark.unread.count);
-        this.changed();
-      }
+    const upTo = mark.unread?.upTo ?? null;
+    if (mark.topicSessionId && upTo !== null && at >= upTo && upTo > (this.countedTopics.get(key) ?? 0)) {
+      this.countedTopics.set(key, upTo);
+      this.readTopics
+        .get(keyOf(mark.executorId, mark.botId))
+        ?.counts.set(mark.topicSessionId, mark.unread!.count);
+      this.changed();
     }
     let report = this.reports.get(key);
     if (!report) {

@@ -110,6 +110,10 @@ describe('BuddyReadReports', () => {
       expect(reports.unreadCount([after])).toBe(1);
       reports.sync([after], ONLINE);
       expect(reports.unreadCount([after])).toBe(1);
+      reports.report(topicMark('t-1', 2), 450);
+      expect(reports.unreadCount([after])).toBe(1);
+      reports.report({ ...topicMark('t-1', 1), unread: { count: 1, upTo: 500 } }, 500);
+      expect(reports.unreadCount([after])).toBe(0);
     });
   });
 
