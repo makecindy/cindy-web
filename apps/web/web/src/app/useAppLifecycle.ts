@@ -16,7 +16,7 @@ import {
 import type { SupportedLocale } from '../i18n';
 import { pressNumberTarget } from '../numberShortcutTargets';
 import { supportsStandaloneWindowShortcuts, type PwaEnvironment } from '../pwa';
-import { openTerminals } from '../remoteTerminal/openTerminals';
+import { endComputerTerminal, openTerminals } from '../remoteTerminal/openTerminals';
 import { isOverlayRoute } from '../router';
 import {
   formatShortcutForDisplay,
@@ -42,6 +42,7 @@ import {
 } from '../versionUpdate';
 import { leavingLosesOutbox } from '../outbox';
 import { withdrawnQuestionStore } from '../withdrawnQuestionStore';
+import { closeTabTarget } from './closeTabTarget';
 import type { AppSharedState } from './types';
 import type { useActiveThreadSession } from './useActiveThreadSession';
 import type { useAppPreferences } from './useAppPreferences';
@@ -561,20 +562,17 @@ export function useAppLifecycle({
             }
             break;
           case 'closeTab': {
-            const curThreadId = store.getTargetThreadId();
-            if (!curThreadId) break;
-            const curRoute = routeRef.current;
-            const requestedTabId =
-              (curRoute.kind === 'threads' || curRoute.kind === 'buddy') &&
-              curRoute.threadId === curThreadId
-                ? curRoute.tabId ?? THREAD_CHAT_TAB_ID
-                : undefined;
-            const curTabId = resolveActiveThreadTabId(
-              getThreadTabsState(threadTabsRef.current, curThreadId),
-              requestedTabId,
+            const target = closeTabTarget(
+              routeRef.current,
+              store.getTargetThreadId(),
+              threadTabsRef.current,
             );
-            if (curTabId !== THREAD_CHAT_TAB_ID) {
-              ctx.handleCloseFeatureTab(curTabId);
+            if (!target) break;
+            if ('tabId' in target) {
+              ctx.handleCloseFeatureTab(target.tabId);
+            } else {
+              endComputerTerminal(target.terminalOn);
+              ctx.navigate({ kind: 'threads', statusMode: 'active' });
             }
             break;
           }

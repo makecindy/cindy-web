@@ -156,6 +156,7 @@ import {
   AppLoadingShell,
   AutomationDetailView,
   AutomationEditor,
+  DeviceTerminalView,
   LAZY_VIEWS,
   LoginView,
   MAX_THREADS_PER_RUNNER,
@@ -1156,12 +1157,14 @@ export function App() {
   const paletteActiveThread =
     !routing.isOverlayOpen &&
     effectiveBackgroundRoute.kind !== 'plugin-page' &&
+    effectiveBackgroundRoute.kind !== 'terminal' &&
     workspaceNavSection !== 'projects' &&
     workspaceNavSection !== 'automations'
       ? visibleRightSidebarThread
       : null;
   const canShowThreadRightSidebar = Boolean(
     effectiveBackgroundRoute.kind !== 'plugin-page' &&
+    effectiveBackgroundRoute.kind !== 'terminal' &&
       workspaceNavSection !== 'projects' &&
       workspaceNavSection !== 'automations' &&
       visibleRightSidebarThread &&
@@ -2451,6 +2454,16 @@ export function App() {
                           routing.navigate({ kind: 'settings', section: 'plugins' })
                         }
                         onToast={actions.showToast}
+                      />
+                    ) : effectiveBackgroundRoute.kind === 'terminal' ? (
+                      <DeviceTerminalView
+                        deviceId={effectiveBackgroundRoute.deviceId}
+                        device={runners.find(
+                          ({ deviceId }) => deviceId === effectiveBackgroundRoute.deviceId,
+                        )}
+                        loading={deviceListState === 'loading'}
+                        leadingControl={sidebarToggleControl}
+                        onClosed={() => routing.navigate({ kind: 'threads', statusMode: 'active' })}
                       />
                     ) : activeBotGroupId ? (
                       <BotGroupChatView

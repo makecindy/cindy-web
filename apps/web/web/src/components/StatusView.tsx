@@ -36,11 +36,13 @@ import type { AuthRegion } from '@cindy/auth-client';
 import { getActiveSyncErrorCount, type SyncDiagnosticsState } from '../syncDiagnostics';
 import type { DiagnosticsReporterStatus } from '../diagnosticsReporter';
 import type { ControllerStatus, LogEntry, RunnerDevice } from '../types';
+import { openTerminals } from '../remoteTerminal/openTerminals';
 import { DevicePowerMenu } from './DevicePowerMenu';
 import { SessionImportDialog } from './SessionImportDialog';
 import { DeviceWakeButton, DeviceWakeNotice } from './DeviceWake';
 import { DeviceUpdateNote } from './DeviceUpdate';
 import { DeviceActivity, DeviceVitalsMeters } from './DeviceVitals';
+import { canHaveTerminal } from './thread/types';
 import {
   DevicePlatformGlyph,
   LatencyBars,
@@ -127,6 +129,7 @@ export function StatusView({
   deleteScope = null,
   onDeleteRunner,
   onOpenThread,
+  onOpenTerminal,
   onRejoinDevice,
   onForceSync,
   onClearSyncDiag,
@@ -152,6 +155,7 @@ export function StatusView({
   deleteScope?: { region: AuthRegion; userId: string } | null;
   onDeleteRunner: (deviceId: string, scope: { region: AuthRegion; userId: string }) => Promise<void>;
   onOpenThread?: (threadId: string) => void;
+  onOpenTerminal?: (deviceId: string) => void;
   onRejoinDevice?: () => void | Promise<void>;
   onForceSync: () => void;
   onClearSyncDiag: () => void;
@@ -283,6 +287,8 @@ export function StatusView({
     setDeleteError(null);
     try {
       await onDeleteRunner(runner.deviceId, confirmingDelete.scope);
+      // A shell that can no longer be reached would hold back updates for good.
+      openTerminals.end(({ deviceId }) => deviceId === runner.deviceId);
       setConfirmingDelete(null);
     } catch (error) {
       setDeleteError(t(mapDeleteErrorKey(error) as Parameters<typeof t>[0]));
@@ -782,6 +788,17 @@ export function StatusView({
                                       aria-label={t('status.devices.delete')}
                                     >
                                       <Trash2 size={12} />
+                                    </button>
+                                  )}
+                                  {onOpenTerminal && isControllable && canHaveTerminal(r) && (
+                                    <button
+                                      type="button"
+                                      className="nara-icon-btn nara-device-action-btn"
+                                      title={t('thread.tab.terminal')}
+                                      aria-label={`${t('thread.tab.terminal')} · ${r.name}`}
+                                      onClick={() => onOpenTerminal(r.deviceId)}
+                                    >
+                                      <Terminal size={12} />
                                     </button>
                                   )}
                                   {canReadVitals(r) && (

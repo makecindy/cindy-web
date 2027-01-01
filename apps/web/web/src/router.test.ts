@@ -172,6 +172,7 @@ describe('Nara URL router', () => {
         },
         expected: '/plugins/dev-mac/cindy-github/mainView',
       },
+      { route: { kind: 'terminal', deviceId: 'dev/mac' }, expected: '/terminal/dev%2Fmac' },
       {
         route: {
           kind: 'plugin-page',
@@ -413,6 +414,7 @@ describe('Nara URL router', () => {
         route: { kind: 'settings', section: 'plugins', runnerId: 'dev-1', pluginId: 'custom:a/b#c', market: true },
         hash: '',
       },
+      { href: '/terminal/dev-1', route: { kind: 'terminal', deviceId: 'dev-1' }, hash: '' },
       {
         href: '/plugins/dev-1/cindy-github/mainView',
         route: { kind: 'plugin-page', runnerId: 'dev-1', pluginId: 'cindy-github', surface: 'mainView' },
@@ -494,6 +496,8 @@ describe('Nara URL router', () => {
       '/threads/notes.md',
       '/automations/cron.json',
       '/projects/dev-1',
+      '/terminal',
+      '/terminal/dev-1/notes',
       '/projects/dev-1/work/app/src',
       '/buddies/readme.md',
       'threads/dev-1/sess-1',

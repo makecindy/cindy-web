@@ -18,6 +18,12 @@ export interface TerminalPlace {
   tabId: string;
 }
 
+/** Where the terminal of a computer's own page is. */
+export const computerPlace = (deviceId: string): TerminalPlace => ({
+  threadId: `computer:${deviceId}`,
+  tabId: 'terminal',
+});
+
 interface KeptShell extends TerminalPlace {
   deviceId: string;
   /** Empty when it had ended with the encryption before the last page went away. */
@@ -109,7 +115,7 @@ export class OpenTerminals {
     return lost !== undefined;
   }
 
-  end(where: (place: TerminalPlace) => boolean): void {
+  end(where: (shell: TerminalPlace & { deviceId: string }) => boolean): void {
     const live = this.live.filter(where);
     const kept = this.kept.filter(where);
     this.live = this.live.filter((terminal) => !live.includes(terminal));
@@ -173,6 +179,12 @@ export class OpenTerminals {
 }
 
 export const openTerminals = new OpenTerminals();
+
+/** Ends the terminal on a computer's own page. */
+export function endComputerTerminal(deviceId: string): void {
+  const { threadId } = computerPlace(deviceId);
+  openTerminals.end((place) => place.threadId === threadId);
+}
 
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => openTerminals.onPageHide());
