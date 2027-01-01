@@ -870,6 +870,7 @@ function demoPluginEnginesForHost(scenario: DemoScenario, deviceId: string): unk
           description: 'Repo debugging, tool-heavy tasks',
           efforts: ['low', 'medium', 'high'],
           defaultEffort: 'high',
+          speeds: ['standard', 'fast', 'ultrafast'],
         },
         {
           id: 'claude-sonnet-5-thinking',
@@ -877,6 +878,7 @@ function demoPluginEnginesForHost(scenario: DemoScenario, deviceId: string): unk
           description: 'Claude through Antigravity',
           efforts: ['low', 'medium', 'high'],
           defaultEffort: 'medium',
+          speeds: ['fast', 'ultrafast'],
         },
       ],
       permissionModes: [

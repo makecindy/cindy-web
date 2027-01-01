@@ -9,6 +9,7 @@ import { I18nProvider } from '../i18n';
 import { resolveShortcutBindings } from '../shortcuts';
 import type { RunnerDevice } from '../types';
 import { SettingsView } from './SettingsView';
+import { getVoicePreview } from '../voice/voicePreview';
 import { BuddyVoice, VoiceSettings } from './VoiceSettings';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -149,4 +150,61 @@ it('has its own section in the settings', async () => {
   const tab = [...container.querySelectorAll('button')].find((each) => each.textContent === 'Voice')!;
   await act(async () => tab.click());
   expect(onSectionChange).toHaveBeenCalledWith('voice');
+});
+
+const listening = () => {
+  vi.stubGlobal(
+    'AudioContext',
+    class {
+      currentTime = 0;
+      resume = async () => undefined;
+      close = async () => undefined;
+    },
+  );
+  const demo = createDemoVoiceSettings(undefined, true);
+  let finish = (_value: unknown) => {};
+  return (request: RemoteVoiceCallRequest) => {
+    if (request.op === 'preview-voice') return new Promise((resolve) => (finish = resolve));
+    if (request.op === 'end') return finish({ ok: true });
+    return demo(request);
+  };
+};
+const option = (name: string) =>
+  [...container.querySelectorAll<HTMLButtonElement>('.nara-voice-option-name')].find(
+    (button) => button.textContent === name,
+  )!;
+
+it('plays a voice before it is chosen, and stops once another one is', async () => {
+  computers.a = listening();
+  await render(<VoiceSettings runners={[device('a')]} />);
+  await act(async () => field('Realtime voice: Voice').click());
+  expect(field('Preview Cedar').title).toContain('usage');
+  await act(async () => field('Preview Cedar').click());
+  expect(voiceRequest).toHaveBeenLastCalledWith('a', {
+    op: 'preview-voice',
+    callId: expect.any(String),
+    selection: expect.objectContaining({ voice: 'cedar' }),
+    text: expect.stringContaining('Hello'),
+  });
+  expect(option('Marin').getAttribute('aria-pressed')).toBe('true');
+  expect(container.querySelector('[aria-label="Stop"], [aria-label^="Stop"]')).not.toBeNull();
+  await act(async () => option('Cedar').click());
+  expect(getVoicePreview()).toBeNull();
+  expect(option('Cedar').getAttribute('aria-pressed')).toBe('true');
+  vi.unstubAllGlobals();
+});
+
+it('stops the voice when the page is left', async () => {
+  computers.a = listening();
+  await render(<BuddyVoice deviceId="a" botId="bot" />);
+  await act(async () => field('Voice: Voice').click());
+  await act(async () => field('Preview Follow global · Marin').click());
+  expect(voiceRequest).toHaveBeenLastCalledWith(
+    'a',
+    expect.objectContaining({ selection: expect.objectContaining({ voice: 'marin' }) }),
+  );
+  expect(getVoicePreview()).not.toBeNull();
+  await render(null);
+  expect(getVoicePreview()).toBeNull();
+  vi.unstubAllGlobals();
 });

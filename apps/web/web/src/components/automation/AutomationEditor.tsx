@@ -18,6 +18,7 @@ import type { RemoteScheduleWriteInput } from '@cindy/maker-shared/schedule-type
 import { useI18n } from '../../i18n';
 import {
   formatFallbackModelDisplay,
+  keepUnlistedSpeeds,
   matchThreadModelSelection,
   reconcileModelSelection,
   resolveSelectedModel,
@@ -312,10 +313,15 @@ function AutomationForm({
           effort: draft.effort,
           fastMode: draft.fastMode,
         };
-  const selection = matchThreadModelSelection(route, device.catalog, { localDeviceId: deviceId });
+  const catalog = useMemo(
+    () => keepUnlistedSpeeds(device.catalog, [route], deviceId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [device.catalog, deviceId, route.agentKind, route.model, route.providerId, route.agentDeviceId, route.fastMode],
+  );
+  const selection = matchThreadModelSelection(route, catalog, { localDeviceId: deviceId });
   const fallbackDisplay = route.model ? formatFallbackModelDisplay(route) : null;
   const chooseModel = (next: ModelSelectionState) => {
-    const resolved = resolveSelectedModel(next, device.catalog);
+    const resolved = resolveSelectedModel(next, catalog);
     if (!resolved) return;
     setModelChosen(true);
     setDraft((current) => chooseDraftModel(current, resolved, Boolean(target?.agentDeviceId)));
@@ -530,7 +536,7 @@ function AutomationForm({
               onSelect={chooseFolder}
             />
             <ModelPicker
-              catalog={device.catalog}
+              catalog={catalog}
               selection={selection}
               fallbackDisplay={fallbackDisplay}
               loading={device.loading}

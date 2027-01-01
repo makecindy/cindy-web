@@ -22,3 +22,20 @@ export function formatEffortLabel(effort: string, t: (key: MessageKey) => string
   if (key) return t(key);
   return trimmed ? trimmed[0]!.toUpperCase() + trimmed.slice(1) : '';
 }
+
+const CODEX_EFFORT_HINT_KEYS: ReadonlyMap<string, MessageKey> = new Map([
+  ['max', 'newThread.effortHint.max'],
+  ['ultra', 'newThread.effortHint.ultra'],
+  ['persistent', 'newThread.effortHint.persistent'],
+]);
+
+export function effortHintKey(
+  harness: string,
+  efforts: readonly string[],
+  effort: string,
+): MessageKey | undefined {
+  if (harness !== 'codex' || !(efforts.includes('ultra') || efforts.includes('persistent'))) {
+    return undefined;
+  }
+  return CODEX_EFFORT_HINT_KEYS.get(effort);
+}

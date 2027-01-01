@@ -33,6 +33,7 @@ import { useExecutorPresence } from '../executorPresence';
 import { useI18n, type MessageKey } from '../i18n';
 import {
   formatFallbackModelDisplay,
+  keepUnlistedSpeeds,
   matchThreadModelSelection,
   resolveSelectedModel,
   type ModelSelectionState,
@@ -627,16 +628,15 @@ export function BuddySettingsModal({
     };
   }, [section, snapshot, targetExecutorId, targetBotId, targetOnline, memoryQuery, locale]);
 
-  const { catalog: modelCatalog, loading: modelCatalogLoading } = useRunnerModelCatalog({
+  const { catalog: listedModels, loading: modelCatalogLoading } = useRunnerModelCatalog({
     executorId: targetExecutorId,
     enabled: Boolean(targetExecutorId && targetOnline && section === 'model'),
     pickerOpen: modelPickerOpen,
   });
 
-  const modelSelection = useMemo<ModelSelectionState | null>(() => {
-    if (!draftModelRoute) return null;
-    return matchThreadModelSelection(
-      {
+  const draftPickerRoute = useMemo(
+    () =>
+      draftModelRoute && {
         agentKind: routeToPickerAgentKind(draftModelRoute.harness),
         model: draftModelRoute.model,
         providerId: draftModelRoute.providerId,
@@ -644,10 +644,20 @@ export function BuddySettingsModal({
         effort: draftModelRoute.effort,
         fastMode: draftModelRoute.fastMode,
       },
-      modelCatalog,
-      { localDeviceId: targetExecutorId },
-    );
-  }, [modelCatalog, draftModelRoute, targetExecutorId]);
+    [draftModelRoute],
+  );
+  const modelCatalog = useMemo(
+    () =>
+      draftPickerRoute
+        ? keepUnlistedSpeeds(listedModels, [draftPickerRoute], targetExecutorId)
+        : listedModels,
+    [listedModels, draftPickerRoute, targetExecutorId],
+  );
+  const modelSelection = useMemo<ModelSelectionState | null>(
+    () =>
+      matchThreadModelSelection(draftPickerRoute, modelCatalog, { localDeviceId: targetExecutorId }),
+    [modelCatalog, draftPickerRoute, targetExecutorId],
+  );
 
   const fallbackModelDisplay = useMemo(() => {
     if (!draftModelRoute) return null;

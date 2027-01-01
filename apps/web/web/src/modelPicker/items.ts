@@ -1,4 +1,5 @@
 import { isAntigravityEngine, pluginEngineHarnessName } from '@cindy/maker-shared/branding';
+import { convergeFastMode, fastModeOfSpeed } from '@cindy/maker-shared/agent-capabilities';
 import type { ProviderView, UnifiedModelEntry } from '@cindy/model-providers';
 import {
   defaultEffortForCapabilities,
@@ -128,8 +129,9 @@ export function buildPluginHarness(
     wireModelId: model.id,
     efforts,
     defaultEffort: resolveDefaultEffort(model.defaultEffort, model.efforts),
-    supportsFastMode: false,
-    supportsUltrafastMode: false,
+    supportsFastMode: model.speeds?.includes('fast') ?? false,
+    supportsUltrafastMode: model.speeds?.includes('ultrafast') ?? false,
+    ...(model.speeds ? { speeds: model.speeds } : {}),
   };
 }
 
@@ -137,11 +139,18 @@ export function reconcileSpeedForHarness(
   requested: ModelSpeed | undefined,
   harness: PickerHarnessOption,
 ): ModelSpeed {
+  if (harness.id === 'acp') return convergeFastMode(harness.speeds, requested);
   if (!harness.supportsFastMode) return false;
   if (requested === 'ultrafast') {
     return harness.supportsUltrafastMode ? 'ultrafast' : true;
   }
   return requested === true ? true : false;
+}
+
+export function speedChoicesOf(harness: PickerHarnessOption): ModelSpeed[] {
+  if (harness.id === 'acp') return (harness.speeds ?? []).map(fastModeOfSpeed);
+  if (!harness.supportsFastMode) return [];
+  return harness.supportsUltrafastMode ? [false, true, 'ultrafast'] : [false, true];
 }
 
 export function reconcileEffortForHarness(
@@ -202,6 +211,7 @@ export function makePluginItem(opts: {
   engine: NaraPluginEngine;
   model: NaraPluginEngineModel;
   requestedEffort?: string;
+  requestedSpeed?: ModelSpeed;
   favoriteUid?: string;
   favoriteTarget?: FavoriteTarget;
 }): ModelPickerItem {
@@ -226,7 +236,7 @@ export function makePluginItem(opts: {
     harnesses: [harness],
     defaultHarness: 'acp',
     defaultEffort: reconcileEffortForHarness(opts.requestedEffort, harness),
-    defaultSpeed: false,
+    defaultSpeed: reconcileSpeedForHarness(opts.requestedSpeed, harness),
     defaultPermissionMode: opts.engine.defaultPermissionMode,
     permissionModes: opts.engine.permissionModes.map((m) => m.id),
     ...(opts.favoriteUid ? { favoriteUid: opts.favoriteUid } : {}),
