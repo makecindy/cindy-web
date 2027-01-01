@@ -13,7 +13,7 @@ export function useQuestionSource({
   entry,
   messages,
   transcriptItems,
-  hasMoreOlder,
+  canLoadOlder,
   onShow,
   onNotFound,
 }: {
@@ -22,7 +22,7 @@ export function useQuestionSource({
   entry: PendingInteractionEntry | null;
   messages: readonly RawMessage[];
   transcriptItems: readonly TranscriptItem[];
-  hasMoreOlder: boolean;
+  canLoadOlder: boolean;
   onShow: (clientId: string) => void;
   onNotFound: (status: 'exhausted' | 'failed') => void;
 }): (() => void) | undefined {
@@ -32,10 +32,10 @@ export function useQuestionSource({
   );
   const unloadedId = useMemo(
     () =>
-      online && hasMoreOlder && !sourceId
+      online && canLoadOlder && !sourceId
         ? findUnloadedQuestion(entry, messages, transcriptItems)
         : null,
-    [entry, hasMoreOlder, messages, online, sourceId, transcriptItems],
+    [entry, canLoadOlder, messages, online, sourceId, transcriptItems],
   );
   const requestKey = `${threadId}\0${entry?.request?.requestId ?? entry?.requestId ?? ''}`;
   const latestRef = useRef({ key: '', onShow, onNotFound });

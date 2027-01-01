@@ -25,14 +25,14 @@ describe('useQuestionSource', () => {
   const onShow = vi.fn();
   const onNotFound = vi.fn();
 
-  function Harness(props: { threadId?: string; entry?: PendingInteractionEntry; online?: boolean; hasMoreOlder?: boolean }) {
+  function Harness(props: { threadId?: string; entry?: PendingInteractionEntry; online?: boolean; canLoadOlder?: boolean }) {
     show = useQuestionSource({
       threadId: props.threadId ?? 'dev::t1',
       online: props.online ?? true,
       entry: props.entry ?? waiting('q', 'ask-1'),
       messages: LOADED,
       transcriptItems: buildTranscriptItems(LOADED, null, false),
-      hasMoreOlder: props.hasMoreOlder ?? true,
+      canLoadOlder: props.canLoadOlder ?? true,
       onShow,
       onNotFound,
     });
@@ -64,7 +64,7 @@ describe('useQuestionSource', () => {
   it('offers nothing when the question cannot be read', async () => {
     await render({ online: false });
     expect(show).toBeUndefined();
-    await render({ hasMoreOlder: false });
+    await render({ canLoadOlder: false });
     expect(show).toBeUndefined();
     await render({ entry: waiting('q') });
     expect(show).toBeUndefined();

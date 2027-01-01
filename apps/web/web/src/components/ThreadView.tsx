@@ -2432,7 +2432,7 @@ export function ThreadView({
     entry: activeInteractionEntry,
     messages,
     transcriptItems,
-    hasMoreOlder,
+    canLoadOlder: Boolean(hasMoreOlder && onLoadMessageAroundClientId),
     onShow: (clientId) => {
       // On a narrow page the card would cover most of what it leads to.
       if (isMobile) setInteractionsCollapsed(true);

@@ -86,6 +86,7 @@ import {
 } from '../shortcuts';
 import {
   GROUP_BY_PROJECT_STORAGE_KEY,
+  HIDE_GROUP_CHATS_STORAGE_KEY,
   TIME_RANGE_STORAGE_KEY,
   WAITING_ON_STORAGE_KEY,
   applyThreadFilterStorageEvent,
@@ -598,6 +599,7 @@ export function useAppPreferences({
         event.key === TIME_RANGE_STORAGE_KEY ||
         event.key === WAITING_ON_STORAGE_KEY ||
         event.key === GROUP_BY_PROJECT_STORAGE_KEY ||
+        event.key === HIDE_GROUP_CHATS_STORAGE_KEY ||
         (projectFilterKey !== null && event.key === projectFilterKey)
       ) {
         setFiltersState((prev) => {

@@ -5,7 +5,7 @@ import { indexActiveSessions, reconcileRunnerThreads } from './net/threadAggrega
 import { applyRemotePush } from './net/threadAggregator/remotePush';
 import { decodeRemotePush } from './net/remoteEvents';
 import { parseHostProjectAliases } from './net/projectNaming';
-import { teamNeedsYou } from './orca';
+import { attachOrcaWorkers, teamNeedsYou } from './orca';
 import type { RunnerDevice, UnifiedThread } from './types';
 
 const ASKED_AT = 5_000;
@@ -81,6 +81,23 @@ describe('a question cut off by the app exiting', () => {
       expect(awaitsAnswer(thread())).toBe(false);
       expect(thread().interruptedAwaitingAnswerAt).toBeUndefined();
     }
+  });
+
+  it('ends when the conversation is cleared, however the time is written', () => {
+    const startedAt = Date.parse('2026-12-01T10:00:00Z');
+    const thread = { interruptedAwaitingAnswerAt: startedAt };
+    for (const clearedAt of [startedAt + 1_000, startedAt / 1_000 + 1, '2026-12-01T10:00:01Z']) {
+      expect(patchEndsInterruptedQuestion(thread, { clearedAt })).toBe(true);
+    }
+    expect(patchEndsInterruptedQuestion(thread, { clearedAt: startedAt - 1_000 })).toBe(false);
+    expect(patchEndsInterruptedQuestion(thread, { clearedAt: null })).toBe(false);
+  });
+
+  it('counts for a Lead while its Workers go on', () => {
+    const lead = project(waitingRow).thread();
+    const team = attachOrcaWorkers(lead, [{ ...lead, id: 'dev-a::w', interruptedAwaitingAnswerAt: null, running: true }]);
+    expect(team.running).toBe(true);
+    expect(teamNeedsYou(team)).toBe(true);
   });
 
   it('survives an unrelated or repeated push', () => {
