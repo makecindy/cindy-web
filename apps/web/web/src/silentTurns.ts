@@ -21,6 +21,7 @@ import type { RawMessage } from './types';
 
 type Meta = Record<string, unknown>;
 type UserItem = Extract<TranscriptItem, { kind: 'user' }>;
+type ActivityItem = Extract<TranscriptItem, { kind: 'activity' }>;
 type AssistantItem = Extract<TranscriptItem, { kind: 'assistant' }>;
 
 const VISIBLE: SilentTurnRow = { kind: 'visible' };
@@ -118,26 +119,40 @@ function describeUser(item: UserItem, { facts, topics }: SilentTurnContext): Sil
   };
 }
 
+function isKeptReply(item: AssistantItem, { facts }: SilentTurnContext): boolean {
+  const meta = item.clientId ? facts.metas.get(item.clientId) : undefined;
+  return Boolean(
+    item.failedAttempt ||
+      item.carriesToolMedia ||
+      item.learned?.length ||
+      meta?.sourceGroup ||
+      meta?.explicitDelivery === true ||
+      (Array.isArray(meta?.botTaskResults) && meta.botTaskResults.length > 0) ||
+      carriesFiles(item.text),
+  );
+}
+
+function deferredWorkSucceeded({ deferredWork }: ActivityItem): boolean {
+  if (!deferredWork) return true;
+  const { lines = [], toolCount } = deferredWork.summary;
+  let known = 0;
+  for (const line of lines) {
+    if (line.kind !== 'tool') continue;
+    if (line.hasError) return false;
+    known += line.repeatCount ?? 1;
+  }
+  return known >= toolCount;
+}
+
 function describeReply(
   item: AssistantItem,
   tasks: readonly SilentTurnTask[],
-  { facts, topics }: SilentTurnContext,
+  context: SilentTurnContext,
 ): SilentTurnRow {
   if (item.isLive) return { kind: 'process', running: true };
-  const meta = item.clientId ? facts.metas.get(item.clientId) : undefined;
-  if (
-    item.failedAttempt ||
-    item.carriesToolMedia ||
-    item.learned?.length ||
-    meta?.sourceGroup ||
-    meta?.explicitDelivery === true ||
-    (Array.isArray(meta?.botTaskResults) && meta.botTaskResults.length > 0) ||
-    carriesFiles(item.text)
-  ) {
-    return VISIBLE;
-  }
+  if (isKeptReply(item, context)) return VISIBLE;
   return (
-    silentTurnTopicEntry(item.clientId, topics, tasks) ?? {
+    silentTurnTopicEntry(item.clientId, context.topics, tasks) ?? {
       kind: 'reply',
       text: item.text,
       completed: item.turnCompleted === true,
@@ -150,15 +165,14 @@ function describeWork(
   items: readonly TranscriptItem[],
   running: boolean,
   tasks: readonly SilentTurnTask[],
+  context: SilentTurnContext,
 ): SilentTurnRow {
   if (running) return { kind: 'process', running: true };
   const quiet = items.every((item) =>
     item.kind === 'activity'
-      ? isQuietActivity(item)
+      ? isQuietActivity(item) && deferredWorkSucceeded(item)
       : item.kind === 'assistant' &&
-        !item.failedAttempt &&
-        !item.carriesToolMedia &&
-        !carriesFiles(item.text) &&
+        !isKeptReply(item, context) &&
         isFoldableSilentReply(item.text),
   );
   if (!quiet) return VISIBLE;
@@ -174,7 +188,7 @@ function describeRow(row: DisplayRow, context: SilentTurnContext): SilentTurnRow
   }));
   if (row.kind === 'work') {
     if (context.keepsOut(key)) return VISIBLE;
-    return describeWork(row.children.map((child) => child.item), row.running, tasks);
+    return describeWork(row.children.map((child) => child.item), row.running, tasks, context);
   }
   const { item } = row;
   if (item.kind === 'user') return describeUser(item, context);
@@ -182,7 +196,7 @@ function describeRow(row: DisplayRow, context: SilentTurnContext): SilentTurnRow
   if (item.kind === 'system_card' && item.isUserTurnBoundary) return BOUNDARY;
   if (context.keepsOut(key)) return VISIBLE;
   if (item.kind === 'assistant') return describeReply(item, tasks, context);
-  if (item.kind === 'activity') return describeWork([item], item.running, tasks);
+  if (item.kind === 'activity') return describeWork([item], item.running, tasks, context);
   return VISIBLE;
 }
 

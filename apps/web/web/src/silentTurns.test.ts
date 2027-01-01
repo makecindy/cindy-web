@@ -96,6 +96,38 @@ describe('projectSilentTurns', () => {
     expect(folds(turn(letter('l'), reply('r')), { keepsOut: (key: string) => key === 'r' })).toBe(false);
   });
 
+  it('keeps a message meant for the reader in view when work follows it', () => {
+    const turn = (meta: Record<string, unknown>) => [
+      ask('u'), reply('a'), letter('l'), ...look('t1'),
+      reply('m', 'Saved', { turnCompleted: false, ...meta }), ...look('t2'), reply('r'),
+    ];
+    expect(folds(turn({}))).toBe(true);
+    expect(folds(turn({ explicitDelivery: true }))).toBe(false);
+  });
+
+  it('folds work read as history only when all its calls are known to have worked', () => {
+    const line = (key: string, extra = {}) => ({
+      kind: 'tool', key, toolName: 'Bash', descriptor: { kind: 'command', command: 'ls' }, status: 'done', ...extra,
+    });
+    const turn = (toolCount: number, lines?: object[]) => {
+      const summary = {
+        key: 'w', firstMessageId: 'x', lastMessageId: 'y', startedAtMs: clock, endedAtMs: clock + 1,
+        isStreaming: false, messageCount: 2, toolCount, revision: '1', ...(lines ? { lines } : {}),
+      };
+      return [
+        ask('u'), reply('a'), letter('l'),
+        row('w', 'nara_history_work', { kind: 'history_work', key: 'w', summary }),
+        reply('r'),
+      ];
+    };
+    expect(folds(turn(2, [line('1'), line('2')]))).toBe(true);
+    expect(folds(turn(2, [line('1', { repeatCount: 2 })]))).toBe(true);
+    expect(folds(turn(2, [line('1'), line('2', { hasError: true })]))).toBe(false);
+    expect(folds(turn(3, [line('1'), line('2')]))).toBe(false);
+    expect(folds(turn(1))).toBe(false);
+    expect(folds(turn(0))).toBe(true);
+  });
+
   it('keeps a turn whose hidden question is still pending in view', () => {
     const question = row('q', 'ask_user', { requestId: 'q1', questions: [{ question: 'Pay?', options: [] }] });
     const messages = [ask('u'), reply('a'), letter('l'), question];
