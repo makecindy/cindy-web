@@ -687,13 +687,19 @@ function describeInternalLink(
         fallback: !buddy,
       };
     }
-    case 'bot-group': {
+    case 'bot-group':
+    case 'bot-group-settings': {
       const label = shortEntityId(route.groupId);
       return {
         icon: renderGlyph(<Bot size={13} strokeWidth={1.85} />),
         label,
-        meta: null,
-        tooltip: buildTooltip(label, null, true, route.deviceId),
+        meta: route.kind === 'bot-group-settings' ? t('botGroup.settings.title') : null,
+        tooltip: buildTooltip(
+          label,
+          null,
+          true,
+          route.kind === 'bot-group' ? route.deviceId : undefined,
+        ),
         fallback: true,
       };
     }

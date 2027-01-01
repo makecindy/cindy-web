@@ -25,6 +25,23 @@ import {
 } from './router';
 
 describe('Nara URL router', () => {
+  it('opens the settings of a group over that group, wherever the link was followed', () => {
+    const route: NaraRoute = { kind: 'bot-group-settings', groupId: 'g 1' };
+    expect(formatNaraUrl(route)).toBe('/buddies/groups/g%201/settings');
+    expect(parseNaraUrl('/buddies/groups/g%201/settings')).toEqual(route);
+    expect(resolveInternalNaraLink('/buddies/groups/g/other')).toBeNull();
+
+    const own: WorkspaceRoute = { kind: 'bot-group', groupId: 'g 1', deviceId: 'mac' };
+    const elsewhere: WorkspaceRoute = { kind: 'bot-group', groupId: 'g2' };
+    expect(resolveBackgroundWorkspaceRoute(route, own)).toEqual(own);
+    for (const behind of [elsewhere, null]) {
+      expect(resolveBackgroundWorkspaceRoute(route, behind)).toEqual({
+        kind: 'bot-group',
+        groupId: 'g 1',
+      });
+    }
+  });
+
   it('round-trips every canonical route cleanly without leaking encoded :: separators', () => {
     const cases: Array<{ route: NaraRoute; expected: string }> = [
       { route: { kind: 'root' }, expected: '/' },

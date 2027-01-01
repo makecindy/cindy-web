@@ -17,7 +17,20 @@ export function runDemoGroupAction(
   actionId: string,
   input: Record<string, unknown>,
 ): boolean {
+  if (input.expectedRevision !== undefined && input.expectedRevision !== detail.revision) {
+    return refuseDemoGroupAction('INVALID_PARAMS', 'PRECONDITION_FAILED');
+  }
   switch (actionId) {
+    case 'update': {
+      const { expectedRevision: _, disablePublicAddress, ...patch } = input;
+      Object.assign(detail, patch);
+      if (disablePublicAddress === true) delete detail.publicAddress;
+      if (detail.revision !== undefined) detail.revision += 1;
+      return true;
+    }
+    case 'notifications':
+      detail.notificationMode = input.mode as BotGroupDetail['notificationMode'];
+      return true;
     case 'plan-edit': {
       const plan = detail.plans.find((item) => item.id === input.planId);
       const step = plan?.steps.find((item) => item.position === input.position);

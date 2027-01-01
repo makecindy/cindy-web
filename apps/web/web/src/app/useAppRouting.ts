@@ -111,7 +111,8 @@ export function useAppRouting({
     route.kind === 'buddy' ||
     route.kind === 'buddy-settings' ||
     route.kind === 'buddy-direct' ||
-    route.kind === 'bot-group'
+    route.kind === 'bot-group' ||
+    route.kind === 'bot-group-settings'
       ? 'buddy'
       : route.kind === 'automations'
         ? 'automations'

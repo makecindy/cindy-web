@@ -194,6 +194,10 @@ function idOf(value: unknown): string | null {
   return parsed ? parsed : null;
 }
 
+function oneOf<T extends string>(options: readonly T[], value: unknown): T | null {
+  return options.find((option) => option === value) ?? null;
+}
+
 function optionalId(value: unknown): string | null {
   return value === null || value === undefined ? null : idOf(value);
 }
@@ -824,6 +828,7 @@ export function parseBotGroupChatData(value: unknown): BotGroupRemoteChatData | 
     allowMemberMentionAll: record.allowMemberMentionAll === true,
     supportsMemberInvites: record.supportsMemberInvites === true,
     allowMemberInvites: record.allowMemberInvites === true,
+    ...(record.supportsJoinControl === true ? parseJoinControl(record) : {}),
     ...(record.supportsBotReplyInThread === true
       ? { supportsBotReplyInThread: true, botReplyInThread: record.botReplyInThread === true }
       : {}),
@@ -909,6 +914,39 @@ export function parseBotGroupChatData(value: unknown): BotGroupRemoteChatData | 
   };
 }
 
+function parseJoinControl(record: Record<string, unknown>): Partial<BotGroupRemoteChatData> {
+  const invites = ['managers_only', 'org_members', 'all_members'] as const;
+  const joinScope = oneOf(['any', 'org_only'] as const, record.joinScope);
+  const joinVerification = oneOf(
+    ['open', 'external_approval', 'approval_required', 'closed'] as const,
+    record.joinVerification,
+  );
+  const memberInvitePermission = oneOf(invites, record.memberInvitePermission);
+  const botInvitePermission = oneOf(invites, record.botInvitePermission);
+  const locks = recordOf(record.orgPolicyLocks);
+  const minExternalVerification = oneOf(
+    ['external_approval', 'approval_required'] as const,
+    locks?.minExternalVerification,
+  );
+  const publicAddress = text(record.publicAddress, 256);
+  return {
+    supportsJoinControl: true,
+    ...(joinScope ? { joinScope } : {}),
+    ...(joinVerification ? { joinVerification } : {}),
+    ...(memberInvitePermission ? { memberInvitePermission } : {}),
+    ...(botInvitePermission ? { botInvitePermission } : {}),
+    ...(publicAddress ? { publicAddress } : {}),
+    ...(locks
+      ? {
+          orgPolicyLocks: {
+            ...(locks.joinScope === 'org_only' ? { joinScope: 'org_only' as const } : {}),
+            ...(minExternalVerification ? { minExternalVerification } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 export function botGroupExecutionTierFromResource(
   resource: Pick<RemoteResource, 'blocks'>,
 ): BotGroupExecutionTier {
@@ -974,6 +1012,7 @@ export type BotGroupUserErrorKey =
   | 'botGroup.error.actionFailed'
   | 'botGroup.error.permissionDenied'
   | 'botGroup.error.unconfirmed'
+  | 'botGroup.error.conflict'
   | 'botGroup.error.planClosed'
   | 'botGroup.error.memberUnavailable'
   | 'botGroup.state.archived'
@@ -1012,6 +1051,9 @@ export function resolveBotGroupErrorKey(
   }
   if (fallback === 'action') {
     if (haystack.includes('PLAN_CLOSED')) return 'botGroup.error.planClosed';
+    if (haystack.includes('PRECONDITION_FAILED') || haystack.includes('REVISION_CONFLICT')) {
+      return 'botGroup.error.conflict';
+    }
     if (haystack.includes('MEMBER_UNAVAILABLE')) return 'botGroup.error.memberUnavailable';
     if (isAnswerLost(err)) return 'botGroup.error.unconfirmed';
   }
