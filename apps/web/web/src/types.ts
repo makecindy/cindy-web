@@ -48,6 +48,8 @@ export interface AuthState {
   deviceName: string;
   user: AuthUser | null;
   error: string | null;
+  /** This sign-in kept an account that was waiting to be deleted. */
+  accountDeletionRestored?: true;
 }
 
 export interface LogEntry {

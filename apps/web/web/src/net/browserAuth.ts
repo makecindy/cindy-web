@@ -7,6 +7,11 @@
 import {
   AuthApiError,
   CindyAuthClient,
+  parseAccountDeletionReceiptRecord,
+  serializeAccountDeletionReceiptRecord,
+  type AccountDeletionAvailability,
+  type AccountDeletionChallenge,
+  type AccountDeletionStatus,
   type AuthFetch,
   type AuthMembership,
   type AuthRegion,
@@ -40,11 +45,13 @@ registerAccountStorePrefix('nara.pluginDraft.v1:');
 registerAccountStorePrefix('nara.pluginOauthIdentity.v1:');
 registerAccountStorePrefix('nara.pluginOauthIdentity.v1.', () => false);
 registerAccountStorePrefix('nara_provider_usage_v1:');
+import type { AccountScopeTarget } from './runtimeContract';
 import type { AuthState, PendingSsoLogin, SsoDiscovery } from '../types';
 
 const STORAGE_DEVICE_ID = 'nara_browser_device_id_v1';
 const STORAGE_REGION = 'nara_region_v1';
 const STORAGE_SESSION_PREFIX = 'nara_auth_session_v1_';
+const STORAGE_DELETION_RECEIPT = 'nara_account_deletion_receipt_v1';
 const BROWSER_AUTH_TIMEOUT_MS = 5 * 60_000;
 /**
  * Per-request HTTP timeout for Cindy auth API calls (SSO discovery, token refresh, code exchange).
@@ -71,6 +78,8 @@ interface PendingAuthInternal {
   updatedAt: number;
   loginTicket?: string;
   verificationTicket?: string;
+  /** Told at the first step of a sign-in, shown once it is finished. */
+  accountDeletionRestored?: boolean;
 }
 
 interface StoredBrowserSession {
@@ -246,6 +255,8 @@ export class BrowserAuth {
   private hydratedFromCacheOnly = false;
   private refreshRetryAfterAt = 0;
   private lastError: string | null = null;
+  /** The account whose deletion the last sign-in canceled. */
+  private restoredAccountId: string | null = null;
   private readonly refreshFlight = new SingleFlight<string, string | null>();
   private sessionGeneration = 0;
   private pendingLogins = new Map<string, PendingAuthInternal>();
@@ -371,6 +382,9 @@ export class BrowserAuth {
       deviceName: this.deviceName,
       user: projectUser(this.membership),
       error: this.lastError,
+      ...(this.membership && this.membership.id === this.restoredAccountId
+        ? { accountDeletionRestored: true }
+        : {}),
     };
   }
 
@@ -884,6 +898,12 @@ export class BrowserAuth {
 
   private applyLoginOutcome(entry: PendingAuthInternal, outcome: LoginOutcome): void {
     entry.updatedAt = Date.now();
+    if (
+      (outcome.status === 'ok' || outcome.status === 'select_account') &&
+      outcome.accountDeletionRestored
+    ) {
+      entry.accountDeletionRestored = true;
+    }
     if (outcome.status === 'ok') {
       for (const [id, other] of this.pendingLogins.entries()) {
         if (id !== entry.view.loginId) {
@@ -894,6 +914,8 @@ export class BrowserAuth {
       this.accessToken = outcome.accessToken;
       this.refreshToken = outcome.refreshToken;
       this.adoptMembership(outcome.membership);
+      this.restoredAccountId = entry.accountDeletionRestored ? outcome.membership.id : null;
+      this.forgetDeletionEndedBySignIn(outcome.membership.id);
       this.hydratedFromCacheOnly = false;
       this.refreshRetryAfterAt = 0;
       this.lastError = null;
@@ -934,6 +956,114 @@ export class BrowserAuth {
     entry.view.error = translateRuntime('login.errUnsupportedOutcome', {
       status: String((outcome as { status?: unknown }).status),
     });
+  }
+
+  /** Runs a request as `account` only; a switch or sign-out in between rejects it. */
+  private async requestAs<T>(
+    account: AccountScopeTarget,
+    request: (client: CindyAuthClient, token: string) => Promise<T>,
+  ): Promise<T> {
+    const generation = this.sessionGeneration;
+    const assertAccount = (): void => {
+      if (
+        this.sessionGeneration !== generation ||
+        this.region !== account.region ||
+        this.membership?.id !== account.userId
+      ) {
+        throw Object.assign(new Error('Account scope changed'), { code: 'ACCOUNT_SCOPE_CHANGED' });
+      }
+    };
+    const fresh = async (refresh: boolean): Promise<string> => {
+      const token = await (refresh ? this.refreshAccessToken() : this.getAccessToken());
+      assertAccount();
+      if (!token) throw new AuthApiError('UNAUTHENTICATED', 401, 'Not signed in');
+      return token;
+    };
+    assertAccount();
+    const token = await fresh(false);
+    try {
+      return await request(this.client, token);
+    } catch (error) {
+      // Only an expired token is worth another try; a refused code must not be spent twice.
+      if (
+        !(error instanceof AuthApiError) ||
+        error.statusCode !== 401 ||
+        /^(ACCOUNT_DELETION|CODE)_/.test(error.code)
+      ) {
+        throw error;
+      }
+    }
+    return request(this.client, await fresh(true));
+  }
+
+  getAccountDeletionAvailability(account: AccountScopeTarget): Promise<AccountDeletionAvailability> {
+    return this.requestAs(account, (client, token) => client.getAccountDeletionAvailability(token));
+  }
+
+  requestAccountDeletionChallenge(account: AccountScopeTarget): Promise<AccountDeletionChallenge> {
+    return this.requestAs(account, (client, token) => client.requestAccountDeletionChallenge(token));
+  }
+
+  async confirmAccountDeletion(
+    account: AccountScopeTarget,
+    challenge: Pick<AccountDeletionChallenge, 'challengeId' | 'receiptToken'>,
+    code: string,
+  ): Promise<void> {
+    await this.requestAs(account, (client, token) => {
+      // Saved first: it is the only way to learn what became of a request whose answer got lost.
+      localStorage.setItem(
+        STORAGE_DELETION_RECEIPT,
+        serializeAccountDeletionReceiptRecord(account.region, challenge.receiptToken, account.userId),
+      );
+      return client.confirmAccountDeletion(token, {
+        challengeId: challenge.challengeId,
+        receiptToken: challenge.receiptToken,
+        code,
+        acknowledged: true,
+      });
+    });
+  }
+
+  /** What became of the last deletion confirmed in this browser; null when the server has none. */
+  async getAccountDeletionStatus(account?: AccountScopeTarget): Promise<AccountDeletionStatus | null> {
+    const receipt = parseAccountDeletionReceiptRecord(
+      localStorage.getItem(STORAGE_DELETION_RECEIPT),
+    );
+    if (!receipt) return null;
+    if (
+      account &&
+      (receipt.version !== 2 ||
+        receipt.realm !== account.region ||
+        receipt.authIdentity !== account.userId)
+    ) {
+      return null;
+    }
+    try {
+      const status = await this.buildClient(receipt.realm).getAccountDeletionStatus(
+        receipt.receiptToken,
+      );
+      return status.status === 'cancelled' ? null : status;
+    } catch (error) {
+      if (error instanceof AuthApiError && error.code === 'ACCOUNT_DELETION_RECEIPT_INVALID') {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  clearAccountDeletionReceipt(): void {
+    localStorage.removeItem(STORAGE_DELETION_RECEIPT);
+  }
+
+  /** Another person's deletion goes on, so the sign-in page must still tell about it later. */
+  private forgetDeletionEndedBySignIn(userId: string): void {
+    const receipt = parseAccountDeletionReceiptRecord(
+      localStorage.getItem(STORAGE_DELETION_RECEIPT),
+    );
+    const isSameAccount = receipt?.version === 2 && receipt.authIdentity === userId;
+    if (receipt?.realm === this.region && (isSameAccount || this.restoredAccountId === userId)) {
+      this.clearAccountDeletionReceipt();
+    }
   }
 
   /**

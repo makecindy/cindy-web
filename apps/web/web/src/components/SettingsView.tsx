@@ -27,8 +27,10 @@ import {
   SlidersHorizontal,
   Sparkles,
   Sun,
+  UserRound,
   X,
 } from 'lucide-react';
+import { AccountSettings } from './AccountSettings';
 import { McpSettings } from './McpSettings';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 import { PluginsSettings } from './PluginsSettings';
@@ -394,6 +396,12 @@ export function SettingsView({
         ? `${t('settings.tab.shortcuts')} (${shortcutsShortcut})`
         : t('settings.tab.shortcuts'),
     },
+    {
+      id: 'account',
+      label: t('settings.tab.account'),
+      icon: <UserRound size={15} />,
+      title: t('settings.tab.account'),
+    },
   ];
 
   const activeTitle =
@@ -405,7 +413,9 @@ export function SettingsView({
           ? t('settings.tab.mcp')
           : section === 'shortcuts'
             ? t('settings.tab.shortcuts')
-            : t('settings.tab.general');
+            : section === 'account'
+              ? t('settings.tab.account')
+              : t('settings.tab.general');
 
   return (
     <OverlayPanelModal
@@ -876,6 +886,10 @@ export function SettingsView({
 
         {section === 'mcp' && (
           <McpSettings key={authScopeKey} runners={runners} manage={onManageDevice} />
+        )}
+
+        {section === 'account' && (
+          <AccountSettings key={authScopeKey} auth={auth} onDeleted={onClose} />
         )}
 
         {section === 'shortcuts' && (

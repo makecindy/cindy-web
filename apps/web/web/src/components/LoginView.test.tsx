@@ -5,7 +5,7 @@
 // Tier: unit
 import React, { useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { api } from '../api';
 import { I18nProvider } from '../i18n';
@@ -210,5 +210,73 @@ describe('LoginView enterprise SSO region auto-switch', () => {
 
     expect(regionChanges).toHaveLength(1);
     expect(container.querySelector('.nara-login-notice')).toBeNull();
+  });
+
+  it('tells until when a deleted account can be kept, and forgets it once dismissed', async () => {
+    vi.spyOn(api, 'getProviders').mockRejectedValue(new Error('offline'));
+    vi.spyOn(api, 'getAccountDeletionStatus').mockResolvedValue({
+      status: 'pending',
+      requestedAt: '2030-01-01T12:00:00.000Z',
+      deleteAfter: '2030-01-31T12:00:00.000Z',
+    });
+    const dismiss = vi.spyOn(api, 'dismissAccountDeletion').mockReturnValue(undefined);
+    root.render(
+      <I18nProvider>
+        <LoginView region="global" onRegionChange={async () => undefined} onAuthenticated={() => undefined} />
+      </I18nProvider>,
+    );
+    await flushUi();
+    const notice = container.querySelector('.nara-login-notice');
+    expect(notice?.textContent).toMatch(/Jan 31, 2030.*Sign in now to keep it/);
+    notice!.querySelector('button')!.click();
+    await flushUi();
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('.nara-login-notice')).toBeNull();
+  });
+
+  it('shows that a deletion is being processed', async () => {
+    vi.spyOn(api, 'getProviders').mockRejectedValue(new Error('offline'));
+    vi.spyOn(api, 'getAccountDeletionStatus').mockResolvedValue({
+      status: 'processing',
+      requestedAt: '2030-01-01T12:00:00.000Z',
+      deleteAfter: '2030-01-31T12:00:00.000Z',
+    });
+    root.render(
+      <I18nProvider>
+        <LoginView region="global" onRegionChange={async () => undefined} onAuthenticated={() => undefined} />
+      </I18nProvider>,
+    );
+    await flushUi();
+    expect(container.querySelector('.nara-login-notice .nara-spin')).not.toBeNull();
+  });
+
+  it('keeps a dismissed notice closed when a check was still on its way', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    vi.spyOn(api, 'getProviders').mockRejectedValue(new Error('offline'));
+    const pending = {
+      status: 'pending',
+      requestedAt: '2030-01-01T12:00:00.000Z',
+      deleteAfter: '2030-01-31T12:00:00.000Z',
+    } as const;
+    let answer!: (status: typeof pending) => void;
+    const check = vi
+      .spyOn(api, 'getAccountDeletionStatus')
+      .mockResolvedValueOnce(pending)
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    vi.spyOn(api, 'dismissAccountDeletion').mockReturnValue(undefined);
+    root.render(
+      <I18nProvider>
+        <LoginView region="global" onRegionChange={async () => undefined} onAuthenticated={() => undefined} />
+      </I18nProvider>,
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersToNextTimerAsync();
+    expect(check).toHaveBeenCalledTimes(2);
+    container.querySelector<HTMLButtonElement>('.nara-login-notice button')!.click();
+    answer(pending);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(container.querySelector('.nara-login-notice')).toBeNull();
+    expect(check).toHaveBeenCalledTimes(2);
   });
 });

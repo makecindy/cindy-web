@@ -1,13 +1,17 @@
 import type { BrowserRuntimeContext } from './context';
 import { createRuntimeError } from './helpers';
-import type { AuthRegion } from '@cindy/auth-client';
+import type {
+  AccountDeletionChallenge,
+  AccountDeletionStatus,
+  AuthRegion,
+} from '@cindy/auth-client';
 import {
   beginAccountStoreSignOut,
   endAccountStoreSignOut,
   invalidateAccountStores,
 } from '../../scopedStorage';
 import { resolveAuthCacheScope, type CacheInvalidationSnapshot } from '../localCache';
-import type { CloudAuthContext } from '../runtimeContract';
+import type { AccountScopeTarget, CloudAuthContext } from '../runtimeContract';
 import { threadDraftSync } from '../../draftSync';
 import { newThreadDraftStore } from '../../newThreadDraftStore';
 import { clearRichAnswerViewState } from '../../richAnswerStore';
@@ -613,4 +617,69 @@ export async function logout(runtime: BrowserRuntimeContext): Promise<void> {
       );
     }
   }
+}
+
+/** Answers that say for certain that the server took no deletion request. */
+const DELETION_REFUSALS: ReadonlySet<unknown> = new Set([
+  'ACCOUNT_DELETION_CHALLENGE_INVALID',
+  'ACCOUNT_DELETION_UNAVAILABLE',
+  'ACCOUNT_SCOPE_CHANGED',
+  'CODE_ATTEMPTS_EXCEEDED',
+  'RATE_LIMITED',
+  'UNAUTHENTICATED',
+  'UNKNOWN_RPC',
+]);
+
+export async function confirmAccountDeletion(
+  runtime: BrowserRuntimeContext,
+  account: AccountScopeTarget,
+  challenge: AccountDeletionChallenge,
+  code: string,
+): Promise<void> {
+  try {
+    await runtime.facade.submitAccountDeletion(account, challenge, code);
+  } catch (err) {
+    if (DELETION_REFUSALS.has((err as { code?: unknown } | null)?.code)) throw err;
+    if (!(await runtime.auth.getAccountDeletionStatus(account).catch(() => null))) {
+      throw createRuntimeError('The account deletion got no clear answer', {
+        code: 'ACCOUNT_DELETION_UNCLEAR',
+      });
+    }
+  }
+  await signOutDeletedAccount(runtime, account);
+}
+
+export async function settleAccountDeletion(
+  runtime: BrowserRuntimeContext,
+  account: AccountScopeTarget,
+): Promise<boolean> {
+  if (!(await runtime.auth.getAccountDeletionStatus(account))) return false;
+  await signOutDeletedAccount(runtime, account);
+  return true;
+}
+
+async function signOutDeletedAccount(
+  runtime: BrowserRuntimeContext,
+  account: AccountScopeTarget,
+): Promise<void> {
+  const isCurrent = (): boolean =>
+    (runtime.activeScope ?? runtime.getCurrentScope()) === `${account.region}:${account.userId}`;
+  if (!isCurrent()) return;
+  try {
+    await runtime.facade.logout();
+  } catch (err) {
+    // The server ends the sessions of the account too, which may have signed it out meanwhile.
+    // Trying again must only finish the sign-out, never send the request once more.
+    if (isCurrent()) throw Object.assign(err as Error, { deletionTaken: true });
+  }
+}
+
+export function getAccountDeletionStatus(
+  runtime: BrowserRuntimeContext,
+): Promise<AccountDeletionStatus | null> {
+  return runtime.auth.getAccountDeletionStatus();
+}
+
+export function dismissAccountDeletion(runtime: BrowserRuntimeContext): void {
+  runtime.auth.clearAccountDeletionReceipt();
 }
