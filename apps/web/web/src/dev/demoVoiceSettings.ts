@@ -58,7 +58,7 @@ const selectionOf = (model: RemoteVoiceCallModelOption): RemoteVoiceCallSelectio
 });
 
 /** Keeps the voice settings of one demo computer. */
-export function createDemoVoiceSettings(models = REALTIME) {
+export function createDemoVoiceSettings(models = REALTIME, previews = false) {
   const initial = (): RemoteVoiceCallSettingsResult => ({
     models,
     selection: null,
@@ -78,6 +78,7 @@ export function createDemoVoiceSettings(models = REALTIME) {
     sentencePlayback: true,
     openingGreeting: true,
     playInteractionSound: true,
+    ...(previews ? { voicePreview: true as const } : {}),
   });
   let shared = initial();
   const overrides = new Map<string, RemoteVoiceCallSettingsResult['companionOverride']>();

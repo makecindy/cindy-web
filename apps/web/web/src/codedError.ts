@@ -1,8 +1,12 @@
 import { remoteInputRefusal } from '@cindy/device-link';
-import { isWorkdirMissingProjectionError } from '@cindy/maker-shared/agent-input-projection';
+import {
+  isWorkdirMissingProjectionError,
+  readRemoteModelWindowRefusal,
+} from '@cindy/maker-shared/agent-input-projection';
 import { formatRemoteError } from '@cindy/maker-shared/device-link-contract';
 import {
   isAcpModelNotOfferedStartupError,
+  isAcpSpeedUnavailableError,
   isProviderSafetyRefusalError,
   localizeSubscriptionAccountError,
   localizeUnavailableModelGroup,
@@ -67,6 +71,7 @@ const MODEL_GROUP_ERROR_KEYS: ReadonlyMap<string, MessageKey> = new Map([
   ['modelGroups.why.unavailable', 'thread.error.routeWhyUnavailable'],
   ['modelGroups.why.limited', 'thread.error.routeWhyLimited'],
   ['modelGroups.why.belowReserve', 'thread.error.routeWhyBelowReserve'],
+  ['modelGroups.why.quotaUnreadable', 'thread.error.routeWhyQuotaUnreadable'],
   ['modelGroups.why.tight', 'thread.error.routeWhyTight'],
   ['modelGroups.why.noVision', 'thread.error.routeWhyNoVision'],
 ]);
@@ -363,6 +368,15 @@ export function localizeCodedError(
     }
     if (isAcpModelNotOfferedStartupError(unwrapped)) {
       return t('thread.error.acpModelNotOffered');
+    }
+    if (isAcpSpeedUnavailableError(unwrapped)) {
+      return t('thread.error.acpSpeedUnavailable');
+    }
+    const windowRefusal = readRemoteModelWindowRefusal(unwrapped);
+    if (windowRefusal) {
+      const from = readSafeModelName(windowRefusal.from);
+      const to = readSafeModelName(windowRefusal.to);
+      return `${from && to ? `${from} → ${to}: ` : ''}${t(`thread.error.${windowRefusal.reason}`)}`;
     }
     const unavailableRoute = localizeUnavailableModelGroup(unwrapped, (key, params) => {
       const mapped = MODEL_GROUP_ERROR_KEYS.get(key);

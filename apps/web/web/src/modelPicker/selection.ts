@@ -1,3 +1,4 @@
+import { modelSpeedOf, normalizeModelSpeeds } from '@cindy/maker-shared/agent-capabilities';
 import { isAntigravityEngine } from '@cindy/maker-shared/branding';
 import {
   chatEligibleSourcesForModel,
@@ -488,6 +489,43 @@ export function formatFallbackModelDisplay(
     ...(effort ? { effort } : {}),
     ...(speed !== false ? { speed } : {}),
   };
+}
+
+export function keepUnlistedSpeeds(
+  catalog: ModelPickerCatalog,
+  routes: readonly ThreadModelRoute[],
+  localDeviceId?: string | null,
+): ModelPickerCatalog {
+  const engineRoutes = routes.filter((route) => normalizeAgentKindToHarness(route.agentKind) === 'acp');
+  const keep = (item: ModelPickerItem): ModelPickerItem => {
+    const harness = item.harnesses[0];
+    if (item.kind !== 'plugin' || !harness || harness.speeds) return item;
+    const speeds = normalizeModelSpeeds([
+      'standard',
+      ...engineRoutes
+        .filter(
+          (route) =>
+            route.providerId?.trim() === item.providerId &&
+            route.model?.trim() === harness.wireModelId &&
+            normalizeAgentDeviceId(route.agentDeviceId, localDeviceId) ===
+              normalizeAgentDeviceId(item.agentDeviceId, localDeviceId),
+        )
+        .map((route) => modelSpeedOf(normalizeModelSpeed(route.fastMode))),
+    ]);
+    if (!speeds) return item;
+    const kept = { ...harness, speeds };
+    return {
+      ...item,
+      harnesses: [kept],
+      defaultSpeed: reconcileSpeedForHarness(item.requestedSpeed, kept),
+    };
+  };
+  const primaryItems = catalog.primaryItems.map(keep);
+  const otherItems = catalog.otherItems.map(keep);
+  const allItems = [...primaryItems, ...otherItems];
+  return allItems.every((item, index) => item === catalog.allItems[index])
+    ? catalog
+    : { ...catalog, primaryItems, otherItems, allItems };
 }
 
 export function filterCatalogForThread(

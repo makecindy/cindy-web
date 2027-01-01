@@ -807,6 +807,19 @@ describe('OrcaWorkerModal saved roles', () => {
     });
   });
 
+  it('sends the speed of a plugin engine as a preference', async () => {
+    const { onCreateWorker } = await open([
+      {
+        ...LIGHTING,
+        model: undefined,
+        pluginEngine: { agentDeviceId: null, model: 'm', effort: 'high', fast: true, providerId: 'acp-plugin:demo:main' },
+      },
+    ]);
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ agent: 'acp', model: 'm', carriedFast: true });
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('fast');
+  });
+
   it('gives the permission of a role only when the role is picked, or when the default was changed', async () => {
     await open();
     expect(permission()).toBe('Default (Auto)');

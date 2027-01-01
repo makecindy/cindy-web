@@ -590,9 +590,12 @@ export function OrcaWorkerModal({
     const defaultProviderId = preset?.providerId ?? (!remoteExecId && defaultAgent === 'acp' ? leadThread.providerId : undefined);
     const chosenRoute = selectedModelKey === ROLE_MODEL ? roleRoute : null;
     const effectiveAgent = chosenRoute?.agent ?? chosenModel?.agent ?? preset?.agent ?? defaultAgent;
-    const { agent: _agent, ...routeFields } = chosenRoute ?? {};
+    const { agent: _agent, fast: routeSpeed, ...routeFields } = chosenRoute ?? {};
     const modelFields = chosenRoute
-      ? routeFields
+      ? {
+          ...routeFields,
+          ...(routeSpeed && (effectiveAgent === 'acp' ? { carriedFast: routeSpeed } : { fast: routeSpeed })),
+        }
       : chosenGroup
       ? { modelGroup: chosenGroup.id }
       : chosenModel

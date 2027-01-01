@@ -24,6 +24,7 @@ import {
   filterModelItems,
   findLastThreadModelSelectionForDir,
   formatFallbackModelDisplay,
+  keepUnlistedSpeeds,
   isPureHostRoutedPluginEngine,
   listedModelCatalog,
   matchThreadModelSelection,
@@ -2651,5 +2652,100 @@ describe('recommended default model tuple and effort fallback', () => {
       effort: 'high',
       speed: false,
     });
+  });
+});
+
+describe('speeds of plugin engines', () => {
+  const providerId = 'acp-plugin:demo:main';
+  const catalogWith = (speeds?: string[], extra: Partial<RunnerMetaResponse> = {}) =>
+    buildModelPickerCatalog(
+      makeBaseMeta({
+        deviceId: 'dev',
+        favorites: [],
+        pluginEngines: normalizePluginEngines([
+          {
+            key: 'demo:main',
+            providerId,
+            name: 'Demo',
+            availability: { state: 'available' },
+            models: [
+              { id: 'm', displayName: 'M', efforts: ['low', 'high'], ...(speeds ? { speeds } : {}) },
+              { id: 'n', displayName: 'N', efforts: [] },
+            ],
+            permissionModes: [],
+            defaultPermissionMode: 'ask',
+          },
+        ]),
+        ...extra,
+      }),
+    );
+  const route = {
+    agentKind: 'acp',
+    model: 'm',
+    providerId,
+    effort: 'low',
+    fastMode: true as const,
+  };
+  const speedFor = (catalog: ReturnType<typeof catalogWith>, effort = 'high') => {
+    const selection = matchThreadModelSelection(route, catalog, { localDeviceId: 'dev' })!;
+    return resolveSelectedModel({ ...selection, effort }, catalog)?.speed;
+  };
+
+  it('reads the offered speeds in order and ignores unknown ones', () => {
+    const speedsOf = (speeds?: string[]) =>
+      catalogWith(speeds).allItems.find((item) => item.modelId === 'm')!.harnesses[0]!.speeds;
+    expect(speedsOf(['ultrafast', 'warp', 'fast'])).toEqual(['fast', 'ultrafast']);
+    expect(speedsOf(['standard'])).toBeUndefined();
+    expect(speedsOf()).toBeUndefined();
+  });
+
+  it('keeps an offered speed and falls back to the first one offered', () => {
+    expect(speedFor(catalogWith(['standard', 'fast']))).toBe(true);
+    expect(speedFor(catalogWith(['standard', 'ultrafast']))).toBe(false);
+    expect(speedFor(catalogWith(['ultrafast']))).toBe('ultrafast');
+    expect(speedFor(catalogWith())).toBe(false);
+  });
+
+  it('keeps the committed speed of the same model when the engine lists none', () => {
+    const catalog = catalogWith();
+    const kept = keepUnlistedSpeeds(catalog, [route], 'dev');
+    expect(speedFor(kept)).toBe(true);
+    const other = kept.allItems.find((item) => item.modelId === 'n')!;
+    expect(other.harnesses[0]!.speeds).toBeUndefined();
+    expect(keepUnlistedSpeeds(catalog, [{ ...route, agentDeviceId: 'elsewhere' }], 'dev')).toBe(catalog);
+    expect(keepUnlistedSpeeds(catalog, [{ ...route, providerId: 'acp-plugin:x:y' }], 'dev')).toBe(catalog);
+    expect(keepUnlistedSpeeds(catalog, [{ ...route, fastMode: false }], 'dev')).toBe(catalog);
+    const pending = { ...route, fastMode: false as const };
+    expect(speedFor(keepUnlistedSpeeds(catalog, [pending, route], 'dev'))).toBe(true);
+    const listed = catalogWith(['standard', 'ultrafast']);
+    expect(keepUnlistedSpeeds(listed, [route], 'dev')).toBe(listed);
+  });
+
+  it('still recognizes a favorite saved at the speed it keeps', () => {
+    const catalog = catalogWith(undefined, {
+      favorites: [{ uid: 'f', providerId, modelId: 'm', agent: 'cc', effort: 'low', fast: true }],
+    });
+    const speedOf = (from: typeof catalog) =>
+      from.primaryItems.find((item) => item.modelId === 'm')!.defaultSpeed;
+    expect(speedOf(catalog)).toBe(false);
+    expect(speedOf(keepUnlistedSpeeds(catalog, [route], 'dev'))).toBe(true);
+  });
+
+  it('changes only the effort of a fast task, and only the speed when that is what changed', () => {
+    const plan = (effort: string, fastMode: boolean | 'ultrafast') =>
+      planThreadModelSwitch({
+        committed: route,
+        pendingIntent: null,
+        target: { targetAgentKind: 'acp', model: 'm', providerId, effort, fastMode },
+      });
+    expect(plan('high', true).kind).toBe('set-effort');
+    expect(plan('low', 'ultrafast').kind).toBe('set-fast-mode');
+  });
+
+  it('carries the speed of a favorite', () => {
+    const catalog = catalogWith(['standard', 'fast'], {
+      favorites: [{ uid: 'f', providerId, modelId: 'm', agent: 'cc', effort: 'low', fast: true }],
+    });
+    expect(selectionForItem(catalog.primaryItems.find((item) => item.modelId === 'm')!).speed).toBe(true);
   });
 });

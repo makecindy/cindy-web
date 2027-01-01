@@ -217,7 +217,7 @@ export function createNewThreadSubmitHandler({
       itemId: resolvedModel.item.id,
       harness: resolvedModel.harness.id,
       effort: resolvedModel.effort,
-      speed: resolvedModel.item.kind === 'plugin' ? false : resolvedModel.speed,
+      speed: resolvedModel.speed,
     };
     const trimmedWorkingDir = workingDir.trim();
     void api.saveExecutorComposerPrefs(executorId, {
@@ -256,7 +256,7 @@ export function createNewThreadSubmitHandler({
         ? { agentDeviceId: resolvedModel.item.agentDeviceId }
         : {}),
       effort: resolvedModel.effort || undefined,
-      fastMode: resolvedModel.item.kind === 'plugin' ? false : resolvedModel.speed,
+      fastMode: resolvedModel.speed,
       permissionMode: effectivePermissionMode,
       ...launch.fields,
       ...(goal ? { goal: { maxTurns: goal.maxTurns ?? null } } : {}),

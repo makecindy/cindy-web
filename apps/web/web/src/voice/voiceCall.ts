@@ -15,6 +15,7 @@ import { CallAudio } from './callAudio';
 import { stopReplyReading } from './replyReader';
 import { pushedVoiceError, voiceErrorKey } from './voiceErrors';
 import { losesDevice } from './voiceLink';
+import { stopVoicePreview } from './voicePreview';
 import { releaseVoice, voiceReleased } from './voiceRelease';
 
 export interface CallAddress {
@@ -115,6 +116,7 @@ export function answerByVoice(threadId: string, receive: (text: string) => void)
 export function startVoiceCall(address: CallAddress): void {
   const audio = new CallAudio();
   stopReplyReading();
+  stopVoicePreview();
   current?.stop(null);
 
   const { deviceId, sessionId, botId, locale, threadId } = address;

@@ -465,9 +465,42 @@ describe('ModelPicker effort display order and unverified Pi context window hint
       });
 
       const labels = Array.from(
-        container.querySelectorAll('.nara-model-detail-submenu .nara-model-subrow span'),
+        container.querySelectorAll('.nara-model-detail-submenu .nara-model-subrow-text > span:first-child'),
       ).map((el) => el.textContent);
       expect(labels).toEqual(['低', '中', '高', '超高', '极致', '持久']);
+      const hints = Array.from(container.querySelectorAll('.nara-model-detail-submenu .nara-model-subrow-hint')).map(
+        (el) => el.textContent,
+      );
+      expect(hints).toEqual([
+        '自动拆分 Subagent 并行分工，适合复杂多步任务',
+        '超长自主推进复杂任务，不主动拆分 Subagent',
+      ]);
+
+      const menu = container.querySelector<HTMLElement>('[role="menu"]')!;
+      const rows = Array.from(menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
+      expect(rows.map((el) => el.getAttribute('aria-checked'))).toEqual([
+        'false',
+        'false',
+        'false',
+        'false',
+        'false',
+        'true',
+      ]);
+      const press = (key: string) =>
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+        );
+      rows[5]!.focus();
+      for (const [key, index] of [
+        ['ArrowDown', 0],
+        ['ArrowUp', 5],
+        ['Home', 0],
+        ['ArrowDown', 1],
+        ['End', 5],
+      ] as const) {
+        act(() => void press(key));
+        expect(rows.indexOf(document.activeElement as HTMLElement)).toBe(index);
+      }
     } finally {
       if (prevDescriptor) {
         Object.defineProperty(globalThis, 'localStorage', prevDescriptor);
@@ -475,5 +508,48 @@ describe('ModelPicker effort display order and unverified Pi context window hint
         delete (globalThis as { localStorage?: unknown }).localStorage;
       }
     }
+  });
+
+  it('offers exactly the speeds a plugin engine lists', () => {
+    const catalog = buildModelPickerCatalog({
+      deviceId: 'studio',
+      workdirs: [],
+      agents: [],
+      providers: [],
+      favorites: [],
+      pluginEngines: [
+        {
+          key: 'demo:main',
+          providerId: 'acp-plugin:demo:main',
+          name: 'Demo',
+          availability: { state: 'available' },
+          models: [
+            { id: 'quick', displayName: 'Quick', efforts: [], speeds: ['fast', 'ultrafast'] },
+            { id: 'plain', displayName: 'Plain', efforts: [] },
+          ],
+          permissionModes: [],
+          defaultPermissionMode: 'ask',
+        },
+      ],
+    });
+    const show = (modelId: string, speed: ModelSelectionState['speed']) => {
+      const item = catalog.allItems.find((entry) => entry.modelId === modelId)!;
+      renderPicker(catalog, { itemId: item.id, harness: 'acp', effort: '', speed });
+      return Array.from(container.querySelectorAll<HTMLButtonElement>('.nara-model-option-row')).find(
+        (el) => el.textContent?.includes('Speed'),
+      );
+    };
+    const speedRow = show('quick', true)!;
+    act(() => speedRow.click());
+    expect(
+      Array.from(container.querySelectorAll('.nara-model-detail-submenu [role="menuitemradio"]')).map((el) => [
+        el.textContent,
+        el.getAttribute('aria-checked'),
+      ]),
+    ).toEqual([
+      ['Fast', 'true'],
+      ['Ultrafast', 'false'],
+    ]);
+    expect(show('plain', false)).toBeUndefined();
   });
 });
