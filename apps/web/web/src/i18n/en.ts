@@ -2609,7 +2609,7 @@ export const en = {
   'permission.fullAccess.confirm': 'Enable Full access',
   'permission.fullAccess.keep': 'Keep current permissions',
   'orca.toast.dispatchFailed': "Worker created, but initial task failed to dispatch: {reason}",
-  'orca.toast.dispatchUnconfirmed': 'Worker created, but its first task may not have arrived. Check its conversation before sending it again.',
+  'orca.toast.dispatchUnconfirmed': 'Worker created. Check that it got its task.',
   'orca.assign.action': 'Assign task',
   'orca.assign.placeholder': 'Describe the task to assign',
   'orca.assign.hint': 'Results report back to the Lead automatically.',

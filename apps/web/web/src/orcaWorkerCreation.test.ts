@@ -44,11 +44,7 @@ describe('creating a Worker', () => {
     expect(createWorker).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    ['the answer was lost', lost],
-    ['the team already exists', () => refusal('[ALREADY_EXISTS] team exists')],
-  ])('takes only its own Worker as proof that the team was started when %s', async (_why, error) => {
-    enable.mockRejectedValue(error());
+  it('takes only its own Worker as proof that the team was started', async () => {
     list.mockResolvedValueOnce(team('other', 'dev'));
     await expect(start()).resolves.toEqual({ ok: true, workerId: 'w-dev', workerSessionId: 's-dev' });
 
@@ -57,6 +53,28 @@ describe('creating a Worker', () => {
     await vi.advanceTimersByTimeAsync(9_000);
     expect(orcaWorkerErrorKey(await started)).toBe('orca.error.unconfirmed');
   });
+
+  it('does not take over the Worker of a team that somebody else started', async () => {
+    enable.mockRejectedValue(refusal('[ALREADY_EXISTS] team exists'));
+    list.mockResolvedValue(team('dev'));
+    expect(orcaWorkerErrorKey(await start().catch((reason: unknown) => reason))).toBe('orca.error.unconfirmed');
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it.each([{ role: 'tester' }, { model: 'gpt-y' }, { executionDeviceId: 'dev-2' }])(
+    'does not take a Worker for its own that differs in %j',
+    async (requested) => {
+      list.mockResolvedValue(team('dev-2').map((worker) => ({ ...worker, model: 'gpt-x' })));
+      const created = createOrcaTeamWorker(LEAD, {
+        role: 'developer',
+        label: 'dev-2',
+        agent: 'codex',
+        ...requested,
+      }).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(orcaWorkerErrorKey(await created)).toBe('orca.error.unconfirmed');
+    },
+  );
 
   it('stops waiting for a list that does not come', async () => {
     list.mockReturnValue(new Promise(() => undefined));

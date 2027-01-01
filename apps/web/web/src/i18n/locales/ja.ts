@@ -2609,7 +2609,7 @@ const ja: MessageCatalog = {
   'permission.fullAccess.confirm': 'フルアクセスを有効にする',
   'permission.fullAccess.keep': '現在の権限を維持',
   'orca.toast.dispatchFailed': "Worker は作成されましたが、初期タスクの送信に失敗しました：{reason}",
-  'orca.toast.dispatchUnconfirmed': 'Worker は作成されましたが、初期タスクが届いていない可能性があります。再送信する前に会話を確認してください。',
+  'orca.toast.dispatchUnconfirmed': 'Worker を作成しました。タスクが届いたか確認してください。',
   'orca.assign.action': 'タスクを割り当て',
   'orca.assign.placeholder': '任せるタスクを入力',
   'orca.assign.hint': '完了すると Lead へ自動報告されます。',

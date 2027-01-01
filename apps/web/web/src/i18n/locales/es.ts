@@ -2609,7 +2609,7 @@ const es: MessageCatalog = {
   'permission.fullAccess.confirm': 'Habilitar acceso completo',
   'permission.fullAccess.keep': 'Mantener los permisos actuales',
   'orca.toast.dispatchFailed': "Worker creado, pero no se pudo enviar la tarea inicial: {reason}",
-  'orca.toast.dispatchUnconfirmed': 'Worker creado, pero puede que la tarea inicial no haya llegado. Revisa su conversación antes de volver a enviarla.',
+  'orca.toast.dispatchUnconfirmed': 'Worker creado. Comprueba que recibió la tarea.',
   'orca.assign.action': 'Asignar tarea',
   'orca.assign.placeholder': 'Describe la tarea a asignar',
   'orca.assign.hint': 'Los resultados se informan automáticamente al Lead.',

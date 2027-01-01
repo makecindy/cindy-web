@@ -2606,7 +2606,7 @@ const zhHansLzh: MessageCatalog = {
   'permission.fullAccess.confirm': '启完全访问',
   'permission.fullAccess.keep': '守今之权柄',
   'orca.toast.dispatchFailed': "Worker 已置，然初命未达：{reason}",
-  'orca.toast.dispatchUnconfirmed': 'Worker 已置，然初命达否未可知。请先察其言，再定复遣与否。',
+  'orca.toast.dispatchUnconfirmed': 'Worker 已置，请察其命达否。',
   'orca.assign.action': '派务',
   'orca.assign.placeholder': '书所派之务',
   'orca.assign.hint': '毕则回报 Lead',

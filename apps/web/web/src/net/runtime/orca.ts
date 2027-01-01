@@ -139,6 +139,16 @@ export async function readOrcaWorkerProjectSupport(runtime: BrowserRuntimeContex
   );
 }
 
+async function beforeWorkerRequest(check: Promise<void>): Promise<void> {
+  try {
+    await check;
+  } catch (error) {
+    throw error instanceof Error
+      ? Object.assign(error, { uncertainDelivery: false, inFlight: false })
+      : error;
+  }
+}
+
 async function assertOrcaWorkerCapabilities(
   runtime: BrowserRuntimeContext,
   executorId: string,
@@ -192,7 +202,9 @@ async function assertOrcaWorkerCapabilities(
 export async function enableOrcaTeam(runtime: BrowserRuntimeContext, leadThreadId: string, options: OrcaEnableTeamOptions): Promise<OrcaTeamMutationResult> {
   const parsed = runtime.requireThreadKey(leadThreadId);
   return runtime.runOrProxy('enableOrcaTeam', [leadThreadId, options], async () => {
-    await assertOrcaWorkerCapabilities(runtime, parsed.executorId, options.workerAgent, options);
+    await beforeWorkerRequest(
+      assertOrcaWorkerCapabilities(runtime, parsed.executorId, options.workerAgent, options),
+    );
     const raw = await runtime.controller.invoke<Record<string, unknown> | null>(
       parsed.executorId,
       'maker:session:enable-orca',
@@ -223,7 +235,9 @@ export async function enableOrcaTeam(runtime: BrowserRuntimeContext, leadThreadI
 export async function createOrcaWorker(runtime: BrowserRuntimeContext, leadThreadId: string, options: OrcaCreateWorkerOptions): Promise<OrcaTeamMutationResult> {
   const parsed = runtime.requireThreadKey(leadThreadId);
   return runtime.runOrProxy('createOrcaWorker', [leadThreadId, options], async () => {
-    await assertOrcaWorkerCapabilities(runtime, parsed.executorId, options.agent, options);
+    await beforeWorkerRequest(
+      assertOrcaWorkerCapabilities(runtime, parsed.executorId, options.agent, options),
+    );
     const raw = await runtime.controller.invoke<Record<string, unknown> | null>(
       parsed.executorId,
       'maker:worker:create',

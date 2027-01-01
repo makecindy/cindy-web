@@ -35,7 +35,26 @@ export function orcaWorkerErrorKey(error: unknown): MessageKey | null {
   return known ? `orca.error.${known}` : null;
 }
 
-async function findWorker(leadThreadId: string, label: string): Promise<OrcaTeamWorker | null> {
+interface RequestedWorker {
+  role?: string;
+  label?: string;
+  model?: string;
+  executionDeviceId?: string;
+}
+
+function isRequested(worker: OrcaTeamWorker, requested: RequestedWorker): boolean {
+  return (
+    worker.label?.toLowerCase() === requested.label?.toLowerCase() &&
+    (!requested.role || worker.role === requested.role) &&
+    (!requested.model || !worker.model || worker.model === requested.model) &&
+    worker.executionDevice?.deviceId === requested.executionDeviceId
+  );
+}
+
+async function findWorker(
+  leadThreadId: string,
+  requested: RequestedWorker,
+): Promise<OrcaTeamWorker | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
   const expiry = new Promise<null>((resolve) => {
@@ -48,7 +67,7 @@ async function findWorker(leadThreadId: string, label: string): Promise<OrcaTeam
     for (let attempt = 0; attempt < RECOVERY_ATTEMPTS && !expired; attempt += 1) {
       if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, RECOVERY_DELAY_MS));
       const workers = await api.listOrcaWorkers(leadThreadId).catch(() => []);
-      const found = workers.find((worker) => worker.label?.toLowerCase() === label);
+      const found = workers.find((worker) => isRequested(worker, requested));
       if (found) return found;
     }
     return null;
@@ -60,13 +79,20 @@ async function findWorker(leadThreadId: string, label: string): Promise<OrcaTeam
   }
 }
 
+function unconfirmed(cause: unknown): Error {
+  return Object.assign(new Error('[ORCA_CREATE_UNCONFIRMED] Worker creation could not be confirmed'), {
+    code: 'ORCA_CREATE_UNCONFIRMED',
+    cause,
+  });
+}
+
 async function confirmCreation(
   leadThreadId: string,
   error: unknown,
-  label: string | undefined,
+  requested: RequestedWorker,
   task: string | undefined,
 ): Promise<OrcaTeamMutationResult> {
-  const worker = label ? await findWorker(leadThreadId, label.toLowerCase()) : null;
+  const worker = requested.label ? await findWorker(leadThreadId, requested) : null;
   if (worker) {
     return {
       ok: true,
@@ -75,10 +101,7 @@ async function confirmCreation(
       ...(task?.trim() ? { dispatchUnconfirmed: true } : {}),
     };
   }
-  throw Object.assign(new Error('[ORCA_CREATE_UNCONFIRMED] Worker creation could not be confirmed'), {
-    code: 'ORCA_CREATE_UNCONFIRMED',
-    cause: error,
-  });
+  throw unconfirmed(error);
 }
 
 export async function startOrcaTeam(
@@ -88,8 +111,9 @@ export async function startOrcaTeam(
   try {
     return await api.enableOrcaTeam(leadThreadId, options);
   } catch (error) {
-    if (readHostErrorCode(error) !== 'ALREADY_EXISTS' && !isAnswerLost(error)) throw error;
-    return confirmCreation(leadThreadId, error, options.label, options.delegateTask);
+    if (readHostErrorCode(error) === 'ALREADY_EXISTS') throw unconfirmed(error);
+    if (!isAnswerLost(error)) throw error;
+    return confirmCreation(leadThreadId, error, options, options.delegateTask);
   }
 }
 
@@ -101,6 +125,6 @@ export async function createOrcaTeamWorker(
     return await api.createOrcaWorker(leadThreadId, options);
   } catch (error) {
     if (!isAnswerLost(error)) throw error;
-    return confirmCreation(leadThreadId, error, options.label, options.initialTask);
+    return confirmCreation(leadThreadId, error, options, options.initialTask);
   }
 }

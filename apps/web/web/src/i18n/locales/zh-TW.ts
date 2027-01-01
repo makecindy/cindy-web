@@ -2606,7 +2606,7 @@ const zhTW: MessageCatalog = {
   'permission.fullAccess.confirm': '開啟完全訪問',
   'permission.fullAccess.keep': '保留當前權限',
   'orca.toast.dispatchFailed': "Worker 已建立，但初始任務派發失敗：{reason}",
-  'orca.toast.dispatchUnconfirmed': 'Worker 已建立，但初始任務可能沒有送達。請先查看對話，再決定是否重新傳送。',
+  'orca.toast.dispatchUnconfirmed': 'Worker 已建立，請確認任務是否送達。',
   'orca.assign.action': '派發任務',
   'orca.assign.placeholder': '描述要交給它的任務',
   'orca.assign.hint': '完成後自動回報給 Lead',
