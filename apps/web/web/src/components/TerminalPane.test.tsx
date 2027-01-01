@@ -232,6 +232,24 @@ describe('TerminalPane', () => {
     expect(requests.at(-1)?.op).toBe('close');
   });
 
+  it('ends a shell on screen at once, and can start another one there', async () => {
+    await render();
+    await act(async () => openTerminals.end(() => true));
+    expect(requests.map(({ op }) => op)).toEqual(['open', 'close']);
+    expect(container.textContent).toContain('Terminal closed');
+    await act(async () => emulator.type('ls\r'));
+    expect(requests).toHaveLength(2);
+    expect(hasUnsentFormOrModal()).toBe(false);
+
+    await act(async () => again()!.click());
+    expect(requests.at(-1)?.op).toBe('open');
+    expect(hasUnsentFormOrModal()).toBe(true);
+    await act(async () => root.render(<div />));
+    expect(requests.at(-1)?.op).toBe('open');
+    openTerminals.end(() => true);
+    expect(requests.at(-1)?.op).toBe('close');
+  });
+
   it('tells about lost encryption also when it happened out of sight', async () => {
     await render();
     await act(async () => root.render(<div />));

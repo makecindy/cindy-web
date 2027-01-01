@@ -149,6 +149,10 @@ export class LiveTerminal implements TerminalPlace {
   }
 
   restart(): void {
+    if (this.ended) {
+      this.ended = false;
+      openTerminals.add(this);
+    }
     void this.session.restart();
     this.terminal.focus();
   }
@@ -175,22 +179,26 @@ export class LiveTerminal implements TerminalPlace {
   }
 
   detach(): void {
-    // Without a shell there is nothing to keep, and the next look at the tab tries again.
-    if (this.view.state.phase === 'failed') openTerminals.end((place) => place === this);
+    this.element.remove();
     if (this.ended) {
       this.dispose();
       return;
     }
-    this.element.remove();
+    // Without a shell there is nothing to keep, and the next look at the tab tries again.
+    if (this.view.state.phase === 'failed') {
+      openTerminals.end((place) => place === this);
+      return;
+    }
     this.show({ link: null });
     // Nobody tells it about the computer while it is out of sight, so it tries by itself.
     this.session.setOnline(true);
   }
 
-  /** At once, or when the pane that still shows it is gone. */
+  /** Ends the shell. The emulator stays for as long as a pane shows it. */
   end(): void {
     this.ended = true;
-    if (!this.element.parentElement) this.dispose();
+    if (this.element.parentElement) this.session.finish();
+    else this.dispose();
   }
 
   /** Lets go of the shell, which another page or interface returns to. */

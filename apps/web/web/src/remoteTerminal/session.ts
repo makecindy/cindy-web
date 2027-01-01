@@ -257,6 +257,13 @@ export class RemoteTerminalSession {
     if (sessionId) this.close(sessionId);
   }
 
+  /** Ends the shell, and says so. */
+  finish(): void {
+    const { sessionId } = this;
+    this.end('closed');
+    if (sessionId) this.close(sessionId);
+  }
+
   /** Stops, and leaves the shell running. */
   release(): void {
     this.forget();
