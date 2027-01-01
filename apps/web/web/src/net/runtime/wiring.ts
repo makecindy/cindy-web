@@ -407,6 +407,10 @@ export function bindControllerEvents(runtime: BrowserRuntimeContext): () => void
       );
       return;
     }
+    if (ev.type === 'remote-terminal') {
+      runtime.emit(ev);
+      return;
+    }
     let outboundEvent = ev;
     if (ev.type === 'remote-push') {
       const rawPush =

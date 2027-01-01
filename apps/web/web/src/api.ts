@@ -330,6 +330,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   listOrcaWorkers: 1,
   getOrcaLeadByWorkerThread: 1,
   manageDevice: 1,
+  remoteTerminalRequest: 1,
   getOrcaCollaborationSettings: 1,
   getOrcaWorkerPermission: 1,
   resetOrcaWorkerPermission: 1,

@@ -17,6 +17,7 @@ import {
   PROVIDER_GROUP_REMOTE_CHANNEL,
   PR_STATUS_CHANGED_CHANNEL,
   PROVIDER_SHARE_RECEIVED_CATALOGS_CHANNEL,
+  DL_REMOTE_TERMINAL_CHANNEL,
   REMOTE_DESKTOP_CHANNEL,
   REMOTE_RESOURCE_CHANGED_CHANNEL,
   REMOTE_RESOURCE_GET_CHANNEL,
@@ -35,6 +36,7 @@ import {
   type RemoteDesktopRequest,
   type RemoteModelFavorite,
   type RemoteResourceGetRequest,
+  type RemoteTerminalRequest,
   type SharedTaskHostCommand,
   type Topic,
   type UnsentInputMutation,
@@ -197,6 +199,7 @@ import {
   buildDemoTurnChangeSet,
   createDemoSessionResources,
 } from './demoSystemCards';
+import { createDemoTerminals } from './demoTerminal';
 import {
   DEMO_PR_LIVE_SESSION_ID,
   allDemoPrRefs,
@@ -1078,6 +1081,11 @@ function createDemoController(
     pushRemote('runner-studio', PR_STATUS_CHANGED_CHANNEL, status),
   );
 
+  const terminals = createDemoTerminals(
+    (data) => emit({ type: 'remote-terminal', data }),
+    (code, message) =>
+      demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+  );
   const codexResets = createDemoCodexResets();
   const sessionImports = createDemoSessionImports({
     taskOn: (deviceId) =>
@@ -3348,6 +3356,8 @@ function createDemoController(
       }
       case REMOTE_DESKTOP_CHANNEL:
         return handleRemoteDesktop(deviceId, args[0] as RemoteDesktopRequest);
+      case DL_REMOTE_TERMINAL_CHANNEL:
+        return terminals.handle(deviceId, args[0] as RemoteTerminalRequest);
       case MCP_APPS_INVOKE:
         return mcpAppsHost(
           typeof args[0] === 'string' ? args[0] : null,
