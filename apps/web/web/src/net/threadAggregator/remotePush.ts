@@ -1,6 +1,7 @@
 import { normalizeTaskTags } from '@cindy/maker-shared';
 import { reconcileLegacySessionErrorDeadline } from '@cindy/maker-shared/session-activity';
 import { patchEndsInterruptedQuestion } from '../../interruptedQuestion';
+import { parseMessageTimestamp } from '../../messageOrder';
 import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
 import { parseThreadTaskMove } from '../../taskMoveRecord';
 import { readExtraDirs } from '../../threadExtraDirs';
@@ -662,6 +663,9 @@ function extractPushedLiveFields(
   }
   if ('interruptedTurnStartedAt' in patch) {
     pushedFields.interruptedTurnStartedAt = readPositiveTimeMs(patch.interruptedTurnStartedAt) ?? null;
+  }
+  if ('clearedAt' in patch) {
+    pushedFields.clearedAt = parseMessageTimestamp(patch.clearedAt);
   }
   if ('autoContinuePending' in patch) {
     pushedFields.autoContinuePending = patch.autoContinuePending === true;

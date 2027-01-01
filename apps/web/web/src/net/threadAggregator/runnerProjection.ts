@@ -7,6 +7,7 @@ import {
   type SessionInterruptionState,
 } from '@cindy/maker-shared/session-activity';
 import { getImSidebarSessionChannel } from '@cindy/maker-shared/session-list';
+import { parseMessageTimestamp } from '../../messageOrder';
 import { parsePluginPageActivityPhase } from '../../pluginPageActivity';
 import { forkOriginOf } from '../../forkOrigin';
 import { sideChatCreatedAtOf } from '../../sideChatHistory';
@@ -554,12 +555,16 @@ function buildUnifiedThread(
         : isBuddyThread
           ? 'active'
           : params.status;
+  const clearedAt =
+    patchedFields && 'clearedAt' in patchedFields
+      ? patchedFields.clearedAt
+      : parseMessageTimestamp(row.clearedAt);
   const interruptedAwaitingAnswerAt =
     pendingSessionInterruptionKind({
       status: effectiveStatus,
       activeTurnStartedAt: turnTimes.activeTurnStartedAt,
       lastTurnEndedAt: turnTimes.lastTurnEndedAt,
-      clearedAt: asIsoTimestampOrNull(row.clearedAt),
+      clearedAt: asIsoTimestampOrNull(clearedAt),
       interruptedTurnStartedAt: effectiveInterruptedTurnStartedAt,
       interruptedAwaitingAnswerAt: readPositiveTimeMs(row.interruptedAwaitingAnswerAt),
     }) === 'awaiting-answer'
