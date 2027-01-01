@@ -7,6 +7,15 @@ import {
   pluginAssetType,
 } from '@cindy/maker-shared/mcp-apps';
 import {
+  parseHtmlTagAttributes,
+  rewriteCssReferences,
+  rewriteSrcset,
+  sanitizeInlineStyleText,
+  serializeHtmlTag,
+  stripLeadingCssCharset,
+  withHtmlAttrValue,
+} from '../htmlAssetRewrite';
+import {
   collectProtectedHtmlSpans,
   findCloseTagOutsideCdata,
   getForeignActiveTextSegments,
@@ -19,6 +28,7 @@ import {
 } from '../htmlHeadInsert';
 import {
   decodeHtmlEntities,
+  escapeHtmlAttr,
   findHtmlCommentEnd,
   findHtmlStartTagEnd,
   findHtmlTagNameEnd,
@@ -128,14 +138,6 @@ export function jsDataModuleUrl(source: string): string {
 
 function encodePathSegments(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
-}
-
-function sanitizeInlineStyleText(cssText: string): string {
-  return cssText.replace(/<(?=\/style(?:[\t\n\f\r />]|$))/gi, '\\3c ');
-}
-
-function escapeHtmlAttr(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
 export function resolvePackageAssetPath(
@@ -594,204 +596,6 @@ function getAssetDataUrl(ctx: PackageRewriteContext, filePath: string): string |
   return dataUrl;
 }
 
-function decodeCssString(raw: string): string {
-  return raw.slice(1, -1).replace(/\\(.)/g, '$1');
-}
-
-function skipCssWsAndComments(text: string, start: number): number {
-  let pos = start;
-  const len = text.length;
-  while (pos < len) {
-    if (/\s/.test(text[pos]!)) {
-      pos += 1;
-      continue;
-    }
-    if (text[pos] === '/' && text[pos + 1] === '*') {
-      const end = text.indexOf('*/', pos + 2);
-      pos = end >= 0 ? end + 2 : len;
-      continue;
-    }
-    break;
-  }
-  return pos;
-}
-
-function readCssParenGroup(text: string, openParenIdx: number): { content: string; end: number } | null {
-  if (text[openParenIdx] !== '(') return null;
-  let pos = openParenIdx + 1;
-  const len = text.length;
-  let depth = 1;
-  while (pos < len) {
-    const ch = text[pos]!;
-    if (ch === '/' && text[pos + 1] === '*') {
-      const end = text.indexOf('*/', pos + 2);
-      pos = end >= 0 ? end + 2 : len;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      pos += 1;
-      while (pos < len && text[pos] !== ch) {
-        if (text[pos] === '\\') pos += 2;
-        else pos += 1;
-      }
-      pos = Math.min(len, pos + 1);
-      continue;
-    }
-    if (ch === '(') {
-      depth += 1;
-    } else if (ch === ')') {
-      depth -= 1;
-      if (depth === 0) {
-        return { content: text.slice(openParenIdx + 1, pos), end: pos + 1 };
-      }
-    }
-    pos += 1;
-  }
-  return null;
-}
-
-function stripCssCommentsOutsideStrings(text: string): string {
-  let out = '';
-  let pos = 0;
-  const len = text.length;
-  while (pos < len) {
-    const ch = text[pos]!;
-    if (ch === '/' && text[pos + 1] === '*') {
-      const end = text.indexOf('*/', pos + 2);
-      pos = end >= 0 ? end + 2 : len;
-      out += ' ';
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      const start = pos;
-      pos += 1;
-      while (pos < len && text[pos] !== ch) {
-        if (text[pos] === '\\') pos += 2;
-        else pos += 1;
-      }
-      pos = Math.min(len, pos + 1);
-      out += text.slice(start, pos);
-      continue;
-    }
-    out += ch;
-    pos += 1;
-  }
-  return out;
-}
-
-function findCssImportSemicolon(cssText: string, start: number): number {
-  let pos = start;
-  const len = cssText.length;
-  let parenDepth = 0;
-  while (pos < len) {
-    const ch = cssText[pos]!;
-    if (ch === '/' && cssText[pos + 1] === '*') {
-      const end = cssText.indexOf('*/', pos + 2);
-      pos = end >= 0 ? end + 2 : len;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      pos += 1;
-      while (pos < len && cssText[pos] !== ch) {
-        if (cssText[pos] === '\\') pos += 2;
-        else pos += 1;
-      }
-      pos = Math.min(len, pos + 1);
-      continue;
-    }
-    if (ch === '(') {
-      parenDepth += 1;
-    } else if (ch === ')') {
-      parenDepth = Math.max(0, parenDepth - 1);
-    } else if (parenDepth === 0) {
-      if (ch === ';') return pos;
-      if (ch === '{' || ch === '}') return -1;
-    }
-    pos += 1;
-  }
-  return -1;
-}
-
-function formatSupportsCondition(raw: string): string {
-  const trimmed = raw.trim();
-  if (!trimmed) return '';
-  if (
-    trimmed.startsWith('(') ||
-    /^not(?:\s|\()/i.test(trimmed) ||
-    /^[a-zA-Z_-][a-zA-Z0-9_-]*\(/.test(trimmed)
-  ) {
-    return trimmed;
-  }
-  return `(${trimmed})`;
-}
-
-interface ParsedCssImportQualifiers {
-  hasLayer: boolean;
-  layerName: string;
-  supportsCondition: string;
-  media: string;
-}
-
-function parseCssImportQualifiers(rawTail: string): ParsedCssImportQualifiers {
-  let hasLayer = false;
-  let layerName = '';
-  let supportsCondition = '';
-  let pos = skipCssWsAndComments(rawTail, 0);
-
-  if (/^layer/i.test(rawTail.slice(pos))) {
-    const afterLayer = rawTail[pos + 5];
-    if (afterLayer === '(') {
-      const group = readCssParenGroup(rawTail, pos + 5);
-      if (group) {
-        hasLayer = true;
-        layerName = stripCssCommentsOutsideStrings(group.content).trim();
-        pos = group.end;
-      }
-    } else if (
-      afterLayer === undefined ||
-      /\s/.test(afterLayer) ||
-      rawTail.startsWith('/*', pos + 5)
-    ) {
-      hasLayer = true;
-      pos += 5;
-    }
-  }
-
-  pos = skipCssWsAndComments(rawTail, pos);
-
-  if (/^supports\(/i.test(rawTail.slice(pos))) {
-    const group = readCssParenGroup(rawTail, pos + 8);
-    if (group) {
-      supportsCondition = formatSupportsCondition(stripCssCommentsOutsideStrings(group.content));
-      pos = group.end;
-    }
-  }
-
-  pos = skipCssWsAndComments(rawTail, pos);
-  const media = stripCssCommentsOutsideStrings(rawTail.slice(pos)).trim();
-  return { hasLayer, layerName, supportsCondition, media };
-}
-
-function stripLeadingCssCharset(cssText: string): string {
-  return cssText.replace(/^\ufeff?\s*@charset\s+(?:"[^"]*"|'[^']*')\s*;\s*/i, '');
-}
-
-function wrapInlinedCssImport(nestedCss: string, qualifiers: ParsedCssImportQualifiers): string {
-  let wrapped = stripLeadingCssCharset(nestedCss);
-  if (qualifiers.media) {
-    wrapped = `@media ${qualifiers.media} {\n${wrapped}\n}`;
-  }
-  if (qualifiers.supportsCondition) {
-    wrapped = `@supports ${qualifiers.supportsCondition} {\n${wrapped}\n}`;
-  }
-  if (qualifiers.hasLayer) {
-    wrapped = qualifiers.layerName
-      ? `@layer ${qualifiers.layerName} {\n${wrapped}\n}`
-      : `@layer {\n${wrapped}\n}`;
-  }
-  return wrapped;
-}
-
 function rewriteCssText(
   cssText: string,
   cssFilePath: string,
@@ -800,75 +604,11 @@ function rewriteCssText(
   editsOut?: ForeignTextEdit[],
 ): string {
   const decoder = new TextDecoder('utf-8');
-  let out = '';
-  let i = 0;
-  const len = cssText.length;
-
-  while (i < len) {
-    const ch = cssText[i]!;
-
-    if (ch === '/' && cssText[i + 1] === '*') {
-      const end = cssText.indexOf('*/', i + 2);
-      const nextPos = end >= 0 ? end + 2 : len;
-      out += cssText.slice(i, nextPos);
-      i = nextPos;
-      continue;
-    }
-
-    if (ch === '"' || ch === "'") {
-      const start = i;
-      i += 1;
-      while (i < len && cssText[i] !== ch) {
-        if (cssText[i] === '\\') i += 2;
-        else i += 1;
-      }
-      i = Math.min(len, i + 1);
-      out += cssText.slice(start, i);
-      continue;
-    }
-
-    if (ch === '@' && /^@import\b/i.test(cssText.slice(i, i + 8))) {
-      let pos = skipCssWsAndComments(cssText, i + 7);
-      let rawRef: string | null = null;
-      if (cssText[pos] === '"' || cssText[pos] === "'") {
-        const quote = cssText[pos]!;
-        const strStart = pos;
-        pos += 1;
-        while (pos < len && cssText[pos] !== quote) {
-          if (cssText[pos] === '\\') pos += 2;
-          else pos += 1;
-        }
-        pos = Math.min(len, pos + 1);
-        rawRef = decodeCssString(cssText.slice(strStart, pos));
-      } else if (/^url\s*\(/i.test(cssText.slice(pos, pos + 12))) {
-        const openParen = cssText.indexOf('(', pos);
-        let p = openParen + 1;
-        while (p < len && /\s/.test(cssText[p]!)) p += 1;
-        if (cssText[p] === '"' || cssText[p] === "'") {
-          const quote = cssText[p]!;
-          const strStart = p;
-          p += 1;
-          while (p < len && cssText[p] !== quote) {
-            if (cssText[p] === '\\') p += 2;
-            else p += 1;
-          }
-          p = Math.min(len, p + 1);
-          rawRef = decodeCssString(cssText.slice(strStart, p));
-          while (p < len && /\s/.test(cssText[p]!)) p += 1;
-          if (cssText[p] === ')') p += 1;
-        } else {
-          const closeParen = cssText.indexOf(')', p);
-          if (closeParen >= 0) {
-            rawRef = cssText.slice(p, closeParen).trim();
-            p = closeParen + 1;
-          }
-        }
-        pos = p;
-      }
-
-      const semi = findCssImportSemicolon(cssText, pos);
-      if (rawRef !== null && semi >= 0) {
-        const qualifiers = parseCssImportQualifiers(cssText.slice(pos, semi));
+  return rewriteCssReferences(
+    cssText,
+    {
+      onImport: ({ rawRef, modifiers }) => {
+        if (!modifiers) return null;
         const resolved = resolvePackageAssetPath(
           cssFilePath,
           rawRef,
@@ -876,55 +616,22 @@ function rewriteCssText(
           ctx.normalizeRef,
           ctx.decodePath,
         );
-        if (resolved && ctx.mimeByFile.get(resolved) === 'text/css' && !visiting.has(resolved)) {
-          const nestedBytes = ctx.files.get(resolved);
-          if (nestedBytes) {
-            visiting.add(resolved);
-            const nestedCss = rewriteCssText(decoder.decode(nestedBytes), resolved, ctx, visiting);
-            visiting.delete(resolved);
-            const wrapped = wrapInlinedCssImport(nestedCss, qualifiers);
-            if (editsOut) {
-              editsOut.push({ start: i, end: semi + 1, replacement: wrapped });
-            }
-            out += wrapped;
-            i = semi + 1;
-            continue;
-          }
+        if (!resolved || ctx.mimeByFile.get(resolved) !== 'text/css' || visiting.has(resolved)) {
+          return null;
         }
-      }
-    }
-
-    if (
-      (ch === 'u' || ch === 'U') &&
-      /^url\s*\(/i.test(cssText.slice(i, i + 12)) &&
-      (i === 0 || !/[a-zA-Z0-9_-]/.test(cssText[i - 1]!))
-    ) {
-      const openParen = cssText.indexOf('(', i);
-      let pos = openParen + 1;
-      while (pos < len && /\s/.test(cssText[pos]!)) pos += 1;
-      let rawRef: string | null = null;
-      let closePos = -1;
-      if (cssText[pos] === '"' || cssText[pos] === "'") {
-        const quote = cssText[pos]!;
-        const strStart = pos;
-        pos += 1;
-        while (pos < len && cssText[pos] !== quote) {
-          if (cssText[pos] === '\\') pos += 2;
-          else pos += 1;
-        }
-        pos = Math.min(len, pos + 1);
-        rawRef = decodeCssString(cssText.slice(strStart, pos));
-        while (pos < len && /\s/.test(cssText[pos]!)) pos += 1;
-        if (cssText[pos] === ')') closePos = pos;
-      } else {
-        const closeParen = cssText.indexOf(')', pos);
-        if (closeParen >= 0) {
-          rawRef = cssText.slice(pos, closeParen).trim();
-          closePos = closeParen;
-        }
-      }
-
-      if (rawRef !== null && closePos >= 0) {
+        const nestedBytes = ctx.files.get(resolved);
+        if (!nestedBytes) return null;
+        visiting.add(resolved);
+        const nestedCss = rewriteCssText(
+          stripLeadingCssCharset(decoder.decode(nestedBytes)),
+          resolved,
+          ctx,
+          visiting,
+        );
+        visiting.delete(resolved);
+        return `${modifiers.prefix}${nestedCss}${modifiers.suffix}`;
+      },
+      onUrl: ({ rawRef }) => {
         const resolved = resolvePackageAssetPath(
           cssFilePath,
           rawRef,
@@ -933,119 +640,11 @@ function rewriteCssText(
           ctx.decodePath,
         );
         const dataUrl = resolved ? getAssetDataUrl(ctx, resolved) : null;
-        if (dataUrl) {
-          const replacement = `url("${dataUrl}")`;
-          if (editsOut) {
-            editsOut.push({ start: i, end: closePos + 1, replacement });
-          }
-          out += replacement;
-          i = closePos + 1;
-          continue;
-        }
-      }
-    }
-
-    out += ch;
-    i += 1;
-  }
-
-  return out;
-}
-
-interface ParsedAttr {
-  name: string;
-  lowerName: string;
-  value: string | null;
-}
-
-function parseHtmlTagAttributes(attrSlice: string): { attrs: ParsedAttr[]; selfClosing: boolean } {
-  const attrs: ParsedAttr[] = [];
-  let i = 0;
-  const len = attrSlice.length;
-  let selfClosing = false;
-
-  while (i < len) {
-    while (i < len && /\s/.test(attrSlice[i]!)) i += 1;
-    if (i >= len) break;
-    if (attrSlice[i] === '/' && i === len - 1) {
-      selfClosing = true;
-      break;
-    }
-    if (attrSlice[i] === '/') {
-      i += 1;
-      continue;
-    }
-    const nameStart = i;
-    while (i < len && !/[\s=/>]/.test(attrSlice[i]!)) i += 1;
-    const name = attrSlice.slice(nameStart, i);
-    if (!name) {
-      i += 1;
-      continue;
-    }
-    while (i < len && /\s/.test(attrSlice[i]!)) i += 1;
-    let value: string | null = null;
-    if (attrSlice[i] === '=') {
-      i += 1;
-      while (i < len && /\s/.test(attrSlice[i]!)) i += 1;
-      if (attrSlice[i] === '"' || attrSlice[i] === "'") {
-        const quote = attrSlice[i]!;
-        const valStart = i + 1;
-        const close = attrSlice.indexOf(quote, valStart);
-        if (close >= 0) {
-          value = decodeHtmlEntities(attrSlice.slice(valStart, close));
-          i = close + 1;
-        } else {
-          value = decodeHtmlEntities(attrSlice.slice(valStart));
-          i = len;
-        }
-      } else {
-        const valStart = i;
-        while (i < len && !/[\s>]/.test(attrSlice[i]!)) i += 1;
-        value = decodeHtmlEntities(attrSlice.slice(valStart, i));
-      }
-    }
-    attrs.push({ name, lowerName: name.toLowerCase(), value });
-  }
-
-  return { attrs, selfClosing };
-}
-
-function serializeHtmlTag(tagName: string, attrs: readonly ParsedAttr[], selfClosing: boolean): string {
-  const rendered = attrs.map((attr) =>
-    attr.value === null ? attr.name : `${attr.name}="${escapeHtmlAttr(attr.value)}"`,
+        return dataUrl ? `url("${dataUrl}")` : null;
+      },
+    },
+    editsOut,
   );
-  const body = rendered.length > 0 ? ` ${rendered.join(' ')}` : '';
-  return `<${tagName}${body}${selfClosing ? ' /' : ''}>`;
-}
-
-function rewriteSrcsetValue(srcset: string, entryPath: string, ctx: PackageRewriteContext): string {
-  const parts: string[] = [];
-  let i = 0;
-  const len = srcset.length;
-  while (i < len) {
-    while (i < len && /[\s,]/.test(srcset[i]!)) i += 1;
-    if (i >= len) break;
-    const urlStart = i;
-    while (i < len && !/\s/.test(srcset[i]!)) {
-      if (srcset[i] === ',' && !srcset.slice(urlStart, i).startsWith('data:')) break;
-      i += 1;
-    }
-    const rawUrl = srcset.slice(urlStart, i);
-    const descStart = i;
-    while (i < len && srcset[i] !== ',') i += 1;
-    const descriptor = srcset.slice(descStart, i).trim();
-    const resolved = resolvePackageAssetPath(
-      entryPath,
-      rawUrl,
-      ctx.availableFiles,
-      ctx.normalizeRef,
-      ctx.decodePath,
-    );
-    const dataUrl = resolved ? getAssetDataUrl(ctx, resolved) : null;
-    const finalUrl = dataUrl ?? rawUrl;
-    parts.push(descriptor ? `${finalUrl} ${descriptor}` : finalUrl);
-  }
-  return parts.join(', ');
 }
 
 function buildPackageFetchShim(
@@ -1515,7 +1114,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             ctx.usesScriptData = true;
             const kept = attrs
               .filter((a) => a.lowerName !== 'integrity' && a.lowerName !== 'crossorigin')
-              .map((a) => (a.lowerName === 'src' ? { ...a, value: dataUrl } : a));
+              .map((a) => (a.lowerName === 'src' ? withHtmlAttrValue(a, dataUrl) : a));
             outParts.push(`${serializeHtmlTag(tagName, kept, false)}${rawHtml.slice(bodyStart, bodyEnd)}</script>`);
             i = afterScript;
             continue;
@@ -1641,7 +1240,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
               if (asAttr === 'font') ctx.usesFontData = true;
               const updated = attrs
                 .filter((a) => a.lowerName !== 'integrity' && a.lowerName !== 'crossorigin')
-                .map((a) => (a.lowerName === 'href' ? { ...a, value: dataUrl } : a));
+                .map((a) => (a.lowerName === 'href' ? withHtmlAttrValue(a, dataUrl) : a));
               outParts.push(serializeHtmlTag(tagName, updated, selfClosing));
               i = closeIdx + 1;
               continue;
@@ -1675,14 +1274,23 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
         const dataUrl = resolved ? getAssetDataUrl(ctx, resolved) : null;
         if (dataUrl) {
           tagModified = true;
-          return { ...attr, value: dataUrl };
+          return withHtmlAttrValue(attr, dataUrl);
         }
       }
       if ((lowerTag === 'img' || lowerTag === 'source') && attr.lowerName === 'srcset') {
-        const rewritten = rewriteSrcsetValue(attr.value, entryPath, ctx);
-        if (rewritten !== attr.value) {
+        const rewritten = rewriteSrcset(attr.value, (rawUrl) => {
+          const resolved = resolvePackageAssetPath(
+            entryPath,
+            rawUrl,
+            ctx.availableFiles,
+            ctx.normalizeRef,
+            ctx.decodePath,
+          );
+          return resolved ? getAssetDataUrl(ctx, resolved) : null;
+        });
+        if (rewritten.changed) {
           tagModified = true;
-          return { ...attr, value: rewritten };
+          return withHtmlAttrValue(attr, rewritten.value);
         }
       }
       if (lowerTag === 'image' && (attr.lowerName === 'href' || attr.lowerName === 'xlink:href')) {
@@ -1696,14 +1304,14 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
         const dataUrl = resolved ? getAssetDataUrl(ctx, resolved) : null;
         if (dataUrl) {
           tagModified = true;
-          return { ...attr, value: dataUrl };
+          return withHtmlAttrValue(attr, dataUrl);
         }
       }
       if (attr.lowerName === 'style' && /url\s*\(/i.test(attr.value)) {
         const rewritten = rewriteCssText(attr.value, entryPath, ctx, new Set());
         if (rewritten !== attr.value) {
           tagModified = true;
-          return { ...attr, value: rewritten };
+          return withHtmlAttrValue(attr, rewritten);
         }
       }
       return attr;

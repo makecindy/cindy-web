@@ -7,6 +7,20 @@ import {
   isFilePreviewOversizeRefusal,
 } from './filePreview';
 import {
+  minHtmlAttrSerializedLength,
+  minSerializedHtmlTagLength,
+  parseHtmlTagAttributes,
+  parseSrcsetCandidates,
+  rewriteCssReferences,
+  rewriteSrcset,
+  sanitizeInlineStyleText,
+  scanCssReferences,
+  serializeHtmlTag,
+  stripLeadingCssCharset,
+  withHtmlAttrValue,
+  type ParsedHtmlAttr,
+} from './htmlAssetRewrite';
+import {
   createIncrementalProtectedSpanResolver,
   forEachForeignChildGap,
   getForeignActiveTextSegments,
@@ -104,14 +118,6 @@ export function siteAssetMimeFor(relPath: string): string | null {
   return SITE_ASSET_MIME_BY_EXT[relPath.slice(dot).toLowerCase()] ?? null;
 }
 
-function escapeHtmlAttr(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-}
-
-function sanitizeInlineStyleText(cssText: string): string {
-  return cssText.replace(/<(?=\/style(?:[\t\n\f\r />]|$))/gi, '\\3c ');
-}
-
 export function resolveSiteRelativeAssetPath(
   fromRelPath: string,
   rawRef: string,
@@ -190,83 +196,6 @@ export function buildSiteAssetFetchUrl(
   return { absPath, fetchUrl: `xdt-file://open?${params.toString()}` };
 }
 
-interface ParsedAttr {
-  name: string;
-  lowerName: string;
-  value: string | null;
-}
-
-function parseTagAttrs(attrSlice: string): { attrs: ParsedAttr[]; selfClosing: boolean } {
-  const attrs: ParsedAttr[] = [];
-  let i = 0;
-  const len = attrSlice.length;
-  let selfClosing = false;
-
-  while (i < len) {
-    while (i < len && /\s/.test(attrSlice[i]!)) i += 1;
-    if (i >= len) break;
-    if (attrSlice[i] === '/' && i === len - 1) {
-      selfClosing = true;
-      break;
-    }
-    if (attrSlice[i] === '/') {
-      i += 1;
-      continue;
-    }
-    const nameStart = i;
-    while (i < len && !/[\s=/>]/.test(attrSlice[i]!)) i += 1;
-    const name = attrSlice.slice(nameStart, i);
-    if (!name) {
-      i += 1;
-      continue;
-    }
-    while (i < len && /\s/.test(attrSlice[i]!)) i += 1;
-    let value: string | null = null;
-    if (attrSlice[i] === '=') {
-      i += 1;
-      while (i < len && /\s/.test(attrSlice[i]!)) i += 1;
-      if (attrSlice[i] === '"' || attrSlice[i] === "'") {
-        const quote = attrSlice[i]!;
-        const start = i + 1;
-        const close = attrSlice.indexOf(quote, start);
-        if (close >= 0) {
-          value = decodeHtmlEntities(attrSlice.slice(start, close));
-          i = close + 1;
-        } else {
-          value = decodeHtmlEntities(attrSlice.slice(start));
-          i = len;
-        }
-      } else {
-        const start = i;
-        while (i < len && !/[\s>]/.test(attrSlice[i]!)) i += 1;
-        value = decodeHtmlEntities(attrSlice.slice(start, i));
-      }
-    }
-    attrs.push({ name, lowerName: name.toLowerCase(), value });
-  }
-  return { attrs, selfClosing };
-}
-
-function serializeTag(tagName: string, attrs: readonly ParsedAttr[], selfClosing: boolean): string {
-  const rendered = attrs.map((attr) =>
-    attr.value === null ? attr.name : `${attr.name}="${escapeHtmlAttr(attr.value)}"`,
-  );
-  const body = rendered.length > 0 ? ` ${rendered.join(' ')}` : '';
-  return `<${tagName}${body}${selfClosing ? ' /' : ''}>`;
-}
-
-function minSerializedTagLength(
-  tagName: string,
-  attrs: readonly ParsedAttr[],
-  selfClosing: boolean,
-): number {
-  let length = tagName.length + 2 + (selfClosing ? 2 : 0);
-  for (const attr of attrs) {
-    length += 1 + attr.name.length + (attr.value === null ? 0 : 3 + attr.value.length);
-  }
-  return length;
-}
-
 function dataUrlLength(entry: { mimeType: string; bytes: Uint8Array }): number {
   return 13 + entry.mimeType.length + Math.ceil(entry.bytes.byteLength / 3) * 4;
 }
@@ -279,179 +208,6 @@ function findCloseTag(html: string, tagName: string, from: number): { start: num
   const gt = html.indexOf('>', match.index + match[0].length);
   if (gt < 0) return null;
   return { start: match.index, end: gt + 1 };
-}
-
-function decodeCssString(raw: string): string {
-  return raw.slice(1, -1).replace(/\\(.)/g, '$1');
-}
-
-function skipCssSpaceAndComments(text: string, start: number): number {
-  let i = start;
-  const len = text.length;
-  while (i < len) {
-    if (/\s/.test(text[i]!)) {
-      i += 1;
-      continue;
-    }
-    if (text[i] === '/' && text[i + 1] === '*') {
-      const end = text.indexOf('*/', i + 2);
-      i = end >= 0 ? end + 2 : len;
-      continue;
-    }
-    break;
-  }
-  return i;
-}
-
-function findCssStatementEnd(cssText: string, start: number): number {
-  let i = start;
-  const len = cssText.length;
-  let parenDepth = 0;
-  while (i < len) {
-    const ch = cssText[i]!;
-    if (ch === '/' && cssText[i + 1] === '*') {
-      const end = cssText.indexOf('*/', i + 2);
-      i = end >= 0 ? end + 2 : len;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      i += 1;
-      while (i < len && cssText[i] !== ch) {
-        if (cssText[i] === '\\') i += 2;
-        else i += 1;
-      }
-      i = Math.min(len, i + 1);
-      continue;
-    }
-    if (ch === '(') {
-      parenDepth += 1;
-    } else if (ch === ')' && parenDepth > 0) {
-      parenDepth -= 1;
-    } else if (ch === ';' && parenDepth === 0) {
-      return i;
-    }
-    i += 1;
-  }
-  return -1;
-}
-
-function readBalancedParens(text: string, openIdx: number): { inner: string; end: number } | null {
-  if (text[openIdx] !== '(') return null;
-  let depth = 1;
-  let i = openIdx + 1;
-  const len = text.length;
-  while (i < len && depth > 0) {
-    const ch = text[i]!;
-    if (ch === '/' && text[i + 1] === '*') {
-      const end = text.indexOf('*/', i + 2);
-      i = end >= 0 ? end + 2 : len;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      i += 1;
-      while (i < len && text[i] !== ch) {
-        if (text[i] === '\\') i += 2;
-        else i += 1;
-      }
-      i = Math.min(len, i + 1);
-      continue;
-    }
-    if (ch === '(') depth += 1;
-    else if (ch === ')') depth -= 1;
-    i += 1;
-  }
-  if (depth !== 0) return null;
-  return { inner: text.slice(openIdx + 1, i - 1), end: i };
-}
-
-function stripCssComments(text: string): string {
-  let out = '';
-  let i = 0;
-  const len = text.length;
-  while (i < len) {
-    const ch = text[i]!;
-    if (ch === '/' && text[i + 1] === '*') {
-      const end = text.indexOf('*/', i + 2);
-      i = end >= 0 ? end + 2 : len;
-      out += ' ';
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      const start = i;
-      i += 1;
-      while (i < len && text[i] !== ch) {
-        if (text[i] === '\\') i += 2;
-        else i += 1;
-      }
-      i = Math.min(len, i + 1);
-      out += text.slice(start, i);
-      continue;
-    }
-    out += ch;
-    i += 1;
-  }
-  return out.trim();
-}
-
-function formatSupportsCondition(rawInner: string): string {
-  const inner = stripCssComments(rawInner);
-  if (!inner) return '';
-  if (
-    inner.startsWith('(') ||
-    /^not(?:\s|\()/i.test(inner) ||
-    /^[a-zA-Z_-][a-zA-Z0-9_-]*\s*\(/.test(inner)
-  ) {
-    return inner;
-  }
-  return `(${inner})`;
-}
-
-function parseCssImportModifiers(tail: string): { prefix: string; suffix: string } | null {
-  let pos = skipCssSpaceAndComments(tail, 0);
-  const len = tail.length;
-  let layer: { anonymous: boolean; name: string } | null = null;
-  let supports: string | null = null;
-
-  if (/^layer(?:\s*\(|\s|\/\*|$)/i.test(tail.slice(pos))) {
-    const afterKeyword = pos + 5;
-    if (tail[afterKeyword] === '(') {
-      const parsed = readBalancedParens(tail, afterKeyword);
-      if (!parsed) return null;
-      const name = stripCssComments(parsed.inner);
-      if (!name) return null;
-      layer = { anonymous: false, name };
-      pos = skipCssSpaceAndComments(tail, parsed.end);
-    } else if (afterKeyword === len || /\s/.test(tail[afterKeyword]!) || tail.startsWith('/*', afterKeyword)) {
-      layer = { anonymous: true, name: '' };
-      pos = skipCssSpaceAndComments(tail, afterKeyword);
-    }
-  }
-
-  if (/^supports\(/i.test(tail.slice(pos))) {
-    const parsed = readBalancedParens(tail, pos + 8);
-    if (!parsed) return null;
-    const formatted = formatSupportsCondition(parsed.inner);
-    if (!formatted) return null;
-    supports = formatted;
-    pos = skipCssSpaceAndComments(tail, parsed.end);
-  }
-
-  const media = stripCssComments(tail.slice(pos));
-  let prefix = '';
-  let suffix = '';
-  if (layer) {
-    prefix += layer.anonymous ? '@layer {\n' : `@layer ${layer.name} {\n`;
-    suffix = `\n}${suffix}`;
-  }
-  if (supports) {
-    prefix += `@supports ${supports} {\n`;
-    suffix = `\n}${suffix}`;
-  }
-  if (media) {
-    prefix += `@media ${media} {\n`;
-    suffix = `\n}${suffix}`;
-  }
-  return { prefix, suffix };
 }
 
 function isStylesheetLinkRel(rel: string): boolean {
@@ -468,136 +224,26 @@ function collectCssRefs(
   const assets: ResolvedSiteAsset[] = [];
   const seenImports = new Set<string>();
   const seenAssets = new Set<string>();
-  let i = 0;
-  const len = cssText.length;
-
-  while (i < len && (!stopOnFirst || (imports.length === 0 && assets.length === 0))) {
-    const ch = cssText[i]!;
-    if (ch === '/' && cssText[i + 1] === '*') {
-      const end = cssText.indexOf('*/', i + 2);
-      i = end >= 0 ? end + 2 : len;
-      continue;
-    }
-    if (ch === '"' || ch === "'") {
-      i += 1;
-      while (i < len && cssText[i] !== ch) {
-        if (cssText[i] === '\\') i += 2;
-        else i += 1;
+  scanCssReferences(cssText, {
+    onImport: ({ rawRef, modifiers }) => {
+      if (!modifiers) return;
+      const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
+      if (resolved && resolved.mimeType === 'text/css' && !seenImports.has(resolved.relPath)) {
+        seenImports.add(resolved.relPath);
+        imports.push(resolved);
+        if (stopOnFirst) return true;
       }
-      i = Math.min(len, i + 1);
-      continue;
-    }
-    if (ch === '@' && /^@import\b/i.test(cssText.slice(i, i + 8))) {
-      let pos = i + 7;
-      while (pos < len && /\s/.test(cssText[pos]!)) pos += 1;
-      let rawRef: string | null = null;
-      if (cssText[pos] === '"' || cssText[pos] === "'") {
-        const quote = cssText[pos]!;
-        const start = pos;
-        pos += 1;
-        while (pos < len && cssText[pos] !== quote) {
-          if (cssText[pos] === '\\') pos += 2;
-          else pos += 1;
-        }
-        pos = Math.min(len, pos + 1);
-        rawRef = decodeCssString(cssText.slice(start, pos));
-      } else if (/^url\s*\(/i.test(cssText.slice(pos, pos + 12))) {
-        const open = cssText.indexOf('(', pos);
-        let p = open + 1;
-        while (p < len && /\s/.test(cssText[p]!)) p += 1;
-        if (cssText[p] === '"' || cssText[p] === "'") {
-          const quote = cssText[p]!;
-          const start = p;
-          p += 1;
-          while (p < len && cssText[p] !== quote) {
-            if (cssText[p] === '\\') p += 2;
-            else p += 1;
-          }
-          p = Math.min(len, p + 1);
-          rawRef = decodeCssString(cssText.slice(start, p));
-          while (p < len && /\s/.test(cssText[p]!)) p += 1;
-          if (cssText[p] === ')') p += 1;
-        } else {
-          const close = cssText.indexOf(')', p);
-          if (close >= 0) {
-            rawRef = cssText.slice(p, close).trim();
-            p = close + 1;
-          }
-        }
-        pos = p;
+    },
+    onUrl: ({ rawRef }) => {
+      const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
+      if (resolved && !seenAssets.has(resolved.relPath)) {
+        seenAssets.add(resolved.relPath);
+        assets.push(resolved);
+        if (stopOnFirst) return true;
       }
-      const semi = findCssStatementEnd(cssText, pos);
-      if (rawRef && semi >= 0) {
-        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
-        if (resolved && resolved.mimeType === 'text/css' && !seenImports.has(resolved.relPath)) {
-          seenImports.add(resolved.relPath);
-          imports.push(resolved);
-        }
-        i = semi + 1;
-        continue;
-      }
-    }
-    if (
-      (ch === 'u' || ch === 'U') &&
-      /^url\s*\(/i.test(cssText.slice(i, i + 12)) &&
-      (i === 0 || !/[a-zA-Z0-9_-]/.test(cssText[i - 1]!))
-    ) {
-      const open = cssText.indexOf('(', i);
-      let pos = open + 1;
-      while (pos < len && /\s/.test(cssText[pos]!)) pos += 1;
-      let rawRef: string | null = null;
-      let closePos = -1;
-      if (cssText[pos] === '"' || cssText[pos] === "'") {
-        const quote = cssText[pos]!;
-        const start = pos;
-        pos += 1;
-        while (pos < len && cssText[pos] !== quote) {
-          if (cssText[pos] === '\\') pos += 2;
-          else pos += 1;
-        }
-        pos = Math.min(len, pos + 1);
-        rawRef = decodeCssString(cssText.slice(start, pos));
-        while (pos < len && /\s/.test(cssText[pos]!)) pos += 1;
-        if (cssText[pos] === ')') closePos = pos;
-      } else {
-        const close = cssText.indexOf(')', pos);
-        if (close >= 0) {
-          rawRef = cssText.slice(pos, close).trim();
-          closePos = close;
-        }
-      }
-      if (rawRef && closePos >= 0) {
-        const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
-        if (resolved && !seenAssets.has(resolved.relPath)) {
-          seenAssets.add(resolved.relPath);
-          assets.push(resolved);
-        }
-        i = closePos + 1;
-        continue;
-      }
-    }
-    i += 1;
-  }
+    },
+  });
   return { imports, assets };
-}
-
-function parseSrcsetUrls(srcset: string): string[] {
-  const urls: string[] = [];
-  let i = 0;
-  const len = srcset.length;
-  while (i < len) {
-    while (i < len && /[\s,]/.test(srcset[i]!)) i += 1;
-    if (i >= len) break;
-    const start = i;
-    while (i < len && !/\s/.test(srcset[i]!)) {
-      if (srcset[i] === ',' && !srcset.slice(start, i).startsWith('data:')) break;
-      i += 1;
-    }
-    const rawUrl = srcset.slice(start, i);
-    if (rawUrl) urls.push(rawUrl);
-    while (i < len && srcset[i] !== ',') i += 1;
-  }
-  return urls;
 }
 
 const JS_IMPORT_KEYWORD_RE = /\b(?:import|export)\b/;
@@ -1046,7 +692,7 @@ function collectHtmlRootRefs(
       ) {
         scanState.contextStack.push(tagName);
       }
-      const { attrs } = parseTagAttrs(attrSlice);
+      const { attrs } = parseHtmlTagAttributes(attrSlice);
       const attrVal = (name: string) => attrs.find((a) => a.lowerName === name)?.value;
 
       const styleAttr = attrVal('style');
@@ -1163,7 +809,7 @@ function collectHtmlRootRefs(
         push(attrVal('src'));
         const srcset = attrVal('srcset');
         if (srcset) {
-          for (const candidate of parseSrcsetUrls(srcset)) push(candidate);
+          for (const candidate of parseSrcsetCandidates(srcset)) push(candidate.url);
         }
       } else if (tagName === 'video') {
         push(attrVal('src'));
@@ -1456,13 +1102,23 @@ export async function bundleHtmlSiteForPreview(params: {
     };
   };
 
-  const decodedCssCache = new Map<string, string>();
-  const decodeCss = (relPath: string, bytes: Uint8Array): string => {
+  interface DecodedCssEntry {
+    raw: string;
+    withoutCharset: string;
+    utf8BytesWithoutCharset: number;
+  }
+
+  const decodedCssCache = new Map<string, DecodedCssEntry>();
+  const getDecodedCss = (relPath: string, bytes: Uint8Array): DecodedCssEntry => {
     const cached = decodedCssCache.get(relPath);
     if (cached !== undefined) return cached;
-    const decoded = decoder.decode(bytes);
-    decodedCssCache.set(relPath, decoded);
-    return decoded;
+    const raw = decoder.decode(bytes);
+    const withoutCharset = stripLeadingCssCharset(raw);
+    const utf8BytesWithoutCharset =
+      withoutCharset === raw ? bytes.byteLength : utf8ByteLength(withoutCharset);
+    const entry: DecodedCssEntry = { raw, withoutCharset, utf8BytesWithoutCharset };
+    decodedCssCache.set(relPath, entry);
+    return entry;
   };
 
   const minShrunkCssCache = new Map<
@@ -1490,181 +1146,68 @@ export async function bundleHtmlSiteForPreview(params: {
     measureLength: (text: string) => number = utf16Length,
     decodeEntities = true,
     editsOut?: ForeignTextEdit[],
-  ): string => {
-    let out = '';
-    let i = 0;
-    const len = cssText.length;
-
-    while (i < len) {
-      const ch = cssText[i]!;
-      if (ch === '/' && cssText[i + 1] === '*') {
-        const end = cssText.indexOf('*/', i + 2);
-        const nextPos = end >= 0 ? end + 2 : len;
-        out += cssText.slice(i, nextPos);
-        i = nextPos;
-        continue;
-      }
-      if (ch === '"' || ch === "'") {
-        const start = i;
-        i += 1;
-        while (i < len && cssText[i] !== ch) {
-          if (cssText[i] === '\\') i += 2;
-          else i += 1;
-        }
-        i = Math.min(len, i + 1);
-        out += cssText.slice(start, i);
-        continue;
-      }
-      if (ch === '@' && /^@import\b/i.test(cssText.slice(i, i + 8))) {
-        let pos = i + 7;
-        while (pos < len && /\s/.test(cssText[pos]!)) pos += 1;
-        let rawRef: string | null = null;
-        if (cssText[pos] === '"' || cssText[pos] === "'") {
-          const quote = cssText[pos]!;
-          const start = pos;
-          pos += 1;
-          while (pos < len && cssText[pos] !== quote) {
-            if (cssText[pos] === '\\') pos += 2;
-            else pos += 1;
-          }
-          pos = Math.min(len, pos + 1);
-          rawRef = decodeCssString(cssText.slice(start, pos));
-        } else if (/^url\s*\(/i.test(cssText.slice(pos, pos + 12))) {
-          const open = cssText.indexOf('(', pos);
-          let p = open + 1;
-          while (p < len && /\s/.test(cssText[p]!)) p += 1;
-          if (cssText[p] === '"' || cssText[p] === "'") {
-            const quote = cssText[p]!;
-            const start = p;
-            p += 1;
-            while (p < len && cssText[p] !== quote) {
-              if (cssText[p] === '\\') p += 2;
-              else p += 1;
-            }
-            p = Math.min(len, p + 1);
-            rawRef = decodeCssString(cssText.slice(start, p));
-            while (p < len && /\s/.test(cssText[p]!)) p += 1;
-            if (cssText[p] === ')') p += 1;
-          } else {
-            const close = cssText.indexOf(')', p);
-            if (close >= 0) {
-              rawRef = cssText.slice(p, close).trim();
-              p = close + 1;
-            }
-          }
-          pos = p;
-        }
-        const semi = findCssStatementEnd(cssText, pos);
-        if (rawRef && semi >= 0) {
-          const modifiers = parseCssImportModifiers(cssText.slice(pos, semi));
+  ): string =>
+    rewriteCssReferences(
+      cssText,
+      {
+        onImport: ({ rawRef, start, end, modifiers }) => {
+          if (!modifiers || cssDepth >= HTML_SITE_MAX_CSS_DEPTH) return null;
           const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
-          if (
-            modifiers &&
-            resolved &&
-            resolved.mimeType === 'text/css' &&
-            !visiting.has(resolved.relPath) &&
-            cssDepth < HTML_SITE_MAX_CSS_DEPTH
-          ) {
-            const entry = loadedFiles.get(resolved.relPath);
-            if (entry) {
-              const rawNested = decodeCss(resolved.relPath, entry.bytes);
-              const originalImportLen = measureLength(cssText.slice(i, semi + 1));
-              const rawNestedLen =
-                measureLength === utf8ByteLength ? entry.bytes.byteLength : rawNested.length;
-              const baseDelta =
-                rawNestedLen +
-                measureLength(modifiers.prefix) +
-                measureLength(modifiers.suffix) -
-                originalImportLen;
-              if (baseDelta <= budget.remaining()) {
-                const subBudget = budget.createChild(
-                  Math.max(0, budget.remaining() - Math.max(0, baseDelta)),
-                );
-                visiting.add(resolved.relPath);
-                const nestedCss = rewriteCss(
-                  rawNested,
-                  resolved.relPath,
-                  visiting,
-                  subBudget,
-                  cssDepth + 1,
-                  measureLength,
-                );
-                visiting.delete(resolved.relPath);
-                const wrapped = `${modifiers.prefix}${nestedCss}${modifiers.suffix}`;
-                const exactDelta = measureLength(wrapped) - originalImportLen;
-                if (budget.consume(exactDelta)) {
-                  budget.emitted.add(resolved.relPath);
-                  for (const item of subBudget.emitted) budget.emitted.add(item);
-                  if (editsOut) {
-                    editsOut.push({ start: i, end: semi + 1, replacement: wrapped });
-                  }
-                  out += wrapped;
-                  i = semi + 1;
-                  continue;
-                }
-              }
-            }
+          if (!resolved || resolved.mimeType !== 'text/css' || visiting.has(resolved.relPath)) {
+            return null;
           }
-        }
-      }
-      if (
-        (ch === 'u' || ch === 'U') &&
-        /^url\s*\(/i.test(cssText.slice(i, i + 12)) &&
-        (i === 0 || !/[a-zA-Z0-9_-]/.test(cssText[i - 1]!))
-      ) {
-        const open = cssText.indexOf('(', i);
-        let pos = open + 1;
-        while (pos < len && /\s/.test(cssText[pos]!)) pos += 1;
-        let rawRef: string | null = null;
-        let closePos = -1;
-        if (cssText[pos] === '"' || cssText[pos] === "'") {
-          const quote = cssText[pos]!;
-          const start = pos;
-          pos += 1;
-          while (pos < len && cssText[pos] !== quote) {
-            if (cssText[pos] === '\\') pos += 2;
-            else pos += 1;
-          }
-          pos = Math.min(len, pos + 1);
-          rawRef = decodeCssString(cssText.slice(start, pos));
-          while (pos < len && /\s/.test(cssText[pos]!)) pos += 1;
-          if (cssText[pos] === ')') closePos = pos;
-        } else {
-          const close = cssText.indexOf(')', pos);
-          if (close >= 0) {
-            rawRef = cssText.slice(pos, close).trim();
-            closePos = close;
-          }
-        }
-        if (rawRef && closePos >= 0) {
+          const entry = loadedFiles.get(resolved.relPath);
+          if (!entry) return null;
+          const decodedEntry = getDecodedCss(resolved.relPath, entry.bytes);
+          const rawNested = decodedEntry.withoutCharset;
+          const originalImportLen = measureLength(cssText.slice(start, end));
+          const rawNestedLen =
+            measureLength === utf8ByteLength
+              ? decodedEntry.utf8BytesWithoutCharset
+              : rawNested.length;
+          const baseDelta =
+            rawNestedLen +
+            measureLength(modifiers.prefix) +
+            measureLength(modifiers.suffix) -
+            originalImportLen;
+          if (baseDelta > budget.remaining()) return null;
+          const subBudget = budget.createChild(
+            Math.max(0, budget.remaining() - Math.max(0, baseDelta)),
+          );
+          visiting.add(resolved.relPath);
+          const nestedCss = rewriteCss(
+            rawNested,
+            resolved.relPath,
+            visiting,
+            subBudget,
+            cssDepth + 1,
+            measureLength,
+          );
+          visiting.delete(resolved.relPath);
+          const wrapped = `${modifiers.prefix}${nestedCss}${modifiers.suffix}`;
+          const exactDelta = measureLength(wrapped) - originalImportLen;
+          if (!budget.consume(exactDelta)) return null;
+          budget.emitted.add(resolved.relPath);
+          for (const item of subBudget.emitted) budget.emitted.add(item);
+          return wrapped;
+        },
+        onUrl: ({ rawRef, start, end }) => {
           const resolved = resolveSiteRelativeAssetPath(fromRelPath, rawRef, { decodeEntities });
           const entry = resolved ? loadedFiles.get(resolved.relPath) : null;
-          if (entry) {
-            const originalLen = measureLength(cssText.slice(i, closePos + 1));
-            const replacementLen = 7 + dataUrlLength(entry) + measureLength(resolved!.fragment);
-            if (replacementLen - originalLen <= budget.remaining()) {
-              const dataUrl = getDataUrl(resolved!.relPath);
-              if (dataUrl) {
-                const replacement = `url("${dataUrl}${resolved!.fragment}")`;
-                if (budget.consume(measureLength(replacement) - originalLen)) {
-                  budget.emitted.add(resolved!.relPath);
-                  if (editsOut) {
-                    editsOut.push({ start: i, end: closePos + 1, replacement });
-                  }
-                  out += replacement;
-                  i = closePos + 1;
-                  continue;
-                }
-              }
-            }
-          }
-        }
-      }
-      out += ch;
-      i += 1;
-    }
-    return out;
-  };
+          if (!entry) return null;
+          const originalLen = measureLength(cssText.slice(start, end));
+          const replacementLen = 7 + dataUrlLength(entry) + measureLength(resolved!.fragment);
+          if (replacementLen - originalLen > budget.remaining()) return null;
+          const dataUrl = getDataUrl(resolved!.relPath);
+          if (!dataUrl) return null;
+          const replacement = `url("${dataUrl}${resolved!.fragment}")`;
+          if (!budget.consume(measureLength(replacement) - originalLen)) return null;
+          budget.emitted.add(resolved!.relPath);
+          return replacement;
+        },
+      },
+      editsOut,
+    );
 
   const moduleUrlCache = new Map<string, { url: string; deps: Set<string> } | null>();
   const resolveModuleEntry = (
@@ -1725,49 +1268,28 @@ export async function bundleHtmlSiteForPreview(params: {
     return resolved;
   };
 
-  const rewriteSrcset = (
+  const rewriteSiteSrcset = (
     srcset: string,
     maxExtraChars: number,
-  ): { value: string; deps: Set<string> } => {
-    const parts: string[] = [];
+  ): { value: string; changed: boolean; deps: Set<string> } => {
     const deps = new Set<string>();
     let added = 0;
-    let i = 0;
-    const len = srcset.length;
-    while (i < len) {
-      while (i < len && /[\s,]/.test(srcset[i]!)) i += 1;
-      if (i >= len) break;
-      const urlStart = i;
-      while (i < len && !/\s/.test(srcset[i]!)) {
-        if (srcset[i] === ',' && !srcset.slice(urlStart, i).startsWith('data:')) break;
-        i += 1;
-      }
-      const rawUrl = srcset.slice(urlStart, i);
-      const descStart = i;
-      while (i < len && srcset[i] !== ',') i += 1;
-      const descriptor = srcset.slice(descStart, i).trim();
+    const { value, changed } = rewriteSrcset(srcset, (rawUrl) => {
       const resolved = resolveSiteRelativeAssetPath('', rawUrl);
       const entry = resolved ? loadedFiles.get(resolved.relPath) : null;
-      let finalUrl = rawUrl;
-      if (entry) {
-        const candidateLen = dataUrlLength(entry) + resolved!.fragment.length;
-        const delta = candidateLen - rawUrl.length;
-        if (added + delta <= maxExtraChars) {
-          const dataUrl = getDataUrl(resolved!.relPath);
-          if (dataUrl) {
-            const candidateUrl = `${dataUrl}${resolved!.fragment}`;
-            const exactDelta = candidateUrl.length - rawUrl.length;
-            if (added + exactDelta <= maxExtraChars) {
-              added += exactDelta;
-              deps.add(resolved!.relPath);
-              finalUrl = candidateUrl;
-            }
-          }
-        }
-      }
-      parts.push(descriptor ? `${finalUrl} ${descriptor}` : finalUrl);
-    }
-    return { value: parts.join(', '), deps };
+      if (!entry) return null;
+      const candidateLen = dataUrlLength(entry) + resolved!.fragment.length;
+      if (added + (candidateLen - rawUrl.length) > maxExtraChars) return null;
+      const dataUrl = getDataUrl(resolved!.relPath);
+      if (!dataUrl) return null;
+      const candidateUrl = `${dataUrl}${resolved!.fragment}`;
+      const exactDelta = candidateUrl.length - rawUrl.length;
+      if (added + exactDelta > maxExtraChars) return null;
+      added += exactDelta;
+      deps.add(resolved!.relPath);
+      return candidateUrl;
+    });
+    return { value, changed, deps };
   };
 
   scanState.contextStack.length = 0;
@@ -1896,21 +1418,23 @@ export async function bundleHtmlSiteForPreview(params: {
         scanState.contextStack.push(tagName);
       }
       const rawOpenTag = html.slice(lt, closeIdx + 1);
-      const { attrs, selfClosing } = parseTagAttrs(attrSlice);
+      const { attrs, selfClosing } = parseHtmlTagAttributes(attrSlice);
     let workingAttrs = attrs.map((a) => ({ ...a }));
     let committedTagDelta = 0;
     let committedSerializedTag: string | null = null;
     let changed = false;
+    const pendingTagDeps = new Set<string>();
 
     const remainingForTag = (): number =>
       Math.max(0, maxAddedChars - emittedAddedChars - committedTagDelta);
 
-    const tryCommitAttrs = (trialAttrs: ParsedAttr[], deps: Iterable<string>): boolean => {
-      const minDelta = minSerializedTagLength(rawTagName, trialAttrs, selfClosing) - rawOpenTag.length;
+    const tryCommitAttrs = (trialAttrs: ParsedHtmlAttr[], deps: Iterable<string>): boolean => {
+      const minDelta =
+        minSerializedHtmlTagLength(rawTagName, trialAttrs, selfClosing) - rawOpenTag.length;
       if (emittedAddedChars + minDelta > maxAddedChars) {
         return false;
       }
-      const serialized = serializeTag(rawTagName, trialAttrs, selfClosing);
+      const serialized = serializeHtmlTag(rawTagName, trialAttrs, selfClosing);
       const exactDelta = serialized.length - rawOpenTag.length;
       if (emittedAddedChars + exactDelta > maxAddedChars) {
         return false;
@@ -1919,14 +1443,16 @@ export async function bundleHtmlSiteForPreview(params: {
       committedTagDelta = exactDelta;
       committedSerializedTag = serialized;
       changed = true;
-      for (const dep of deps) emittedAssets.add(dep);
+      for (const dep of deps) pendingTagDeps.add(dep);
       return true;
     };
 
     const emitOpenTag = (): string => {
       if (!changed) return rawOpenTag;
       emittedAddedChars += committedTagDelta;
-      return committedSerializedTag ?? serializeTag(rawTagName, workingAttrs, selfClosing);
+      for (const dep of pendingTagDeps) emittedAssets.add(dep);
+      pendingTagDeps.clear();
+      return committedSerializedTag ?? serializeHtmlTag(rawTagName, workingAttrs, selfClosing);
     };
 
     const rewriteAttrUrl = (lowerName: string, expectedMime?: string) => {
@@ -1940,15 +1466,15 @@ export async function bundleHtmlSiteForPreview(params: {
       if (!entry) return;
       const candidateLen = dataUrlLength(entry) + resolved.fragment.length;
       const minTagLen =
-        minSerializedTagLength(rawTagName, workingAttrs, selfClosing) -
-        attr.value!.length +
-        candidateLen;
+        minSerializedHtmlTagLength(rawTagName, workingAttrs, selfClosing) -
+        minHtmlAttrSerializedLength(attr) +
+        (attr.name.length + 3 + candidateLen);
       if (emittedAddedChars + (minTagLen - rawOpenTag.length) > maxAddedChars) return;
       const dataUrl = getDataUrl(resolved.relPath);
       if (!dataUrl) return;
       const replacement = `${dataUrl}${resolved.fragment}`;
       const trialAttrs = workingAttrs.map((a, idx) =>
-        idx === attrIdx ? { ...a, value: replacement } : a,
+        idx === attrIdx ? withHtmlAttrValue(a, replacement) : a,
       );
       tryCommitAttrs(trialAttrs, [resolved.relPath]);
     };
@@ -1960,7 +1486,7 @@ export async function bundleHtmlSiteForPreview(params: {
       const rewrittenStyle = rewriteCss(styleVal, '', new Set(), styleBudget);
       if (rewrittenStyle !== styleVal) {
         const trialAttrs = workingAttrs.map((a, idx) =>
-          idx === styleAttrIdx ? { ...a, value: rewrittenStyle } : a,
+          idx === styleAttrIdx ? withHtmlAttrValue(a, rewrittenStyle) : a,
         );
         tryCommitAttrs(trialAttrs, styleBudget.emitted);
       }
@@ -2055,7 +1581,7 @@ export async function bundleHtmlSiteForPreview(params: {
             if (modEntry) {
               const trialAttrs = workingAttrs.flatMap((a, idx) => {
                 if (a.lowerName === 'integrity') return [];
-                if (idx === srcIdx) return [{ ...a, value: modEntry.url }];
+                if (idx === srcIdx) return [withHtmlAttrValue(a, modEntry.url)];
                 return [a];
               });
               tryCommitAttrs(trialAttrs, modEntry.deps);
@@ -2064,20 +1590,21 @@ export async function bundleHtmlSiteForPreview(params: {
             const entry = loadedFiles.get(resolved.relPath);
             if (entry) {
               const candidateLen = dataUrlLength(entry);
+              const srcAttr = workingAttrs[srcIdx]!;
               const minTagLen =
-                minSerializedTagLength(
+                minSerializedHtmlTagLength(
                   rawTagName,
                   workingAttrs.filter((a) => a.lowerName !== 'integrity'),
                   selfClosing,
                 ) -
-                srcVal.length +
-                candidateLen;
+                minHtmlAttrSerializedLength(srcAttr) +
+                (srcAttr.name.length + 3 + candidateLen);
               if (emittedAddedChars + (minTagLen - rawOpenTag.length) <= maxAddedChars) {
                 const url = getDataUrl(resolved.relPath);
                 if (url) {
                   const trialAttrs = workingAttrs.flatMap((a, idx) => {
                     if (a.lowerName === 'integrity') return [];
-                    if (idx === srcIdx) return [{ ...a, value: url }];
+                    if (idx === srcIdx) return [withHtmlAttrValue(a, url)];
                     return [a];
                   });
                   tryCommitAttrs(trialAttrs, [resolved.relPath]);
@@ -2199,12 +1726,8 @@ export async function bundleHtmlSiteForPreview(params: {
       );
       if (opaqueEnd !== null) {
         const clampedEnd = Math.min(rangeEnd, opaqueEnd);
-        if (tagName === 'textarea' || tagName === 'title') {
-          outParts.push(html.slice(lt, clampedEnd));
-        } else {
-          outParts.push(emitOpenTag());
-          outParts.push(html.slice(closeIdx + 1, clampedEnd));
-        }
+        outParts.push(emitOpenTag());
+        outParts.push(html.slice(closeIdx + 1, clampedEnd));
         i = clampedEnd;
         continue;
       }
@@ -2232,13 +1755,13 @@ export async function bundleHtmlSiteForPreview(params: {
         const entry =
           resolved && resolved.mimeType === 'text/css' ? loadedFiles.get(resolved.relPath) : null;
         if (entry) {
-          const buildLinkAttrs = (nextHref: string): ParsedAttr[] =>
+          const buildLinkAttrs = (nextHref: string): ParsedHtmlAttr[] =>
             workingAttrs.flatMap((a, idx) => {
               if (a.lowerName === 'integrity') return [];
-              if (idx === hrefIdx) return [{ ...a, value: nextHref }];
+              if (idx === hrefIdx) return [withHtmlAttrValue(a, nextHref)];
               return [a];
             });
-          const shellLen = serializeTag(
+          const shellLen = serializeHtmlTag(
             rawTagName,
             buildLinkAttrs('data:text/css;base64,'),
             selfClosing,
@@ -2247,7 +1770,7 @@ export async function bundleHtmlSiteForPreview(params: {
           const maxCssBytes = Math.floor(maxBase64Chars / 4) * 3;
           if (maxCssBytes >= 0) {
             if (maxCssBytes >= entry.bytes.byteLength) {
-              const rawCss = decodeCss(resolved!.relPath, entry.bytes);
+              const rawCss = getDecodedCss(resolved!.relPath, entry.bytes).raw;
               const cssBudget = createSubBudget(maxCssBytes - entry.bytes.byteLength);
               const rewritten = rewriteCss(
                 rawCss,
@@ -2273,7 +1796,7 @@ export async function bundleHtmlSiteForPreview(params: {
             } else {
               let shrunk = minShrunkCssCache.get(resolved!.relPath);
               if (shrunk === undefined) {
-                const rawCss = decodeCss(resolved!.relPath, entry.bytes);
+                const rawCss = getDecodedCss(resolved!.relPath, entry.bytes).raw;
                 if (!/@import\b/i.test(rawCss)) {
                   shrunk = null;
                 } else {
@@ -2315,10 +1838,10 @@ export async function bundleHtmlSiteForPreview(params: {
       const srcsetIdx = workingAttrs.findIndex((a) => a.lowerName === 'srcset');
       if (srcsetIdx >= 0 && workingAttrs[srcsetIdx]!.value !== null) {
         const srcsetVal = workingAttrs[srcsetIdx]!.value!;
-        const rewritten = rewriteSrcset(srcsetVal, remainingForTag());
-        if (rewritten.value !== srcsetVal) {
+        const rewritten = rewriteSiteSrcset(srcsetVal, remainingForTag());
+        if (rewritten.changed) {
           const trialAttrs = workingAttrs.map((a, idx) =>
-            idx === srcsetIdx ? { ...a, value: rewritten.value } : a,
+            idx === srcsetIdx ? withHtmlAttrValue(a, rewritten.value) : a,
           );
           tryCommitAttrs(trialAttrs, rewritten.deps);
         }

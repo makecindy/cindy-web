@@ -28,7 +28,7 @@ import {
   scanHtmlStartTagEnd,
 } from './htmlPrimitives';
 
-export interface HtmlParseStats {
+interface HtmlParseStats {
   headCharsConsumed: number;
   maxHeadRetainedChildren: number;
   protectedCharsConsumed: number;
@@ -37,28 +37,31 @@ export interface HtmlParseStats {
   protectedRan: boolean;
 }
 
-const lastParseStats: HtmlParseStats = {
-  headCharsConsumed: 0,
-  maxHeadRetainedChildren: 0,
-  protectedCharsConsumed: 0,
-  maxProtectedBufferChars: 0,
-  maxProtectedRetainedChildren: 0,
-  protectedRan: false,
-};
+let activeParseStats: HtmlParseStats | null = null;
 
-/** @internal Exposed for deterministic work-bound tests instead of wall-clock timing assertions. */
-export function getLastHtmlParseStatsForTest(): Readonly<HtmlParseStats> {
-  return { ...lastParseStats };
-}
-
-/** @internal Resets work-bound counters between deterministic test cases. */
-export function resetLastHtmlParseStatsForTest(): void {
-  lastParseStats.headCharsConsumed = 0;
-  lastParseStats.maxHeadRetainedChildren = 0;
-  lastParseStats.protectedCharsConsumed = 0;
-  lastParseStats.maxProtectedBufferChars = 0;
-  lastParseStats.maxProtectedRetainedChildren = 0;
-  lastParseStats.protectedRan = false;
+/**
+ * @internal Captures deterministic work-bound counters for a synchronous test
+ * call without writing stats on production parses.
+ */
+export function captureHtmlParseStatsForTest<T>(fn: () => T): {
+  result: T;
+  stats: Readonly<HtmlParseStats>;
+} {
+  const stats: HtmlParseStats = {
+    headCharsConsumed: 0,
+    maxHeadRetainedChildren: 0,
+    protectedCharsConsumed: 0,
+    maxProtectedBufferChars: 0,
+    maxProtectedRetainedChildren: 0,
+    protectedRan: false,
+  };
+  const prev = activeParseStats;
+  activeParseStats = stats;
+  try {
+    return { result: fn(), stats };
+  } finally {
+    activeParseStats = prev;
+  }
 }
 
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
@@ -332,96 +335,286 @@ function isClosedCommentSlice(raw: string): boolean {
   return raw.endsWith('>');
 }
 
-class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
-  explicitHeadCloseAt = -1;
-  lastClosedHeadChildEnd = -1;
-  readonly unclosedAtEof = new Set<DefaultTreeAdapterTypes.Node>();
+abstract class PruningHtmlParser extends Parser<DefaultTreeAdapterMap> {
   readonly probeTokenizer: ProbeTokenizer;
-  private readonly rawHtml: string;
-  private readonly stopAtHeadOpen: boolean;
-  private readonly hasEnteredBody: () => boolean;
-  private readonly takeLastAppended: () => DefaultTreeAdapterTypes.Element | null;
-  private readonly resetLastCommentInHead: () => void;
-  private readonly wasLastCommentInHead: () => boolean;
-  private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
-  private stoppedHeadTracking = false;
-  private finalized = false;
+  protected readonly rawHtml: string;
+  protected readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
+  protected finalized = false;
+  private lastAppended: DefaultTreeAdapterTypes.Element | null = null;
 
-  constructor(rawHtml: string, stopAtHeadOpen: boolean) {
-    let enteredBody = false;
-    let lastAppended: DefaultTreeAdapterTypes.Element | null = null;
-    let lastCommentInHead = false;
+  constructor(
+    rawHtml: string,
+    options?: { trackText?: boolean; trackRetainedIn?: 'head' | 'all' },
+  ) {
     // eslint-disable-next-line prefer-const -- assigned right after super()
-    let parserRef: HeadStopParser | null = null;
-    const trackHeadLength = (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
-      if (
-        parserRef &&
-        parentNode === parserRef.headElement &&
-        'childNodes' in parentNode &&
-        parentNode.childNodes.length > lastParseStats.maxHeadRetainedChildren
-      ) {
-        lastParseStats.maxHeadRetainedChildren = parentNode.childNodes.length;
-      }
-    };
+    let self: PruningHtmlParser | null = null;
+    const stats = activeParseStats;
+    const trackRetainedIn = stats ? options?.trackRetainedIn : undefined;
+    const trackLength =
+      stats && trackRetainedIn === 'head'
+        ? (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
+            if (
+              self &&
+              parentNode === self.headElement &&
+              'childNodes' in parentNode &&
+              parentNode.childNodes.length > stats.maxHeadRetainedChildren
+            ) {
+              stats.maxHeadRetainedChildren = parentNode.childNodes.length;
+            }
+          }
+        : stats && trackRetainedIn === 'all'
+          ? (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
+              if (
+                'childNodes' in parentNode &&
+                parentNode.childNodes.length > stats.maxProtectedRetainedChildren
+              ) {
+                stats.maxProtectedRetainedChildren = parentNode.childNodes.length;
+              }
+            }
+          : null;
+
     const treeAdapter: typeof defaultTreeAdapter = {
       ...defaultTreeAdapter,
       appendChild(parentNode, newNode) {
         if (newNode.nodeName === '#comment') {
-          lastCommentInHead =
-            parserRef !== null &&
-            parserRef.tmplInsertionModeStack.length === 0 &&
-            parentNode === parserRef.headElement;
+          self?.onCommentDropped(parentNode, false);
           return;
         }
         defaultTreeAdapter.appendChild(parentNode, newNode);
-        trackHeadLength(parentNode);
-        if (!parserRef) return;
+        if (trackLength) trackLength(parentNode);
+        if (!self) return;
         if ('tagName' in newNode) {
-          lastAppended = newNode as DefaultTreeAdapterTypes.Element;
+          self.lastAppended = newNode as DefaultTreeAdapterTypes.Element;
         }
-        if (parserRef.tmplInsertionModeStack.length > 0) return;
-        if (
-          'tagName' in parentNode &&
-          parentNode.namespaceURI === HTML_NAMESPACE &&
-          parentNode.tagName === 'html' &&
-          'tagName' in newNode &&
-          newNode.namespaceURI === HTML_NAMESPACE &&
-          (newNode.tagName === 'body' || newNode.tagName === 'frameset')
-        ) {
-          enteredBody = true;
-        }
+        self.onNodeAttached(parentNode, newNode, false);
       },
       insertBefore(parentNode, newNode, referenceNode) {
         if (newNode.nodeName === '#comment') {
-          lastCommentInHead =
-            parserRef !== null &&
-            parserRef.tmplInsertionModeStack.length === 0 &&
-            parentNode === parserRef.headElement;
+          self?.onCommentDropped(parentNode, true);
           return;
         }
         defaultTreeAdapter.insertBefore(parentNode, newNode, referenceNode);
-        trackHeadLength(parentNode);
+        if (trackLength) trackLength(parentNode);
+        if (!self) return;
         if ('tagName' in newNode) {
-          lastAppended = newNode as DefaultTreeAdapterTypes.Element;
+          self.lastAppended = newNode as DefaultTreeAdapterTypes.Element;
         }
+        self.onNodeAttached(parentNode, newNode, true);
       },
+      ...(options?.trackText
+        ? {
+            insertText(parentNode: DefaultTreeAdapterTypes.ParentNode, text: string) {
+              defaultTreeAdapter.insertText(parentNode, text);
+              self?.onTextInserted(parentNode, text);
+            },
+            insertTextBefore(
+              parentNode: DefaultTreeAdapterTypes.ParentNode,
+              text: string,
+              referenceNode: DefaultTreeAdapterTypes.ChildNode,
+            ) {
+              defaultTreeAdapter.insertTextBefore(parentNode, text, referenceNode);
+              self?.onTextInserted(parentNode, text);
+            },
+          }
+        : {}),
     };
     super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
     this.probeTokenizer = new ProbeTokenizer(this.options, this);
     this.tokenizer = this.probeTokenizer;
-    parserRef = this;
     this.rawHtml = rawHtml;
+    self = this;
+  }
+
+  protected onCommentDropped(
+    _parentNode: DefaultTreeAdapterTypes.ParentNode,
+    _viaInsertBefore: boolean,
+  ): void {}
+
+  protected onNodeAttached(
+    _parentNode: DefaultTreeAdapterTypes.ParentNode,
+    _newNode: DefaultTreeAdapterTypes.ChildNode,
+    _viaInsertBefore: boolean,
+  ): void {}
+
+  protected onTextInserted(
+    _parentNode: DefaultTreeAdapterTypes.ParentNode,
+    _text: string,
+  ): void {}
+
+  protected beforeDetachFromParent(_parent: DefaultTreeAdapterTypes.ParentNode): void {}
+
+  protected onItemPopAccounting(_node: DefaultTreeAdapterTypes.ParentNode): void {}
+
+  protected onElementPopped(_node: DefaultTreeAdapterTypes.Element): void {}
+
+  protected onUnpushedElement(_node: DefaultTreeAdapterTypes.Element): void {}
+
+  protected afterStartTag(
+    _token: Parameters<Parser<DefaultTreeAdapterMap>['onStartTag']>[0],
+  ): void {}
+
+  protected afterCharacterToken(): void {}
+
+  protected abstract onFinalizeAtEof(): void;
+
+  protected dropTextChildren(parent: DefaultTreeAdapterTypes.ParentNode): void {
+    if (!('childNodes' in parent) || parent.childNodes.length === 0) return;
+    let write = 0;
+    for (let read = 0; read < parent.childNodes.length; read += 1) {
+      const child = parent.childNodes[read]!;
+      if (child.nodeName !== '#text') {
+        parent.childNodes[write] = child;
+        write += 1;
+      }
+    }
+    parent.childNodes.length = write;
+  }
+
+  protected pruneElement(node: DefaultTreeAdapterTypes.Element): void {
+    node.childNodes.length = 0;
+    const parent = node.parentNode;
+    if (parent && 'childNodes' in parent) {
+      this.beforeDetachFromParent(parent);
+      const children = parent.childNodes;
+      const last = children.length - 1;
+      if (children[last] === node) {
+        children.pop();
+      } else if (last >= 1 && children[last - 1] === node) {
+        // Foster-parented node inserted directly before the open `<table>`.
+        children[last - 1] = children[last]!;
+        children.pop();
+      } else {
+        const idx = children.lastIndexOf(node);
+        if (idx >= 0) children.splice(idx, 1);
+      }
+    }
+  }
+
+  protected drainPendingPrune(): void {
+    if (this.pendingPrune.length === 0) return;
+    for (let i = this.pendingPrune.length - 1; i >= 0; i -= 1) {
+      const node = this.pendingPrune[i]!;
+      if (!this.activeFormattingElements.getElementEntry(node)) {
+        this.pruneElement(node);
+      }
+    }
+    this.pendingPrune.length = 0;
+  }
+
+  override onItemPop(node: DefaultTreeAdapterTypes.ParentNode, isTop: boolean): void {
+    super.onItemPop(node, isTop);
+    this.onItemPopAccounting(node);
+    if (this.finalized || !('tagName' in node)) return;
+    this.onElementPopped(node);
+    if (
+      node.namespaceURI === HTML_NAMESPACE &&
+      node.tagName === 'template' &&
+      'content' in node &&
+      node.content
+    ) {
+      node.content.childNodes.length = 0;
+      this.pendingPrune.length = 0;
+      this.pruneElement(node);
+      return;
+    }
+    if (isRetainedHtmlContainer(node)) {
+      return;
+    }
+    if (this.activeFormattingElements.getElementEntry(node)) {
+      // parse5 pops formatting elements before removing their entry from
+      // `activeFormattingElements`; defer pruning until tag handling finishes.
+      this.pendingPrune.push(node);
+      return;
+    }
+    this.pruneElement(node);
+  }
+
+  override onStartTag(token: Parameters<Parser<DefaultTreeAdapterMap>['onStartTag']>[0]): void {
+    this.lastAppended = null;
+    super.onStartTag(token);
+    this.drainPendingPrune();
+    const appended = this.lastAppended;
+    this.lastAppended = null;
+    if (
+      appended &&
+      this.openElements.current !== appended &&
+      !isRetainedHtmlContainer(appended) &&
+      !this.activeFormattingElements.getElementEntry(appended)
+    ) {
+      this.onUnpushedElement(appended);
+      this.pruneElement(appended);
+    }
+    this.afterStartTag(token);
+  }
+
+  override onCharacter(token: Parameters<Parser<DefaultTreeAdapterMap>['onCharacter']>[0]): void {
+    if (token.chars.length === 0) return;
+    super.onCharacter(token);
+    this.afterCharacterToken();
+  }
+
+  override onNullCharacter(
+    token: Parameters<Parser<DefaultTreeAdapterMap>['onNullCharacter']>[0],
+  ): void {
+    if (token.chars.length === 0) return;
+    super.onNullCharacter(token);
+    this.afterCharacterToken();
+  }
+
+  override onWhitespaceCharacter(
+    token: Parameters<Parser<DefaultTreeAdapterMap>['onWhitespaceCharacter']>[0],
+  ): void {
+    if (token.chars.length === 0) return;
+    super.onWhitespaceCharacter(token);
+    this.afterCharacterToken();
+  }
+
+  override onEof(token: Parameters<Parser<DefaultTreeAdapterMap>['onEof']>[0]): void {
+    if (!this.finalized) {
+      // parse5 re-enters `onEof` when unwinding unclosed text/template elements
+      // at EOF; finalize open elements once so state is never overwritten.
+      this.finalized = true;
+      this.onFinalizeAtEof();
+    }
+    super.onEof(token);
+  }
+}
+
+class HeadStopParser extends PruningHtmlParser {
+  explicitHeadCloseAt = -1;
+  lastClosedHeadChildEnd = -1;
+  readonly unclosedAtEof = new Set<DefaultTreeAdapterTypes.Node>();
+  private readonly stopAtHeadOpen: boolean;
+  private enteredBody = false;
+  private lastCommentInHead = false;
+  private stoppedHeadTracking = false;
+
+  constructor(rawHtml: string, stopAtHeadOpen: boolean) {
+    super(rawHtml, { trackRetainedIn: 'head' });
     this.stopAtHeadOpen = stopAtHeadOpen;
-    this.hasEnteredBody = () => enteredBody;
-    this.takeLastAppended = () => {
-      const node = lastAppended;
-      lastAppended = null;
-      return node;
-    };
-    this.resetLastCommentInHead = () => {
-      lastCommentInHead = false;
-    };
-    this.wasLastCommentInHead = () => lastCommentInHead;
+  }
+
+  protected override onCommentDropped(parentNode: DefaultTreeAdapterTypes.ParentNode): void {
+    this.lastCommentInHead =
+      this.tmplInsertionModeStack.length === 0 && parentNode === this.headElement;
+  }
+
+  protected override onNodeAttached(
+    parentNode: DefaultTreeAdapterTypes.ParentNode,
+    newNode: DefaultTreeAdapterTypes.ChildNode,
+    viaInsertBefore: boolean,
+  ): void {
+    if (viaInsertBefore || this.tmplInsertionModeStack.length > 0) return;
+    if (
+      'tagName' in parentNode &&
+      parentNode.namespaceURI === HTML_NAMESPACE &&
+      parentNode.tagName === 'html' &&
+      'tagName' in newNode &&
+      newNode.namespaceURI === HTML_NAMESPACE &&
+      (newNode.tagName === 'body' || newNode.tagName === 'frameset')
+    ) {
+      this.enteredBody = true;
+    }
   }
 
   private maybePause(): void {
@@ -433,7 +626,7 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
     if (
       this.explicitHeadCloseAt >= 0 ||
       this.headElement?.sourceCodeLocation?.endTag ||
-      this.hasEnteredBody()
+      this.enteredBody
     ) {
       this.tokenizer.pause();
     }
@@ -450,93 +643,27 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
     this.lastClosedHeadChildEnd = Math.max(this.lastClosedHeadChildEnd, loc.endOffset);
   }
 
-  private pruneElement(node: DefaultTreeAdapterTypes.Element): void {
-    node.childNodes.length = 0;
-    const parent = node.parentNode;
-    if (parent && 'childNodes' in parent) {
-      const children = parent.childNodes;
-      if (parent === this.headElement) {
-        // Also drop accumulated whitespace `#text` siblings inside `<head>` so
-        // repeated `<meta>\n` sequences keep O(1) retained children and heap.
-        let write = 0;
-        for (let read = 0; read < children.length; read += 1) {
-          const child = children[read]!;
-          if (child !== node && child.nodeName !== '#text') {
-            children[write] = child;
-            write += 1;
-          }
-        }
-        children.length = write;
-        return;
-      }
-      const last = children.length - 1;
-      if (children[last] === node) {
-        children.pop();
-      } else if (last >= 1 && children[last - 1] === node) {
-        children[last - 1] = children[last]!;
-        children.pop();
-      } else {
-        const idx = children.lastIndexOf(node);
-        if (idx >= 0) children.splice(idx, 1);
-      }
+  protected override beforeDetachFromParent(parent: DefaultTreeAdapterTypes.ParentNode): void {
+    if (parent === this.headElement) {
+      // Also drop accumulated whitespace `#text` siblings inside `<head>` so
+      // repeated `<meta>\n` sequences keep O(1) retained children and heap.
+      this.dropTextChildren(parent);
     }
   }
 
-  private drainPendingPrune(): void {
-    if (this.pendingPrune.length === 0) return;
-    for (let i = this.pendingPrune.length - 1; i >= 0; i -= 1) {
-      const node = this.pendingPrune[i]!;
-      if (!this.activeFormattingElements.getElementEntry(node)) {
-        this.pruneElement(node);
-      }
-    }
-    this.pendingPrune.length = 0;
+  protected override onElementPopped(node: DefaultTreeAdapterTypes.Element): void {
+    this.recordCompletedHeadChild(node);
   }
 
-  override onItemPop(node: DefaultTreeAdapterTypes.ParentNode, isTop: boolean): void {
-    super.onItemPop(node, isTop);
-    if (!('tagName' in node)) return;
-    if (
-      node.namespaceURI === HTML_NAMESPACE &&
-      node.tagName === 'template' &&
-      'content' in node &&
-      node.content
-    ) {
-      node.content.childNodes.length = 0;
-      this.pendingPrune.length = 0;
-      if (!this.finalized) {
-        this.recordCompletedHeadChild(node);
-      }
-      this.pruneElement(node);
-      return;
-    }
-    if (isRetainedHtmlContainer(node)) {
-      return;
-    }
-    if (!this.finalized) {
-      this.recordCompletedHeadChild(node);
-    }
-    if (this.activeFormattingElements.getElementEntry(node)) {
-      this.pendingPrune.push(node);
-      return;
-    }
-    this.pruneElement(node);
+  protected override onUnpushedElement(node: DefaultTreeAdapterTypes.Element): void {
+    this.recordCompletedHeadChild(node);
   }
 
-  override onStartTag(token: Parameters<Parser<DefaultTreeAdapterMap>['onStartTag']>[0]): void {
-    this.takeLastAppended();
-    super.onStartTag(token);
-    this.drainPendingPrune();
-    const appended = this.takeLastAppended();
-    if (
-      appended &&
-      this.openElements.current !== appended &&
-      !isRetainedHtmlContainer(appended) &&
-      !this.activeFormattingElements.getElementEntry(appended)
-    ) {
-      this.recordCompletedHeadChild(appended);
-      this.pruneElement(appended);
-    }
+  protected override afterStartTag(): void {
+    this.maybePause();
+  }
+
+  protected override afterCharacterToken(): void {
     this.maybePause();
   }
 
@@ -552,7 +679,7 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
       this.headElement !== null &&
       this.openElements.current !== this.headElement &&
       (inHeadBefore || !hadHeadBefore) &&
-      !this.hasEnteredBody() &&
+      !this.enteredBody &&
       token.location
     ) {
       this.explicitHeadCloseAt = token.location.startOffset;
@@ -561,9 +688,9 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
   }
 
   override onComment(token: Parameters<Parser<DefaultTreeAdapterMap>['onComment']>[0]): void {
-    this.resetLastCommentInHead();
+    this.lastCommentInHead = false;
     super.onComment(token);
-    if (this.wasLastCommentInHead() && !this.stoppedHeadTracking && token.location) {
+    if (this.lastCommentInHead && !this.stoppedHeadTracking && token.location) {
       const { startOffset, endOffset } = token.location;
       if (isClosedCommentSlice(this.rawHtml.slice(startOffset, endOffset))) {
         this.lastClosedHeadChildEnd = Math.max(this.lastClosedHeadChildEnd, endOffset);
@@ -574,37 +701,11 @@ class HeadStopParser extends Parser<DefaultTreeAdapterMap> {
     this.maybePause();
   }
 
-  override onCharacter(token: Parameters<Parser<DefaultTreeAdapterMap>['onCharacter']>[0]): void {
-    if (token.chars.length === 0) return;
-    super.onCharacter(token);
-    this.maybePause();
-  }
-
-  override onNullCharacter(
-    token: Parameters<Parser<DefaultTreeAdapterMap>['onNullCharacter']>[0],
-  ): void {
-    if (token.chars.length === 0) return;
-    super.onNullCharacter(token);
-    this.maybePause();
-  }
-
-  override onWhitespaceCharacter(
-    token: Parameters<Parser<DefaultTreeAdapterMap>['onWhitespaceCharacter']>[0],
-  ): void {
-    if (token.chars.length === 0) return;
-    super.onWhitespaceCharacter(token);
-    this.maybePause();
-  }
-
-  override onEof(token: Parameters<Parser<DefaultTreeAdapterMap>['onEof']>[0]): void {
-    if (!this.finalized) {
-      this.finalized = true;
-      for (let i = 0; i <= this.openElements.stackTop; i += 1) {
-        const el = this.openElements.items[i];
-        if (el) this.unclosedAtEof.add(el);
-      }
+  protected override onFinalizeAtEof(): void {
+    for (let i = 0; i <= this.openElements.stackTop; i += 1) {
+      const el = this.openElements.items[i];
+      if (el) this.unclosedAtEof.add(el);
     }
-    super.onEof(token);
   }
 }
 
@@ -614,8 +715,10 @@ function findHeadInsertionOffsets(
 ): { startAt: number; endAt: number } {
   const parser = new HeadStopParser(content, stopAtHeadOpen);
   let earlyBodyOpenAt = -1;
-  lastParseStats.headCharsConsumed = 0;
-  lastParseStats.maxHeadRetainedChildren = 0;
+  if (activeParseStats) {
+    activeParseStats.headCharsConsumed = 0;
+    activeParseStats.maxHeadRetainedChildren = 0;
+  }
 
   if (content.length > 0) {
     // Feed geometric probes capped at 256 KiB so even documents with large
@@ -675,7 +778,9 @@ function findHeadInsertionOffsets(
         }
       }
     }
-    lastParseStats.headCharsConsumed = parser.probeTokenizer.getCharsConsumed();
+    if (activeParseStats) {
+      activeParseStats.headCharsConsumed = parser.probeTokenizer.getCharsConsumed();
+    }
   }
 
   let doctypeEnd = -1;
@@ -753,7 +858,7 @@ const RCDATA_TAG_RE =
   /<(title|textarea|iframe|noembed|noframes|noscript|xmp|plaintext)(?=[\t\n\f\r />])/gi;
 const SCRIPT_TAG_RE = /<script(?=[\t\n\f\r />])/gi;
 
-export function findFirstForeignRootOffset(html: string): number {
+function findFirstForeignRootOffset(html: string): number {
   const match = FOREIGN_ROOT_RE.exec(html);
   return match ? match.index : -1;
 }
@@ -773,7 +878,7 @@ export interface ForeignTextEdit {
   replacement: string;
 }
 
-export interface ScriptCloseRange {
+interface ScriptCloseRange {
   bodyEnd: number;
   afterTag: number;
   /** True when the `<script>` or `<style>` element belongs to SVG/MathML foreign content. */
@@ -836,7 +941,7 @@ export function joinForeignActiveTextSegments(
  * (SVG/MathML) `<style>` or `<script>` element so re-parsing in HTML5 DATA state
  * restores the exact `textContent` without introducing tags, comments, or CDATA.
  */
-export function escapeForeignHtmlText(text: string): string {
+function escapeForeignHtmlText(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 }
 
@@ -883,12 +988,11 @@ export type ForeignSegmentPiece =
   | { kind: 'text'; text: string }
   | { kind: 'gap'; start: number; end: number };
 
-export interface ForeignSegmentPlan {
+interface ForeignSegmentPlan {
   pieces: ForeignSegmentPiece[];
   /** Net UTF-16 length delta of edited direct-text segments (excludes child gaps). */
   textDelta: number;
   anyTextChanged: boolean;
-  hasGaps: boolean;
 }
 
 /**
@@ -911,12 +1015,10 @@ export function planForeignSegmentPieces(
   let activeStraddleEnd = -1;
   let textDelta = 0;
   let anyTextChanged = false;
-  let hasGaps = false;
 
   for (const seg of segments) {
     if (seg.rawStart > rawPos) {
       pieces.push({ kind: 'gap', start: rawPos, end: seg.rawStart });
-      hasGaps = true;
     }
     const segStart = textPos;
     const segEnd = segStart + seg.text.length;
@@ -964,53 +1066,11 @@ export function planForeignSegmentPieces(
 
   if (rawPos < bodyEnd) {
     pieces.push({ kind: 'gap', start: rawPos, end: bodyEnd });
-    hasGaps = true;
   }
-  return { pieces, textDelta, anyTextChanged, hasGaps };
-}
-
-/**
- * Maps sorted, non-overlapping `edits` computed against
- * `joinForeignActiveTextSegments(segments)` back onto the raw foreign element
- * body, escaping modified segments with `escapeForeignHtmlText` while keeping
- * untouched segments verbatim and optionally rewriting interspersed child
- * markup gaps via `rewriteGap`. Returns `null` when neither `edits` nor any
- * gap changed.
- */
-export function applyEditsToForeignSegments(
-  rawHtml: string,
-  bodyStart: number,
-  bodyEnd: number,
-  segments: ReadonlyArray<ForeignTextSegment>,
-  edits: ReadonlyArray<ForeignTextEdit>,
-  rewriteGap?: (gapStart: number, gapEnd: number) => string,
-): string | null {
-  if (edits.length === 0 && !rewriteGap) return null;
-  const plan = planForeignSegmentPieces(rawHtml, bodyStart, bodyEnd, segments, edits);
-  let out = '';
-  let anyChanged = plan.anyTextChanged || edits.length > 0;
-
-  for (const piece of plan.pieces) {
-    if (piece.kind === 'text') {
-      out += piece.text;
-    } else {
-      const rawGap = rawHtml.slice(piece.start, piece.end);
-      if (!rewriteGap) {
-        out += rawGap;
-      } else {
-        const nextGap = rewriteGap(piece.start, piece.end);
-        if (nextGap !== rawGap) {
-          anyChanged = true;
-        }
-        out += nextGap;
-      }
-    }
-  }
-  return anyChanged ? out : null;
+  return { pieces, textDelta, anyTextChanged };
 }
 
 export interface IncrementalProtectedSpanResolver {
-  firstForeignRoot: () => number;
   peekScriptOrStyleAt: (bodyStart: number) => ScriptCloseRange | undefined;
   resolveScriptOrStyleAt: (bodyStart: number, hintEnd?: number) => ScriptCloseRange | undefined;
   peekRcdataEndAt: (bodyStart: number) => number | undefined;
@@ -1018,7 +1078,7 @@ export interface IncrementalProtectedSpanResolver {
   resolveCdataAt: (cdataStart: number) => number | undefined;
 }
 
-export interface ProtectedHtmlSpans {
+interface ProtectedHtmlSpans {
   /** Maps `<![CDATA[` start offset -> exclusive end offset for real SVG/MathML CDATA sections. */
   cdataEnds: ReadonlyMap<number, number>;
   /** Sorted `[start, end)` ranges of real SVG/MathML CDATA sections for fast range lookups. */
@@ -1411,29 +1471,27 @@ interface ForeignMixedPartsState {
   openChild: DefaultTreeAdapterTypes.Element | null;
 }
 
-class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
+class ProtectedSpanParser extends PruningHtmlParser {
   readonly cdataEnds = new Map<number, number>();
   readonly rcdataBodyEnds = new Map<number, number>();
   readonly rcdataAfterTagEnds = new Map<number, number>();
   readonly scriptCloseRanges = new Map<number, ScriptCloseRange>();
-  readonly probeTokenizer: ProbeTokenizer;
-  private readonly rawHtml: string;
   private stopTargetOffset: number;
   private readonly trackCdata: boolean;
   private readonly trackRcdata: boolean;
   private readonly trackHtmlScripts: boolean;
   private readonly trackForeignScriptStyle: boolean;
-  private readonly takeLastAppended: () => DefaultTreeAdapterTypes.Element | null;
-  private readonly dirtyForeignElements: Set<DefaultTreeAdapterTypes.Element>;
+  private readonly dirtyForeignElements = new Set<DefaultTreeAdapterTypes.Element>();
   private readonly recordedCdataEndByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, number>();
-  private readonly foreignTextChunksByNode: WeakMap<DefaultTreeAdapterTypes.ParentNode, string[]>;
-  private readonly foreignChildPartsByNode: WeakMap<
+  private readonly foreignTextChunksByNode = new WeakMap<
+    DefaultTreeAdapterTypes.ParentNode,
+    string[]
+  >();
+  private readonly foreignChildPartsByNode = new WeakMap<
     DefaultTreeAdapterTypes.ParentNode,
     ForeignMixedPartsState
-  >;
-  private readonly pendingPrune: DefaultTreeAdapterTypes.Element[] = [];
+  >();
   private openProtected = 0;
-  private finalized = false;
 
   constructor(
     rawHtml: string,
@@ -1443,132 +1501,84 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     trackHtmlScripts: boolean,
     trackForeignScriptStyle: boolean,
   ) {
-    let lastAppended: DefaultTreeAdapterTypes.Element | null = null;
-    // eslint-disable-next-line prefer-const -- assigned right after super()
-    let parserRef: ProtectedSpanParser | null = null;
-    const dirtyForeignElements = new Set<DefaultTreeAdapterTypes.Element>();
-    const foreignTextChunksByNode = new WeakMap<DefaultTreeAdapterTypes.ParentNode, string[]>();
-    const foreignChildPartsByNode = new WeakMap<
-      DefaultTreeAdapterTypes.ParentNode,
-      ForeignMixedPartsState
-    >();
-    const markForeignChildElement = (
-      parentNode: DefaultTreeAdapterTypes.ParentNode,
-      childNode: DefaultTreeAdapterTypes.Element,
-    ) => {
-      if (
-        !trackForeignScriptStyle ||
-        !('tagName' in parentNode) ||
-        parentNode.namespaceURI === HTML_NAMESPACE ||
-        (parentNode.tagName !== 'script' && parentNode.tagName !== 'style')
-      ) {
-        return;
-      }
-      const parentBodyStart = parentNode.sourceCodeLocation?.startTag?.endOffset;
-      const childStart =
-        childNode.sourceCodeLocation?.startTag?.startOffset ??
-        childNode.sourceCodeLocation?.startOffset;
-      if (parentBodyStart === undefined || childStart === undefined) return;
-      let state = foreignChildPartsByNode.get(parentNode);
-      if (!state) {
-        state = { segs: [], nextSegStart: parentBodyStart, openChild: null };
-        foreignChildPartsByNode.set(parentNode, state);
-      }
-      const chunks = foreignTextChunksByNode.get(parentNode);
-      if (chunks) {
-        foreignTextChunksByNode.delete(parentNode);
-      }
-      const text = chunks ? chunks.join('') : '';
-      if (text.length > 0 && childStart > state.nextSegStart) {
-        state.segs.push({ rawStart: state.nextSegStart, rawEnd: childStart, text });
-      }
-      state.openChild = childNode;
-    };
-    const markForeignText = (parentNode: DefaultTreeAdapterTypes.ParentNode, text: string) => {
-      if (!('tagName' in parentNode) || parentNode.namespaceURI === HTML_NAMESPACE) return;
-      if (trackCdata) {
-        dirtyForeignElements.add(parentNode);
-      }
-      if (
-        trackForeignScriptStyle &&
-        (parentNode.tagName === 'script' || parentNode.tagName === 'style')
-      ) {
-        let chunks = foreignTextChunksByNode.get(parentNode);
-        if (!chunks) {
-          chunks = [];
-          foreignTextChunksByNode.set(parentNode, chunks);
-        }
-        chunks.push(text);
-      }
-    };
-    const trackParentLength = (parentNode: DefaultTreeAdapterTypes.ParentNode) => {
-      if (
-        'childNodes' in parentNode &&
-        parentNode.childNodes.length > lastParseStats.maxProtectedRetainedChildren
-      ) {
-        lastParseStats.maxProtectedRetainedChildren = parentNode.childNodes.length;
-      }
-    };
-    const treeAdapter: typeof defaultTreeAdapter = {
-      ...defaultTreeAdapter,
-      appendChild(parentNode, newNode) {
-        if (newNode.nodeName === '#comment') {
-          if (
-            trackCdata &&
-            parserRef &&
-            'tagName' in parentNode &&
-            parentNode.namespaceURI !== HTML_NAMESPACE
-          ) {
-            // Flush and drop only `#text` children so subsequent text nodes
-            // never merge across a dropped comment while preserving open
-            // child elements (e.g. `<table>` inside `<foreignObject>`).
-            parserRef.flushAndDropForeignTexts(parentNode);
-          }
-          return;
-        }
-        defaultTreeAdapter.appendChild(parentNode, newNode);
-        trackParentLength(parentNode);
-        if ('tagName' in newNode) {
-          lastAppended = newNode as DefaultTreeAdapterTypes.Element;
-          markForeignChildElement(parentNode, lastAppended);
-        }
-      },
-      insertBefore(parentNode, newNode, referenceNode) {
-        if (newNode.nodeName === '#comment') return;
-        defaultTreeAdapter.insertBefore(parentNode, newNode, referenceNode);
-        trackParentLength(parentNode);
-        if ('tagName' in newNode) {
-          lastAppended = newNode as DefaultTreeAdapterTypes.Element;
-          markForeignChildElement(parentNode, lastAppended);
-        }
-      },
-      insertText(parentNode, text) {
-        defaultTreeAdapter.insertText(parentNode, text);
-        markForeignText(parentNode, text);
-      },
-      insertTextBefore(parentNode, text, referenceNode) {
-        defaultTreeAdapter.insertTextBefore(parentNode, text, referenceNode);
-        markForeignText(parentNode, text);
-      },
-    };
-    super({ sourceCodeLocationInfo: true, scriptingEnabled: true, treeAdapter });
-    parserRef = this;
-    this.probeTokenizer = new ProbeTokenizer(this.options, this);
-    this.tokenizer = this.probeTokenizer;
-    this.rawHtml = rawHtml;
+    super(rawHtml, { trackText: true, trackRetainedIn: 'all' });
     this.stopTargetOffset = stopTargetOffset;
     this.trackCdata = trackCdata;
     this.trackRcdata = trackRcdata;
     this.trackHtmlScripts = trackHtmlScripts;
     this.trackForeignScriptStyle = trackForeignScriptStyle;
-    this.dirtyForeignElements = dirtyForeignElements;
-    this.foreignTextChunksByNode = foreignTextChunksByNode;
-    this.foreignChildPartsByNode = foreignChildPartsByNode;
-    this.takeLastAppended = () => {
-      const node = lastAppended;
-      lastAppended = null;
-      return node;
-    };
+  }
+
+  protected override onCommentDropped(
+    parentNode: DefaultTreeAdapterTypes.ParentNode,
+    viaInsertBefore: boolean,
+  ): void {
+    if (
+      !viaInsertBefore &&
+      this.trackCdata &&
+      'tagName' in parentNode &&
+      parentNode.namespaceURI !== HTML_NAMESPACE
+    ) {
+      // Flush and drop only `#text` children so subsequent text nodes never
+      // merge across a dropped comment while preserving open child elements
+      // (e.g. `<table>` inside `<foreignObject>`).
+      this.flushAndDropForeignTexts(parentNode);
+    }
+  }
+
+  protected override onNodeAttached(
+    parentNode: DefaultTreeAdapterTypes.ParentNode,
+    newNode: DefaultTreeAdapterTypes.ChildNode,
+  ): void {
+    if (
+      !this.trackForeignScriptStyle ||
+      !('tagName' in newNode) ||
+      !('tagName' in parentNode) ||
+      parentNode.namespaceURI === HTML_NAMESPACE ||
+      (parentNode.tagName !== 'script' && parentNode.tagName !== 'style')
+    ) {
+      return;
+    }
+    const parentBodyStart = parentNode.sourceCodeLocation?.startTag?.endOffset;
+    const childStart =
+      newNode.sourceCodeLocation?.startTag?.startOffset ??
+      newNode.sourceCodeLocation?.startOffset;
+    if (parentBodyStart === undefined || childStart === undefined) return;
+    let state = this.foreignChildPartsByNode.get(parentNode);
+    if (!state) {
+      state = { segs: [], nextSegStart: parentBodyStart, openChild: null };
+      this.foreignChildPartsByNode.set(parentNode, state);
+    }
+    const chunks = this.foreignTextChunksByNode.get(parentNode);
+    if (chunks) {
+      this.foreignTextChunksByNode.delete(parentNode);
+    }
+    const text = chunks ? chunks.join('') : '';
+    if (text.length > 0 && childStart > state.nextSegStart) {
+      state.segs.push({ rawStart: state.nextSegStart, rawEnd: childStart, text });
+    }
+    state.openChild = newNode as DefaultTreeAdapterTypes.Element;
+  }
+
+  protected override onTextInserted(
+    parentNode: DefaultTreeAdapterTypes.ParentNode,
+    text: string,
+  ): void {
+    if (!('tagName' in parentNode) || parentNode.namespaceURI === HTML_NAMESPACE) return;
+    if (this.trackCdata) {
+      this.dirtyForeignElements.add(parentNode);
+    }
+    if (
+      this.trackForeignScriptStyle &&
+      (parentNode.tagName === 'script' || parentNode.tagName === 'style')
+    ) {
+      let chunks = this.foreignTextChunksByNode.get(parentNode);
+      if (!chunks) {
+        chunks = [];
+        this.foreignTextChunksByNode.set(parentNode, chunks);
+      }
+      chunks.push(text);
+    }
   }
 
   setStopTarget(offset: number): void {
@@ -1650,16 +1660,7 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
 
   private flushAndDropForeignTexts(parent: DefaultTreeAdapterTypes.ParentNode): void {
     this.recordForeignTexts(parent);
-    if (!('childNodes' in parent) || parent.childNodes.length === 0) return;
-    let write = 0;
-    for (let read = 0; read < parent.childNodes.length; read += 1) {
-      const child = parent.childNodes[read]!;
-      if (child.nodeName !== '#text') {
-        parent.childNodes[write] = child;
-        write += 1;
-      }
-    }
-    parent.childNodes.length = write;
+    this.dropTextChildren(parent);
   }
 
   flushOpenForeignTexts(clearChildren = false): void {
@@ -1786,101 +1787,46 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
   }
 
-  private pruneElement(node: DefaultTreeAdapterTypes.Element): void {
-    node.childNodes.length = 0;
-    const parent = node.parentNode;
-    if (parent && 'childNodes' in parent) {
-      if ('tagName' in parent && parent.namespaceURI !== HTML_NAMESPACE) {
-        // Drop only `#text` children (not open elements such as `<table>`
-        // inside `<foreignObject>`), then detach `node` itself.
-        this.flushAndDropForeignTexts(parent);
-      }
-      const children = parent.childNodes;
-      const last = children.length - 1;
-      if (children[last] === node) {
-        children.pop();
-      } else if (last >= 1 && children[last - 1] === node) {
-        // Foster-parented node inserted directly before the open `<table>`.
-        children[last - 1] = children[last]!;
-        children.pop();
-      } else {
-        const idx = children.lastIndexOf(node);
-        if (idx >= 0) {
-          children.splice(idx, 1);
-        }
-      }
+  protected override beforeDetachFromParent(parent: DefaultTreeAdapterTypes.ParentNode): void {
+    if ('tagName' in parent && parent.namespaceURI !== HTML_NAMESPACE) {
+      // Drop only `#text` children (not open elements such as `<table>`
+      // inside `<foreignObject>`), then detach `node` itself.
+      this.flushAndDropForeignTexts(parent);
     }
   }
 
-  private drainPendingPrune(): void {
-    if (this.pendingPrune.length === 0) return;
-    for (let i = this.pendingPrune.length - 1; i >= 0; i -= 1) {
-      const node = this.pendingPrune[i]!;
-      if (!this.activeFormattingElements.getElementEntry(node)) {
-        this.pruneElement(node);
-      }
-    }
-    this.pendingPrune.length = 0;
-  }
-
-  override onItemPop(node: DefaultTreeAdapterTypes.ParentNode, isTop: boolean): void {
-    super.onItemPop(node, isTop);
+  protected override onItemPopAccounting(node: DefaultTreeAdapterTypes.ParentNode): void {
     if (this.isProtectedElement(node)) {
       this.openProtected -= 1;
     }
-    if (this.finalized || !('tagName' in node)) return;
-    this.finishForeignChild(node);
-    this.recordElement(node, false);
-    if (
-      node.namespaceURI === HTML_NAMESPACE &&
-      node.tagName === 'template' &&
-      'content' in node &&
-      node.content
-    ) {
-      node.content.childNodes.length = 0;
-      this.pruneElement(node);
-      return;
-    }
-    if (isRetainedHtmlContainer(node)) {
-      return;
-    }
-    if (this.activeFormattingElements.getElementEntry(node)) {
-      // parse5 pops formatting elements before removing their entry from
-      // `activeFormattingElements`; defer pruning until tag handling finishes.
-      this.pendingPrune.push(node);
-      return;
-    }
-    this.pruneElement(node);
   }
 
-  override onStartTag(token: Parameters<Parser<DefaultTreeAdapterMap>['onStartTag']>[0]): void {
-    this.takeLastAppended();
-    super.onStartTag(token);
-    this.drainPendingPrune();
+  protected override onElementPopped(node: DefaultTreeAdapterTypes.Element): void {
+    this.finishForeignChild(node);
+    this.recordElement(node, false);
+  }
+
+  protected override onUnpushedElement(node: DefaultTreeAdapterTypes.Element): void {
     // Release self-closing foreign elements (e.g. `<path/>`) and HTML void
     // elements (`<img>`, `<br>`) that are appended without being pushed onto
     // `openElements`, recording any self-closing foreign script/style boundary
     // and flushing preceding foreign `#text` first so subsequent text nodes
     // never merge across the dropped element.
-    const appended = this.takeLastAppended();
     if (
-      appended &&
-      this.openElements.current !== appended &&
-      !isRetainedHtmlContainer(appended) &&
-      !this.activeFormattingElements.getElementEntry(appended)
+      this.trackForeignScriptStyle &&
+      node.namespaceURI !== HTML_NAMESPACE &&
+      (node.tagName === 'script' || node.tagName === 'style') &&
+      node.sourceCodeLocation?.startTag
     ) {
-      if (
-        this.trackForeignScriptStyle &&
-        appended.namespaceURI !== HTML_NAMESPACE &&
-        (appended.tagName === 'script' || appended.tagName === 'style') &&
-        appended.sourceCodeLocation?.startTag
-      ) {
-        const endAt = appended.sourceCodeLocation.startTag.endOffset;
-        this.scriptCloseRanges.set(endAt, { bodyEnd: endAt, afterTag: endAt, foreign: true });
-      }
-      this.finishForeignChild(appended);
-      this.pruneElement(appended);
+      const endAt = node.sourceCodeLocation.startTag.endOffset;
+      this.scriptCloseRanges.set(endAt, { bodyEnd: endAt, afterTag: endAt, foreign: true });
     }
+    this.finishForeignChild(node);
+  }
+
+  protected override afterStartTag(
+    token: Parameters<Parser<DefaultTreeAdapterMap>['onStartTag']>[0],
+  ): void {
     if (token.location) {
       this.maybePause(token.location.endOffset);
     }
@@ -1901,37 +1847,11 @@ class ProtectedSpanParser extends Parser<DefaultTreeAdapterMap> {
     }
   }
 
-  override onCharacter(token: Parameters<Parser<DefaultTreeAdapterMap>['onCharacter']>[0]): void {
-    if (token.chars.length === 0) return;
-    super.onCharacter(token);
-  }
-
-  override onNullCharacter(
-    token: Parameters<Parser<DefaultTreeAdapterMap>['onNullCharacter']>[0],
-  ): void {
-    if (token.chars.length === 0) return;
-    super.onNullCharacter(token);
-  }
-
-  override onWhitespaceCharacter(
-    token: Parameters<Parser<DefaultTreeAdapterMap>['onWhitespaceCharacter']>[0],
-  ): void {
-    if (token.chars.length === 0) return;
-    super.onWhitespaceCharacter(token);
-  }
-
-  override onEof(token: Parameters<Parser<DefaultTreeAdapterMap>['onEof']>[0]): void {
-    if (!this.finalized) {
-      // parse5 re-enters `onEof` when unwinding unclosed text/template elements
-      // at EOF; record open protected elements once so the second invocation
-      // never overwrites already-extracted foreign segments with empty text.
-      this.finalized = true;
-      for (let i = this.openElements.stackTop; i >= 0; i -= 1) {
-        const el = this.openElements.items[i];
-        if (el) this.recordElement(el, true);
-      }
+  protected override onFinalizeAtEof(): void {
+    for (let i = this.openElements.stackTop; i >= 0; i -= 1) {
+      const el = this.openElements.items[i];
+      if (el) this.recordElement(el, true);
     }
-    super.onEof(token);
   }
 }
 
@@ -1955,9 +1875,11 @@ export function collectProtectedHtmlSpans(
   html: string,
   options?: { includeRcdata?: boolean },
 ): ProtectedHtmlSpans | null {
-  lastParseStats.protectedRan = false;
-  lastParseStats.protectedCharsConsumed = 0;
-  lastParseStats.maxProtectedRetainedChildren = 0;
+  if (activeParseStats) {
+    activeParseStats.protectedRan = false;
+    activeParseStats.protectedCharsConsumed = 0;
+    activeParseStats.maxProtectedRetainedChildren = 0;
+  }
   const firstForeignRoot = findFirstForeignRootOffset(html);
   const lastCdataIdx = firstForeignRoot >= 0 ? html.lastIndexOf('<![CDATA[') : -1;
   const lastCdataStart = lastCdataIdx > firstForeignRoot ? lastCdataIdx : -1;
@@ -1979,7 +1901,9 @@ export function collectProtectedHtmlSpans(
     return null;
   }
 
-  lastParseStats.protectedRan = true;
+  if (activeParseStats) {
+    activeParseStats.protectedRan = true;
+  }
   const lastCandidateStart = Math.max(
     lastCdataStart,
     lastForeignScriptStyleStart,
@@ -2014,7 +1938,9 @@ export function collectProtectedHtmlSpans(
   } else {
     parser.probeTokenizer.write(html, true);
   }
-  lastParseStats.protectedCharsConsumed = parser.probeTokenizer.getCharsConsumed();
+  if (activeParseStats) {
+    activeParseStats.protectedCharsConsumed = parser.probeTokenizer.getCharsConsumed();
+  }
 
   if (
     parser.cdataEnds.size === 0 &&
@@ -2063,7 +1989,9 @@ export function createIncrementalProtectedSpanResolver(
 
   const ensureParser = (): ProtectedSpanParser => {
     if (!parser) {
-      lastParseStats.protectedRan = true;
+      if (activeParseStats) {
+        activeParseStats.protectedRan = true;
+      }
       const hasForeign = firstForeignRoot() >= 0;
       parser = new ProtectedSpanParser(html, 0, hasForeign, true, true, hasForeign);
       // Keep incremental preprocessor buffer bounded (8 KiB) across many small
@@ -2116,10 +2044,12 @@ export function createIncrementalProtectedSpanResolver(
       const isLast = nextEnd >= html.length;
       if (isLast) eofFed = true;
       p.probeTokenizer.write(html.slice(cursor, nextEnd), isLast);
-      lastParseStats.maxProtectedBufferChars = Math.max(
-        lastParseStats.maxProtectedBufferChars,
-        p.probeTokenizer.preprocessor.html.length,
-      );
+      if (activeParseStats) {
+        activeParseStats.maxProtectedBufferChars = Math.max(
+          activeParseStats.maxProtectedBufferChars,
+          p.probeTokenizer.preprocessor.html.length,
+        );
+      }
       cursor = nextEnd;
       if (!isLast) {
         if (p.probeTokenizer.flushAndDropParsedText()) {
@@ -2130,11 +2060,12 @@ export function createIncrementalProtectedSpanResolver(
         finished = true;
       }
     }
-    lastParseStats.protectedCharsConsumed = p.probeTokenizer.getCharsConsumed();
+    if (activeParseStats) {
+      activeParseStats.protectedCharsConsumed = p.probeTokenizer.getCharsConsumed();
+    }
   };
 
   return {
-    firstForeignRoot,
     peekScriptOrStyleAt: (bodyStart) => parser?.scriptCloseRanges.get(bodyStart),
     resolveScriptOrStyleAt: (bodyStart, hintEnd) => {
       const existing = parser?.scriptCloseRanges.get(bodyStart);

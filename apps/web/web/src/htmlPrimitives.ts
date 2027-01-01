@@ -15,6 +15,29 @@ export function safeJsonForScript(value: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
+/**
+ * Escapes HTML attribute values for double-quoted contexts (`&`, `"`, `<`).
+ * Note: `filePreview.ts` intentionally uses a separate helper for outer
+ * `srcdoc="..."` that leaves `<` unescaped.
+ */
+export function escapeHtmlAttr(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+/**
+ * Generates a cryptographically random lowercase hexadecimal nonce using
+ * `crypto.getRandomValues`.
+ */
+export function randomHexNonce(byteLength = 12): string {
+  const bytes = new Uint8Array(byteLength);
+  globalThis.crypto.getRandomValues(bytes);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i]!.toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+
 export function isValidEntityCodePoint(code: number): boolean {
   return Number.isInteger(code) && code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
 }

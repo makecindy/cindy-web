@@ -766,412 +766,227 @@ describe('sandbox origin resolution, document preparation, and link routing', ()
     expect(headCloseIdx).toBeLessThan(bootIdx);
   });
 
-  it('scopes packageSrcdoc CDATA skipping to foreign SVG/MathML content and stays linear on repeated unterminated CDATA', () => {
+  describe('packageSrcdoc HTML5 and foreign SVG/MathML asset rewriting', () => {
     const encoder = new TextEncoder();
-    const doc: McpAppDocument = {
+    const baseDoc: McpAppDocument = {
       viewId: 'v-pkg-cdata-scope',
       html: '',
       csp: "default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data:",
       prefersBorder: false,
     };
-    const files = new Map<string, Uint8Array>([
+    const defaultFiles = new Map<string, Uint8Array>([
       ['logo.svg', encoder.encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>')],
     ]);
-
-    const mixedHtml =
-      `<script>const tag = '<title lang="';</script>` +
-      `<head><title>How to use <img alt=Bob's src="./logo.svg"></title></head>` +
-      '<textarea><![CDATA[const html = "<div><img src=./logo.svg></div>";]]></textarea>' +
-      '<textarea><![CDATA[</textarea><img src="./logo.svg">' +
-      '<svg><title><img src="./logo.svg"></title><text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>';
-    const mixed = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: mixedHtml, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(mixed.html).toContain(`<title>How to use <img alt=Bob's src="./logo.svg"></title>`);
-    expect(mixed.html).toContain(
-      '<textarea><![CDATA[const html = "<div><img src=./logo.svg></div>";]]></textarea>',
-    );
-    expect(mixed.html).toContain('</textarea><img src="data:image/svg+xml;base64,');
-    expect(mixed.html).toContain('<svg><title><img src="data:image/svg+xml;base64,');
-    expect(mixed.html).toContain('<text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>');
-
-    const repeatedNoSvg = `${'<textarea><![CDATA[</textarea>'.repeat(8_000)}<img src="./logo.svg">`;
-    const resNoSvg = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: repeatedNoSvg, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resNoSvg.html).toContain('<img src="data:image/svg+xml;base64,');
-
-    const repeatedWithSvg = `${'<textarea><![CDATA[</textarea>'.repeat(8_000)}<img src="./logo.svg"><svg><text><![CDATA[foo]]></text></svg>`;
-    const resWithSvg = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: repeatedWithSvg, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resWithSvg.html).toContain('<img src="data:image/svg+xml;base64,');
-    expect(resWithSvg.html).toContain('<svg><text><![CDATA[foo]]></text></svg>');
-
-    const cdataCloseInSecondTextarea =
-      '<svg></svg><textarea><![CDATA[</textarea><textarea>]]></textarea><img src="./logo.svg">';
-    const resSecondTextarea = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: cdataCloseInSecondTextarea, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSecondTextarea.html).toContain('</textarea><img src="data:image/svg+xml;base64,');
-
-    const svgScriptWithCloseInCdata =
-      `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg><img src="./logo.svg">`;
-    const resSvgScriptCdata = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: svgScriptWithCloseInCdata, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSvgScriptCdata.html).toContain(
-      `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg>`,
-    );
-    expect(resSvgScriptCdata.html).toContain('</svg><img src="data:image/svg+xml;base64,');
-
-    const doubleEscapedImgScript =
-      `<script>const s="<!--<script></script><img alt=Bob's src=./logo.svg>-->";</script><img src="./logo.svg">`;
-    const resDoubleEscaped = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: doubleEscapedImgScript, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resDoubleEscaped.html).toContain(
-      `<script>const s="<!--<script></script><img alt=Bob's src=./logo.svg>-->";</script>`,
-    );
-    expect(resDoubleEscaped.html).toContain('</script><img src="data:image/svg+xml;base64,');
-
-    const implicitSvgScriptClose =
-      '<svg><script><![CDATA[let x=1;]]><br></script></svg><img src="./logo.svg">';
-    const resImplicitSvgScript = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: implicitSvgScriptClose, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resImplicitSvgScript.html).toContain('</svg><img src="data:image/svg+xml;base64,');
-
-    const selfClosingSvgScript =
-      '<svg><script href="lib.js"/><text><![CDATA[</script>]]></text></svg><img src="./logo.svg">';
-    const resSelfClosingSvgScript = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: selfClosingSvgScript, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSelfClosingSvgScript.html).toContain('</svg><img src="data:image/svg+xml;base64,');
-
-    // Self-closing SVG `<style/>` and `<script/>` without CDATA must not consume trailing assets.
-    const selfClosingSvgStyleNoCdata =
-      '<svg><style/><image href="./logo.svg"/></svg><img src="./logo.svg">';
-    const resSelfClosingSvgStyleNoCdata = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: selfClosingSvgStyleNoCdata, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSelfClosingSvgStyleNoCdata.html).toContain('<style/><image href="data:image/svg+xml;base64,');
-    expect(resSelfClosingSvgStyleNoCdata.html).toContain('</svg><img src="data:image/svg+xml;base64,');
-
-    const selfClosingSvgScriptNoCdata =
-      '<svg><script href="lib.js"/></svg><img src="./logo.svg">';
-    const resSelfClosingSvgScriptNoCdata = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: selfClosingSvgScriptNoCdata, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSelfClosingSvgScriptNoCdata.html).toContain(
-      '<svg><script href="lib.js"/></svg><img src="data:image/svg+xml;base64,',
-    );
-
-    // Foreign HTML comments inside SVG `<style>`/`<script>` are excluded before CSS/JS lexing
-    // so CSS quotes and block comments spanning an HTML comment keep exact browser semantics.
-    const svgStyleCommentOnly =
-      '<svg><style><!-- </style> .a{background:url(./logo.svg)} --></style></svg>';
-    const resSvgStyleCommentOnly = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: svgStyleCommentOnly, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSvgStyleCommentOnly.html).toContain(svgStyleCommentOnly);
-
-    const svgStyleCssCommentSpanningHtmlComment =
-      '<svg><style>/* a <!--note--> background:url(./logo.svg) */</style></svg>';
-    const resSvgStyleCssComment = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: svgStyleCssCommentSpanningHtmlComment, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSvgStyleCssComment.html).toContain(svgStyleCssCommentSpanningHtmlComment);
-
-    const svgStyleQuotedHtmlComment =
-      '<svg><style>.a:before{content:"<!--note-->";background:url(./logo.svg)}</style></svg>';
-    const resSvgStyleQuoted = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: svgStyleQuotedHtmlComment, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSvgStyleQuoted.html).toContain(
-      '.a:before{content:"";background:url("data:image/svg+xml;base64,',
-    );
-
-    const abruptCommentRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: '<!--><img src="./logo.svg">', files, size: 64 },
-      { theme: 'light' },
-    );
-    expect(abruptCommentRes.html).toContain('<!--><img src="data:image/svg+xml;base64,');
-
-    const rawtextIntegrationRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: '<svg><title><noscript><script></noscript></title></svg><img src="./logo.svg">',
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(rawtextIntegrationRes.html).toContain('</svg><img src="data:image/svg+xml;base64,');
-
-    const svgStyleWithDescRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: '<svg><style><!-- .y{background:url(./logo.svg)} -->.x{background:url(./logo.svg)}<desc id="source">Origin</desc></style></svg>',
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(svgStyleWithDescRes.html).toContain('data:image/svg+xml;base64,');
-    expect(svgStyleWithDescRes.html).toContain('<desc id="source">Origin</desc>');
-    expect(svgStyleWithDescRes.html).not.toContain('.y{background:url(');
-
-    const nestedForeignStyle = '<svg><style><style>.a{fill:red}</style></style><path/></svg>';
-    const nestedForeignStyleRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: nestedForeignStyle, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(nestedForeignStyleRes.html).toContain(nestedForeignStyle);
-
-    const entityQuotedForeignStyleRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: '<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style></svg>',
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(entityQuotedForeignStyleRes.html).toContain('data:image/svg+xml;base64,');
-
-    const cssAcrossChildRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: '<svg><style>.a::before{content:"<g/>";background:url(./logo.svg)}</style></svg>',
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(cssAcrossChildRes.html).toContain('<g/>');
-    expect(cssAcrossChildRes.html).toContain('data:image/svg+xml;base64,');
-
-    const cssCommentAcrossChild = '<svg><style>/* <g/> url(./logo.svg) */</style></svg>';
-    const cssCommentAcrossChildRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: cssCommentAcrossChild, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(cssCommentAcrossChildRes.html).toContain(cssCommentAcrossChild);
-
-    const svgImportFiles = new Map<string, Uint8Array>([
-      ['a.css', encoder.encode('.x::after{content:"<b>"}')],
-    ]);
-    const svgImportRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: '<svg><style>@import "a.css";</style><circle/></svg>',
-        files: svgImportFiles,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    const parsedPkgSvgImport = new DOMParser().parseFromString(svgImportRes.html, 'text/html');
-    expect(parsedPkgSvgImport.querySelector('b')).toBeNull();
-    expect(parsedPkgSvgImport.querySelector('svg > circle')).not.toBeNull();
-    expect(parsedPkgSvgImport.querySelector('svg > style')?.textContent).toContain(
-      '.x::after{content:"<b>"}',
-    );
-
-    const unquotedSvgAttrRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: '<svg data-dir=assets/><style/><image href="./logo.svg"/></svg>',
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(unquotedSvgAttrRes.html).toContain('data:image/svg+xml;base64,');
-
-    const scriptFakeSvgImportRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: `<script>const start = "<svg width='";</script><svg><style>@import "a.css";</style><circle/></svg>`,
-        files: svgImportFiles,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    const parsedScriptFakeSvgImport = new DOMParser().parseFromString(
-      scriptFakeSvgImportRes.html,
-      'text/html',
-    );
-    expect(parsedScriptFakeSvgImport.querySelector('b')).toBeNull();
-    expect(parsedScriptFakeSvgImport.querySelector('svg > circle')).not.toBeNull();
-
-    const scriptFakeQuoteForeignStyleRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: `<script>const start = "<svg width='";</script><svg><style/><image href='./logo.svg'/></svg>`,
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(scriptFakeQuoteForeignStyleRes.html).toContain(
-      '<style/><image href="data:image/svg+xml;base64,',
-    );
-
-    const deepNestedPkgForeignStyle =
-      `<svg>${'<style>'.repeat(4_000)}<image href="./logo.svg"/>${'</style>'.repeat(4_000)}</svg>`;
-    const deepNestedPkgRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: deepNestedPkgForeignStyle,
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(deepNestedPkgRes.html).toContain('<image href="data:image/svg+xml;base64,');
-    expect(deepNestedPkgRes.html).not.toContain('href="./logo.svg"');
-
-    const unclosedDescTitlePkgRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: '<svg><style>p{background:url(./logo.svg)}<desc><title>foo',
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(unclosedDescTitlePkgRes.html).toContain('background:url("data:image/svg+xml;base64,');
-    expect(unclosedDescTitlePkgRes.html).not.toContain('url(./logo.svg)');
-
-    const truncatedScriptCloseRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: `<script>${'</script '.repeat(8_000)}`,
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(truncatedScriptCloseRes.html).toContain('<script>');
-
-    const nestedDescStyleRes = prepareMcpAppPackageSrcdocRender(
-      doc,
-      {
-        entry: 'index.html',
-        html: '<svg><style><desc><style>p{color:red;background:url(./logo.svg)}</style></desc></style></svg><p>Hi</p>',
-        files,
-        size: 128,
-      },
-      { theme: 'light' },
-    );
-    expect(nestedDescStyleRes.html).toContain('data:image/svg+xml;base64,');
-    expect(nestedDescStyleRes.html).not.toContain('url(./logo.svg)');
-
-    const svgStyleSplitBreakout =
-      '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>';
-    const resSvgStyleSplitBreakout = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: svgStyleSplitBreakout, files, size: 128 },
-      { theme: 'light' },
-    );
-    const parsedSplitBreakout = new DOMParser().parseFromString(
-      resSvgStyleSplitBreakout.html,
-      'text/html',
-    );
-    expect(parsedSplitBreakout.querySelector('b')).toBeNull();
-    expect(parsedSplitBreakout.querySelector('svg > style')?.textContent).toContain(
-      '.a:before{content:"<b>"}.b{background:url("data:image/svg+xml;base64,',
-    );
-
-    const svgStyleWithCommentAndActiveRule =
-      '<svg><style><!-- </style> .a{background:url(./logo.svg)} -->.b{background:url(./logo.svg)}</style></svg>';
-    const resSvgStyleComment = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: svgStyleWithCommentAndActiveRule, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSvgStyleComment.html).not.toContain('.a{background:url("data:');
-    expect(resSvgStyleComment.html).toContain('.b{background:url("data:image/svg+xml;base64,');
-
-    // Nested SVG `<tspan>` popping before `<text>` must preserve `<text>`'s earlier CDATA section.
-    const nestedSvgCdataHtml =
-      '<svg><text><![CDATA["a > <img src=./logo.svg>"]]><tspan><![CDATA[bar]]></tspan></text></svg><img src="./logo.svg">';
-    const resNestedSvgCdata = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: nestedSvgCdataHtml, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resNestedSvgCdata.html).toContain('<![CDATA["a > <img src=./logo.svg>"]]>');
-    expect(resNestedSvgCdata.html).toContain('</svg><img src="data:image/svg+xml;base64,');
-
-    // Implicit HTML breakout inside SVG `<script>` without CDATA still exposes trailing assets.
-    const svgBreakoutNoCdata = '<svg><script>foo<br><img src="./logo.svg"></script></svg>';
-    const resSvgBreakoutNoCdata = prepareMcpAppPackageSrcdocRender(
-      doc,
-      { entry: 'index.html', html: svgBreakoutNoCdata, files, size: 128 },
-      { theme: 'light' },
-    );
-    expect(resSvgBreakoutNoCdata.html).toContain('<br><img src="data:image/svg+xml;base64,');
-
-    // Ordinary HTML `<script src>` ending right at EOF (no closing tag) still inlines its script asset,
-    // even when protected-span parsing ran for an attribute comment or double-escaped script.
-    const filesWithAppJs = new Map<string, Uint8Array>([
-      ...files,
-      ['app.js', new TextEncoder().encode('window.__ok = 1;')],
-    ]);
-    for (const eofScriptHtml of [
-      '<script src="./app.js">',
-      '<script data-html="<!--banner-->" src="./app.js">',
-      '<script>const x="<!--<script></script>-->";</script><script src="./app.js">',
-    ]) {
-      const resEofScript = prepareMcpAppPackageSrcdocRender(
-        doc,
-        { entry: 'index.html', html: eofScriptHtml, files: filesWithAppJs, size: 128 },
+    const preparePkg = (html: string, extraFiles?: Record<string, string>) => {
+      const files = new Map(defaultFiles);
+      if (extraFiles) {
+        for (const [key, val] of Object.entries(extraFiles)) {
+          files.set(key, encoder.encode(val));
+        }
+      }
+      return prepareMcpAppPackageSrcdocRender(
+        baseDoc,
+        { entry: 'index.html', html, files, size: 128 },
         { theme: 'light' },
       );
-      expect(resEofScript.html).toContain('src="data:text/javascript;base64,');
-      expect(resEofScript.html).toContain('</script>');
-    }
+    };
+
+    it('scopes CDATA skipping to foreign SVG/MathML content and preserves RCDATA boundaries linearly', () => {
+      const mixedHtml =
+        `<script>const tag = '<title lang="';</script>` +
+        `<head><title>How to use <img alt=Bob's src="./logo.svg"></title></head>` +
+        '<textarea placeholder="Type&hellip;" style="background:url(./logo.svg)"><![CDATA[const html = "<div><img src=./logo.svg></div>";]]></textarea>' +
+        '<textarea><![CDATA[</textarea><img src="./logo.svg">' +
+        '<svg><title><img src="./logo.svg"></title><text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>';
+      const mixed = preparePkg(mixedHtml);
+      expect(mixed.html).toContain(`<title>How to use <img alt=Bob's src="./logo.svg"></title>`);
+      expect(mixed.html).toContain('placeholder="Type&hellip;"');
+      expect(mixed.html).not.toContain('placeholder="Type&amp;hellip;"');
+      expect(mixed.html).toContain('style="background:url(&quot;data:image/svg+xml;base64,');
+      expect(mixed.html).toContain(
+        '<![CDATA[const html = "<div><img src=./logo.svg></div>";]]></textarea>',
+      );
+      expect(mixed.html).toContain('</textarea><img src="data:image/svg+xml;base64,');
+      expect(mixed.html).toContain('<svg><title><img src="data:image/svg+xml;base64,');
+      expect(mixed.html).toContain('<text><![CDATA[foo > <img src="./logo.svg">]]></text></svg>');
+
+      const resNoSvg = preparePkg(`${'<textarea><![CDATA[</textarea>'.repeat(8_000)}<img src="./logo.svg">`);
+      expect(resNoSvg.html).toContain('<img src="data:image/svg+xml;base64,');
+
+      const resWithSvg = preparePkg(
+        `${'<textarea><![CDATA[</textarea>'.repeat(8_000)}<img src="./logo.svg"><svg><text><![CDATA[foo]]></text></svg>`,
+      );
+      expect(resWithSvg.html).toContain('<img src="data:image/svg+xml;base64,');
+      expect(resWithSvg.html).toContain('<svg><text><![CDATA[foo]]></text></svg>');
+
+      const resSecondTextarea = preparePkg(
+        '<svg></svg><textarea><![CDATA[</textarea><textarea>]]></textarea><img src="./logo.svg">',
+      );
+      expect(resSecondTextarea.html).toContain('</textarea><img src="data:image/svg+xml;base64,');
+
+      const resNestedSvgCdata = preparePkg(
+        '<svg><text><![CDATA["a > <img src=./logo.svg>"]]><tspan><![CDATA[bar]]></tspan></text></svg><img src="./logo.svg">',
+      );
+      expect(resNestedSvgCdata.html).toContain('<![CDATA["a > <img src=./logo.svg>"]]>');
+      expect(resNestedSvgCdata.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+    });
+
+    it('handles SVG script/style boundaries, double-escaped scripts, breakouts, abrupt comments, and unquoted attrs', () => {
+      const svgScriptWithCloseInCdata =
+        `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg><img src="./logo.svg">`;
+      const resSvgScriptCdata = preparePkg(svgScriptWithCloseInCdata);
+      expect(resSvgScriptCdata.html).toContain(
+        `<svg><script><![CDATA[const example = "</script><img alt=Bob's src=./logo.svg>";]]></script></svg>`,
+      );
+      expect(resSvgScriptCdata.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
+      const doubleEscapedImgScript =
+        `<script>const s="<!--<script></script><img alt=Bob's src=./logo.svg>-->";</script><img src="./logo.svg">`;
+      const resDoubleEscaped = preparePkg(doubleEscapedImgScript);
+      expect(resDoubleEscaped.html).toContain(
+        `<script>const s="<!--<script></script><img alt=Bob's src=./logo.svg>-->";</script>`,
+      );
+      expect(resDoubleEscaped.html).toContain('</script><img src="data:image/svg+xml;base64,');
+
+      for (const sample of [
+        '<svg><script><![CDATA[let x=1;]]><br></script></svg><img src="./logo.svg">',
+        '<svg><script href="lib.js"/><text><![CDATA[</script>]]></text></svg><img src="./logo.svg">',
+        '<svg><script href="lib.js"/></svg><img src="./logo.svg">',
+        '<svg><title><noscript><script></noscript></title></svg><img src="./logo.svg">',
+      ]) {
+        expect(preparePkg(sample).html, sample).toContain('</svg><img src="data:image/svg+xml;base64,');
+      }
+
+      const resSelfClosingStyle = preparePkg(
+        '<svg><style/><image href="./logo.svg"/></svg><img src="./logo.svg">',
+      );
+      expect(resSelfClosingStyle.html).toContain('<style/><image href="data:image/svg+xml;base64,');
+      expect(resSelfClosingStyle.html).toContain('</svg><img src="data:image/svg+xml;base64,');
+
+      expect(preparePkg('<!--><img src="./logo.svg">').html).toContain(
+        '<!--><img src="data:image/svg+xml;base64,',
+      );
+      expect(
+        preparePkg('<svg data-dir=assets/><style/><image href="./logo.svg"/></svg>').html,
+      ).toContain('data:image/svg+xml;base64,');
+      expect(
+        preparePkg(`<script>const start = "<svg width='";</script><svg><style/><image href='./logo.svg'/></svg>`).html,
+      ).toContain('<style/><image href="data:image/svg+xml;base64,');
+      expect(preparePkg('<svg><script>foo<br><img src="./logo.svg"></script></svg>').html).toContain(
+        '<br><img src="data:image/svg+xml;base64,',
+      );
+    });
+
+    it('excludes foreign HTML comments in SVG <style>, escapes < and & on breakouts/@import, and refuses malformed @import modifiers', () => {
+      const commentOnly =
+        '<svg><style><!-- </style> .a{background:url(./logo.svg)} --></style></svg>';
+      expect(preparePkg(commentOnly).html).toContain(commentOnly);
+
+      const cssCommentSpanningHtmlComment =
+        '<svg><style>/* a <!--note--> background:url(./logo.svg) */</style></svg>';
+      expect(preparePkg(cssCommentSpanningHtmlComment).html).toContain(
+        cssCommentSpanningHtmlComment,
+      );
+
+      expect(
+        preparePkg(
+          '<svg><style>.a:before{content:"<!--note-->";background:url(./logo.svg)}</style></svg>',
+        ).html,
+      ).toContain('.a:before{content:"";background:url("data:image/svg+xml;base64,');
+
+      const resCommentAndRule = preparePkg(
+        '<svg><style><!-- </style> .a{background:url(./logo.svg)} -->.b{background:url(./logo.svg)}</style></svg>',
+      );
+      expect(resCommentAndRule.html).not.toContain('.a{background:url("data:');
+      expect(resCommentAndRule.html).toContain('.b{background:url("data:image/svg+xml;base64,');
+
+      const resSplitBreakout = preparePkg(
+        '<svg><style>.a:before{content:"<<!--x-->b>"}.b{background:url(./logo.svg)}</style></svg>',
+      );
+      const parsedSplit = new DOMParser().parseFromString(resSplitBreakout.html, 'text/html');
+      expect(parsedSplit.querySelector('b')).toBeNull();
+      expect(parsedSplit.querySelector('svg > style')?.textContent).toContain(
+        '.a:before{content:"<b>"}.b{background:url("data:image/svg+xml;base64,',
+      );
+
+      for (const importHtml of [
+        '<svg><style>@import "a.css";</style><circle/></svg>',
+        `<script>const start = "<svg width='";</script><svg><style>@import "a.css";</style><circle/></svg>`,
+      ]) {
+        const res = preparePkg(importHtml, { 'a.css': '.x::after{content:"<b>"}' });
+        const parsed = new DOMParser().parseFromString(res.html, 'text/html');
+        expect(parsed.querySelector('b')).toBeNull();
+        expect(parsed.querySelector('svg > circle')).not.toBeNull();
+        expect(parsed.querySelector('svg > style')?.textContent).toContain(
+          '.x::after{content:"<b>"}',
+        );
+      }
+
+      // Malformed `@import` modifiers (`supports()`, unclosed `layer(`) are left un-inlined rather
+      // than stripped into unconditional CSS, and un-inlined `@import url(...)` is not rewritten to `data:`.
+      const badModifiers = preparePkg(
+        '<style>@import url("./a.css") supports(); @import "./a.css" layer(broken;</style>',
+        { 'a.css': 'body{color:red}' },
+      );
+      expect(badModifiers.html).not.toContain('body{color:red}');
+      expect(badModifiers.html).toContain('@import url("./a.css") supports();');
+    });
+
+    it('preserves child SVG markup and CSS lexer state in mixed-content foreign <style>', () => {
+      const resWithDesc = preparePkg(
+        '<svg><style><!-- .y{background:url(./logo.svg)} -->.x{background:url(./logo.svg)}<desc id="source">Origin</desc></style></svg>',
+      );
+      expect(resWithDesc.html).toContain('data:image/svg+xml;base64,');
+      expect(resWithDesc.html).toContain('<desc id="source">Origin</desc>');
+      expect(resWithDesc.html).not.toContain('.y{background:url(');
+
+      const nestedForeignStyle = '<svg><style><style>.a{fill:red}</style></style><path/></svg>';
+      expect(preparePkg(nestedForeignStyle).html).toContain(nestedForeignStyle);
+
+      expect(
+        preparePkg('<svg><style>.x{background:url(&quot;./logo.svg&quot;)}</style></svg>').html,
+      ).toContain('data:image/svg+xml;base64,');
+
+      const cssAcrossChild = preparePkg(
+        '<svg><style>.a::before{content:"<g/>";background:url(./logo.svg)}</style></svg>',
+      );
+      expect(cssAcrossChild.html).toContain('<g/>');
+      expect(cssAcrossChild.html).toContain('data:image/svg+xml;base64,');
+
+      const cssCommentAcrossChild = '<svg><style>/* <g/> url(./logo.svg) */</style></svg>';
+      expect(preparePkg(cssCommentAcrossChild).html).toContain(cssCommentAcrossChild);
+
+      const nestedDescStyle = preparePkg(
+        '<svg><style><desc><style>p{color:red;background:url(./logo.svg)}</style></desc></style></svg><p>Hi</p>',
+      );
+      expect(nestedDescStyle.html).toContain('data:image/svg+xml;base64,');
+      expect(nestedDescStyle.html).not.toContain('url(./logo.svg)');
+    });
+
+    it('handles deeply nested foreign <style>, truncated close tags, and EOF-unwound scripts/styles', () => {
+      const deepNested = preparePkg(
+        `<svg>${'<style>'.repeat(4_000)}<image href="./logo.svg"/>${'</style>'.repeat(4_000)}</svg>`,
+      );
+      expect(deepNested.html).toContain('<image href="data:image/svg+xml;base64,');
+      expect(deepNested.html).not.toContain('href="./logo.svg"');
+
+      const unclosedDescTitle = preparePkg(
+        '<svg><style>p{background:url(./logo.svg)}<desc><title>foo',
+      );
+      expect(unclosedDescTitle.html).toContain('background:url("data:image/svg+xml;base64,');
+      expect(unclosedDescTitle.html).not.toContain('url(./logo.svg)');
+
+      expect(preparePkg(`<script>${'</script '.repeat(8_000)}`).html).toContain('<script>');
+
+      for (const eofScriptHtml of [
+        '<script src="./app.js">',
+        '<script data-html="<!--banner-->" src="./app.js">',
+        '<script>const x="<!--<script></script>-->";</script><script src="./app.js">',
+      ]) {
+        const res = preparePkg(eofScriptHtml, { 'app.js': 'window.__ok = 1;' });
+        expect(res.html).toContain('src="data:text/javascript;base64,');
+        expect(res.html).toContain('</script>');
+      }
+    });
   });
 });

@@ -8,7 +8,7 @@ import {
   type McpAppDocument,
 } from '@cindy/maker-shared/mcp-apps';
 import { insertAtHtmlHeadEnd, insertAtHtmlHeadStart } from '../htmlHeadInsert';
-import { safeJsonForScript } from '../htmlPrimitives';
+import { escapeHtmlAttr, randomHexNonce, safeJsonForScript } from '../htmlPrimitives';
 import { jsDataModuleUrl, rewriteViewPackageToInlineHtml } from './packageSrcdoc';
 import type { BrowserViewPackage } from './viewPackage';
 
@@ -36,16 +36,6 @@ window.addEventListener('keydown', (event) => {
   }
 });
 </script>`;
-
-function randomNonce(): string {
-  const bytes = new Uint8Array(12);
-  crypto.getRandomValues(bytes);
-  let hex = '';
-  for (let i = 0; i < bytes.length; i += 1) {
-    hex += bytes[i]!.toString(16).padStart(2, '0');
-  }
-  return hex;
-}
 
 function buildThemeScript(context: McpAppThemeSnapshot): string {
   const variables = Object.fromEntries(
@@ -185,7 +175,7 @@ export function buildSrcdocMetaCsp(
 }
 
 function prependMetaCsp(html: string, csp: string): string {
-  const escaped = csp.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const escaped = escapeHtmlAttr(csp);
   const trimmed = html.replace(/^\ufeff?/, '');
   const withoutDoctype = trimmed.replace(/^<!doctype\s+html[^>]*>/i, '');
   return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${escaped}">${withoutDoctype}`;
@@ -248,7 +238,7 @@ export function prepareMcpAppSrcdocRender(
   hostContext: McpAppThemeSnapshot,
   reportDocumentLoad = false,
 ): PreparedSrcdocRender {
-  const nonce = randomNonce();
+  const nonce = randomHexNonce();
   const { html, hasSdk } = injectSdkAndMarkers(
     document.html,
     document,
@@ -269,7 +259,7 @@ export function prepareMcpAppPackageSrcdocRender(
   hostContext: McpAppThemeSnapshot,
   reportDocumentLoad = false,
 ): PreparedSrcdocRender {
-  const nonce = randomNonce();
+  const nonce = randomHexNonce();
   const sdk = document.sdk;
   const hasSdk = typeof sdk?.source === 'string' && sdk.source.length > 0;
   const viewState = sdk?.addons?.['cindy/view-state'];
