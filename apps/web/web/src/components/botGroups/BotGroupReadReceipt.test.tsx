@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createBotGroupHost } from '../../../../test/botGroupHost';
+import { createBotGroupHost, STUDIO } from '../../../../test/botGroupHost';
 import { api } from '../../api';
 import { DEMO_CLUB_GROUP_ID, DEMO_SQUAD_GROUP_ID } from '../../dev/demoBotGroups';
 import { invalidateAllAccountStores } from '../../scopedStorage';
@@ -25,6 +26,12 @@ describe('who has read a group message', () => {
       return resource;
     });
 
+  const reportMember = (change: Record<string, unknown>) =>
+    report((data) => {
+      const members = data.members as Record<string, unknown>[];
+      Object.assign(members.find((member) => member.actorId === 'human-lin')!, change);
+    });
+
   beforeEach(() => {
     localStorage.clear();
     invalidateAllAccountStores();
@@ -45,6 +52,56 @@ describe('who has read a group message', () => {
     expect(rows()).toEqual(['Maya Lin']);
     await host.press(OPEN);
     expect(list()).toBeNull();
+  });
+
+  it('forgets the names when the list closes because the computer went offline', async () => {
+    await host.show(DEMO_CLUB_GROUP_ID);
+    await host.press(OPEN);
+    expect(rows()).toEqual(['Maya Lin']);
+    await host.show(DEMO_CLUB_GROUP_ID, { runners: [{ ...STUDIO, online: false }] });
+    expect(list()).toBeNull();
+    host.setAnswer((call, run) => (call.actionId === 'readers' ? new Promise(() => {}) : run()));
+    await host.show(DEMO_CLUB_GROUP_ID);
+    expect(list()).toBeNull();
+    await host.press(OPEN);
+    expect(rows()).toEqual([]);
+  });
+
+  it.each(['Escape', 'Tab'])('takes the focus, and gives it back after %s', async (key) => {
+    await host.show(DEMO_CLUB_GROUP_ID);
+    await host.press(OPEN);
+    expect(document.activeElement).toBe(list());
+    await act(async () => {
+      list()!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    });
+    expect(list()).toBeNull();
+    expect(document.activeElement).toBe(host.find(OPEN));
+  });
+
+  it('gives the focus back when scrolling closes the list', async () => {
+    await host.show(DEMO_CLUB_GROUP_ID);
+    await host.press(OPEN);
+    await act(async () => {
+      host.container.dispatchEvent(new Event('scroll'));
+    });
+    expect(list()).toBeNull();
+    expect(document.activeElement).toBe(host.find(OPEN));
+  });
+
+  it('names a member with the organization', async () => {
+    reportMember({ showOrgName: true, orgName: 'Acme' });
+    await host.show(DEMO_CLUB_GROUP_ID);
+    await host.press(OPEN);
+    expect(rows()).toEqual(['Maya Lin · Acme']);
+  });
+
+  it("asks the member's own computer for the picture", async () => {
+    const picture = `cindy-media://blobs/${'a'.repeat(64)}.png`;
+    reportMember({ homeDeviceId: 'runner-maya', avatar: picture });
+    await host.show(DEMO_CLUB_GROUP_ID);
+    await host.press(OPEN);
+    const asked = vi.mocked(api.fetchRemoteMedia).mock.calls.filter(([, url]) => url === picture);
+    expect(new Set(asked.map(([deviceId]) => deviceId))).toEqual(new Set(['runner-maya']));
   });
 
   it('names somebody who has left the group', async () => {
