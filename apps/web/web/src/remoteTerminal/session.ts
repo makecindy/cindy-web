@@ -377,8 +377,8 @@ export class RemoteTerminalSession {
       try {
         await this.ports.request({ op: 'write', sessionId: this.sessionId, data });
       } catch (error) {
-        // It may have arrived, so neither it nor what was typed after it is sent again.
-        this.input = '';
+        // It may have arrived, so it is not sent again. Leaving `running` drops what was typed after
+        // it; an answer from before a reconnection must not drop what was typed since.
         this.fail(error, attempt);
       }
     }

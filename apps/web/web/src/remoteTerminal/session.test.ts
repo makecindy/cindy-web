@@ -256,6 +256,30 @@ describe('remote terminal session', () => {
     expect(terminal.sent('write')).toHaveLength(3);
   });
 
+  it('keeps what is typed after a reconnection when an older request fails only then', async () => {
+    const { session, host } = terminal;
+    await session.connect();
+    let refuse = () => {};
+    host.before = (request) =>
+      request.op === 'write'
+        ? new Promise<void>((_, reject) => (refuse = () => reject(noAnswer())))
+        : undefined;
+    session.write('old');
+    session.setOnline(false);
+    session.setOnline(true);
+    await settle();
+    expect(terminal.state()).toEqual({ phase: 'running' });
+    session.write('new');
+    host.before = null;
+    refuse();
+    await settle();
+    expect(terminal.state()).toEqual({ phase: 'running' });
+    expect(terminal.sent('write').map((request) => 'data' in request && request.data)).toEqual([
+      'old',
+      'new',
+    ]);
+  });
+
   it('returns to the running shell with what it printed meanwhile', async () => {
     const { session, host } = terminal;
     await session.connect();
