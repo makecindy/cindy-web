@@ -11,6 +11,7 @@ import {
   unsubscribeBotGroupViewOnLeader,
 } from './runners';
 import type { BrowserRuntimeContext } from './context';
+import { deliverVoicePush } from './voice';
 import type { BrowserNaraRuntimeOptions } from './helpers';
 import { markHostTurnPushAccepted, readRemotePush } from '../remoteEvents';
 import {
@@ -409,6 +410,10 @@ export function bindControllerEvents(runtime: BrowserRuntimeContext): () => void
     }
     if (ev.type === 'remote-terminal') {
       runtime.emit(ev);
+      return;
+    }
+    if (ev.type === 'voice-push') {
+      if (!deliverVoicePush(runtime, ev.data)) runtime.tabHub.broadcastEvent(ev);
       return;
     }
     let outboundEvent = ev;

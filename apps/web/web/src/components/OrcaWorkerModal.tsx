@@ -41,6 +41,7 @@ import {
   useOrcaWorkerRoles,
   type OrcaRoleRoute,
 } from '../orcaWorkerRoles';
+import { useModelGroups } from '../useModelGroups';
 import { useRunnerModelCatalog } from '../useRunnerModelCatalog';
 import {
   ORCA_WORKER_DIRECTORY_REFUSAL_KEYS,
@@ -72,6 +73,7 @@ export type OrcaWorkerModalMode =
 type WorkerModalAgent = 'claude-code' | 'codex' | 'pi' | 'acp';
 /** The model picker's entry for what the role was last given. */
 const ROLE_MODEL = 'role';
+const MODEL_GROUP_PREFIX = 'group|';
 
 function defaultAgentForLead(leadThread: UnifiedThread): WorkerModalAgent {
   if (leadThread.agentKind === 'codex') return 'codex';
@@ -138,6 +140,7 @@ export function OrcaWorkerModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [step, setStep] = useState<'main' | 'directory' | 'folder'>('main');
+  const [modelGroupsSupported, setModelGroupsSupported] = useState<boolean | null>(null);
   const [projectSupport, setProjectSupport] = useState<OrcaWorkerProjectSupport | null>(null);
   const [projectContext, setProjectContext] = useState<OrcaWorkerProjectContext | null>(null);
   const [dirChoice, setDirChoice] = useState<OrcaWorkerDirectoryChoice | null>(null);
@@ -181,7 +184,7 @@ export function OrcaWorkerModal({
     setCustomRoleOpen(next === null);
     setCustomRoleInput('');
     if (next !== null) setRole(next);
-    if (!isSshLead && orcaRoleRoute(nextEntry)) {
+    if (!isSshLead && (remoteExecId ? orcaRoleRoute(nextEntry) : usableRoute(nextEntry))) {
       setModelKeys(({ [leadThread.executorId]: _picked, ...others }) => others);
     }
   };
@@ -228,7 +231,9 @@ export function OrcaWorkerModal({
     void api
       .readOrcaWorkerProjectSupport(leadThread.executorId)
       .then(async (support) => {
-        if (cancelled || !support.project) return;
+        if (cancelled) return;
+        setModelGroupsSupported(support.modelGroup === true);
+        if (!support.project) return;
         const context = await api.getOrcaWorkerProjectContext(mode.leadThreadId);
         if (cancelled) return;
         setProjectSupport(support);
@@ -275,7 +280,22 @@ export function OrcaWorkerModal({
       ? executionDeviceId
       : undefined;
   const selectedDevice = executionDevices.find((device) => device.deviceId === remoteExecId);
-  const roleRoute = isSshLead || remoteExecId ? null : orcaRoleRoute(roleEntry);
+  const executionUnreachable =
+    !isEdit && (leadUnreachable || !isRunnerReachable(runners, targetExecutorId) || Boolean(remoteExecId && !selectedDevice));
+  const { groups: modelGroups, asking: askingGroups } = useModelGroups(
+    modelGroupsSupported && !executionUnreachable && (!remoteExecId || selectedDevice?.supportsModelGroup === true)
+      ? targetExecutorId
+      : null,
+  );
+  /** A group that is gone, or that the computer cannot use, leaves at most the model that was saved with it. */
+  const usableRoute = (entry: OrcaWorkerRoleEntry | undefined) => {
+    const groupId = orcaRoleRoute(entry)?.modelGroup;
+    const groupGone = modelGroups !== null && !modelGroups.some((group) => group.id === groupId);
+    return orcaRoleRoute(entry, { modelGroups: modelGroupsSupported !== false && !groupGone });
+  };
+  const roleRoute = isSshLead || remoteExecId ? null : usableRoute(roleEntry);
+  const roleGroupName =
+    modelGroups?.find((group) => group.id === roleRoute?.modelGroup)?.name ?? t('orca.modal.modelGroups');
   const pickedModelKey = modelKeys[targetExecutorId];
   const selectedModelKey =
     pickedModelKey !== undefined && (pickedModelKey !== ROLE_MODEL || roleRoute)
@@ -283,11 +303,11 @@ export function OrcaWorkerModal({
       : roleRoute
         ? ROLE_MODEL
         : '';
+  const asking =
+    permission.asking || (askingGroups && selectedModelKey === ROLE_MODEL && Boolean(roleRoute?.modelGroup));
   const preset = remoteExecId ? remoteDefault : undefined;
   const defaultAgent = defaultAgentForLead(leadThread);
   const needsRemoteAcpModel = Boolean(remoteExecId && !preset && !selectedModelKey && defaultAgent === 'acp');
-  const executionUnreachable =
-    !isEdit && (leadUnreachable || !isRunnerReachable(runners, targetExecutorId) || Boolean(remoteExecId && !selectedDevice));
   const { catalog, runnerMeta } = useRunnerModelCatalog({
     executorId: targetExecutorId,
     enabled: !isEdit && Boolean(targetExecutorId) && !executionUnreachable,
@@ -474,10 +494,21 @@ export function OrcaWorkerModal({
     : null;
   /** The option that would do the same as the one of the role. */
   const roleModelKey =
-    roleRoute?.agentDeviceId || roleRoute?.modelGroup || roleRoute?.effort || roleRoute?.fast ? null : roleRouteKey;
+    !roleRoute || roleRoute.agentDeviceId || roleRoute.effort || roleRoute.fast
+      ? null
+      : !roleRoute.modelGroup
+        ? roleRouteKey
+        : roleRoute.model || roleRoute.routeTaskEffort
+          ? null
+          : `${MODEL_GROUP_PREFIX}${roleRoute.modelGroup}`;
+  const listsModel = (key: string) => key !== roleModelKey || key === selectedModelKey;
+  const groupChoices = (modelGroups ?? [])
+    .map((group) => ({ ...group, key: `${MODEL_GROUP_PREFIX}${group.id}` }))
+    .filter((group) => listsModel(group.key));
   const roleModelLabel = (route: OrcaRoleRoute): string =>
     [
-      modelChoices.find((choice) => choice.key === roleRouteKey)?.label ?? route.model ?? t('orca.modal.modelGroups'),
+      route.modelGroup && roleGroupName,
+      modelChoices.find((choice) => choice.key === roleRouteKey)?.label ?? route.model,
       formatEffortLabel(route.routeTaskEffort ?? route.effort ?? '', t),
       route.fast && t(route.fast === 'ultrafast' ? 'newThread.speed.ultrafast' : 'newThread.speed.fast'),
       runners.find((runner) => runner.deviceId === route.agentDeviceId)?.name,
@@ -494,9 +525,11 @@ export function OrcaWorkerModal({
     : customRoleOpen
       ? roleFromInput(customRoleInput)
       : role;
+  const chosenGroup = groupChoices.find((group) => group.key === selectedModelKey);
   const unresolvedModel =
     selectedModelKey !== '' &&
     selectedModelKey !== ROLE_MODEL &&
+    !chosenGroup &&
     !modelChoices.some((choice) => choice.key === selectedModelKey);
   const leadProjectMissing =
     leadDirectoryAvailable &&
@@ -560,6 +593,8 @@ export function OrcaWorkerModal({
     const { agent: _agent, ...routeFields } = chosenRoute ?? {};
     const modelFields = chosenRoute
       ? routeFields
+      : chosenGroup
+      ? { modelGroup: chosenGroup.id }
       : chosenModel
       ? { model: chosenModel.modelId, providerId: chosenModel.providerId ?? undefined, ...(!remoteExecId && { agentDeviceId: null }) }
       : {
@@ -569,7 +604,7 @@ export function OrcaWorkerModal({
     const trimmedTask = task.trim() || undefined;
     if (
       executionUnreachable ||
-      permission.asking ||
+      asking ||
       sending ||
       unresolvedModel ||
       leadProjectMissing ||
@@ -631,6 +666,7 @@ export function OrcaWorkerModal({
             !isSshLead && !remoteExecId && chosenModel
               ? { agent: chosenModel.agent, model: chosenModel.modelId, providerId: chosenModel.providerId }
               : undefined,
+          modelGroup: remoteExecId ? undefined : chosenGroup?.id,
         }),
         { dropModel },
       );
@@ -974,11 +1010,20 @@ export function OrcaWorkerModal({
                     {unresolvedModel && (
                       <option disabled value={selectedModelKey}>{t('automations.failure.modelUnavailable')}</option>
                     )}
-                    {modelChoices.filter((choice) => choice.key !== roleModelKey || choice.key === selectedModelKey).map((choice) => (
+                    {modelChoices.filter((choice) => listsModel(choice.key)).map((choice) => (
                       <option key={choice.key} value={choice.key}>
                         {choice.label}
                       </option>
                     ))}
+                    {groupChoices.length > 0 && (
+                      <optgroup label={t('orca.modal.modelGroups')}>
+                        {groupChoices.map((choice) => (
+                          <option key={choice.key} value={choice.key}>
+                            {choice.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </div>
               </div>
@@ -1098,7 +1143,7 @@ export function OrcaWorkerModal({
                 className="nara-btn-primary"
                 disabled={
                   sending ||
-                  permission.asking ||
+                  asking ||
                   !effectiveRole ||
                   (!isEdit && executionUnreachable) ||
                 (!isEdit && projectLookupPending && !remoteExecId) ||
@@ -1106,7 +1151,7 @@ export function OrcaWorkerModal({
                   (!isEdit && needsRemoteAcpModel)
                 }
               >
-                {!isEdit && (submitting || permission.asking || (projectLookupPending && !remoteExecId)) ? (
+                {!isEdit && (submitting || asking || (projectLookupPending && !remoteExecId)) ? (
                   <span className="nara-working-light" aria-hidden="true" />
                 ) : (
                   !submitting && <Check size={14} />

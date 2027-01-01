@@ -64,6 +64,7 @@ import {
   REMOTE_DESKTOP_PROXY_MARGIN_MS,
   RUNNER_INVOKE_RPC_TIMEOUT_MS,
   TURN_CHANGE_APPLY_RPC_TIMEOUT_MS,
+  VOICE_RPC_TIMEOUT_MS,
   REVIEW_START_RPC_TIMEOUT_MS,
   EXTRA_DIR_RPC_TIMEOUT_MS,
   WORKTREE_RESTORE_RPC_TIMEOUT_MS,
@@ -90,6 +91,7 @@ import * as threadFork from './runtime/threadFork';
 import * as threadHistory from './runtime/threadHistory';
 import * as threadInput from './runtime/threadInput';
 import * as threadOps from './runtime/threads';
+import { onVoicePush } from './runtime/voice';
 import {
   bindAuthEvents,
   bindCacheInvalidation,
@@ -174,6 +176,7 @@ const HOST_ENDPOINT_TIMEOUTS: EndpointTimeoutTable = {
   projectImportRpc: PROJECT_IMPORT_RPC_TIMEOUT_MS,
   botGroupSendRpc: BOT_GROUP_SEND_RPC_TIMEOUT_MS,
   buddyHandOverRpc: BUDDY_HAND_OVER_RPC_TIMEOUT_MS,
+  voiceRpc: VOICE_RPC_TIMEOUT_MS,
 };
 
 const PUBLIC_RUNTIME_METHODS = {
@@ -267,6 +270,7 @@ const PUBLIC_RUNTIME_METHODS = {
   readOrcaWorkerProjectSupport: orcaOps.readOrcaWorkerProjectSupport,
   enableOrcaTeam: orcaOps.enableOrcaTeam,
   createOrcaWorker: orcaOps.createOrcaWorker,
+  onVoicePush,
 };
 
 const RUNTIME_COORDINATORS = {

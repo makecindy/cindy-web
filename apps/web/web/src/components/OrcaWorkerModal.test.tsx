@@ -146,6 +146,7 @@ beforeEach(() => {
   vi.spyOn(api, 'getOrcaWorkerPermission').mockResolvedValue(null);
   vi.spyOn(api, 'getOrcaWorkerRoles').mockRejectedValue(new Error('[CHANNEL_NOT_ALLOWED] maker:worker-roles:get'));
   vi.spyOn(api, 'applyOrcaWorkerRoles').mockResolvedValue(undefined);
+  vi.spyOn(api, 'getModelGroups').mockResolvedValue([]);
   catalogReads.length = 0;
   catalogState.catalog = { allItems: [] };
   container = document.createElement('div');
@@ -783,7 +784,7 @@ describe('OrcaWorkerModal saved roles', () => {
   ) => {
     vi.mocked(api.getOrcaWorkerRoles).mockResolvedValue(roles);
     vi.mocked(api.getOrcaWorkerPermission).mockResolvedValue(preference);
-    const view = setup({ project: false, dialogue: false });
+    const view = setup({ project: false, dialogue: false, modelGroup: true });
     await flush();
     return view;
   };
@@ -842,8 +843,9 @@ describe('OrcaWorkerModal saved roles', () => {
   });
 
   it('sends the model group of a role with its effort', async () => {
+    vi.mocked(api.getModelGroups).mockResolvedValue([{ id: 'daily', name: 'Daily work' }]);
     const { onCreateWorker } = await open([{ role: 'Planner', modelGroup: 'daily', routeTaskEffort: 'high' }]);
-    expect(model().selectedOptions[0]!.textContent).toBe('Smart models · High');
+    expect(model().selectedOptions[0]!.textContent).toBe('Daily work · High');
     await submit();
     expect(sentOptions(onCreateWorker)).toMatchObject({ modelGroup: 'daily', routeTaskEffort: 'high' });
     expect(sentOptions(onCreateWorker)).not.toHaveProperty('model');
@@ -1046,5 +1048,120 @@ describe('OrcaWorkerModal saved roles', () => {
     await submit();
     expect(onCreateWorker).toHaveBeenCalled();
     expect(api.applyOrcaWorkerRoles).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrcaWorkerModal model groups', () => {
+  const GROUPS = [{ id: 'daily', name: 'Daily work' }, { id: 'deep', name: 'Hard problems' }];
+  const model = () => q<HTMLSelectElement>('.nara-orca-task-toolbar > .nara-orca-select')!;
+  const groups = () => [...model().querySelectorAll('optgroup option')].map((option) => option.textContent);
+  const shown = () => model().selectedOptions[0]!.textContent;
+  const choose = async (value: string) => {
+    act(() => {
+      model().value = value;
+      model().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flush();
+  };
+  const open = async (modelGroup: boolean, roles: readonly OrcaWorkerRoleEntry[] = [{ role: 'tester' }]) => {
+    vi.mocked(api.getOrcaWorkerRoles).mockResolvedValue(roles);
+    vi.mocked(api.getModelGroups).mockResolvedValue(GROUPS);
+    const view = setup({ project: false, dialogue: false, modelGroup });
+    await flush();
+    return view;
+  };
+
+  it('creates a Worker with a group, names no model, and remembers the group with the role', async () => {
+    const { onCreateWorker } = await open(true);
+    expect(groups()).toEqual(['Daily work', 'Hard problems']);
+    await choose('group|deep');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ modelGroup: 'deep' });
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('model');
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('agentDeviceId');
+    expect(api.applyOrcaWorkerRoles).toHaveBeenCalledWith('dev-1', {
+      kind: 'remember',
+      role: 'tester',
+      modelGroup: 'deep',
+    });
+  });
+
+  it('asks only computers that can give a group to a Worker', async () => {
+    await open(false);
+    expect(groups()).toEqual([]);
+    expect(api.getModelGroups).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.mocked(api.getModelGroups).mockClear();
+    await open(true);
+    await selectDevice('dev-2');
+    expect(groups()).toEqual([]);
+    expect(api.getModelGroups).toHaveBeenCalledExactlyOnceWith('dev-1');
+  });
+
+  it('waits for the groups before it uses the one of a role', async () => {
+    let answer!: (groups: typeof GROUPS) => void;
+    vi.mocked(api.getOrcaWorkerRoles).mockResolvedValue([{ role: 'tester', modelGroup: 'gone' }]);
+    vi.mocked(api.getModelGroups).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const { onCreateWorker } = setup({ project: false, dialogue: false, modelGroup: true });
+    await flush();
+    await submit();
+    expect(onCreateWorker).not.toHaveBeenCalled();
+    await act(async () => answer(GROUPS));
+    await submit();
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('modelGroup');
+  });
+
+  it('keeps a picked model when the group of the next role is gone', async () => {
+    const { onCreateWorker } = await open(true, [{ role: 'reviewer' }, { role: 'tester', modelGroup: 'gone' }]);
+    await choose('group|deep');
+    await click([...container.querySelectorAll('.nara-orca-role-chip')].find((chip) => chip.textContent === 'Test')!);
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ role: 'tester', modelGroup: 'deep' });
+  });
+
+  it('leaves out a deleted group and keeps the model saved with it', async () => {
+    const { onCreateWorker } = await open(true, [
+      {
+        role: 'tester',
+        model: {
+          agent: 'codex',
+          agentDeviceId: null,
+          model: 'gpt-x',
+          effort: '',
+          fast: false,
+          providerId: 'openai',
+          modelGroup: 'gone',
+          routeTaskEffort: 'high',
+        },
+      },
+    ]);
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ model: 'gpt-x' });
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('modelGroup');
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('routeTaskEffort');
+  });
+
+  it('leaves out the group of a role when the computer can no longer use it', async () => {
+    const { onCreateWorker } = await open(false, [
+      {
+        role: 'tester',
+        model: { agent: 'codex', agentDeviceId: null, model: 'gpt-x', effort: '', fast: false, providerId: 'openai', modelGroup: 'daily' },
+      },
+      { role: 'reviewer', modelGroup: 'daily' },
+    ]);
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ model: 'gpt-x' });
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('modelGroup');
+    await click([...container.querySelectorAll('.nara-orca-role-chip')].find((chip) => chip.textContent === 'Review')!);
+    expect(shown()).toBe('Default (Claude Code)');
+  });
+
+  it('names the group of a role once, and drops it when the computer has it no more', async () => {
+    await open(true, [{ role: 'tester', modelGroup: 'daily' }, { role: 'reviewer', modelGroup: 'gone' }]);
+    expect(shown()).toBe('Daily work');
+    expect(groups()).toEqual(['Hard problems']);
+    await click([...container.querySelectorAll('.nara-orca-role-chip')].find((chip) => chip.textContent === 'Review')!);
+    expect(shown()).toBe('Default (Claude Code)');
   });
 });

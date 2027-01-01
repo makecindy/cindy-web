@@ -4,6 +4,7 @@ import {
   COMPANION_CLOUD_HAND_OVER_CHANNEL,
   COMPANION_CLOUD_TARGETS_CHANNEL,
   COMPANION_CLOUD_VERSION,
+  DL_VOICE_CALL_CHANNEL,
   DEVICE_LINK_CAPABILITY_HISTORY_VIEW_V1,
   DEVICE_REMOTE_SETTINGS_CHANNEL,
   MODEL_FAVORITES_APPLY,
@@ -39,6 +40,7 @@ import {
   type RemoteModelFavorite,
   type RemoteResourceGetRequest,
   type RemoteTerminalRequest,
+  type RemoteVoiceCallRequest,
   type SharedTaskHostCommand,
   type Topic,
   type UnsentInputMutation,
@@ -177,7 +179,7 @@ import type { ForkRequest } from '@cindy/maker-shared/fork-request';
 import { settleDemoRestoredQuestions } from './demoRestoredQuestions';
 import { failDemoSendOnce } from './demoSendFailure';
 import { createDemoForkRequests } from './demoFork';
-import { createDemoOrcaWorkerPrefs } from './demoOrcaWorkerPrefs';
+import { createDemoOrcaWorkerPrefs, demoModelGroups } from './demoOrcaWorkerPrefs';
 import { createDemoMcpManagement } from './demoMcpManagement';
 import { createDemoMcpAppsHost } from './demoMcpApps';
 import { createDemoDesktopVideo } from './demoDesktopVideo';
@@ -227,6 +229,7 @@ import {
 import { createDemoProviderShares } from './demoProviderShares';
 import { createDemoSessionImports } from './demoSessionImports';
 import { createDemoMakerMemory } from './demoMakerMemory';
+import { createDemoVoice } from './demoVoice';
 import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
 
 export { parseDemoScenario, type DemoScenario };
@@ -237,6 +240,7 @@ export type DemoNaraRuntime = NaraRuntime & {
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
   revokeDesktopPermissions(): void;
+  loseEncryption(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
 };
 
@@ -833,6 +837,7 @@ function createDemoController(
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
   revokeDesktopPermissions(): void;
+  loseEncryption(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
   dispose(): void;
 } {
@@ -1097,12 +1102,16 @@ function createDemoController(
     pushRemote('runner-studio', PR_STATUS_CHANGED_CHANNEL, status),
   );
 
+  let encrypted = true;
   const terminals = createDemoTerminals(
     (data) => emit({ type: 'remote-terminal', data }),
     (code, message) =>
       demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
   );
   const codexResets = createDemoCodexResets();
+  const voice = createDemoVoice((deviceId, payload) =>
+    emit({ type: 'voice-push', data: { deviceId, payload } }),
+  );
   const sessionImports = createDemoSessionImports({
     taskOn: (deviceId) =>
       [...records.values()].find(({ thread }) => thread.executorId === deviceId)?.thread.sessionId ?? null,
@@ -1652,6 +1661,7 @@ function createDemoController(
       projectPath?: string;
       workerDialogue?: true;
       workerPermissionMode?: 'auto' | 'bypassPermissions';
+      modelGroup?: string;
     },
     replaceExisting: boolean,
   ) => {
@@ -1677,6 +1687,7 @@ function createDemoController(
       agentKind: workerAgent,
       model: options.model ?? leadRec.thread.model ?? 'claude-opus-5-5',
       effort: options.effort ?? leadRec.thread.effort ?? 'high',
+      modelGroupRouteName: demoModelGroups(targetExecutorId).find((group) => group.id === options.modelGroup)?.name,
       title: orcaWorkerSessionTitle(options.role, options.label ?? options.role),
       ...(isRemote
         ? {
@@ -3370,6 +3381,8 @@ function createDemoController(
         const read = Math.max(0, (prReads.get(makeThreadKey(deviceId, DEMO_WORK_FOLD_SESSION_ID)) ?? 1) - 1);
         return demoPrDetailAnswer(prNumber, String(req.args?.kind ?? ''), read, Date.now());
       }
+      case DL_VOICE_CALL_CHANNEL:
+        return voice(deviceId, args[0] as RemoteVoiceCallRequest);
       case REMOTE_DESKTOP_CHANNEL:
         return handleRemoteDesktop(deviceId, args[0] as RemoteDesktopRequest);
       case DL_REMOTE_TERMINAL_CHANNEL:
@@ -3577,6 +3590,8 @@ function createDemoController(
             })),
         };
       }
+      case 'model-groups:get':
+        return { routes: demoModelGroups(deviceId) };
       case ORCA_WORKER_ROLES_GET:
         return orcaWorkerPrefs.roles(deviceId);
       case ORCA_WORKER_ROLES_APPLY:
@@ -3897,7 +3912,7 @@ function createDemoController(
     checkSuspendWake: () => 0,
     notifyForegroundResume: () => undefined,
     hasValidCachedAgentNetCertificate: () => false,
-    isCarrierEndToEndEncrypted: () => true,
+    isCarrierEndToEndEncrypted: () => encrypted,
     isPeerUsingCompatibilityRelay: (deviceId) =>
       runners.find((r) => r.deviceId === deviceId)?.transport === 'device-link',
     peerSupportsCapability: (deviceId, capability) =>
@@ -4043,6 +4058,10 @@ function createDemoController(
     focusDemoWindowDisplay,
     setOnline,
     revokeDesktopPermissions,
+    loseEncryption: () => {
+      encrypted = false;
+      terminals.loseEncryption();
+    },
     withdrawQuestion,
   };
 }
@@ -4190,6 +4209,7 @@ export function createDemoRuntime(scenario: DemoScenario): DemoNaraRuntime {
   };
   demo.setOnline = controller.setOnline;
   demo.revokeDesktopPermissions = controller.revokeDesktopPermissions;
+  demo.loseEncryption = controller.loseEncryption;
   demo.withdrawQuestion = controller.withdrawQuestion;
   const followBrowser = () => controller.setOnline(navigator.onLine);
   if (typeof window !== 'undefined' && scenario !== 'offline') {

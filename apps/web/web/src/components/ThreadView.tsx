@@ -99,6 +99,7 @@ import { useSlashCommands } from '../useSlashCommands';
 import { useTaskLinks } from '../useTaskLinks';
 import { useThreadPrStatus } from '../useThreadPrStatus';
 import { useTurnChangeSets } from '../useTurnChangeSets';
+import { ReadAloudContext, useReadAloud } from '../voice/useReadAloud';
 import { useAutoContinueWait } from './AutoContinueWaitLabel';
 import { AuthorizationCardHostContext } from './BotAuthorizationCard';
 import { PastQuestionContext } from './interactions/PastQuestion';
@@ -158,6 +159,7 @@ import {
   MAX_KEPT_FILE_TABS,
   NO_KNOWN_DEVICES,
   NO_PENDING_INTERACTIONS,
+  canOpenTerminal,
   featureTabLabel,
   formatTabCallError,
   isDesktopPlatform,
@@ -222,6 +224,12 @@ const RemoteDesktopPane = lazyView(
     };
   },
   { isWanted: (props) => props.recoveryActive ?? props.active },
+);
+
+const TerminalPane = lazyView(
+  () => import('./TerminalPane'),
+  (mod) => mod.TerminalPane,
+  { fallback: <FileTabLoadingFallback /> },
 );
 
 function FileTabLoadingFallback() {
@@ -439,6 +447,12 @@ export function ThreadView({
     !isPluginPage &&
     !(sessionResources.blocked && activeThread.executorOnline);
   const acceptsInput = activeThread.executorOnline && canCompose;
+  const readAloud = useReadAloud({
+    thread: activeThread,
+    accountScope,
+    enabled: !covered && acceptsInput && !creationPending && !activeThread.remoteHostId,
+    onToast,
+  });
   const resolvedPresence = useExecutorPresence()(
     activeThread.executorId,
     activeThread.executorOnline,
@@ -1833,6 +1847,13 @@ export function ThreadView({
               onToast={onToast}
             />
           </RemoteDesktopPanelBoundary>
+        ) : activeFeatureTab.kind === 'terminal' && canOpenTerminal(activeThread) ? (
+          <TerminalPane
+            key={`${activeThread.id}:${activeFeatureTab.id}`}
+            deviceId={activeThread.executorId}
+            online={activeThread.executorOnline}
+            cwd={activeThread.workingDir}
+          />
         ) : null))
       : null;
 
@@ -2612,6 +2633,7 @@ export function ThreadView({
             <AuthorizationCardHostContext.Provider value={authorizationCardHost}>
             <PastQuestionContext.Provider value={pastQuestionHost}>
             <BuddyTopicsContext.Provider value={topicsHost}>
+            <ReadAloudContext.Provider value={readAloud}>
             {messageTools.wrap(<ThreadTranscriptPane
           activeThread={activeThread}
           accountScope={accountScope}
@@ -2672,6 +2694,7 @@ export function ThreadView({
           overlay={transcriptOverlay}
           picks={messageShare.picks}
         />)}
+            </ReadAloudContext.Provider>
             </BuddyTopicsContext.Provider>
             {messageShare.bar}
             </PastQuestionContext.Provider>

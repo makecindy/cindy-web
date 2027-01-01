@@ -1,0 +1,91 @@
+/* Terminal pane. The canvas is dark in every theme, as in Cindy Desktop. */
+.nara-terminal {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--nara-surface);
+}
+
+.nara-terminal-bar {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--nara-border);
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.nara-terminal-lock {
+  flex: none;
+  color: var(--nara-green);
+}
+
+.nara-terminal-shell {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: end;
+  text-overflow: ellipsis;
+}
+
+.nara-terminal-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #1c1c1c;
+}
+
+.nara-terminal-screen {
+  position: absolute;
+  inset: 8px 4px 0 8px;
+  font-family: var(--font-mono);
+  transition: opacity 0.15s ease;
+}
+
+.nara-terminal-body.is-idle .nara-terminal-screen {
+  opacity: 0.55;
+}
+
+.nara-terminal-notice {
+  position: absolute;
+  inset: auto 12px 16px;
+  margin-inline: auto;
+  z-index: var(--nara-z-local-badge);
+  width: fit-content;
+  max-width: min(520px, calc(100% - 24px));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border: 1px solid var(--nara-border);
+  border-radius: 12px;
+  background: var(--nara-surface);
+  color: var(--nara-fg-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.nara-terminal-notice.is-warn {
+  border-color: var(--nara-amber);
+  color: var(--nara-fg);
+}
+
+.nara-terminal-notice > svg {
+  flex: none;
+  color: var(--nara-amber);
+}
+
+.nara-terminal-notice .nara-icon-btn {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nara-terminal-screen {
+    transition: none;
+  }
+}

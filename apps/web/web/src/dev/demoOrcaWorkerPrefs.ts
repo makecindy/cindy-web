@@ -10,6 +10,15 @@ import {
   type OrcaWorkerPermissionMode,
 } from '@cindy/maker-shared/orca-team';
 
+/** Model groups of the computers that have some. */
+export function demoModelGroups(deviceId: string): { id: string; name: string }[] {
+  if (deviceId !== 'runner-studio') return [];
+  return [
+    { id: 'daily', name: 'Daily work' },
+    { id: 'deep', name: 'Hard problems' },
+  ];
+}
+
 /** What each computer remembers for new Workers. Studio starts with things set by hand. */
 export function createDemoOrcaWorkerPrefs(refuse: (code: string, message: string) => Error) {
   const overrides = new Map<string, OrcaWorkerPermissionMode | null>([['runner-studio', 'auto']]);

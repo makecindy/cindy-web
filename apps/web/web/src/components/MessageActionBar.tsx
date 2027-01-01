@@ -27,7 +27,9 @@ import {
   type MessageSubject,
 } from '../messageTools/messageTools';
 import { useMinuteClock } from '../useMinuteClock';
+import { ReadAloudContext } from '../voice/useReadAloud';
 import { BuddyTopicsContext } from './buddyTopicsContext';
+import { ReadAloudButton } from './ReadAloudButton';
 import { Spinner } from './Spinner';
 import { useAnchoredMenu } from './useAnchoredMenu';
 
@@ -234,6 +236,8 @@ export function MessageActionBar({
     subject && { ...subject, text: copyText },
     useContext(BuddyTopicsContext),
   );
+  const readingId = useContext(ReadAloudContext)?.messageId;
+  const isRead = Boolean(readingId) && readingId === subject?.clientId;
   const { locale, t, tp } = useI18n();
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -397,13 +401,16 @@ export function MessageActionBar({
 
   return (
     <div
-      className={`nara-msg-action-bar align-${align} ${alwaysVisible ? 'always-visible' : ''} ${menuOpen || forking ? 'is-active' : ''}`}
+      className={`nara-msg-action-bar align-${align} ${alwaysVisible ? 'always-visible' : ''} ${menuOpen || forking || isRead ? 'is-active' : ''}`}
       data-message-action-bar=""
     >
       {align === 'left' ? (
         <>
           {replyBtn}
           {copyBtn}
+          {subject?.author === 'agent' && subject.clientId && (
+            <ReadAloudButton messageId={subject.clientId} text={copyText} />
+          )}
           {forkBtn}
           {moreBtn}
           {timeEl}

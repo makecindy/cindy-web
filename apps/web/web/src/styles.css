@@ -6,6 +6,7 @@
 @import './styles/side.css';
 @import './styles/canvas.css';
 @import './styles/remote-desktop.css';
+@import './styles/terminal.css';
 @import './styles/transcript.css';
 @import './styles/activity.css';
 @import './styles/thread-tools.css';
