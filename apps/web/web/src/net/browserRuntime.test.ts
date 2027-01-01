@@ -7354,11 +7354,11 @@ describe('BrowserNaraRuntime & review regressions', () => {
       recordRunnerMetaModelNames(scopeA, sampleMeta as never);
       recordRunnerMetaModelNames(scopeB, sampleMeta as never);
       saveThreadFilters(
-        { timeRange: '24h', project: 'secret-repo', waitingOn: 'user', groupByProject: false },
+        { timeRange: '24h', project: 'secret-repo', waitingOn: 'user', groupByProject: false, hideGroupChats: false },
         scopeA,
       );
       saveThreadFilters(
-        { timeRange: '24h', project: 'other-repo', waitingOn: 'user', groupByProject: false },
+        { timeRange: '24h', project: 'other-repo', waitingOn: 'user', groupByProject: false, hideGroupChats: false },
         scopeB,
       );
 
@@ -7381,6 +7381,7 @@ describe('BrowserNaraRuntime & review regressions', () => {
         project: 'all',
         waitingOn: 'user',
         groupByProject: false,
+        hideGroupChats: false,
       });
       expect(loadThreadFilters(scopeB).project).toBe('other-repo');
 
@@ -9595,6 +9596,16 @@ describe('Orca Worker project capability re-read', () => {
         workerDialogue: true,
       }),
     ).rejects.toThrow('[ORCA_WORKER_PROJECT_UNSUPPORTED]');
+    expect(sent()).toEqual([]);
+  });
+
+  it('says that nothing was sent when the computer does not answer before the request', async () => {
+    const { runtime, sent } = stubLeadHost(() => Object.assign(new Error('no answer'), { code: 'INVOKE_TIMEOUT', inFlight: true }));
+    const refused = { uncertainDelivery: false, inFlight: false };
+    await expect(runtime.createOrcaWorker('dev-1::lead', worker)).rejects.toMatchObject(refused);
+    await expect(
+      runtime.enableOrcaTeam('dev-1::lead', { workerAgent: 'claude-code', role: 'developer', label: 'developer' }),
+    ).rejects.toMatchObject(refused);
     expect(sent()).toEqual([]);
   });
 

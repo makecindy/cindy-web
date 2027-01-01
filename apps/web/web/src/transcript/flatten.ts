@@ -48,6 +48,7 @@ import {
   extractToolOutputText,
   formatJsonOrText,
   parseContent,
+  parseMessageContent,
   readPositiveNumber,
   readString,
   readStringRecord,
@@ -221,7 +222,7 @@ function normalizeUserDisplayContent(
     const record = asRecord(normalized);
     if (record && typeof record.text === 'string') return record.text;
   }
-  return parseContent(normalized);
+  return parseMessageContent('user', normalized);
 }
 
 function applyGhostDirectiveToUserEvents(
@@ -745,7 +746,7 @@ function flattenMessageUncached(
   const role = msg.role;
   const taskMoveDivider = role === 'assistant' ? parseTaskMoveDivider(msg.agentMeta) : null;
   if (taskMoveDivider) return [{ kind: 'task_move', key, divider: taskMoveDivider }];
-  const parsed = parseContent(msg.content);
+  const parsed = parseMessageContent(msg.role, msg.content);
   const routeDivider = parseRouteDivider(role, parsed, msg.agentMeta, msg.agentKind);
   if (routeDivider) return [{ kind: 'route_divider', key, divider: routeDivider }];
   const msgToolUseId = readString(msg.toolUseId) ?? undefined;

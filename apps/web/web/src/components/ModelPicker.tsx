@@ -15,7 +15,7 @@ import {
   GOOGLE_GEMINI_MARK_PATH,
 } from '@cindy/maker-shared/branding';
 import { orderEffortsForDisplay } from '@cindy/model-providers/effort-resolution';
-import { formatEffortLabel } from '../effortLabel';
+import { effortHintKey, formatEffortLabel } from '../effortLabel';
 import { useI18n, type MessageKey } from '../i18n';
 import {
   favoriteHolding,
@@ -23,6 +23,7 @@ import {
   listedModelCatalog,
   resolveSelectedModel,
   selectionForItem,
+  speedChoicesOf,
   switchSelectionHarness,
   type FallbackModelDisplay,
   type ListedSourceCurrent,
@@ -219,6 +220,20 @@ function groupItemsByProvider(items: readonly ModelPickerItem[]): Array<{
     group.items.push(item);
   }
   return groups;
+}
+
+function moveFocusInMenu(event: React.KeyboardEvent<HTMLElement>) {
+  const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+  const index = rows.indexOf(document.activeElement as HTMLElement);
+  const target = {
+    ArrowDown: (index + 1) % rows.length,
+    ArrowUp: (index - 1 + rows.length) % rows.length,
+    Home: 0,
+    End: rows.length - 1,
+  }[event.key];
+  if (index < 0 || target === undefined) return;
+  event.preventDefault();
+  rows[target]?.focus();
 }
 
 export interface ModelChangeCue {
@@ -678,10 +693,8 @@ export function ModelPicker({
     : null;
   const canSwitchHarness = Boolean(resolved && resolved.item.harnesses.length > 1);
   const hasEffortOptions = Boolean(resolved && resolved.harness.efforts.length > 0);
-  const hasSpeedOptions = Boolean(resolved && resolved.harness.supportsFastMode);
-  const speedChoices: ModelSpeed[] = resolved?.harness.supportsUltrafastMode
-    ? [false, true, 'ultrafast']
-    : [false, true];
+  const speedChoices = resolved ? speedChoicesOf(resolved.harness) : [];
+  const hasSpeedOptions = speedChoices.length > 1;
   const hasOtherModelsRow = listed.hasPrimarySplit && listed.otherItems.length > 0;
   const activeOtherLabel =
     resolved && resolved.item.section === 'other' ? resolved.item.displayName : null;
@@ -704,6 +717,8 @@ export function ModelPicker({
           <button
             key={h.id}
             type="button"
+            role="menuitemradio"
+            aria-checked={selected}
             className={`nara-model-subrow${selected ? ' is-selected' : ''}`}
             onClick={() => handleSelectHarness(h.id)}
           >
@@ -721,14 +736,20 @@ export function ModelPicker({
     if (submenu === 'effort') {
       return orderEffortsForDisplay(resolved.harness.efforts).map((level) => {
         const selected = resolved.effort === level;
+        const hint = effortHintKey(resolved.harness.id, resolved.harness.efforts, level);
         return (
           <button
             key={level}
             type="button"
+            role="menuitemradio"
+            aria-checked={selected}
             className={`nara-model-subrow${selected ? ' is-selected' : ''}`}
             onClick={() => handleSelectEffort(level)}
           >
-            <span>{formatEffortLabel(level, t)}</span>
+            <span className="nara-model-subrow-text">
+              <span>{formatEffortLabel(level, t)}</span>
+              {hint && <span className="nara-model-subrow-hint">{t(hint)}</span>}
+            </span>
             {selected && <Check size={14} className="nara-popover-check" aria-hidden="true" />}
           </button>
         );
@@ -740,6 +761,8 @@ export function ModelPicker({
         <button
           key={String(mode)}
           type="button"
+          role="menuitemradio"
+          aria-checked={selected}
           className={`nara-model-subrow${selected ? ' is-selected' : ''}`}
           onClick={() => handleSelectSpeed(mode)}
         >
@@ -756,9 +779,16 @@ export function ModelPicker({
   const renderDetailCard = () => {
     if (activeSubmenu && resolved) {
       return (
-        <div className="nara-model-detail-card nara-model-detail-submenu" role="menu">
+        <div className="nara-model-detail-card nara-model-detail-submenu">
           <div className="nara-model-detail-subhead">{submenuTitle}</div>
-          <div className="nara-model-detail-sublist">{renderSubmenuChoices(activeSubmenu)}</div>
+          <div
+            className="nara-model-detail-sublist"
+            role="menu"
+            aria-label={submenuTitle}
+            onKeyDown={moveFocusInMenu}
+          >
+            {renderSubmenuChoices(activeSubmenu)}
+          </div>
         </div>
       );
     }
@@ -1230,7 +1260,12 @@ export function ModelPicker({
                               </div>
                             )}
                             {activeSubmenu === 'harness' && (
-                              <div className="nara-model-inline-submenu" role="menu">
+                              <div
+                                className="nara-model-inline-submenu"
+                                role="menu"
+                                aria-label={submenuTitle}
+                                onKeyDown={moveFocusInMenu}
+                              >
                                 {renderSubmenuChoices('harness')}
                               </div>
                             )}
@@ -1256,7 +1291,12 @@ export function ModelPicker({
                               </span>
                             </button>
                             {activeSubmenu === 'effort' && (
-                              <div className="nara-model-inline-submenu" role="menu">
+                              <div
+                                className="nara-model-inline-submenu"
+                                role="menu"
+                                aria-label={submenuTitle}
+                                onKeyDown={moveFocusInMenu}
+                              >
                                 {renderSubmenuChoices('effort')}
                               </div>
                             )}
@@ -1285,7 +1325,12 @@ export function ModelPicker({
                               </span>
                             </button>
                             {activeSubmenu === 'speed' && (
-                              <div className="nara-model-inline-submenu" role="menu">
+                              <div
+                                className="nara-model-inline-submenu"
+                                role="menu"
+                                aria-label={submenuTitle}
+                                onKeyDown={moveFocusInMenu}
+                              >
                                 {renderSubmenuChoices('speed')}
                               </div>
                             )}

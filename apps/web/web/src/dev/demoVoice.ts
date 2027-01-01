@@ -38,8 +38,8 @@ function hum(seconds: number, seed: number): Int16Array {
 export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCallPushPayload) => void) {
   let active: string | null = null;
   const settings = new Map([
-    ['runner-studio', createDemoVoiceSettings()],
-    ['runner-linux', createDemoVoiceSettings([])],
+    ['runner-studio', createDemoVoiceSettings(undefined, true)],
+    ['runner-linux', createDemoVoiceSettings([], true)],
   ]);
 
   const speak = async (deviceId: string, callId: string, itemId: string, samples: Int16Array) => {
@@ -123,6 +123,18 @@ export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCal
           throw refusal('VOICE_QUOTA_EXCEEDED');
         }
         return { count: REPLY_PARTS };
+      case 'preview-voice':
+        if (active) throw refusal('VOICE_CONVERSATION_BUSY');
+        active = request.callId;
+        await wait(700);
+        try {
+          if (deviceId === 'runner-linux') throw refusal('VOICE_QUOTA_EXCEEDED');
+          const seed = [...request.selection.voice].reduce((sum, letter) => sum + letter.charCodeAt(0), 0);
+          await speak(deviceId, request.callId, request.callId, hum(3, seed));
+        } finally {
+          if (active === request.callId) active = null;
+        }
+        return { ok: true };
       case 'read-segment':
         await speak(deviceId, request.callId, String(request.index), hum(4, request.index));
         return { ok: true };

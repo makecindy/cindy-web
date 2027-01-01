@@ -570,6 +570,141 @@ a.nara-buddy-wait-task:hover {
   color: var(--nara-fg-muted);
 }
 
+.nara-icard-attach {
+  border: 1px solid var(--nara-border);
+  border-radius: 9px;
+  overflow: hidden;
+  font-size: 0.78125rem;
+  line-height: 1.45;
+}
+
+.nara-icard-attach.is-external {
+  border-color: color-mix(in srgb, var(--nara-amber) 45%, var(--nara-border));
+}
+
+.nara-icard-attach-target {
+  display: grid;
+  gap: 4px;
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--nara-border);
+  background: color-mix(in srgb, var(--nara-fg) 3%, transparent);
+  overflow-wrap: anywhere;
+}
+
+.nara-icard-attach.is-external .nara-icard-attach-target {
+  background: color-mix(in srgb, var(--nara-amber) 9%, transparent);
+}
+
+.nara-icard-attach-target p,
+.nara-icard-attach-message {
+  margin: 0;
+}
+
+.nara-icard-attach-target p {
+  color: var(--nara-amber);
+}
+
+.nara-icard-attach-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+}
+
+.nara-icard-attach-line strong {
+  font-size: 0.875rem;
+  color: var(--nara-fg);
+}
+
+.nara-icard-attach-line svg,
+.nara-icard-attach-file svg {
+  flex-shrink: 0;
+}
+
+.nara-icard-attach-muted {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--nara-fg-muted);
+}
+
+.nara-icard-attach-external {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--nara-amber) 50%, transparent);
+  border-radius: 999px;
+  color: var(--nara-amber);
+  font-weight: 500;
+}
+
+.nara-icard-attach-files {
+  display: grid;
+  gap: 5px;
+  padding: 9px 11px;
+}
+
+.nara-icard-attach-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  color: var(--nara-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nara-icard-attach-files ul {
+  display: grid;
+  gap: 4px;
+  max-height: 184px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.nara-icard-attach-file {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.nara-icard-attach-name {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  white-space: pre;
+}
+
+.nara-icard-attach-name > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nara-icard-attach-name > span:last-child {
+  flex-shrink: 0;
+}
+
+.nara-icard-attach-size {
+  flex-shrink: 0;
+  color: var(--nara-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nara-icard-attach-message {
+  max-height: 88px;
+  padding-top: 6px;
+  border-top: 1px solid var(--nara-border);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  color: var(--nara-fg-secondary);
+}
+
 .nara-icard-callout svg {
   flex-shrink: 0;
   margin-top: 2px;
@@ -885,6 +1020,14 @@ a.nara-buddy-wait-task:hover {
   font-size: 0.75rem;
   line-height: 1.45;
   color: var(--nara-fg-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .nara-icard-option-label,
+  .nara-icard-option-desc {
+    -webkit-user-select: text;
+    user-select: text;
+  }
 }
 
 .nara-icard-textarea {

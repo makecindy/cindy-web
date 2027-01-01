@@ -21,6 +21,7 @@ import {
   filterCatalogForThread,
   formatFallbackModelDisplay,
   isPluginEngineProviderId,
+  keepUnlistedSpeeds,
   matchThreadModelSelection,
   normalizeAgentDeviceId,
   normalizeAgentKindToHarness,
@@ -277,17 +278,6 @@ export function useThreadModelSwitchQueue({
     autoRefreshModelsOnPickerOpen: modelPickerOpen && !isSshCodexThread,
   });
 
-  const modelCatalog = useMemo(
-    () =>
-      filterCatalogForThread(rawModelCatalog, {
-        remoteHostId: activeThread.remoteHostId,
-        agentKind: activeThread.agentKind,
-      }),
-    [rawModelCatalog, activeThread.remoteHostId, activeThread.agentKind],
-  );
-  const modelCatalogRef = useRef(modelCatalog);
-  modelCatalogRef.current = modelCatalog;
-
   const committedModelRoute = useMemo<ThreadModelRoute>(
     () => ({
       agentKind: activeThread.agentKind,
@@ -323,6 +313,28 @@ export function useThreadModelSwitchQueue({
     }
     return committedModelRoute;
   }, [modelSwitchIntent, committedModelRoute, activeThread.agentDeviceId]);
+
+  const modelCatalog = useMemo(
+    () =>
+      keepUnlistedSpeeds(
+        filterCatalogForThread(rawModelCatalog, {
+          remoteHostId: activeThread.remoteHostId,
+          agentKind: activeThread.agentKind,
+        }),
+        [effectiveModelRoute, committedModelRoute],
+        activeThread.executorId,
+      ),
+    [
+      rawModelCatalog,
+      activeThread.remoteHostId,
+      activeThread.agentKind,
+      activeThread.executorId,
+      effectiveModelRoute,
+      committedModelRoute,
+    ],
+  );
+  const modelCatalogRef = useRef(modelCatalog);
+  modelCatalogRef.current = modelCatalog;
 
   const currentModelSource = useMemo(
     () =>
@@ -518,7 +530,7 @@ export function useThreadModelSwitchQueue({
       };
       settledModelId = wireModel;
       settledRoute = switchedRoute;
-      const fastMode = resolved.item.kind === 'plugin' ? false : resolved.speed;
+      const fastMode = resolved.speed;
       const res = await switchFn(targetThreadId, {
         targetAgentKind: resolved.harness.id,
         model: wireModel,

@@ -192,7 +192,7 @@ export function PluginMarket({
     try {
       const page = await readMarketPage(
         runnerId,
-        { query: sought, filter, cursor },
+        { query: sought, filter, cursor, sort: cursor ? (previous?.sort ?? null) : null },
         { locale, isWanted: () => listRef.current === asked },
       );
       if (page && listRef.current === asked) {

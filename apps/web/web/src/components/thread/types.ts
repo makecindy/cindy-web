@@ -53,6 +53,8 @@ export interface ThreadSendOptions {
   replyQuote?: ChatReplyQuote;
 }
 
+export type MessageLocateStatus = 'found' | 'more' | 'exhausted' | 'failed' | 'interrupted';
+
 export interface ThreadViewProps {
   accountScope?: string;
   authIdentity?: WebPluginAuthIdentity | null;
@@ -207,7 +209,7 @@ export interface ThreadViewProps {
   onLoadMessageAroundClientId?: (
     threadId: string,
     messageClientId: string,
-  ) => Promise<'found' | 'more' | 'exhausted'>;
+  ) => Promise<MessageLocateStatus>;
   onPluginPageReady?: (threadId: string, ready: boolean) => void;
   canEnableOrcaTeam?: boolean;
   orcaTeamActive?: boolean;

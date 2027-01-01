@@ -89,6 +89,28 @@ describe('readMarketPage', () => {
     expect(request).not.toHaveProperty('resourceRef');
   });
 
+  it('asks for popular plugins first and keeps the order the market chose', async () => {
+    const queriesOf = async (
+      ask: { query: string; filter: 'all' | 'official' | 'custom'; cursor: string | null; sort?: string | null },
+      ...answers: unknown[]
+    ) => {
+      const { port, remoteResourceInvoke } = portOf(...answers);
+      const page = await readMarketPage('d', ask, { port });
+      const calls = remoteResourceInvoke.mock.calls as unknown as [string, { input: { query: { sort?: string } } }][];
+      return { sorts: calls.map(([, { input }]) => input.query.sort), sort: page?.sort };
+    };
+    const first = { query: '', filter: 'all' as const, cursor: null };
+    await expect(queriesOf(first, pageOf([ITEM], { sort: 'trending' }))).resolves.toEqual({ sorts: ['trending'], sort: 'trending' });
+    await expect(
+      queriesOf({ ...first, filter: 'official' }, pageOf([COMMUNITY], { nextCursor: 'c1', sort: 'updated' }), pageOf([ITEM], { sort: 'updated' })),
+    ).resolves.toEqual({ sorts: ['trending', 'updated'], sort: 'updated' });
+    await expect(queriesOf(first, pageOf([ITEM]))).resolves.toEqual({ sorts: ['trending'], sort: 'default' });
+    await expect(queriesOf({ ...first, cursor: 'c1', sort: 'default' }, pageOf([ITEM]))).resolves.toMatchObject({ sorts: ['default'] });
+    await expect(queriesOf(first, pageOf([ITEM], { unavailableReason: 'unavailable' }))).resolves.toMatchObject({ sort: 'trending' });
+    await expect(queriesOf({ ...first, query: 'x' }, pageOf([ITEM]))).resolves.toMatchObject({ sorts: [undefined] });
+    await expect(queriesOf({ ...first, filter: 'custom' }, pageOf([ITEM]))).resolves.toMatchObject({ sorts: [undefined] });
+  });
+
   it('knows the organization filter is of use even when the computer does not count', async () => {
     const read = (items: unknown[]) => readMarketPage('d', { query: '', filter: 'all', cursor: null }, portOf(pageOf(items)));
     expect((await read([ITEM]))?.hasOrganization).toBeNull();

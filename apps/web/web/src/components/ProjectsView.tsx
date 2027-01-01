@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
+import { threadNeedsYou } from '../interruptedQuestion';
 import { formatTaskTitle } from '../taskOps/taskTitle';
 import { filterProjects, type ProjectSummary } from '../projects';
 import { hasRunningTurn } from '../pluginPageActivity';
@@ -399,7 +400,7 @@ function ProjectDetail({
                     <span className="nara-project-thread-glyph" aria-hidden="true">
                       {thread.running ? (
                         <span className="nara-working-light" />
-                      ) : thread.needsYou ? (
+                      ) : threadNeedsYou(thread) ? (
                         <span className="nara-needs-dot" />
                       ) : (
                         <MessageSquare size={13} strokeWidth={1.85} />

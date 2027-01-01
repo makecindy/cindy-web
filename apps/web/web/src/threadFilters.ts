@@ -1,6 +1,7 @@
 import { taskSnoozeUntil } from '@cindy/maker-shared/live-task-priority';
 import { foldProjectOrderKey, hostLocalProjectKeysOnly } from '@cindy/maker-shared/project-order-sync';
 import { matchesSearchText, normalizeSearchText } from '@cindy/maker-shared/search-text';
+import { isGroupChatSidebarSession } from '@cindy/maker-shared/session-list';
 import { collapseWorktreeDir } from './net/projectNaming';
 import { isArchivedOrcaWorkerThread, isOrcaWorkerThread, teamNeedsYou } from './orca';
 import {
@@ -27,6 +28,7 @@ export interface ThreadFiltersState {
   project: string;
   waitingOn: WaitingOnFilter;
   groupByProject: boolean;
+  hideGroupChats: boolean;
 }
 
 export const DEFAULT_THREAD_FILTERS: ThreadFiltersState = {
@@ -34,12 +36,14 @@ export const DEFAULT_THREAD_FILTERS: ThreadFiltersState = {
   project: 'all',
   waitingOn: 'all',
   groupByProject: true,
+  hideGroupChats: false,
 };
 
 export const TIME_RANGE_STORAGE_KEY = 'nara_thread_time_range';
 export const WAITING_ON_STORAGE_KEY = 'nara_thread_waiting_on';
 const THREAD_PROJECT_FILTER_STORAGE_PREFIX = 'nara_thread_project_filter_v1:';
 export const GROUP_BY_PROJECT_STORAGE_KEY = 'nara_group_by_project';
+export const HIDE_GROUP_CHATS_STORAGE_KEY = 'nara_hide_group_chats';
 
 const VALID_TIME_RANGES: ReadonlySet<TimeRangeFilter> = new Set([
   'all',
@@ -69,7 +73,8 @@ export function areThreadFiltersEqual(a: ThreadFiltersState, b: ThreadFiltersSta
     a.timeRange === b.timeRange &&
     a.project === b.project &&
     a.waitingOn === b.waitingOn &&
-    a.groupByProject === b.groupByProject
+    a.groupByProject === b.groupByProject &&
+    a.hideGroupChats === b.hideGroupChats
   );
 }
 
@@ -82,6 +87,7 @@ export function diffThreadFilters(
   if (prev.project !== next.project) patch.project = next.project;
   if (prev.waitingOn !== next.waitingOn) patch.waitingOn = next.waitingOn;
   if (prev.groupByProject !== next.groupByProject) patch.groupByProject = next.groupByProject;
+  if (prev.hideGroupChats !== next.hideGroupChats) patch.hideGroupChats = next.hideGroupChats;
   return patch;
 }
 
@@ -141,6 +147,13 @@ const groupByProjectStore = createScopedStore<boolean>({
   encode: (value) => String(Boolean(value)),
 });
 
+const hideGroupChatsStore = createScopedStore<boolean>({
+  key: HIDE_GROUP_CHATS_STORAGE_KEY,
+  defaultValue: DEFAULT_THREAD_FILTERS.hideGroupChats,
+  decode: (value) => value === 'true',
+  encode: (value) => (value ? 'true' : null),
+});
+
 const projectFilterStore = createScopedStore<string, string | null | undefined>({
   key: threadProjectFilterStorageKey,
   prefix: THREAD_PROJECT_FILTER_STORAGE_PREFIX,
@@ -174,6 +187,7 @@ export function loadThreadFilters(
     project: projectFilterStore.get(accountScope, opts),
     waitingOn: waitingOnStore.get(opts),
     groupByProject: groupByProjectStore.get(opts),
+    hideGroupChats: hideGroupChatsStore.get(opts),
   };
 }
 
@@ -191,6 +205,7 @@ export function applyThreadFilterStorageEvent(
       project: projectFilterStore.get(accountScope, opts),
       waitingOn: waitingOnStore.get(opts),
       groupByProject: groupByProjectStore.get(opts),
+      hideGroupChats: hideGroupChatsStore.get(opts),
     };
   }
   if (eventKey === TIME_RANGE_STORAGE_KEY) {
@@ -201,6 +216,9 @@ export function applyThreadFilterStorageEvent(
   }
   if (eventKey === GROUP_BY_PROJECT_STORAGE_KEY) {
     return { ...prev, groupByProject: groupByProjectStore.get(opts) };
+  }
+  if (eventKey === HIDE_GROUP_CHATS_STORAGE_KEY) {
+    return { ...prev, hideGroupChats: hideGroupChatsStore.get(opts) };
   }
   const projectKey = threadProjectFilterStorageKey(accountScope);
   if (projectKey !== null && eventKey === projectKey) {
@@ -227,6 +245,7 @@ export function saveThreadFiltersPatch(
   if (patch.timeRange !== undefined) timeRangeStore.set(patch.timeRange, { storage });
   if (patch.waitingOn !== undefined) waitingOnStore.set(patch.waitingOn, { storage });
   if (patch.groupByProject !== undefined) groupByProjectStore.set(patch.groupByProject, { storage });
+  if (patch.hideGroupChats !== undefined) hideGroupChatsStore.set(patch.hideGroupChats, { storage });
   if (patch.project !== undefined) {
     projectFilterStore.set(accountScope, patch.project, { storage, expectedGenerations });
   }
@@ -324,16 +343,17 @@ export function hasActiveFilters(filters: ThreadFiltersState): boolean {
   return (
     filters.timeRange !== 'all' ||
     filters.project !== 'all' ||
-    filters.waitingOn !== 'all'
+    filters.waitingOn !== 'all' ||
+    filters.hideGroupChats
   );
 }
 
 export function getActiveFilterBadge(filters: ThreadFiltersState): {
   active: boolean;
-  kind: 'none' | 'project' | 'time' | 'waiting' | 'multiple';
+  kind: 'none' | 'project' | 'time' | 'waiting' | 'groups' | 'multiple';
   label: string;
 } {
-  const activeParts: Array<{ kind: 'project' | 'time' | 'waiting'; label: string }> = [];
+  const activeParts: Array<{ kind: 'project' | 'time' | 'waiting' | 'groups'; label: string }> = [];
   if (filters.project !== 'all') {
     activeParts.push({
       kind: 'project',
@@ -347,6 +367,7 @@ export function getActiveFilterBadge(filters: ThreadFiltersState): {
   if (filters.waitingOn !== 'all') {
     activeParts.push({ kind: 'waiting', label: WAITING_ON_LABELS[filters.waitingOn] });
   }
+  if (filters.hideGroupChats) activeParts.push({ kind: 'groups', label: 'No Group Chats' });
   if (activeParts.length === 0) {
     return { active: false, kind: 'none', label: '' };
   }
@@ -358,6 +379,16 @@ export function getActiveFilterBadge(filters: ThreadFiltersState): {
     kind: 'multiple',
     label: `${activeParts.length} Filters`,
   };
+}
+
+export function isGroupChatThread(
+  thread: Pick<UnifiedThread, 'source' | 'companionRole' | 'createdBySession'>,
+): boolean {
+  return isGroupChatSidebarSession({
+    source: thread.source,
+    companion: { role: thread.companionRole ?? undefined },
+    createdBySession: thread.createdBySession ? { kind: 'session', ...thread.createdBySession } : null,
+  });
 }
 
 function isAutomationSource(thread: Pick<UnifiedThread, 'source' | 'title'>): boolean {
@@ -515,6 +546,8 @@ export function filterThreads(
         const proj = deriveThreadProject(t);
         if (proj.key !== opts.filters.project) return false;
       }
+
+      if (opts.filters.hideGroupChats && !t.pinned && isGroupChatThread(t)) return false;
 
       if (!matchesWaitingOn(t, opts.filters.waitingOn, now)) return false;
 

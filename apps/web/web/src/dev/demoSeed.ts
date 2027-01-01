@@ -14,6 +14,7 @@ import { DEMO_AUTO_RESUME_SESSION_ID, buildDemoAutoResumeMessages } from './demo
 import { buildDemoBuddyDirectLines } from './demoBuddyDirect';
 import { DEMO_RESTORED_QUESTIONS } from './demoRestoredQuestions';
 import { buildDemoTailNoticeRecords } from './demoTailNotice';
+import { buildDemoWaitingQuestionRecords } from './demoWaitingQuestions';
 import {
   DEMO_QUEUE_SESSION_ID,
   buildDemoQueueMessages,
@@ -1146,6 +1147,33 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
       },
       {
         request: {
+          requestId: 'req-send-files-1',
+          kind: 'permission',
+          toolName: 'mcp__cindy_helper__send_group_message',
+          description: 'Send a message with files to a group.',
+          input: {
+            groupId: 'group-release',
+            text: 'The notes for Friday are ready. Please check the second page.',
+            files: ['/workspace/cindy/out/release-notes.pdf', '/workspace/cindy/out/screens.zip'],
+          },
+          metadata: {
+            hostOwnedConfirmation: 'task_action',
+            attachmentSummary: {
+              groupName: 'Release crew',
+              isExternal: true,
+              threadTitle: 'Friday release',
+              files: [
+                { name: 'release-notes-for-the-web-app-and-the-desktop-app-2026-12-final.pdf', size: 2_411_724 },
+                { name: 'screens.zip', size: 18_874_368 },
+                { name: 'checklist.md', size: 812 },
+              ],
+              totalBytes: 21_286_904,
+            },
+          },
+        },
+      },
+      {
+        request: {
           requestId: 'req-plan-1',
           kind: 'plan_review',
           plan: '### Worker Cache Policy Plan\n\n1. Enforce `Cache-Control: no-store` on every `/proxy/*` response.\n2. Strip hop-by-hop headers before forwarding to upstream auth/relay origins.\n3. Add regression assertions in `worker/index.test.ts`.',
@@ -1938,6 +1966,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
           '已完成文档初稿，清晰标注了浏览器 `core.wasm` 密钥生成、Cloudflare Worker 无状态转发边界以及设备端解密校验步骤。',
           '',
           '- 架构说明：[e2ee-architecture.md](docs/e2ee-architecture.md)',
+          '- 中转边界：[e2ee-architecture.md#relay-boundary](docs/e2ee-architecture.md#relay-boundary)',
           '- 架构摘要 PDF：[e2ee-architecture-summary.pdf](docs/e2ee-architecture-summary.pdf)',
           '- 季度指标表：[metrics-q4.xlsx](data/metrics-q4.xlsx)（旧格式：[legacy-ledger.xls](data/legacy-ledger.xls)）',
           '- 中转拓扑图：[relay-topology.drawio](diagrams/relay-topology.drawio)',
@@ -2041,6 +2070,23 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
           '中转按流量计费，每月约 $5 到 $10，配置见 `$RELAY_HOME/wrangler.toml` 与 [\\[Relay\\] 计费说明](https://developers.cloudflare.com/workers/platform/pricing/)。',
         ].join('\n'),
         createdAt: now - 4 * DAY + 90_000,
+      },
+      {
+        id: 'm-docs-5',
+        role: 'user',
+        content: {
+          text: '> <!-- cindy-composer-quote -->\r\n> $k$ 次内全部失败的概率\r\n\r\n把这次采样的原始记录给我，只要 JSON。',
+          images: [],
+          files: [{ name: '采样说明', path: '/workspace/runcindy-docs/docs/e2ee-architecture-summary.pdf' }],
+          quotesEncoded: true,
+        },
+        createdAt: now - 4 * DAY + 91_000,
+      },
+      {
+        id: 'm-docs-6',
+        role: 'assistant',
+        content: '{\n  "id": 12345678901234567890,\n  "price": 1.00,\n  "text": "handshake",\n  "attempts": [1, 2, 4]\n}',
+        createdAt: now - 4 * DAY + 92_000,
       },
       {
         id: 'm-docs-media-tool',
@@ -2469,6 +2515,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
   });
 
   buildDemoTailNoticeRecords(now, !allOffline).forEach(addRecord);
+  buildDemoWaitingQuestionRecords(now, !allOffline).forEach(addRecord);
 
   addRecord({
     thread: {

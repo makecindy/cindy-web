@@ -1520,9 +1520,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
   min-height: 30px;
   min-width: 0;
-  overflow: hidden;
 }
 
 .nara-gcard-rcpt-group {
@@ -1612,6 +1612,16 @@
   border-radius: 999px;
   cursor: pointer;
   transition: border-color 140ms ease;
+}
+
+.nara-gcard-rcpt-chip.is-summary.is-unresolved {
+  max-width: 100%;
+  border-radius: 10px;
+}
+
+.nara-gcard-rcpt-chip.is-unresolved > .nara-gcard-rcpt-chip-label {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .nara-gcard-rcpt-chip.is-summary:hover,

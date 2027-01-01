@@ -293,7 +293,7 @@ const INITIAL_MAIL_ATTACHMENTS = [
 const INITIAL_MAIL_VALUES: Record<string, string> = {
   to: 'Engineering <eng@cindy.app>, Alice Lin <alice@cindy.app>, Bob Chen <bob@cindy.app>',
   cc: 'release@cindy.app',
-  bcc: '',
+  bcc: '"ops@cindy.app" <ops@partner.example>, Legal <legal@cindy.app> <legal@partner.example>',
   subject: 'Cindy v0.21 — Ghost Forms, Mail Drafts & HTML Site Preview',
   bodyHtml:
     '<p>Hi team,</p><p><strong>Cindy v0.21</strong> is ready for rollout. Key additions:</p><ul><li>Interactive Ghost Card forms with live sync and recipient chips</li><li>Sandboxed rich HTML mail drafts with undo countdown</li><li>Multi-file local HTML site preview</li></ul><p><img src="cid:release-banner" alt="Relay latency chart" style="max-width:100%;height:auto;border-radius:6px"></p><p>Preview live at <a href="https://runcindy.com">runcindy.com</a>.</p>',

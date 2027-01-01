@@ -14,6 +14,10 @@ import {
   normalizeAntigravityProviderName,
   pluginEngineProviderIconDataUrl,
 } from '@cindy/maker-shared/branding';
+import {
+  normalizeModelSpeeds,
+  type ModelSpeed as ModelSpeedTier,
+} from '@cindy/maker-shared/agent-capabilities';
 import type { AgentKind, ProviderView } from '@cindy/model-providers';
 import { remoteInvocationModels } from '@cindy/model-providers/remote-models';
 import { translateRuntime } from './i18n/runtimeBridge';
@@ -60,6 +64,7 @@ export interface PickerHarnessOption {
   defaultEffort: string;
   supportsFastMode: boolean;
   supportsUltrafastMode: boolean;
+  speeds?: ModelSpeedTier[];
   contextWindow?: number;
   contextWindowUnverified?: true;
 }
@@ -87,6 +92,7 @@ export interface ModelPickerItem {
   defaultHarness: PickerHarnessId;
   defaultEffort: string;
   defaultSpeed: ModelSpeed;
+  requestedSpeed?: ModelSpeed;
   defaultPermissionMode?: string;
   permissionModes?: string[];
   favoriteUid?: string;
@@ -191,12 +197,14 @@ function normalizePluginModel(raw: unknown): NaraPluginEngineModel | null {
       ? item.defaultEffort
       : undefined;
   const description = trimmedText(item.description, 200);
+  const speeds = normalizeModelSpeeds(item.speeds);
   return {
     id,
     displayName: trimmedText(item.displayName ?? item.name, 200) ?? id.slice(0, 200),
     ...(description ? { description } : {}),
     efforts: [...efforts],
     ...(defaultEffort ? { defaultEffort } : {}),
+    ...(speeds ? { speeds } : {}),
   };
 }
 
@@ -590,8 +598,7 @@ export function planThreadModelSwitch(opts: {
   const targetAgentDeviceId = normalizeAgentDeviceId(target.agentDeviceId, localDeviceId);
   const targetEffort =
     typeof target.effort === 'string' && target.effort.trim() ? target.effort.trim() : null;
-  const targetFastMode: ModelSpeed =
-    targetAgentKind === 'acp' ? false : normalizeModelSpeed(target.fastMode);
+  const targetFastMode = normalizeModelSpeed(target.fastMode);
 
   const relocateAgentDevice =
     targetAgentDeviceId !== committedAgentDeviceId ||
@@ -633,7 +640,8 @@ export function planThreadModelSwitch(opts: {
       const sameCommittedAcpRoute =
         committedModel === targetModel &&
         committedProviderId === targetProviderId &&
-        committedEffort === targetEffort;
+        committedEffort === targetEffort &&
+        committedFastMode === targetFastMode;
       return {
         ...base,
         kind: 'set-model',

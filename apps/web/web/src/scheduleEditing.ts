@@ -166,7 +166,7 @@ export function chooseDraftModel(
     model: harness.wireModelId ?? item.modelId,
     providerId: item.providerId,
     effort,
-    fastMode: item.kind === 'plugin' ? false : speed,
+    fastMode: speed,
     ...(draft.modelGroup === undefined ? {} : { modelGroup: null }),
   };
   return targetRunsElsewhere ? pinModelLocation(chosen) : chosen;

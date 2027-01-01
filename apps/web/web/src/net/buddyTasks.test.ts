@@ -184,19 +184,33 @@ describe('buddyTasks', () => {
         createdBySession: { sessionId: 's-clara-main', botId: 'bot-clara' },
         updatedAt: NOW - 5_000,
       }),
+      makeThread({
+        id: 'dev-a::s-cut-off',
+        sessionId: 's-cut-off',
+        title: 'Question cut off',
+        interruptedTurnStartedAt: NOW - 45_000,
+        interruptedAwaitingAnswerAt: NOW - 45_000,
+        createdBySession: { sessionId: 's-clara-main', botId: 'bot-clara' },
+        updatedAt: NOW - 45_000,
+      }),
     ];
 
     const items = buildDispatchedTasksByBuddy([clara], threads, NOW).get(clara.id) ?? [];
     expect(items.map((item) => [item.thread.title, item.status, item.unreadDone])).toEqual([
       ['Interrupted', 'error', false],
       ['Awaiting', 'awaiting', false],
+      ['Question cut off', 'awaiting', false],
       ['Running', 'running', false],
       ['Idle', 'pending', false],
       ['Unread done', 'pending', true],
     ]);
 
     const rows = items.map(toBuddyTaskRowThread);
-    expect(rows.filter((row) => row.needsYou).map((row) => row.title)).toEqual(['Interrupted', 'Awaiting']);
+    expect(rows.filter((row) => row.needsYou).map((row) => row.title)).toEqual([
+      'Interrupted',
+      'Awaiting',
+      'Question cut off',
+    ]);
     expect(rows.at(-1)).toMatchObject({ needsYou: false, unreadAttention: true });
     // Read receipts read `needsYou` from the stored thread.
     expect(threads.find((thread) => thread.title === 'Unread done')?.needsYou).toBe(true);

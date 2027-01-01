@@ -117,6 +117,7 @@ export function createDemoPluginMarket(installed: (deviceId: string) => Record<s
               personal: 0,
               custom: count('custom'),
             },
+        ...(typeof input.sort === 'string' ? { sort: input.sort } : {}),
         unavailableReason: null,
         customSourceNames: ['studio-tools'],
         unavailableCustomSourceNames: [],
