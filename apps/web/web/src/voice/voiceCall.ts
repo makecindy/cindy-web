@@ -12,9 +12,10 @@ import { base64ToUint8Array, randomUuid, uint8ArrayToBase64 } from '../net/brows
 import { readHostErrorCode } from '../net/channelErrors';
 import { COARSE_TOUCH_MEDIA_QUERY } from '../responsive';
 import { CallAudio } from './callAudio';
-import { replyReaderReleased, stopReplyReading } from './replyReader';
+import { stopReplyReading } from './replyReader';
 import { pushedVoiceError, voiceErrorKey } from './voiceErrors';
 import { losesDevice } from './voiceLink';
+import { releaseVoice, voiceReleased } from './voiceRelease';
 
 export interface CallAddress {
   threadId: string;
@@ -320,10 +321,10 @@ export function startVoiceCall(address: CallAddress): void {
       document.removeEventListener('visibilitychange', onVisibility);
       for (const off of unlisten) off();
       if (starting) {
-        const end = () => tell({ op: 'end', callId });
-        end();
+        const end = () => send({ op: 'end', callId }).catch(() => undefined);
+        const ended = end();
         // It may have come too early for the computer to have anything to end.
-        if (!opened) void starting.then(end, () => undefined);
+        releaseVoice(opened ? ended : starting.then(end, () => ended));
       }
       publish(problem ? { ...last, phase: 'ended', words: null, leavesAt: null, problem } : null);
     },
@@ -381,8 +382,7 @@ export function startVoiceCall(address: CallAddress): void {
       const refused = error instanceof DOMException && error.name === 'NotAllowedError';
       return run.stop(refused ? 'voiceCall.error.permission' : 'voiceCall.error.microphone');
     }
-    // The computer does not take a call before it let go of the reply it was reading.
-    await replyReaderReleased();
+    await voiceReleased();
     if (!isCurrent()) return;
     starting = send({ op: 'start', callId, sessionId, locale, ...(botId ? { botId } : {}) });
     try {

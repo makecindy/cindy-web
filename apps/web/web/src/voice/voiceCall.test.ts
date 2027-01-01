@@ -139,6 +139,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  // The next call waits until this one is released.
+  answer = () => ({ ok: true });
   endVoiceCall();
   endVoiceCall();
   await passed(0);
@@ -264,9 +266,10 @@ describe('a voice call', () => {
 
   it('calls only once the computer let go of the reply it was reading', async () => {
     let release: (value: unknown) => void = () => undefined;
+    let ends = 0;
     answer = ({ op }) => {
       if (op === 'open-reply') return { count: 1 };
-      if (op === 'end') return new Promise((resolve) => (release = resolve));
+      if (op === 'end' && ++ends === 1) return new Promise((resolve) => (release = resolve));
       return { inputGeneration: 0 };
     };
     startReplyReading({ deviceId: 'dev', sessionId: 's', messageId: 'm' }, () => undefined);
@@ -289,6 +292,30 @@ describe('a voice call', () => {
     release({ ok: true });
     await passed(0);
     expect(ops()).toEqual(['open-reply', 'read-segment', 'end']);
+  });
+
+  it('calls again only once the computer let go of the call before', async () => {
+    const started: ((value: unknown) => void)[] = [];
+    let release: (value: unknown) => void = () => undefined;
+    let ends = 0;
+    answer = ({ op }) => {
+      if (op === 'start') return new Promise((resolve) => started.push(resolve));
+      if (op === 'end' && ++ends === 2) return new Promise((resolve) => (release = resolve));
+      return { ok: true };
+    };
+    await start();
+    endVoiceCall();
+    await start();
+    expect(ops()).toEqual(['start', 'end']);
+    started[0]!({ inputGeneration: 0 });
+    await passed(0);
+    expect(ops()).toEqual(['start', 'end', 'end']);
+    release({ ok: true });
+    await passed(0);
+    expect(ops()).toEqual(['start', 'end', 'end', 'start']);
+    started[1]!({ inputGeneration: 0 });
+    await passed(0);
+    expect(getVoiceCall()?.phase).toBe('listening');
   });
 
   it('sends one piece of sound at a time and drops what is too old', async () => {
