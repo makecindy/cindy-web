@@ -118,6 +118,7 @@ import { permissionModeLabelKey } from './PermissionPicker';
 import { RemoteDesktopPanelBoundary } from './RemoteDesktopPanelBoundary';
 import { SelectionToolbar } from './SelectionToolbar';
 import { SessionResourceCards } from './SessionResourceCards';
+import { TaskPluginShortcuts } from './ghostCards/TaskPluginShortcuts';
 import { Spinner } from './Spinner';
 import { KnownPrsProvider } from './PrMarks';
 import { ThreadRightSidebar } from './ThreadRightSidebar';
@@ -2685,6 +2686,21 @@ export function ThreadView({
           />
         )}
         <SessionResourceCards state={sessionResources} />
+        {sessionResourceEligible &&
+          activeThread.executorId &&
+          activeThread.sessionId &&
+          !taskMoveFence &&
+          !isSharedTaskPeer(activeThread.executorId) && (
+            <TaskPluginShortcuts
+              key={activeThread.id}
+              deviceId={activeThread.executorId}
+              sessionId={activeThread.sessionId}
+              accountScope={accountScope}
+              online={activeThread.executorOnline}
+              visible={chatSurfaceVisible && !panelCovered}
+              onToast={onToast}
+            />
+          )}
 
         <ThreadComposerDock
           activeThread={activeThread}
