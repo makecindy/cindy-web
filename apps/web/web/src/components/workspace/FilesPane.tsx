@@ -22,7 +22,6 @@ import {
   X,
 } from 'lucide-react';
 import type { DesktopMediaContext } from '../../desktopMedia';
-import { registerAccountCacheReset } from '../../accountCacheReset';
 import { resolveFilePreviewTarget, type FilePreviewTarget } from '../../filePreview';
 import { useI18n } from '../../i18n';
 import { isImeComposing } from '../../ime';
@@ -45,13 +44,13 @@ import { FileGlyph } from '../FileGlyph';
 import { Reveal } from '../Reveal';
 import { SplitPath } from './ChangeMarks';
 import { FileRow, useFileMenu, type FileMenu } from './FileRow';
+import { createPaneMemoryStore } from './paneMemory';
 import { SideFilePreview } from './WorkspacePanels';
 import { WorkspaceLoading, WorkspaceNotice } from './WorkspaceNotice';
 
 const SIDE_PREVIEW_MIN_WIDTH = 720;
 const SEARCH_DELAY_MS = 320;
 const MIN_CONTENT_QUERY = 2;
-const MAX_PANE_MEMORY = 64;
 
 type SearchMode = 'name' | 'content';
 
@@ -64,65 +63,16 @@ interface PaneMemory {
   scrollTop: number;
 }
 
-const DEFAULT_MEMORY: Readonly<PaneMemory> = {
+const paneMemoryStore = createPaneMemoryStore<PaneMemory>(() => ({
   expanded: new Set(),
   selected: null,
   selectedLine: null,
   query: '',
   mode: 'name',
   scrollTop: 0,
-};
+}));
 
-const paneMemory = new Map<string, PaneMemory>();
-const memoryResetListeners = new Set<() => void>();
-let memoryResetEpoch = 0;
-
-function subscribeMemoryReset(listener: () => void): () => void {
-  memoryResetListeners.add(listener);
-  return () => {
-    memoryResetListeners.delete(listener);
-  };
-}
-
-function getMemoryResetEpoch(): number {
-  return memoryResetEpoch;
-}
-
-function readMemory(key: string): Readonly<PaneMemory> {
-  return paneMemory.get(key) ?? DEFAULT_MEMORY;
-}
-
-function writeMemory(key: string): PaneMemory {
-  const existing = paneMemory.get(key);
-  if (existing) {
-    paneMemory.delete(key);
-    paneMemory.set(key, existing);
-    return existing;
-  }
-  const memory: PaneMemory = {
-    expanded: new Set(),
-    selected: null,
-    selectedLine: null,
-    query: '',
-    mode: 'name',
-    scrollTop: 0,
-  };
-  paneMemory.set(key, memory);
-  while (paneMemory.size > MAX_PANE_MEMORY) {
-    const oldest = paneMemory.keys().next().value;
-    if (oldest === undefined) break;
-    paneMemory.delete(oldest);
-  }
-  return memory;
-}
-
-export function clearFilesPaneMemory(): void {
-  memoryResetEpoch += 1;
-  paneMemory.clear();
-  for (const listener of [...memoryResetListeners]) listener();
-}
-
-registerAccountCacheReset(clearFilesPaneMemory);
+export const clearFilesPaneMemory = paneMemoryStore.clear;
 
 export interface FilesPaneProps {
   deviceId: string;
@@ -354,10 +304,13 @@ export function FilesPane({
   onToast,
 }: FilesPaneProps) {
   const { t } = useI18n();
-  const resetEpoch = useSyncExternalStore(subscribeMemoryReset, getMemoryResetEpoch);
+  const resetEpoch = useSyncExternalStore(
+    paneMemoryStore.subscribeReset,
+    paneMemoryStore.getResetEpoch,
+  );
   const memoryKey = `${deviceId}:${workingDir}`;
   const stateKey = `${resetEpoch}\0${memoryKey}`;
-  const memory = readMemory(memoryKey);
+  const memory = paneMemoryStore.read(memoryKey);
   const [paneState, setPaneState] = useState<{
     key: string;
     expanded: ReadonlySet<string>;
@@ -401,7 +354,7 @@ export function FilesPane({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const updateQuery = (nextQuery: string) => {
-    const nextMemory = writeMemory(memoryKey);
+    const nextMemory = paneMemoryStore.write(memoryKey);
     nextMemory.query = nextQuery;
     setPaneState((prev) => {
       const base =
@@ -420,7 +373,7 @@ export function FilesPane({
   };
 
   const updateMode = (nextMode: SearchMode) => {
-    const nextMemory = writeMemory(memoryKey);
+    const nextMemory = paneMemoryStore.write(memoryKey);
     nextMemory.mode = nextMode;
     setPaneState((prev) => {
       const base =
@@ -450,7 +403,7 @@ export function FilesPane({
   }, []);
 
   useLayoutEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = readMemory(memoryKey).scrollTop;
+    if (listRef.current) listRef.current.scrollTop = paneMemoryStore.read(memoryKey).scrollTop;
   }, [memoryKey, resetEpoch]);
 
   const trimmedQuery = query.trim();
@@ -483,7 +436,7 @@ export function FilesPane({
   const openPath = (relPath: string, line: number | null = null, folder: () => readonly string[] = () => []) => {
     const target = targetFor(relPath, line);
     if (!target) return;
-    const nextMemory = writeMemory(memoryKey);
+    const nextMemory = paneMemoryStore.write(memoryKey);
     nextMemory.selected = relPath;
     nextMemory.selectedLine = line;
     setPaneState((prev) => {
@@ -510,7 +463,7 @@ export function FilesPane({
 
   const toggleDirectory = (relPath: string) => {
     setPaneState((prev) => {
-      const nextMemory = writeMemory(memoryKey);
+      const nextMemory = paneMemoryStore.write(memoryKey);
       const base =
         prev.key === stateKey
           ? prev
@@ -707,7 +660,7 @@ export function FilesPane({
           ref={listRef}
           className="nara-files-list"
           onScroll={(event) => {
-            writeMemory(memoryKey).scrollTop = event.currentTarget.scrollTop;
+            paneMemoryStore.write(memoryKey).scrollTop = event.currentTarget.scrollTop;
           }}
           onKeyDown={moveTreeFocus}
         >

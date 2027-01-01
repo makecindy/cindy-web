@@ -120,6 +120,15 @@ function escapeMarkdownLinkMatch(match: string): string {
   return `\\${match}`;
 }
 
+function parseHttpUrl(href: string): URL | null {
+  if (!/^https?:\/\//i.test(href)) return null;
+  try {
+    return new URL(href);
+  } catch {
+    return null;
+  }
+}
+
 function escapeMarkdownLinkBoundary(parts: string[]): void {
   const lastIndex = parts.findLastIndex((part) => part.length > 0);
   const lastPart = parts[lastIndex];
@@ -188,11 +197,12 @@ function collectCellParts(node: Node, parts: string[]): void {
       }
       return;
     }
-    if (/^https?:\/\//i.test(href) && URL.canParse(href)) {
+    const parsedUrl = parseHttpUrl(href);
+    if (parsedUrl) {
       const rawLabel = linkParts.join('');
       const label = normalizeCellWhitespace(rawLabel);
       if (label) {
-        const url = new URL(href).href.replace(
+        const url = parsedUrl.href.replace(
           /\\+\|?|&(?=(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);)/gi,
           escapeMarkdownLinkMatch,
         );

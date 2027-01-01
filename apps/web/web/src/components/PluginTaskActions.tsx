@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, MessageSquare, RotateCcw, Search, SquarePen } from 'lucide-react';
 import { api } from '../api';
 import { formatThreadDisplayTitle, useI18n } from '../i18n';
-import { isOrcaWorkerThread } from '../orca';
+import { isOrcaTeamWorkerThread } from '../orca';
 import { isPluginPageThread } from '../pluginPageActivity';
 import { leadDraftWithPlugin, type DraftChange } from '../pluginCommands';
 import {
@@ -44,7 +44,7 @@ function PluginTaskPicker({
             thread.executorId === deviceId &&
             thread.status === 'active' &&
             !thread.isBuddyThread &&
-            !isOrcaWorkerThread(thread) &&
+            !isOrcaTeamWorkerThread(thread) &&
             !isPluginPageThread(thread),
         );
         const failed = response.cancelled || response.errors.length > 0;

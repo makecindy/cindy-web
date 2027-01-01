@@ -8,6 +8,7 @@ interface DemoSessionControlDeps {
   empty: boolean;
   recordOf: (deviceId: string, sessionId: unknown) => DemoThreadRecord | undefined;
   startGoal: (deviceId: string, sessionId: string, objective: string) => void;
+  closeSession?: (deviceId: string, sessionId: string, opts?: { onlyIfIdle?: boolean }) => void;
   push: (deviceId: string, channel: string, payload: DemoRecord) => void;
 }
 
@@ -23,6 +24,7 @@ export const DEMO_SESSION_CONTROL_CHANNELS: ReadonlySet<string> = new Set([
   'maker:goal:clear',
   'maker:input:set-hold',
   'maker:input:clear-session',
+  'maker:close-session',
   'maker:scan-at-resources',
   'maker:review:start',
 ]);
@@ -109,7 +111,13 @@ export function scanDemoAtResources(files: readonly string[], query: string): De
     .map(([relPath, type]) => ({ type, name: relPath.split('/').pop(), relPath }));
 }
 
-export function createDemoSessionControl({ empty, recordOf, startGoal, push }: DemoSessionControlDeps) {
+export function createDemoSessionControl({
+  empty,
+  recordOf,
+  startGoal,
+  closeSession,
+  push,
+}: DemoSessionControlDeps) {
   const goals = new Map(empty ? [] : seedGoals(Date.now()));
 
   const publishGoal = (deviceId: string, sessionId: string, next: ThreadGoal | null) => {
@@ -183,6 +191,13 @@ export function createDemoSessionControl({ empty, recordOf, startGoal, push }: D
           patch: { clearedAt: new Date().toISOString(), contextTokens: 0, preview: '' },
         });
         return rec.inputProjection ?? null;
+      }
+      case 'maker:close-session': {
+        const opts = (args[1] && typeof args[1] === 'object' ? args[1] : undefined) as
+          | { onlyIfIdle?: boolean }
+          | undefined;
+        closeSession?.(deviceId, sessionId, opts);
+        return undefined;
       }
       case 'maker:scan-at-resources': {
         const scan = (args[1] ?? {}) as { workingDir?: string; query?: string; cap?: number };

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { UnsentInputMutation } from '@cindy/device-link';
 import { isQueueEffectivelyPaused } from '@cindy/maker-shared/queue';
 import { api } from '../api';
@@ -9,6 +9,7 @@ import type { SharedPermissionMode } from '../permissionMode';
 import type { ThreadNotificationTracker } from '../pwa';
 import type { ReadReceiptGate } from '../readReceipt';
 import type { ThreadSendOptions } from '../components/thread/types';
+import { subscribeSettledBuddyWaitInteraction } from '../components/thread/useBuddyWaits';
 import {
   createSharedThreadInputActions,
   dismissPendingInteraction,
@@ -596,6 +597,18 @@ export function useActiveThreadCommands({
       scheduleThreadsSync('interaction-resolved', true, [thread.executorId]);
     },
     [activeThread, scheduleThreadsSync, store],
+  );
+
+  useEffect(
+    () =>
+      subscribeSettledBuddyWaitInteraction((threadId, requestId) => {
+        if (store.getTargetThreadId() !== threadId) return;
+        store.updatePendingInteractions((prev) => dismissPendingInteraction(prev, requestId));
+        if (activeThread?.id === threadId) {
+          scheduleThreadsSync('interaction-resolved', true, [activeThread.executorId]);
+        }
+      }),
+    [activeThread?.executorId, activeThread?.id, scheduleThreadsSync, store],
   );
 
   return {

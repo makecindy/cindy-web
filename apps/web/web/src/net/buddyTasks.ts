@@ -9,7 +9,7 @@ import {
 import { teammateFolderName, teammateFolderOfProjectPath } from '@cindy/maker-shared/teammate-project';
 import { sessionProjectDirectory } from '@cindy/maker-shared/worktree-paths';
 import { awaitsAnswer } from '../interruptedQuestion';
-import { projectSidebarThreadsWithOrca } from '../orca';
+import { isOrcaTeamWorkerThread, projectSidebarThreadsWithOrca } from '../orca';
 import { getThreadRecencyTimestamp } from '../threadFilters';
 import { makeThreadKey } from '../threadKey';
 import type { BuddyProfile, UnifiedThread } from '../types';
@@ -144,15 +144,6 @@ export interface BuddyOwnerResolver {
   resolveBuddyId(thread: BuddyTaskThreadLike): string | null;
 }
 
-function isOrcaWorkerThread(
-  thread: Pick<UnifiedThread, 'orcaRole' | 'orcaRemoteLead'>,
-): boolean {
-  return (
-    thread.orcaRole === 'worker' ||
-    (thread.orcaRemoteLead != null && thread.orcaRemoteLead.releasedAt == null)
-  );
-}
-
 export function createBuddyOwnerResolver(
   buddies: readonly BuddyProfile[],
 ): BuddyOwnerResolver {
@@ -254,7 +245,7 @@ export function createBuddyOwnerResolver(
   };
 
   const resolveCreatorBuddy = (thread: BuddyTaskThreadLike): BuddyProfile | null => {
-    if (isOrcaWorkerThread(thread) || isBuddyPersonalThread(thread)) return null;
+    if (isOrcaTeamWorkerThread(thread) || isBuddyPersonalThread(thread)) return null;
     if (hasExplicitCompanionOwner(thread)) {
       return finalizeCandidate(thread, resolveCompanionOwner(thread));
     }

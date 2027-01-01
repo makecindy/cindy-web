@@ -5,10 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAccountCaches } from '../../accountCacheReset';
 import { api } from '../../api';
 import { I18nProvider } from '../../i18n';
-import { planReviewDraftStore } from '../../interactionQuestionModel';
+import { interactionSubmissionStore, planReviewDraftStore } from '../../interactionQuestionModel';
 import { ActiveThreadsContext, BuddyLookupContext } from '../../messageLinks';
+import { dismissPendingInteraction, ThreadSessionStore } from '../../threadSessionStore';
 import type { BuddyProfile, PendingInteractionEntry, UnifiedThread } from '../../types';
+import { InteractionCard } from '../InteractionCard';
 import { BuddyWaitStrip } from './BuddyWaitStrip';
+import { subscribeSettledBuddyWaitInteraction } from './useBuddyWaits';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -175,7 +178,9 @@ describe('BuddyWaitStrip', () => {
     await click(button('Allow'));
     act(() => root.unmount());
     root = createRoot(container);
+    const callsAtUnmount = list.mock.calls.length;
     await wait(30_000);
+    expect(list.mock.calls.length).toBe(callsAtUnmount);
     const answers: (() => void)[] = [];
     list.mockImplementation(() => new Promise((done) => answers.push(() => done([permission('first')]))));
     await render([make('dev-1', 'a')]);
@@ -187,6 +192,270 @@ describe('BuddyWaitStrip', () => {
     await wait(0);
     expect(button('Allow').disabled).toBe(false);
     expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not toast from an unmounted strip when a lost answer settles as gone later', async () => {
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    let finishCheck: (entries: PendingInteractionEntry[]) => void = () => undefined;
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockImplementationOnce(() => new Promise((done) => (finishCheck = done)));
+    await click(button('Allow'));
+    act(() => root.unmount());
+    root = createRoot(container);
+    await act(async () => finishCheck([]));
+    await wait(0);
+    expect(onToast).not.toHaveBeenCalled();
+  });
+
+  it('resumes lost-answer reconciliation when the user navigates directly to the waiting task', async () => {
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockRejectedValue(new Error('offline'));
+    await click(button('Allow'));
+    act(() => root.unmount());
+    root = createRoot(container);
+    const callsAtUnmount = list.mock.calls.length;
+    await wait(30_000);
+    expect(list.mock.calls.length).toBe(callsAtUnmount);
+
+    // User opens the waiting task directly instead of returning to the Buddy chat.
+    list.mockImplementation(async () => [permission('first')]);
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <InteractionCard
+            entry={permission('first')}
+            threadId="dev-1::a"
+            executorId="dev-1"
+            executorOnline
+            active
+            onResolve={async () => undefined}
+          />
+        </I18nProvider>,
+      );
+    });
+    expect(button('Allow').disabled).toBe(true);
+    await wait(3_000);
+    expect(button('Allow').disabled).toBe(false);
+    expect(onToast).not.toHaveBeenCalled();
+  });
+
+  it('dismisses the task queue entry when direct-task reconciliation confirms a lost answer is gone', async () => {
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockRejectedValue(new Error('offline'));
+    await click(button('Allow'));
+    act(() => root.unmount());
+    root = createRoot(container);
+
+    const store = new ThreadSessionStore(true);
+    store.setThreadId('dev-1::a');
+    store.updatePendingInteractions(() => [permission('first'), permission('second')]);
+    const unsub = subscribeSettledBuddyWaitInteraction((threadId, requestId) => {
+      if (store.getTargetThreadId() !== threadId) return;
+      store.updatePendingInteractions((prev) => dismissPendingInteraction(prev, requestId));
+    });
+    try {
+      list.mockImplementation(async () => []);
+      await act(async () => {
+        root.render(
+          <I18nProvider initialLocale="en">
+            <InteractionCard
+              entry={permission('first')}
+              threadId="dev-1::a"
+              executorId="dev-1"
+              executorOnline
+              active
+              onResolve={async () => undefined}
+            />
+          </I18nProvider>,
+        );
+      });
+      expect(button('Allow').disabled).toBe(true);
+      await wait(3_000);
+      expect(store.getSnapshot().pendingInteractions.map((entry) => entry.request?.requestId)).toEqual(['second']);
+      expect(onToast).not.toHaveBeenCalled();
+    } finally {
+      unsub();
+    }
+  });
+
+  it('pauses lost-answer polling while the browser tab is hidden even with an expanded card', async () => {
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockRejectedValue(new Error('offline'));
+    await click(button('Allow'));
+
+    const origDescriptor = Object.getOwnPropertyDescriptor(document, 'visibilityState');
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    try {
+      act(() => setVisibility('hidden'));
+      const callsWhileHidden = list.mock.calls.length;
+      await wait(45_000);
+      expect(list.mock.calls.length).toBe(callsWhileHidden);
+
+      list.mockImplementation(async () => [permission('first')]);
+      act(() => setVisibility('visible'));
+      await wait(3_000);
+      expect(button('Allow').disabled).toBe(false);
+    } finally {
+      if (origDescriptor) Object.defineProperty(document, 'visibilityState', origDescriptor);
+      else delete (document as { visibilityState?: unknown }).visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+  });
+
+  it.each([
+    ['before buddy profiles have loaded', [] as BuddyProfile[]],
+    ['after buddy profiles load before waiting tasks arrive', BUDDIES],
+  ])('keeps a lost answer locked if the strip remounts %s', async (_label, initialBuddies) => {
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockRejectedValue(new Error('offline'));
+    await click(button('Allow'));
+    act(() => root.unmount());
+    root = createRoot(container);
+
+    // Remount before waiting tasks are present in ActiveThreadsContext.
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <BuddyLookupContext.Provider value={initialBuddies}>
+            <ActiveThreadsContext.Provider value={[MAIN]}>
+              <BuddyWaitStrip
+                activeThread={MAIN}
+                visible
+                ownCardOpen={false}
+                onCollapseOwnCard={() => undefined}
+                onToast={onToast}
+              />
+            </ActiveThreadsContext.Provider>
+          </BuddyLookupContext.Provider>
+        </I18nProvider>,
+      );
+    });
+    const callsWhileEmpty = list.mock.calls.length;
+    await wait(5_000);
+    expect(list.mock.calls.length).toBe(callsWhileEmpty);
+
+    // Once buddies and waiting tasks finish loading, the lost answer is still locked until confirmed.
+    const answers: (() => void)[] = [];
+    list.mockImplementation(() => new Promise((done) => answers.push(() => done([permission('first')]))));
+    await render([make('dev-1', 'a')]);
+    await act(async () => answers.pop()!());
+    await openStrip();
+    expect(button('Allow').disabled).toBe(true);
+    await wait(3_000);
+    await act(async () => answers.forEach((done) => done()));
+    await wait(0);
+    expect(button('Allow').disabled).toBe(false);
+  });
+
+  it('releases a paused lost-answer submission once the task is confirmed no longer waiting', async () => {
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockRejectedValue(new Error('offline'));
+    await click(button('Allow'));
+    const key = interactionSubmissionStore.makeKey('dev-1::a', 'first', 'interaction');
+    expect(interactionSubmissionStore.get(key).submitting).toBe(true);
+
+    // Another client resolves the request; thread stays loaded with no pending interaction.
+    await render([make('dev-1', 'a', { needsYou: false, waitingOn: 'none', pendingInteractionCount: 0 })]);
+    await wait(0);
+    expect(interactionSubmissionStore.get(key).submitting).toBe(false);
+    expect(onToast).not.toHaveBeenCalled();
+  });
+
+  it('keeps a lost answer locked and paused while viewing a different buddy chat', async () => {
+    const OTHER_MAIN: UnifiedThread = {
+      ...MAIN,
+      id: 'dev-1::main-other',
+      sessionId: 'main-other',
+      companionId: 'bot-other',
+    };
+    const OTHER_BUDDY = {
+      id: 'dev-1::bot-other',
+      botId: 'bot-other',
+      executorId: 'dev-1',
+      name: 'Other',
+      canonicalThreadId: OTHER_MAIN.id,
+      canonicalSessionId: 'main-other',
+      sessionIds: ['main-other'],
+    } as unknown as BuddyProfile;
+    const waitingTask = make('dev-1', 'a');
+
+    await render([waitingTask]);
+    await openStrip();
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockRejectedValue(new Error('offline'));
+    await click(button('Allow'));
+    const key = interactionSubmissionStore.makeKey('dev-1::a', 'first', 'interaction');
+    expect(interactionSubmissionStore.get(key).submitting).toBe(true);
+
+    // Switch to another buddy chat while the original task is still waiting in threads.
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <BuddyLookupContext.Provider value={[...BUDDIES, OTHER_BUDDY]}>
+            <ActiveThreadsContext.Provider value={[MAIN, OTHER_MAIN, waitingTask]}>
+              <BuddyWaitStrip
+                activeThread={OTHER_MAIN}
+                visible
+                ownCardOpen={false}
+                onCollapseOwnCard={() => undefined}
+                onToast={onToast}
+              />
+            </ActiveThreadsContext.Provider>
+          </BuddyLookupContext.Provider>
+        </I18nProvider>,
+      );
+    });
+    const callsOnOtherBuddy = list.mock.calls.length;
+    await wait(30_000);
+    expect(list.mock.calls.length).toBe(callsOnOtherBuddy);
+    expect(interactionSubmissionStore.get(key).submitting).toBe(true);
+
+    // Returning to the original buddy resumes reconciliation and unlocks once confirmed.
+    list.mockImplementation(async () => [permission('first')]);
+    await render([waitingTask]);
+    await openStrip();
+    await wait(3_000);
+    expect(button('Allow').disabled).toBe(false);
+    expect(interactionSubmissionStore.get(key).submitting).toBe(false);
+  });
+
+  it('drops a confirmed-gone request from a remounted strip even if its follow-up read fails', async () => {
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockRejectedValue(new Error('offline'));
+    await click(button('Allow'));
+    act(() => root.unmount());
+    root = createRoot(container);
+
+    // Remount strip, load stale card, then reconciliation confirms request is gone while follow-up read fails.
+    let readCount = 0;
+    list.mockImplementation(async () => {
+      readCount += 1;
+      if (readCount === 1) return [permission('first')];
+      if (readCount === 2) return [];
+      throw new Error('offline');
+    });
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    expect(button('Allow').disabled).toBe(true);
+    await wait(3_000);
+    expect(button('Allow')).toBeUndefined();
+    expect(onToast).not.toHaveBeenCalled();
   });
 
   it('says only that a request is over when the answer was lost and it is gone', async () => {

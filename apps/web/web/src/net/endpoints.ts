@@ -1525,6 +1525,7 @@ export const HOST_ENDPOINTS = {
   }),
   readCodexResets: deviceEndpoint<[deviceId: string, providerId: string], CodexResets | null, unknown>({
     channel: 'maker:usage:codex-rate-limits',
+    timeout: 'runnerInvoke',
     // The built-in account is asked for without a name, which older apps need.
     payload: (providerId) => (providerId === 'openai' ? [] : [providerId]),
     parse: (raw, { args: [, providerId] }) => parseCodexResets(raw, providerId),
@@ -1537,6 +1538,7 @@ export const HOST_ENDPOINTS = {
     unknown
   >({
     channel: 'maker:usage:codex-rate-limit-reset',
+    timeout: 'runnerInvoke',
     payload: (providerId, key) => (providerId === 'openai' ? [key] : [key, providerId]),
     parse: (raw, { args: [, providerId] }) => parseCodexResetResult(raw, providerId),
     invokeOptions: () => ({ noResultCache: true }),
@@ -1548,6 +1550,7 @@ export const HOST_ENDPOINTS = {
     unknown
   >({
     channel: 'maker:usage:codex-reset-auto-use',
+    timeout: 'runnerInvoke',
     payload: (providerId, accountKey, patch) => [patch, accountKey, providerId],
     parse: (raw, { args: [, providerId] }) => parseCodexResets(raw, providerId),
     // It answers after reading the quota again, like the other two.

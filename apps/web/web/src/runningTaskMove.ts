@@ -1,6 +1,6 @@
 import { KeyedSerialQueue } from './asyncPrimitives';
+import { resolveOrcaLeadThreadKeyForWorker } from './orca';
 import { hasRunningTurn } from './pluginPageActivity';
-import { makeThreadKey } from './threadKey';
 import type { UnifiedThread } from './types';
 
 export type RunningTaskMoveChoice = 'wait' | 'stop';
@@ -122,14 +122,7 @@ export function taskMoveMemberIds(
   if (thread.orcaRole !== 'lead') return [thread.id];
   const workers = threads.filter(
     (candidate) =>
-      candidate.status === 'active' &&
-      ((candidate.orcaRole === 'worker' &&
-        candidate.executorId === thread.executorId &&
-        candidate.orcaLeadSessionId === thread.sessionId) ||
-        (candidate.orcaRemoteLead != null &&
-          candidate.orcaRemoteLead.releasedAt == null &&
-          makeThreadKey(candidate.orcaRemoteLead.leadDeviceId, candidate.orcaRemoteLead.leadSessionId) ===
-            thread.id)),
+      candidate.status === 'active' && resolveOrcaLeadThreadKeyForWorker(candidate) === thread.id,
   );
   return [thread.id, ...workers.map((worker) => worker.id)];
 }

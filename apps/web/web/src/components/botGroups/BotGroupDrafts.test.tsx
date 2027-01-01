@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { StrictMode, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -52,24 +52,28 @@ describe('what is written in a group but not sent', () => {
       await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
     }
   };
-  const show = async (groupId = DEMO_HOUSEHOLD_GROUP_ID, scope = SCOPE) => {
-    act(() =>
-      root.render(
-        <I18nProvider initialLocale="en">
-          <BotGroupChatView
-            authenticated
-            accountScope={scope}
-            groupId={groupId}
-            unifiedGroup={null}
-            buddies={[]}
-            runners={[RUNNER]}
-            sendMode="enter"
-            isMobile={false}
-            onToast={onToast}
-          />
-        </I18nProvider>,
-      ),
+  const show = async (
+    groupId = DEMO_HOUSEHOLD_GROUP_ID,
+    scope = SCOPE,
+    runners: RunnerDevice[] = [RUNNER],
+    strict = false,
+  ) => {
+    const view = (
+      <I18nProvider initialLocale="en">
+        <BotGroupChatView
+          authenticated
+          accountScope={scope}
+          groupId={groupId}
+          unifiedGroup={null}
+          buddies={[]}
+          runners={runners}
+          sendMode="enter"
+          isMobile={false}
+          onToast={onToast}
+        />
+      </I18nProvider>
     );
+    act(() => root.render(strict ? <StrictMode>{view}</StrictMode> : view));
     await settle();
   };
   const box = () => container.querySelector<HTMLTextAreaElement>('textarea.nara-bg-textarea')!;
@@ -283,5 +287,47 @@ describe('what is written in a group but not sent', () => {
     await type('@Everyone dinner at eight', true);
     expect(onToast).not.toHaveBeenCalled();
     expect(sent).toHaveLength(4);
+  });
+
+  it('keeps uploaded draft attachments while the host is transiently offline and discards only once in StrictMode', async () => {
+    await show(DEMO_HOUSEHOLD_GROUP_ID, SCOPE, [RUNNER], true);
+    await attach('keep.txt');
+    expect(container.textContent).toContain('keep.txt');
+    expect(discard).not.toHaveBeenCalled();
+
+    // Host goes transiently offline (`executorId === null`) — must keep the draft upload intact.
+    await show(DEMO_HOUSEHOLD_GROUP_ID, SCOPE, [{ ...RUNNER, online: false }], true);
+    expect(container.textContent).toContain('keep.txt');
+    expect(discard).not.toHaveBeenCalled();
+
+    // Re-mounting while still offline preserves the uploaded attachment instead of discarding it.
+    act(() => root.unmount());
+    root = createRoot(container);
+    await show(DEMO_HOUSEHOLD_GROUP_ID, SCOPE, [{ ...RUNNER, online: false }], true);
+    expect(discard).not.toHaveBeenCalled();
+
+    // Host recovers, attachment reappears without re-uploading, and removing discards once in StrictMode.
+    await show(DEMO_HOUSEHOLD_GROUP_ID, SCOPE, [RUNNER], true);
+    expect(container.textContent).toContain('keep.txt');
+    expect(api.uploadAttachment).toHaveBeenCalledOnce();
+    const removeBtn = container.querySelector<HTMLButtonElement>('.nara-bg-composer-att-rm')!;
+    expect(removeBtn).not.toBeNull();
+    act(() => removeBtn.click());
+    await settle(2);
+    expect(container.textContent).not.toContain('keep.txt');
+    expect(discard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'keep.txt' }));
+
+    // Switching to a different online host device discards the prior device's upload once in StrictMode.
+    discard.mockClear();
+    await attach('switch.txt');
+    expect(container.textContent).toContain('switch.txt');
+    await show(
+      DEMO_HOUSEHOLD_GROUP_ID,
+      SCOPE,
+      [{ ...RUNNER, deviceId: 'runner-other', name: 'Other Mac' }],
+      true,
+    );
+    expect(container.textContent).not.toContain('switch.txt');
+    expect(discard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'switch.txt' }));
   });
 });

@@ -32,7 +32,7 @@ export function createDemoForkRequests() {
       throw refuse('[PRECONDITION_FAILED] [REMOTE_AGENT_UNAVAILABLE]', 'The native history is unavailable');
     if (text.includes('#fork-lost') && !request.target) {
       lost.set(request.requestId, 0);
-      throw Object.assign(new Error('Request timed out'), { code: 'INVOKE_TIMEOUT' });
+      throw Object.assign(new Error('Request timed out'), { code: 'INVOKE_TIMEOUT', inFlight: true });
     }
     return complete();
   };

@@ -2170,6 +2170,15 @@ function createDemoController(
         { goalObjective: { updated: false } },
       );
     },
+    closeSession: (deviceId, sessionId, opts) => {
+      const threadId = makeThreadKey(deviceId, sessionId);
+      const rec = records.get(threadId);
+      if (!rec) return;
+      if (opts?.onlyIfIdle && rec.inTurn) return;
+      clearThreadTimers(threadId);
+      rec.thread.running = false;
+      rec.inTurn = false;
+    },
     push: pushRemote,
   });
 

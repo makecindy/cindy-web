@@ -103,6 +103,15 @@ describe('handOverBuddy', () => {
         rejecting({ inFlight: true, deviceAnswered: true }),
       ),
     ).toEqual({ kind: 'failed', code: 'FAILED' });
+    expect(
+      await handOverBuddy(
+        'a',
+        'bot',
+        'b',
+        undefined,
+        rejecting({ code: 'RPC_TIMEOUT', uncertainDelivery: false }),
+      ),
+    ).toEqual({ kind: 'failed', code: 'OFFLINE' });
   });
 });
 

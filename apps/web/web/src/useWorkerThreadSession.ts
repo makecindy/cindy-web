@@ -15,6 +15,7 @@ import {
   hasAnyCoordinatedPendingModelSwitchForThread,
   readLiveRuntimeAuthScope,
 } from './components/thread/modelSwitchCoordinator';
+import { subscribeSettledBuddyWaitInteraction } from './components/thread/useBuddyWaits';
 import type { NaraSerializedAttachment } from './attachments';
 import type {
   ResolveInteractionOptions,
@@ -1531,6 +1532,15 @@ export function useWorkerThreadSession({
         store.updatePendingInteractions((prev) => dismissPendingInteraction(prev, requestId));
       }
     },
+    [store],
+  );
+
+  useEffect(
+    () =>
+      subscribeSettledBuddyWaitInteraction((threadId, requestId) => {
+        if (store.getTargetThreadId() !== threadId) return;
+        store.updatePendingInteractions((prev) => dismissPendingInteraction(prev, requestId));
+      }),
     [store],
   );
 

@@ -23,6 +23,7 @@ import {
   type TaskTagResult,
 } from '@cindy/maker-shared';
 import { REGION_PUBLIC_ENDPOINTS } from '../../regionEndpoints';
+import { isRunnerReachable } from '../../runnerSelection';
 import { isDeviceMissingChannelError as deviceLacksChannel } from '../channelErrors';
 import { makeThreadKey, parseThreadKey } from '../../threadKey';
 import {
@@ -77,9 +78,8 @@ export interface InFlightPrRefsPrewarm {
   promise: Promise<boolean>;
 }
 
-function isRunnerConnectable(runtime: BrowserRuntimeContext, deviceId: string): boolean {
-  const runner = runtime.cachedRunners.find((item) => item.deviceId === deviceId);
-  return Boolean(runner && runner.online && runner.remoteControlEnabled);
+function hasConnectableRunner(runtime: BrowserRuntimeContext, deviceId: string): boolean {
+  return isRunnerReachable(runtime.cachedRunners.find((item) => item.deviceId === deviceId));
 }
 
 function abortedRuntimeError(): Error {
@@ -161,7 +161,7 @@ export function invalidateSessionPrRefsPrewarm(
 
 export function prewarmPrRefsForDevice(runtime: BrowserRuntimeContext, deviceId: string): Promise<boolean> {
   if (!deviceId || runtime.disposed || runtime.isFollowerProxy()) return Promise.resolve(false);
-  if (!isRunnerConnectable(runtime, deviceId)) return Promise.resolve(false);
+  if (!hasConnectableRunner(runtime, deviceId)) return Promise.resolve(false);
   const startGen = runtime.scopeGeneration;
   const startScope = runtime.activeScope;
   const startTerm = runtime.leadershipTerm;
@@ -188,7 +188,7 @@ export function prewarmPrRefsForDevice(runtime: BrowserRuntimeContext, deviceId:
     runtime.activeScope === startScope &&
     runtime.leadershipTerm === startTerm &&
     scopeToken.isCurrent() &&
-    isRunnerConnectable(runtime, deviceId);
+    hasConnectableRunner(runtime, deviceId);
   let dispatchEpoch = linkEpoch;
   const isCurrent = () => isSameContext() && devicePrReadLinkEpoch(deviceId) === dispatchEpoch;
   const flight: InFlightPrRefsPrewarm = {
