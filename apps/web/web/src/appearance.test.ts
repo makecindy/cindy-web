@@ -91,7 +91,8 @@ function paletteTokens(id: string, mode: 'light' | 'dark'): Record<string, strin
   const tokens = {
     ...tokensOf(':root'),
     ...(mode === 'dark' ? tokensOf(`:root${dark}`) : {}),
-    ...tokensOf(`:root${mode === 'dark' ? dark : ''}[data-palette="${id}"]`),
+    ...tokensOf(`:root[data-palette="${id}"]`),
+    ...(mode === 'dark' ? tokensOf(`:root${dark}[data-palette="${id}"]`) : {}),
   };
   const resolve = (value: string): string => {
     const alias = /^var\(--nara-([\w-]+)\)$/.exec(value);
