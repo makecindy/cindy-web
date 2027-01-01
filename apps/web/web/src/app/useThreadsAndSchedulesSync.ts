@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { isCompleteDirectorySnapshot } from '../agentNetPrompt';
 import { api } from '../api';
 import { reconcileRunnersWithNewerPresence } from '../components/AccountAvatarButton';
+import { runnerSyncDiagnosticLevel } from '../diagnosticsClassifiers';
 import { classifySyncErrorCode, diagnosticsReporter } from '../diagnosticsReporter';
 import { newerPresenceEvidence, noteDirectory } from '../executorPresence';
 import type { ThreadNotificationTracker } from '../pwa';
@@ -392,9 +393,11 @@ export function useThreadsAndSchedulesSync({
           const provenance = res.syncProvenance ?? fallbackProvenance;
           for (const runnerErr of res.errors) {
             const errorCode = classifySyncErrorCode(runnerErr.error, runnerErr.errorCode);
+            const level = runnerSyncDiagnosticLevel(errorCode);
+            if (!level) continue;
             diagnosticsReporter.record({
               ts: finishedAt,
-              level: 'error',
+              level,
               category: 'sync-error',
               code: errorCode,
               runnerId: runnerErr.executorId,

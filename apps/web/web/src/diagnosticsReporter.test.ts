@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { runnerSyncDiagnosticLevel } from './diagnosticsClassifiers';
 import {
   DIAGNOSTICS_ENABLED_KEY,
   DIAGNOSTICS_QUEUE_PREFIX,
@@ -224,10 +225,32 @@ describe('diagnosticsReporter redaction & sanitization', () => {
     ['peer_reset during sync', undefined, 'SYNC_PEER_RESET'],
     ['remote control is disabled by the target', undefined, 'SYNC_REMOTE_DISABLED'],
     ['access_revoked by host', undefined, 'SYNC_UNAUTHORIZED'],
+    // Peer Desktop app closed / upgrading while background daemon stays online
+    ['CINDY_UPSTREAM_DISCONNECTED', 'IPC_ERROR', 'SYNC_APP_NOT_RUNNING'],
+    ['[IPC_ERROR] CINDY_UPSTREAM_DISCONNECTED', undefined, 'SYNC_APP_NOT_RUNNING'],
+    [
+      "Error invoking remote method 'maker:list-threads': Error: CINDY_UPSTREAM_DISCONNECTED",
+      'IPC_ERROR',
+      'SYNC_APP_NOT_RUNNING',
+    ],
+    [undefined, 'CINDY_UPSTREAM_DISCONNECTED', 'SYNC_APP_NOT_RUNNING'],
+    ['CINDY_APP_UPGRADING', 'IPC_ERROR', 'SYNC_APP_UNAVAILABLE'],
+    ['[IPC_ERROR] CINDY_DAEMON_UPGRADING', undefined, 'SYNC_APP_UNAVAILABLE'],
+    [undefined, 'CINDY_APP_UPGRADING', 'SYNC_APP_UNAVAILABLE'],
+    // Remote agent closed or filename mentions must not be treated as peer app closed
+    ['[REMOTE_AGENT_UNAVAILABLE] CINDY_UPSTREAM_DISCONNECTED', 'IPC_ERROR', 'SYNC_NOT_CONNECTED'],
+    ['Cannot open CINDY_UPSTREAM_DISCONNECTED.txt', 'IPC_ERROR', 'SYNC_NOT_CONNECTED'],
     [undefined, undefined, 'SYNC_UNKNOWN'],
     ['   ', '   ', 'SYNC_UNKNOWN'],
   ])('classifies (%s, %s) -> %s', (rawError, rawCode, expected) => {
     expect(classifySyncErrorCode(rawError, rawCode)).toBe(expected);
+  });
+
+  it('suppresses error-level runner sync diagnostics for closed peer apps and downgrades upgrades to warn', () => {
+    expect(runnerSyncDiagnosticLevel('SYNC_APP_NOT_RUNNING')).toBeNull();
+    expect(runnerSyncDiagnosticLevel('SYNC_APP_UNAVAILABLE')).toBe('warn');
+    expect(runnerSyncDiagnosticLevel('SYNC_NOT_CONNECTED')).toBe('error');
+    expect(runnerSyncDiagnosticLevel('SYNC_TIMEOUT')).toBe('error');
   });
 });
 
