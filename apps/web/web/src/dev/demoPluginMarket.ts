@@ -1,3 +1,5 @@
+export const DEMO_PUBLIC_PLUGIN_ID = 'cdiagramkit00000000000001';
+export const DEMO_ORGANIZATION_PLUGIN_ID = 'cstudioassets000000000001';
 const PAGE_SIZE = 6;
 
 const entry = (
@@ -62,11 +64,11 @@ const ENTRIES = [
     { key: 'node:execute', kind: 'node', labelKey: 'nodeRuntime', detailKey: 'nodeRuntimeDetail' },
     { key: 'network:host:api.github.com', kind: 'network', labelKey: 'networkHost', labelArgs: { host: 'api.github.com' } },
   ]),
-  entry('diagram-kit', 'Diagram Kit', 'Turns descriptions into flow charts and sequence diagrams.', COMMUNITY),
+  entry('diagram-kit', 'Diagram Kit', 'Turns descriptions into flow charts and sequence diagrams.', { ...COMMUNITY, pluginId: DEMO_PUBLIC_PLUGIN_ID }),
   entry('log-lens', 'Log Lens', 'Groups log lines and points out what is new since the last deploy.', COMMUNITY),
   entry('query-coach', 'Query Coach', 'Explains slow database queries and suggests indexes.', { ...COMMUNITY, organizationAdopted: true }),
   entry('studio-style', 'Studio Style Guide', 'Checks copy against the house style.', ORGANIZATION),
-  entry('studio-assets', 'Asset Library', 'Finds approved images and logos.', ORGANIZATION),
+  entry('studio-assets', 'Asset Library', 'Finds approved images and logos.', { ...ORGANIZATION, pluginId: DEMO_ORGANIZATION_PLUGIN_ID }),
   entry('render-queue', 'Render Queue', 'Starts and watches renders on the studio farm.', CUSTOM),
   entry('scene-check', 'Scene Check', 'Looks for missing textures before a render.', { ...CUSTOM, installState: 'conflict' }),
 ];

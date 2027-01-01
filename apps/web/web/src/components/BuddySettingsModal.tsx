@@ -87,6 +87,8 @@ import { BuddyProjects } from './BuddyProjects';
 import { BuddySkills } from './BuddySkills';
 import { BuddyVoice } from './VoiceSettings';
 import { ModelPicker } from './ModelPicker';
+import { DiscardChangesDialog } from './DiscardChangesDialog';
+import { useBackLayer } from '../app/useBackLayer';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 
 export interface BuddySettingsModalProps {
@@ -422,6 +424,7 @@ export function BuddySettingsModal({
   const [listWork, setListWork] = useState(0);
   const trackListWork = useCallback((delta: 1 | -1) => setListWork((n) => n + delta), []);
 
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const [confirmLifecycle, setConfirmLifecycle] = useState<'restart' | 'resume' | 'delete' | null>(null);
   const [deleteKeepLocalProject, setDeleteKeepLocalProject] = useState(false);
 
@@ -1379,6 +1382,14 @@ export function BuddySettingsModal({
       activeMemory &&
         (trimmedMemoryTitle !== activeMemory.title || draftMemoryBody !== activeMemory.body),
     );
+  const leave = (go: () => void) => {
+    if (unsavedChanges) setLeaving(() => go);
+    else go();
+  };
+  useBackLayer(unsavedChanges, () => leave(onClose), true);
+  const changeDevice = (next: string) => {
+    if (next) leave(() => onDeviceChange(next));
+  };
   const lifecycleLocked = !targetOnline || Boolean(move);
   // Both read everything anew afterwards, which would drop what is not saved.
   const restartLocked = lifecycleLocked || unsavedChanges || listWork > 0;
@@ -1396,9 +1407,7 @@ export function BuddySettingsModal({
         id="nara-buddy-device-select"
         className="nara-settings-select nara-buddy-settings-device-select"
         value={targetExecutorId}
-        onChange={(e) => {
-          if (e.target.value) onDeviceChange(e.target.value);
-        }}
+        onChange={(e) => changeDevice(e.target.value)}
       >
         {target.kind === 'device-unavailable' && (
           <option value="" disabled>
@@ -1433,9 +1442,7 @@ export function BuddySettingsModal({
       className="nara-settings-select nara-buddy-settings-device-select-compact"
       aria-label={t('buddy.settings.computer')}
       value={targetExecutorId}
-      onChange={(e) => {
-        if (e.target.value) onDeviceChange(e.target.value);
-      }}
+      onChange={(e) => changeDevice(e.target.value)}
     >
       {target.kind === 'device-unavailable' && (
         <option value="" disabled>
@@ -1553,7 +1560,7 @@ export function BuddySettingsModal({
         setDeleteKeepLocalProject(false);
         onSectionChange(next);
       }}
-      onClose={onClose}
+      onClose={() => leave(onClose)}
     >
       {unavailableBody ??
         (snapshot && (
@@ -2475,6 +2482,15 @@ export function BuddySettingsModal({
             )}
           </div>
         ))}
+      {leaving && (
+        <DiscardChangesDialog
+          onKeep={() => setLeaving(null)}
+          onDiscard={() => {
+            setLeaving(null);
+            leaving();
+          }}
+        />
+      )}
     </OverlayPanelModal>
   );
 }

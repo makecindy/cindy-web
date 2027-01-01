@@ -1,9 +1,10 @@
 import { useId, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type {
-  BotGroupMemberView,
-  BotGroupMessageView,
-  BotGroupThreadPreviewReply,
+import {
+  groupPluginSummary,
+  type BotGroupMemberView,
+  type BotGroupMessageView,
+  type BotGroupThreadPreviewReply,
 } from '@cindy/maker-shared/botGroupChat';
 import { chatGroupHumanDisplayName } from '@cindy/maker-shared/botGroupPresentation';
 import { formatBotMessageGroupTime } from '@cindy/maker-shared/botTimeline';
@@ -31,7 +32,7 @@ const HOST_PREVIEW_CHARS = 280;
 const INLINE_CODE_SPAN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)/gs;
 const INLINE_MARKDOWN_RE = /(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)|\*\*(.+?)\*\*/gs;
 
-function plainReplyText(reply: BotGroupThreadPreviewReply): string {
+function plainReplyText(reply: BotGroupThreadPreviewReply, pluginLabel: string): string {
   const clipped = reply.text.length >= HOST_PREVIEW_CHARS - 1;
   let plain = reply.text;
   if (reply.authorKind === 'bot') {
@@ -48,7 +49,7 @@ function plainReplyText(reply: BotGroupThreadPreviewReply): string {
       .replace(/\n{2,}/g, '\n')
       .trim();
   } else {
-    plain = plain.trim();
+    plain = groupPluginSummary(plain.trim(), pluginLabel);
   }
   return (clipped || (reply.text.trim() && !plain)) && !plain.endsWith('…') ? `${plain}…` : plain;
 }
@@ -76,7 +77,7 @@ function ThreadReply({
   const rowRef = useRef<HTMLDivElement | null>(null);
   const bodyId = useId();
   const { member, name } = groupAuthor(members, reply);
-  const plain = plainReplyText(reply);
+  const plain = plainReplyText(reply, t('settings.tab.plugins'));
   const text = plain === '…' && reply.attachments.length > 0 ? '' : plain;
   const time = formatBotMessageGroupTime(reply.createdAt, locale);
   const shown = expanded ? reply.attachments : text ? [] : reply.attachments.slice(0, 1);

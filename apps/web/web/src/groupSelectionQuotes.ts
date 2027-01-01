@@ -3,14 +3,7 @@ import {
   clipBotGroupSelection,
   type BotGroupSelectionQuote,
 } from '@cindy/maker-shared/botGroupChat';
-import {
-  extractCacheScope,
-  isAccountScopeSigningOut,
-  isGenerationStale,
-  readInvalidationGenerations,
-  registerAccountStoreInvalidator,
-  type CacheInvalidationGenerations,
-} from './scopedStorage';
+import { createGroupDraftStore } from './groupDrafts';
 import { readSelectionContent } from './selectionContent';
 
 export type GroupSelectionQuotes = readonly BotGroupSelectionQuote[];
@@ -20,46 +13,20 @@ export type UpdateGroupSelectionQuotes = (
 ) => void;
 
 const NO_QUOTES: GroupSelectionQuotes = [];
-const drafts = new Map<
-  string,
-  { scope: string | null; generations: CacheInvalidationGenerations; quotes: GroupSelectionQuotes }
->();
-const listeners = new Set<() => void>();
-
-const notify = () => listeners.forEach((listener) => listener());
-
-registerAccountStoreInvalidator('group-selection-quotes', (scope, onlyIfStale) => {
-  for (const [key, draft] of drafts) {
-    if (scope !== null && draft.scope !== scope) continue;
-    if (onlyIfStale && !isGenerationStale(draft.generations, readInvalidationGenerations(draft.scope))) continue;
-    drafts.delete(key);
-  }
-  notify();
-});
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
+const drafts = createGroupDraftStore<GroupSelectionQuotes>('group-selection-quotes');
 
 export function useGroupSelectionQuotes(accountScope: string, groupId: string) {
-  const key = JSON.stringify([accountScope, groupId]);
-  const read = useCallback(() => drafts.get(key)?.quotes ?? NO_QUOTES, [key]);
-  const quotes = useSyncExternalStore(subscribe, read, read);
+  const read = useCallback(
+    () => drafts.read(accountScope, groupId) ?? NO_QUOTES,
+    [accountScope, groupId],
+  );
+  const quotes = useSyncExternalStore(drafts.subscribe, read, read);
   const update = useCallback<UpdateGroupSelectionQuotes>(
     (change) => {
-      const scope = extractCacheScope(accountScope);
-      const current = readInvalidationGenerations(scope);
-      if (isAccountScopeSigningOut(scope)) return;
-      const next = change(drafts.get(key)?.quotes ?? NO_QUOTES);
-      if (next.length > 0) {
-        drafts.set(key, { scope, generations: current, quotes: next });
-      } else {
-        drafts.delete(key);
-      }
-      notify();
+      const next = change(read());
+      drafts.write(accountScope, groupId, next.length > 0 ? next : undefined);
     },
-    [key, accountScope],
+    [read, accountScope, groupId],
   );
   return { quotes, update };
 }

@@ -13,6 +13,7 @@ import {
   BOT_GROUP_READ_ONLY_PRIMITIVE,
   BOT_GROUP_REMOTE_COLLECTION_ID,
   BOT_GROUP_REMOTE_RESOURCE_KIND,
+  buildBotGroupPluginCard,
 } from '@cindy/maker-shared/botGroupChat';
 import {
   botGroupChatDataFromResource,
@@ -472,6 +473,13 @@ describe('group thread fields', () => {
         { id: 'm', sequence: 1, kind: 'message', authorKind: 'user', content: 'x', createdAt: 1, ...extra },
       ],
     })!.messages[0]!;
+
+  it('keeps a plugin that came with a message, unless it is malformed or deleted', () => {
+    const pluginCard = buildBotGroupPluginCard(`c${'a1'.repeat(12)}`, 'public', 'Weather');
+    expect(parse({ pluginCard }).pluginCard).toEqual(pluginCard);
+    expect(parse({ pluginCard, deleted: true })).not.toHaveProperty('pluginCard');
+    expect(parse({ pluginCard: { ...pluginCard, schemaRevision: 2 } })).not.toHaveProperty('pluginCard');
+  });
 
   it('keeps the newest replies and survives a cache round trip', () => {
     const message = parse({

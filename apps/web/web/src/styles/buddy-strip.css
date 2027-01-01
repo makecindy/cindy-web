@@ -160,6 +160,18 @@
   height: 14px;
   background: var(--nara-amber);
 }
+.nara-strip-face b.is-count {
+  top: -4px;
+  right: -6px;
+  width: auto;
+  min-width: 16px;
+  padding-inline: 4px;
+  border-radius: 8px;
+  background: var(--nara-blue);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
 @media (prefers-reduced-motion: no-preference) {
   .nara-strip-item.running .nara-strip-face > span {
     animation: nara-buddy-rock 3s ease-in-out infinite;

@@ -32,6 +32,9 @@ export interface ParsedRemoteBot {
   canPin?: boolean;
   lastReplyAt?: number;
   lastReadAt?: number;
+  unreadCount?: number;
+  topicUnreadCount?: number;
+  topicTimestamp?: number;
   activityAt?: number;
 }
 
@@ -70,6 +73,10 @@ function readLocalizedFallback(value: unknown): string | null {
 
 function readPositiveTimestamp(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function readReplyCount(value: unknown): number | undefined {
+  return Number.isSafeInteger(value) && (value as number) >= 0 ? (value as number) : undefined;
 }
 
 function readPinnedAt(buddy: Pick<BuddyProfile, 'pinnedAt'>): number {
@@ -185,6 +192,9 @@ export function parseTeammatesCollection(raw: unknown): ParsedRemoteBot[] | null
     const activityAt = readPositiveTimestamp(display.timestamp) ?? 0;
     const lastReadAt =
       display.lastReadAt === 0 ? 0 : readPositiveTimestamp(display.lastReadAt);
+    const unreadCount = readReplyCount(display.unreadCount);
+    const topicUnreadCount = readReplyCount(display.topicUnreadCount);
+    const topicTimestamp = readPositiveTimestamp(display.topicTimestamp);
 
     out.push({
       botId,
@@ -194,6 +204,9 @@ export function parseTeammatesCollection(raw: unknown): ParsedRemoteBot[] | null
       preview: readLocalizedFallback(display.preview),
       lastReplyAt: readPositiveTimestamp(display.lastReplyAt) ?? undefined,
       ...(lastReadAt !== null ? { lastReadAt } : {}),
+      ...(unreadCount !== undefined ? { unreadCount } : {}),
+      ...(topicUnreadCount !== undefined ? { topicUnreadCount } : {}),
+      ...(topicTimestamp !== null ? { topicTimestamp } : {}),
       avatar: avatarObj ? readStr(avatarObj.value) : null,
       avatarColor: avatarObj ? readStr(avatarObj.color) : null,
       status,
@@ -867,6 +880,9 @@ export function removeBuddyMemberFromList(
         : { canonicalThreadIds: undefined }),
       sessionIds: nextSessionIds,
       memberKeys: filteredMembers,
+      readMarks: entry.readMarks?.filter(
+        (mark) => !(mark.executorId === deletedDeviceId && mark.botId === deletedBotId),
+      ),
       // The sync that follows says which of the remaining computers pin it.
       pinHosts: undefined,
       memberThreadIds: nextMemberThreadIds,

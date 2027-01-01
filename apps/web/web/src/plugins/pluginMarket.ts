@@ -55,7 +55,7 @@ export interface MarketPage {
 type Options = { locale?: string; port?: Pick<PluginApiPort, 'remoteResourceInvoke'> };
 
 /** Publishers choose these texts, so they must not be able to reorder or hide what stands next to them. */
-function text(value: unknown, max: number): string {
+export function marketText(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
   const shown = value
     .replace(/[\p{Cc}\p{Bidi_Control}\u200b\u2060\ufeff]+/gu, ' ')
@@ -64,7 +64,7 @@ function text(value: unknown, max: number): string {
   return /[^\p{Default_Ignorable_Code_Point}\p{M}\s]/u.test(shown) ? shown : '';
 }
 const names = (value: unknown): string[] =>
-  Array.isArray(value) ? value.map((name) => text(name, 128)).filter(Boolean) : [];
+  Array.isArray(value) ? value.map((name) => marketText(name, 128)).filter(Boolean) : [];
 
 function readIconUrl(raw: unknown): string | null {
   const icon = asRecord(raw);
@@ -105,16 +105,16 @@ export function parseMarketEntry(raw: unknown): MarketEntry | null {
     pluginId,
     manifestId,
     ...(item.namespace === null || typeof item.namespace === 'string' ? { namespace: item.namespace } : {}),
-    name: text(item.name, 128) || manifestId,
-    description: text(item.description, 2_000),
-    author: isPublic && publisher !== 'official' ? null : text(item.author, 128) || null,
+    name: marketText(item.name, 128) || manifestId,
+    description: marketText(item.description, 2_000),
+    author: isPublic && publisher !== 'official' ? null : marketText(item.author, 128) || null,
     version,
     releaseId,
     publishedOn: Number.isNaN(publishedAt) ? null : new Date(publishedAt).toISOString().slice(0, 10),
     iconUrl: readIconUrl(item.icon),
     origins: [publisher, isAdopted ? ('organization' as const) : null].filter((origin) => origin !== null),
     sourceType,
-    sourceName: text(item.sourceMarketName, 128) || null,
+    sourceName: marketText(item.sourceMarketName, 128) || null,
     source: parsePluginSource(item.sourceIdentity),
     state,
   };
@@ -190,8 +190,8 @@ export async function readMarketEntry(deviceId: string, pluginId: string, opts?:
     ...entry,
     tools: (Array.isArray(tools) ? tools : []).slice(0, 200).flatMap((item) => {
       const tool = asRecord(item);
-      const name = text(tool?.name, 128);
-      return name ? [{ name, description: text(tool?.description, 1_024) }] : [];
+      const name = marketText(tool?.name, 128);
+      return name ? [{ name, description: marketText(tool?.description, 1_024) }] : [];
     }),
   };
 }

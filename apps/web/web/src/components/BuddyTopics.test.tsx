@@ -344,8 +344,8 @@ describe('the topics of a buddy', () => {
     await act(async () => trigger()!.click());
     // A title that is known is not read again, one that could not be read is.
     expect(session.mock.calls.map(([id]) => id)).toEqual([
-      'dev::old-unread',
       'dev::newest',
+      'dev::old-unread',
       'dev::newest',
     ]);
 
@@ -355,6 +355,134 @@ describe('the topics of a buddy', () => {
     await act(async () => rows()[0]!.click());
     expect(navigate.mock.calls[0]![0].href).toBe('/buddies/dev/bot/threads/dev/newest');
     expect(rows()).toHaveLength(0);
+  });
+
+  describe('with their titles', () => {
+    const read = vi.fn<typeof api.readBuddyTopicTasks>();
+    const patchMeta = vi.fn<typeof api.patchThreadMeta>();
+    const titles = () => rows().map((row) => row.querySelector('strong')?.textContent);
+    const action = (label: string) =>
+      document.querySelector<HTMLButtonElement>(`.nara-buddy-topics-menu [aria-label="${label}"]`)!;
+    const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+    const input = () => dialog()!.querySelector('input')!;
+    const write = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input(), value);
+        input().dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    const press = (key: string, init: KeyboardEventInit = {}) =>
+      act(async () =>
+        void input().dispatchEvent(
+          new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }),
+        ),
+      );
+    const click = (element: HTMLElement) => act(async () => element.click());
+
+    beforeEach(() => {
+      read.mockReset().mockResolvedValue({
+        a: { title: 'Alpha', pinnedAt: null },
+        b: { title: 'Beta', pinnedAt: null },
+      });
+      patchMeta.mockReset().mockResolvedValue({});
+      vi.spyOn(api, 'readBuddyTopicTasks').mockImplementation(read);
+      vi.spyOn(api, 'patchThreadMeta').mockImplementation(patchMeta);
+      answer(topic('a', 0, 3_000), topic('b', 0, 1_000));
+    });
+
+    it('pins one to the top, and puts it back when the computer refuses', async () => {
+      await render();
+      await click(trigger()!);
+      expect(titles()).toEqual(['Alpha', 'Beta']);
+      await click(action('Pin: Beta'));
+      expect(patchMeta).toHaveBeenCalledExactlyOnceWith('dev::b', { pinnedAt: expect.any(String) });
+      expect(titles()).toEqual(['Beta', 'Alpha']);
+
+      patchMeta.mockRejectedValueOnce(new Error('timeout'));
+      await click(action('Unpin: Beta'));
+      expect(titles()).toEqual(['Beta', 'Alpha']);
+      expect(onToast).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'error');
+      await click(action('Unpin: Beta'));
+      expect(patchMeta).toHaveBeenLastCalledWith('dev::b', { pinnedAt: null });
+      expect(titles()).toEqual(['Alpha', 'Beta']);
+    });
+
+    it('keeps a pin that was set while older titles were on their way', async () => {
+      await render();
+      await click(trigger()!);
+      await click(trigger()!);
+      let late!: (found: Awaited<ReturnType<typeof read>>) => void;
+      read.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+      await click(trigger()!);
+      await click(action('Pin: Beta'));
+      await act(async () =>
+        late({ a: { title: 'Alpha 2', pinnedAt: null }, b: { title: 'Beta', pinnedAt: null } }),
+      );
+      expect(titles()).toEqual(['Beta', 'Alpha 2']);
+    });
+
+    it('takes the title that arrives after a pin', async () => {
+      let late!: (found: Awaited<ReturnType<typeof read>>) => void;
+      read.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
+      await render();
+      await click(trigger()!);
+      await act(async () => rows()[1]!.parentElement!.querySelector('button')!.click());
+      await act(async () =>
+        late({ a: { title: 'Alpha', pinnedAt: null }, b: { title: 'Beta', pinnedAt: null } }),
+      );
+      expect(titles()).toEqual(['Beta', 'Alpha']);
+      expect(action('Unpin: Beta')).not.toBeNull();
+    });
+
+    it('still looks for a title when a topic is pinned before one is found', async () => {
+      read.mockRejectedValueOnce(new Error('timeout'));
+      let found!: (answer: Awaited<ReturnType<typeof api.getThreadSession>>) => void;
+      const session = vi
+        .spyOn(api, 'getThreadSession')
+        .mockReturnValueOnce(new Promise((resolve) => (found = resolve)))
+        .mockResolvedValue({ status: 'unknown' });
+      answer(topic('a', 0, 3_000));
+      await render();
+      await click(trigger()!);
+      await click(action('Pin: Thread'));
+      await act(async () => found({ status: 'found', session: { title: 'Alpha' } }));
+      expect(titles()).toEqual(['Alpha']);
+      expect(action('Unpin: Alpha')).not.toBeNull();
+      expect(session).toHaveBeenCalledOnce();
+    });
+
+    it('renames one, but not with the Enter that ends a composition', async () => {
+      await render();
+      await click(trigger()!);
+      await click(action('Rename: Alpha'));
+      expect(input().value).toBe('Alpha');
+      expect(input().maxLength).toBe(128);
+      await write('  アルファ ');
+      await press('Enter', { isComposing: true });
+      await press('Escape', { isComposing: true });
+      expect(patchMeta).not.toHaveBeenCalled();
+      expect(dialog()).not.toBeNull();
+
+      patchMeta.mockRejectedValueOnce(new Error('timeout'));
+      await press('Enter');
+      expect(dialog()!.querySelector('[role="alert"]')).not.toBeNull();
+      expect(input().value).toBe('  アルファ ');
+      await press('Enter');
+      expect(patchMeta).toHaveBeenLastCalledWith('dev::a', { title: 'アルファ' });
+      expect(dialog()).toBeNull();
+      read.mockRejectedValueOnce(new Error('timeout'));
+      await click(trigger()!);
+      expect(titles()).toEqual(['アルファ', 'Beta']);
+    });
+
+    it('offers neither while the computer is offline', async () => {
+      await render();
+      await click(trigger()!);
+      await render({ online: false });
+      expect(action('Pin: Beta').disabled).toBe(true);
+      expect(action('Rename: Beta').disabled).toBe(true);
+      await render();
+      expect(action('Pin: Beta').disabled).toBe(false);
+    });
   });
 
   it('closes with its last topic', async () => {
