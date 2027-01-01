@@ -185,6 +185,7 @@ export interface ThreadComposerDockProps {
   queuedPendingSends: readonly PendingSend[];
   outbox: OutboxActions;
   offlineReason: string;
+  appNotRunning: boolean;
   queuePause: ReturnType<typeof resolveQueuePauseState>;
   withdrawingEditClientId: string | null;
   canWithdrawQueuedInput: boolean;
@@ -409,6 +410,7 @@ export function ThreadComposerDock({
   queuedPendingSends,
   outbox,
   offlineReason,
+  appNotRunning,
   queuePause,
   withdrawingEditClientId,
   canWithdrawQueuedInput,
@@ -697,15 +699,17 @@ export function ThreadComposerDock({
     !isInputCompanionModelRefusal &&
     hasRecoveryAlternative;
 
-  const composerPlaceholder = activeThread.executorOnline
-    ? session.plan.enabled
-      ? t('composerMode.planPlaceholder')
-      : isStreaming
-        ? t('thread.composerInTurnPlaceholder')
-        : t('thread.composerPlaceholder')
-    : executorPresence === 'checking'
-      ? t('thread.composerCheckingPlaceholder', { device: activeThread.executorName })
-      : t('thread.composerOfflinePlaceholder', { device: activeThread.executorName });
+  const composerPlaceholder = appNotRunning
+    ? t('thread.composerAppNotRunningPlaceholder', { device: activeThread.executorName })
+    : activeThread.executorOnline
+      ? session.plan.enabled
+        ? t('composerMode.planPlaceholder')
+        : isStreaming
+          ? t('thread.composerInTurnPlaceholder')
+          : t('thread.composerPlaceholder')
+      : executorPresence === 'checking'
+        ? t('thread.composerCheckingPlaceholder', { device: activeThread.executorName })
+        : t('thread.composerOfflinePlaceholder', { device: activeThread.executorName });
 
   return (
     <>

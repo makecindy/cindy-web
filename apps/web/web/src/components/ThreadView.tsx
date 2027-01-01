@@ -1447,8 +1447,10 @@ export function ThreadView({
     onGetQueuedInputReceipt,
     updatePendingSends: draftBridge.updatePendingSends,
   });
-  const offlineReason =
-    acceptsInput && pendingCreation?.status !== 'waiting'
+  const appNotRunning = activeThread.executorOnline && executorDevice?.appNotRunning === true;
+  const offlineReason = appNotRunning
+    ? t(creationPending ? 'outbox.taskWaitingForApp' : 'outbox.waitingForApp', { device: activeThread.executorName })
+    : acceptsInput && pendingCreation?.status !== 'waiting'
       ? t('outbox.waitingTurn')
       : t(creationPending ? 'outbox.taskWaiting' : 'outbox.waitingFor', { device: activeThread.executorName });
 
@@ -2905,6 +2907,7 @@ export function ThreadView({
           taskMoveDeviceName={taskMoveDeviceName}
           queuedPendingSends={queuedPendingSends}
           outbox={outbox}
+          appNotRunning={appNotRunning}
           offlineReason={offlineReason}
           queuePause={queuePause}
           withdrawingEditClientId={withdrawingEditClientId}

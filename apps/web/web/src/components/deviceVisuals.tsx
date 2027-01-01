@@ -129,13 +129,14 @@ export function LatencyBars({ rttMs, online }: { rttMs: number | null; online: b
   );
 }
 
-export type RunnerStateKind = 'offline' | 'remote-off' | 'busy' | 'connected' | 'ready';
+export type RunnerStateKind = 'offline' | 'remote-off' | 'app-closed' | 'busy' | 'connected' | 'ready';
 
 export function runnerStateKind(
-  r: Pick<RunnerDevice, 'online' | 'remoteControlEnabled' | 'busy' | 'linked'>,
+  r: Pick<RunnerDevice, 'online' | 'remoteControlEnabled' | 'busy' | 'linked' | 'appNotRunning'>,
 ): RunnerStateKind {
   if (!r.online) return 'offline';
   if (!r.remoteControlEnabled) return 'remote-off';
+  if (r.appNotRunning) return 'app-closed';
   if (r.busy) return 'busy';
   return r.linked ? 'connected' : 'ready';
 }
@@ -143,6 +144,7 @@ export function runnerStateKind(
 export const RUNNER_STATE_LABEL_KEY = {
   offline: 'status.devices.offline',
   'remote-off': 'status.devices.remoteOff',
+  'app-closed': 'status.devices.appNotRunning',
   busy: 'status.devices.busy',
   connected: 'status.devices.linked',
   ready: 'status.devices.ready',

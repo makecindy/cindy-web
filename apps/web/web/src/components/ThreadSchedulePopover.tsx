@@ -6,6 +6,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../api';
+import { localizeCodedError } from '../codedError';
 import type { RunScheduleNowResult, ScheduleRecentRun, UnifiedSchedule } from '../types';
 import { formatAutomationDisplayName, useI18n } from '../i18n';
 import {
@@ -413,7 +414,7 @@ export function ThreadSchedulePopover({
           )}
 
           {actionNotice && <div className="nara-sched-pop-notice">{actionNotice}</div>}
-          {actionError && <div className="nara-sched-pop-error">{actionError}</div>}
+          {actionError && <div className="nara-sched-pop-error">{localizeCodedError(actionError, t, { locale })}</div>}
 
           <div className="nara-sched-pop-actions">
             <button

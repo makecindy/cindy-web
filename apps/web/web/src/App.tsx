@@ -53,6 +53,7 @@ import { toggleBuddyPin } from './net/buddyPin';
 import { useDismissableLayer } from './components/useDismissableLayer';
 import { deviceRemovedNoticeKey, isAgentNetDegradedIssue } from './controllerIssueDiagnostic';
 import { addToDraft, buildErrorDiagnosisPrompt, type ErrorDiagnosisSource } from './errorDiagnosisPrompt';
+import { markClosedApps } from './peerApp';
 import type { DraftChange } from './pluginCommands';
 import { diagnosticsReporter, type DiagnosticsReporterStatus } from './diagnosticsReporter';
 import {
@@ -333,6 +334,10 @@ export function App() {
   const recentPresenceByDeviceRef = useRef<Map<string, RecentPresenceSnapshot>>(new Map());
 
   const [syncDiag, setSyncDiag] = useState<SyncDiagnosticsState>(INITIAL_SYNC_DIAGNOSTICS);
+  const shownRunners = useMemo(
+    () => markClosedApps(runners, syncDiag.lastRunnerErrors),
+    [runners, syncDiag.lastRunnerErrors],
+  );
   const diagSeqRef = useRef<number>(1);
   const [diagnosticsStatus, setDiagnosticsStatus] = useState<DiagnosticsReporterStatus>(() =>
     diagnosticsReporter.getStatus(),
@@ -2737,7 +2742,7 @@ export function App() {
                             headerExtraAction={activeThreadHeaderExtraAction}
                             rightSidebar={rightSidebarController}
                             executorDevice={
-                              runners.find((r) => r.deviceId === activeThread.executorId) ?? null
+                              shownRunners.find((r) => r.deviceId === activeThread.executorId) ?? null
                             }
                             knownDevices={runners}
                             executorHasSyncError={syncDiag.lastRunnerErrors.some(
@@ -2899,7 +2904,7 @@ export function App() {
                       <HomeView
                         threads={orca.sidebarThreads}
                         schedules={schedules}
-                        runners={runners}
+                        runners={shownRunners}
                         buddies={buddies}
                         onlineRunnerCount={onlineRunnerCount}
                         leadingControl={sidebarToggleControl}
@@ -2971,7 +2976,7 @@ export function App() {
                         Boolean(session.snapshot.inputProjection?.error)),
                   )}
                   buddies={buddies}
-                  runners={runners}
+                  runners={shownRunners}
                   threads={threads}
                   controller={controller}
                   credentialStorageMode={credentialStorageMode}

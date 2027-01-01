@@ -17,6 +17,7 @@ import {
   Laptop,
   Link2,
   Loader2,
+  PowerOff,
   ShieldCheck,
   ShieldOff,
   Wifi,
@@ -256,7 +257,7 @@ export function DeviceStatusPopover({
         aria-controls={open ? cardId : undefined}
       >
         {compact && <Laptop size={17} aria-hidden="true" />}
-        <span className={`nara-dot ${online ? 'online' : checking ? 'pulsing' : ''}`} />
+        <span className={`nara-dot ${stateKind === 'app-closed' ? 'warn' : online ? 'online' : checking ? 'pulsing' : ''}`} />
         {!compact && <span className="nara-device-trigger-name">{name}</span>}
       </button>
 
@@ -307,6 +308,11 @@ export function DeviceStatusPopover({
                   <>
                     <span className="nara-dot warn" aria-hidden="true" />
                     <ShieldOff size={12} aria-hidden="true" />
+                  </>
+                ) : stateKind === 'app-closed' ? (
+                  <>
+                    <span className="nara-dot warn" aria-hidden="true" />
+                    <PowerOff size={12} aria-hidden="true" />
                   </>
                 ) : (
                   <>

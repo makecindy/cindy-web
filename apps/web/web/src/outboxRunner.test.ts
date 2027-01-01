@@ -57,6 +57,8 @@ const states = () => listOutbox(SCOPE, THREAD).map((entry) => `${entry.clientId}
 const flush = () => vi.advanceTimersByTimeAsync(0);
 const linkDown = () =>
   Object.assign(new Error('Device is offline'), { code: 'DEVICE_OFFLINE', uncertainDelivery: false });
+const appClosed = () =>
+  Object.assign(new Error('CINDY_UPSTREAM_DISCONNECTED'), { code: 'IPC_ERROR', deviceAnswered: true });
 const noAnswer = () =>
   Object.assign(new Error('RPC timed out'), { code: 'RPC_TIMEOUT', uncertainDelivery: true });
 
@@ -113,6 +115,38 @@ describe('outbox runner', () => {
     connect({ send: async () => void (seen = listOutbox(SCOPE, THREAD)[0]!.uncertain) });
     await flush();
     expect(seen).toBe(true);
+  });
+
+  it('keeps a message while the app on the computer is closed and sends it once it opens', async () => {
+    let closed = true;
+    const sent: string[] = [];
+    const send = vi.fn(async (entry: OutboxEntry) => {
+      if (closed) throw appClosed();
+      sent.push(entry.clientId);
+    });
+    put(waiting('a'), waiting('b'));
+    connect({ send });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(states()).toEqual(['a:waiting', 'b:waiting']);
+    expect(listOutbox(SCOPE, THREAD)[0]).toMatchObject({ uncertain: true });
+    closed = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sent).toEqual(['a', 'b']);
+  });
+
+  it('stops with the reason when repeating the request could do its work twice', async () => {
+    const send = vi.fn(async () => {
+      throw appClosed();
+    });
+    put(waiting('a'));
+    connect({ send, asksBeforeRetry: () => true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(listOutbox(SCOPE, THREAD)[0]).toMatchObject({
+      state: 'failed',
+      uncertain: true,
+      reason: 'CINDY_UPSTREAM_DISCONNECTED',
+    });
   });
 
   it('keeps everything waiting while the link is down and never gives up on it', async () => {

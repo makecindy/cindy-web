@@ -9,6 +9,7 @@ import {
   Link2,
   Monitor,
   Pencil,
+  PowerOff,
   Play,
   Radio,
   RefreshCw,
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 import { Spinner } from './Spinner';
+import { localizeCodedError } from '../codedError';
 import { formatLocalizedClock, useI18n } from '../i18n';
 import { DEVICE_LIST_EMPTY_KEYS, type ListReadState } from '../listReadState';
 import { makeThreadKey } from '../threadKey';
@@ -956,7 +958,13 @@ export function StatusView({
                             ) : (
                               <div className="nara-device-card-foot">
                                 <span className={`nara-device-state ${cardStateClass}`} title={statusLabel}>
-                                  {r.online ? (
+                                  {stateKind === 'app-closed' ? (
+                                    <>
+                                      <span className="nara-dot warn" aria-hidden="true" />
+                                      <PowerOff size={12} aria-hidden="true" />
+                                      <span className="nara-device-state-label">{statusLabel}</span>
+                                    </>
+                                  ) : r.online ? (
                                     isControllable ? (
                                       <>
                                         <span
@@ -1188,8 +1196,9 @@ export function StatusView({
                       ? ` · ${t('status.sync.retryAt', { time: formatClock(err.retryAt) })}`
                       : '';
                   return (
-                    <div key={`${err.executorId}-${err.error}`} className="nara-diag-error-line">
-                      <strong>{err.executorName}</strong> ({err.executorId.slice(0, 8)}): {err.error}
+                    <div key={`${err.executorId}-${err.error}`} className="nara-diag-error-line" title={err.error}>
+                      <strong>{err.executorName}</strong> ({err.executorId.slice(0, 8)}):{' '}
+                      {localizeCodedError(err.error, t, { locale })}
                       {retryLabel}
                     </div>
                   );
