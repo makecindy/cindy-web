@@ -47,6 +47,72 @@ describe('BuddyReadReports', () => {
     expect(buildBuddyReadRequest('bot-1', 150).input).toEqual({ at: 150 });
   });
 
+  describe('unread replies', () => {
+    const counted = (
+      lastReadAt: number,
+      replies: BuddyReadMark['replies'],
+      executorId = 'dev-1',
+    ): BuddyReadMark => ({ ...mark(lastReadAt), executorId, replies });
+    const topicMark = (id: string, count: number): BuddyReadMark => ({
+      ...mark(0),
+      threadId: `dev-1::${id}`,
+      topicSessionId: id,
+      unread: { count, upTo: 300 },
+    });
+    const setup = () => new BuddyReadReports(vi.fn(async () => undefined));
+
+    it('adds the chat and its topics up over all computers that tell', () => {
+      const reports = setup();
+      const count = (...marks: BuddyReadMark[]) => reports.unreadCount(marks);
+      expect(count()).toBe(0);
+      expect(count(mark(100))).toBe(0);
+      expect(count(counted(100, { lastReplyAt: 200, unreadCount: 3 }))).toBe(3);
+      expect(count(counted(200, { lastReplyAt: 200, unreadCount: 3 }))).toBe(0);
+      expect(count(counted(0, { lastReplyAt: 200, unreadCount: 3 }))).toBe(0);
+      expect(count(counted(200, { lastReplyAt: 200, unreadCount: 0, topicUnreadCount: 4 }))).toBe(4);
+      expect(
+        count(
+          counted(100, { lastReplyAt: 200, unreadCount: 1, topicUnreadCount: 2 }),
+          counted(100, { lastReplyAt: 150, unreadCount: 5 }, 'dev-2'),
+        ),
+      ).toBe(8);
+    });
+
+    it('clears the chat as soon as it is read here, and counts replies after that', () => {
+      const reports = setup();
+      const before = counted(100, { lastReplyAt: 200, unreadCount: 3 });
+      reports.sync([before], OFFLINE);
+      const listener = vi.fn();
+      const stop = reports.subscribe(listener);
+      reports.report(before, 200);
+      expect(listener).toHaveBeenCalledOnce();
+      expect(reports.unreadCount([before])).toBe(0);
+      expect(reports.unreadCount([counted(100, { lastReplyAt: 250, unreadCount: 4 })])).toBe(4);
+      stop();
+      reports.clear();
+      expect(listener).toHaveBeenCalledOnce();
+      expect(reports.unreadCount([before])).toBe(3);
+    });
+
+    it('takes off a topic that is read here once, until the computer counts anew', () => {
+      const reports = setup();
+      const before = counted(200, { lastReplyAt: 200, unreadCount: 0, topicUnreadCount: 5, topicTimestamp: 300 });
+      reports.sync([before], OFFLINE);
+      reports.report(topicMark('t-1', 2), 250);
+      expect(reports.unreadCount([before])).toBe(5);
+      reports.report(topicMark('t-1', 2), 300);
+      reports.report(topicMark('t-1', 2), 300);
+      expect(reports.unreadCount([before])).toBe(3);
+      reports.report(topicMark('t-2', 9), 300);
+      expect(reports.unreadCount([before])).toBe(0);
+
+      const after = counted(200, { lastReplyAt: 200, unreadCount: 0, topicUnreadCount: 1, topicTimestamp: 400 });
+      expect(reports.unreadCount([after])).toBe(1);
+      reports.sync([after], ONLINE);
+      expect(reports.unreadCount([after])).toBe(1);
+    });
+  });
+
   it('sends each newer position once and never moves backwards', async () => {
     const send = vi.fn(async () => undefined);
     const reports = new BuddyReadReports(send);

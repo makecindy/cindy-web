@@ -21,6 +21,7 @@ import {
   botGroupPictureFromAvatar,
   isBotGroupCapabilityNoticeCode,
   isBotGroupRuntimeFailureCode,
+  isBotGroupPluginCard,
   normalizeBotGroupTopicTitle,
   parseBotGroupLiveTaskView,
   parseBotGroupProcessRef,
@@ -483,6 +484,7 @@ function parseThreadShare(value: unknown): BotGroupThreadShareView | null {
     authorName,
     sharedByAuthor: record.sharedByAuthor === true,
     content,
+    ...(isBotGroupPluginCard(record.pluginCard) ? { pluginCard: record.pluginCard } : {}),
     attachments: parseAttachments(record.attachments),
     createdAt: timestampOf(record.createdAt),
     edited: record.edited === true,
@@ -609,7 +611,11 @@ function parseMessage(value: unknown): BotGroupMessageView | null {
       : {}),
     planId: optionalId(record.planId),
     files: stringList(record.files, MAX_FILES, 1_024),
-    ...(record.deleted === true ? { deleted: true } : {}),
+    ...(record.deleted === true
+      ? { deleted: true }
+      : isBotGroupPluginCard(record.pluginCard)
+        ? { pluginCard: record.pluginCard }
+        : {}),
     ...(quote ? { quote } : {}),
     ...(task ? { task } : {}),
     ...(liveTask ? { liveTask, liveTasks } : {}),

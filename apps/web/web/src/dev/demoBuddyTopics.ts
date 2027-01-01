@@ -13,6 +13,24 @@ const TOPICS = [
       ['Load it only when a table is typed.', 'Done on a branch. The first load is back at 211 KB.'],
     ],
   },
+  {
+    sessionId: 'sess-topic-flaky',
+    rootClientId: 'm-da-h112',
+    title: 'Flaky upload test',
+    hoursAgo: 9,
+    turns: [
+      ['Why did the upload test fail twice?', 'It raced the clean-up of the temp folder. It waits for it now.'],
+    ],
+  },
+  {
+    sessionId: 'sess-topic-release',
+    rootClientId: 'm-da-h104',
+    title: 'Release checklist',
+    hoursAgo: 20,
+    pinned: true,
+    isRead: true,
+    turns: [['Keep the release steps here.', 'Saved: build, canary, smoke test, announce.']],
+  },
 ];
 
 type Refuse = (code: string, message: string) => Error;
@@ -53,12 +71,18 @@ export function createDemoBuddyTopics(
     });
   };
   for (const topic of TOPICS) {
-    const at = now - 3 * HOUR;
+    const at = now - (topic.hoursAgo ?? 3) * HOUR;
     const messages = topic.turns.flatMap(([ask, answer], index): RawMessage[] => [
       { id: `${topic.sessionId}-${index}-ask`, role: 'user', content: ask, createdAt: at + index * 120_000 },
       { id: `${topic.sessionId}-${index}`, role: 'assistant', content: answer, createdAt: at + index * 120_000 + 45_000 },
     ]);
     add('runner-studio', { ...topic, rootSessionId: ROOT_SESSION_ID }, messages, at);
+    if (topic.isRead) reads.set(topic.sessionId, now);
+    const record = records.get(`runner-studio::${topic.sessionId}`);
+    if (record && topic.pinned) {
+      record.thread.pinned = true;
+      record.thread.pinnedAt = new Date(at).toISOString();
+    }
   }
 
   const topicsOf = (deviceId: string) =>
@@ -80,6 +104,10 @@ export function createDemoBuddyTopics(
   };
 
   return {
+    unreadCount: (deviceId: string, botId: string) =>
+      topicsOf(deviceId)
+        .filter(({ record }) => record.thread.companionId === botId && record.thread.status === 'active')
+        .reduce((total, { record }) => total + activityOf(record).unreadCount, 0),
     /** What `local-db:bots:get` adds to the profile. */
     profile: (deviceId: string, botId: string) => ({
       dmThreadsSupported: true,

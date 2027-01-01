@@ -4,6 +4,7 @@ import { AppSidebarSwitch } from '../app/AppSidebarSwitch';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { buddyReadReports } from '../buddyReadReports';
 import { I18nProvider } from '../i18n';
 import type { NaraRoute } from '../router';
 import type { BuddyProfile, UnifiedThread } from '../types';
@@ -129,6 +130,53 @@ describe('BuddyStrip', () => {
     expect(open).toHaveBeenCalledWith('buddy');
     expect(document.activeElement).toBe(trigger);
     expect(document.querySelector('[role=menu]')).toBeNull();
+  });
+
+  it('counts unread replies and clears them once they are read here', () => {
+    const marked = (bot: string, unreadCount: number, topicUnreadCount = 0): BuddyProfile =>
+      makeBuddy({
+        id: bot,
+        botId: bot,
+        name: bot,
+        readMarks: [
+          {
+            executorId: 'exec-1',
+            botId: bot,
+            threadId: `exec-1::${bot}`,
+            lastReadAt: 100,
+            replies: { lastReplyAt: 200, unreadCount, topicUnreadCount },
+          },
+        ],
+      });
+    const buddies = [marked('few', 2, 1), marked('many', 120), makeBuddy({ id: 'old', name: 'old' })];
+    buddyReadReports.sync(buddies.flatMap(({ readMarks }) => readMarks ?? []), new Set());
+    act(() =>
+      root.render(
+        <I18nProvider>
+          <BuddyStrip
+            buddies={buddies}
+            tasks={new Map()}
+            threads={[]}
+            activeBuddyId={null}
+            isMobile={false}
+            query=""
+            onSelectBuddy={vi.fn()}
+          />
+        </I18nProvider>,
+      ),
+    );
+    const item = (key: string) => container.querySelector(`[data-key="buddy:${key}"]`)!;
+    const badge = (key: string) => item(key).querySelector('b')?.textContent;
+    expect([badge('few'), badge('many'), badge('old')]).toEqual(['3', '99+', undefined]);
+    expect(item('few').getAttribute('aria-label')).toContain('3 new replies');
+    expect(item('many').getAttribute('aria-label')).toContain('120 new replies');
+
+    act(() => buddyReadReports.report(buddies[0]!.readMarks![0]!, 200));
+    expect(badge('few')).toBe('1');
+    expect(item('few').getAttribute('aria-label')).toContain('1 new reply');
+    act(() => buddyReadReports.report(buddies[1]!.readMarks![0]!, 200));
+    expect(badge('many')).toBeUndefined();
+    act(() => buddyReadReports.clear());
   });
 
   it('orders by incoming replies alone and applies new replies when the drawer closes', () => {

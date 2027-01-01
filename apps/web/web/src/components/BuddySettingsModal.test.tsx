@@ -819,6 +819,65 @@ describe('BuddySettingsModal', () => {
     );
   });
 
+  it('asks before unsaved settings are left behind', async () => {
+    vi.mocked(buddySettingsClient.loadBuddySettings).mockResolvedValue(makeSnapshot());
+    const onClose = vi.fn();
+    await act(async () =>
+      root.render(
+        <I18nProvider>
+          <BuddySettingsModal
+            buddy={BUDDY}
+            buddyId={BUDDY.id}
+            section="profile"
+            runners={[RUNNER]}
+            onSectionChange={vi.fn()}
+            onDeviceChange={vi.fn()}
+            onBuddyUpdated={vi.fn()}
+            onBuddyMoved={vi.fn()}
+            onBuddyDeleted={vi.fn()}
+            onToast={vi.fn()}
+            onClose={onClose}
+          />
+        </I18nProvider>,
+      ),
+    );
+    const asked = () => document.querySelector('.nara-confirm-dialog');
+    const answer = (label: string) =>
+      act(() =>
+        [...asked()!.querySelectorAll('button')].find((item) => item.textContent === label)!.click(),
+      );
+    const escape = () =>
+      act(() =>
+        void document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        ),
+      );
+    const close = () =>
+      act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
+    const backdrop = container.querySelector<HTMLElement>('.nara-overlay-panel-backdrop')!;
+    const name = container.querySelector<HTMLInputElement>('input.nara-buddy-input')!;
+    close();
+    expect(onClose).toHaveBeenCalledOnce();
+    onClose.mockClear();
+
+    act(() => setInputValue(name, 'Clara Unsaved'));
+    close();
+    answer('Cancel');
+    escape();
+    expect(asked()).not.toBeNull();
+    escape();
+    expect(asked()).toBeNull();
+    act(() => {
+      backdrop.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      backdrop.click();
+    });
+    expect(asked()).not.toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(name.value).toBe('Clara Unsaved');
+    answer('Discard');
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it('silently rebases untouched fields on conflict without discarding edited drafts', async () => {
     const initial = makeSnapshot({ currentVersion: 2 });
     const refreshed = makeSnapshot({ currentVersion: 3, description: 'Changed remotely' });

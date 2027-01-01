@@ -673,6 +673,50 @@ describe('opening a group with unread messages', () => {
     expect(reads).toEqual([{ messageId: 'm30' }]);
   });
 
+  it('returns to the message that was being read, unless there is something unread', async () => {
+    const read = (patch: Partial<BotGroupRemoteChatData> = {}) =>
+      unreadGroup({ readSequence: '30', serverUnread: { count: 0, mentioned: false }, ...patch });
+    served.g1 = read();
+    served.g2 = read({ id: 'g2' });
+    render('g1');
+    await settle();
+    scrollBy(5 * ROW + 20);
+    render('g2');
+    await settle();
+    expect(scroller().scrollTop).toBe(maxTop());
+    extraAbove = 200;
+    render('g1');
+    await settle();
+    expect(scroller().scrollTop).toBe(5 * ROW + 220);
+    expect(jumpPill()).not.toBeNull();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    render('g1', { scope: 'someone-else' });
+    await settle();
+    expect(scroller().scrollTop).toBe(maxTop());
+    render('g1');
+    await settle();
+    expect(scroller().scrollTop).toBe(5 * ROW + 220);
+
+    render('g2');
+    await settle();
+    served.g1 = read({ messages: range(1, 33), serverUnread: { count: 3, mentioned: false } });
+    render('g1');
+    await settle();
+    expect(afterDivider()).toBe('m31');
+    expect(divider()!.getBoundingClientRect().top).toBeLessThan(view);
+
+    act(() => jumpPill()?.click());
+    await settle();
+    render('g2');
+    await settle();
+    served.g1 = read({ messages: range(1, 33), readSequence: '33' });
+    render('g1');
+    await settle();
+    expect(scroller().scrollTop).toBe(maxTop());
+  });
+
   it('goes to the end and clears the divider after sending', async () => {
     served.g1 = unreadGroup();
     render();

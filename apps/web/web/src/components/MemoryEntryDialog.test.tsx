@@ -192,6 +192,38 @@ describe('a memory opened from the conversation', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('asks before it drops an edit', async () => {
+    const asked = () => document.querySelector('.nara-confirm-dialog');
+    const answerWith = (label: string) =>
+      click([...asked()!.querySelectorAll('button')].find((item) => item.textContent === label));
+    const escape = () =>
+      act(async () =>
+        void document.activeElement!.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+        ),
+      );
+    await open();
+    await escape();
+    expect(dialog()).toBeNull();
+
+    await click(rows()[0]);
+    await type('Half an edit');
+    await click(button('Close'));
+    expect(asked()?.textContent).toContain('Discard unsaved changes?');
+    await answerWith('Cancel');
+    expect(asked()).toBeNull();
+    expect(body()!.value).toBe('Half an edit');
+
+    await escape();
+    await escape();
+    expect(asked()).toBeNull();
+    expect(body()!.value).toBe('Half an edit');
+    await escape();
+    await answerWith('Discard');
+    expect(dialog()).toBeNull();
+    expect(requests('update')).toHaveLength(0);
+  });
+
   it('shows a newer version and replaces it only when told to', async () => {
     await open();
     stored = { title: 'Uses pnpm 11', body: 'Run pnpm 11.', updatedAt: 'v2' };

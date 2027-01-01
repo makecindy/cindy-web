@@ -18,7 +18,9 @@ import {
   BOT_GROUP_REMOTE_COLLECTION_ID,
   BOT_GROUP_REMOTE_RESOURCE_KIND,
   botGroupOwnWords,
+  buildBotGroupPluginCard,
   formatBotGroupSelectionQuotes,
+  organizationPluginReference,
   type BotGroupAttachment,
   type BotGroupDetail,
   type BotGroupMemberView,
@@ -29,6 +31,7 @@ import {
   type ChatJoinRequestItem,
   type ChatMaskMention,
 } from '@cindy/maker-shared/botGroupChat';
+import { DEMO_ORGANIZATION_PLUGIN_ID } from './demoPluginMarket';
 import { DEMO_CLARA_AVATAR_URL } from './demoBuddySettings';
 import { DEMO_MAIL_BANNER_URL } from './demoFiles';
 import {
@@ -356,7 +359,37 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
     },
   ];
 
+  const weatherCard = buildBotGroupPluginCard('cweather00000000000000001', 'public', 'Weather');
+  const sharedPlugin = (
+    sequence: number,
+    content: string,
+    rest: Partial<BotGroupMessageView>,
+  ): BotGroupMessageView => ({
+    id: `hg-msg-plugin-${sequence}`,
+    sequence,
+    serverSequence: String(100 + sequence),
+    kind: 'message',
+    authorKind: 'user',
+    isSelf: false,
+    authorBotId: 'human-lin',
+    authorName: 'Maya Lin',
+    content,
+    mentions: { all: false, botIds: [] },
+    noticeCode: null,
+    planId: null,
+    files: [],
+    attachments: [],
+    createdAt: now - (50 - sequence) * 60_000,
+    ...rest,
+  });
   const householdMessages: BotGroupMessageView[] = [
+    sharedPlugin(-2, `This one knows when it rains.\n${weatherCard.fallback}`, { pluginCard: weatherCard }),
+    sharedPlugin(
+      -1,
+      `And ours for the photos:\n${organizationPluginReference(DEMO_ORGANIZATION_PLUGIN_ID)}`,
+      { isSelf: true, authorBotId: 'human-self', authorName: 'Alex Chen' },
+    ),
+    sharedPlugin(0, organizationPluginReference('cnoaccess0000000000000001'), {}),
     {
       id: DEMO_HOUSEHOLD_MSG_1_ID,
       sequence: 1,

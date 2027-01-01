@@ -1,3 +1,4 @@
+export const DEMO_ORGANIZATION_PLUGIN_ID = 'cstudioassets000000000001';
 const PAGE_SIZE = 6;
 
 const entry = (
@@ -66,7 +67,7 @@ const ENTRIES = [
   entry('log-lens', 'Log Lens', 'Groups log lines and points out what is new since the last deploy.', COMMUNITY),
   entry('query-coach', 'Query Coach', 'Explains slow database queries and suggests indexes.', { ...COMMUNITY, organizationAdopted: true }),
   entry('studio-style', 'Studio Style Guide', 'Checks copy against the house style.', ORGANIZATION),
-  entry('studio-assets', 'Asset Library', 'Finds approved images and logos.', ORGANIZATION),
+  entry('studio-assets', 'Asset Library', 'Finds approved images and logos.', { ...ORGANIZATION, pluginId: DEMO_ORGANIZATION_PLUGIN_ID }),
   entry('render-queue', 'Render Queue', 'Starts and watches renders on the studio farm.', CUSTOM),
   entry('scene-check', 'Scene Check', 'Looks for missing textures before a render.', { ...CUSTOM, installState: 'conflict' }),
 ];

@@ -76,6 +76,7 @@ import type { StashedDraftAttachment } from '../../composerState';
 import { useActionSlotGuard } from '../../useActionSlotGuard';
 import { IME_SETTLE_MAX_WAIT_MS, useTouchSafePress } from '../../useTouchSafePress';
 import type { OutboxEntry } from '../../outbox';
+import { groupDraftGenerations, groupDrafts, type GroupDraftFile } from '../../groupDrafts';
 import type { GroupSelectionQuotes, UpdateGroupSelectionQuotes } from '../../groupSelectionQuotes';
 import type {
   SendBotGroupMessageParams,
@@ -94,17 +95,13 @@ export interface BotGroupComposerHandle {
   hasRoomFor: (fileCount: number) => boolean;
 }
 
-interface DraftAttachmentItem {
-  localId: string;
-  file: File | null;
-  fileName: string;
-  deviceId: string;
+interface DraftAttachmentItem extends GroupDraftFile {
   previewUrl: string | null;
   uploading: boolean;
-  uploaded: NaraSerializedAttachment | null;
-  failed: boolean;
-  protectedUpload?: boolean;
 }
+
+const previewUrlOf = (file: File | null): string | null =>
+  file?.type.startsWith('image/') ? URL.createObjectURL(file) : null;
 
 // Fallback delay after textarea blur when a mobile browser omits `compositionend`.
 // Strictly exceeds IME_SETTLE_MAX_WAIT_MS so legitimate delayed `compositionend` commits
@@ -162,7 +159,7 @@ export const BotGroupComposer = forwardRef<
     executorId,
     hostOnline,
     sendMode,
-    quoteTarget,
+    quoteTarget: chosenQuote,
     selectionQuotes,
     busyAction,
     onClearQuote,
@@ -242,6 +239,7 @@ export const BotGroupComposer = forwardRef<
       const ac = uploadAbortsRef.current.get(item.localId);
       if (ac) {
         uploadAbortsRef.current.delete(item.localId);
+        uploadsRef.current.delete(item.localId);
         ac.abort();
       }
       if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
@@ -251,39 +249,70 @@ export const BotGroupComposer = forwardRef<
     }
   }, []);
 
+  const executorIdRef = useRef(executorId);
+  executorIdRef.current = executorId;
   useEffect(() => {
+    const since = groupDraftGenerations(scopeKey);
+    const draft = groupDrafts.read(scopeKey, groupId);
+    groupDrafts.write(scopeKey, groupId, undefined);
+    const draftText = draft?.text ?? '';
+    const mentions = [...(draft?.mentions ?? [])];
+    const items = (draft?.files ?? []).map((item): DraftAttachmentItem => {
+      const moved = item.file !== null && item.deviceId !== executorIdRef.current;
+      if (moved && item.uploaded && !item.protectedUpload) {
+        void api.discardUploadedAttachment(item.uploaded).catch(() => undefined);
+      }
+      return {
+        ...item,
+        uploaded: moved ? null : item.uploaded,
+        previewUrl: previewUrlOf(item.file),
+        uploading: false,
+      };
+    });
     clearBlurCompositionTimer();
-    textRef.current = '';
-    attachmentsRef.current = [];
-    caretRef.current = 0;
+    textRef.current = draftText;
+    titleRef.current = { ...titleRef.current, title: draft?.title ?? '' };
+    attachmentsRef.current = items;
+    caretRef.current = draftText.length;
     composingRef.current = false;
-    trackedMentionsRef.current = [];
-    selectionRef.current = { start: 0, end: 0 };
+    trackedMentionsRef.current = mentions;
+    selectionRef.current = { start: draftText.length, end: draftText.length };
     pendingSelectionRef.current = null;
-    setTrackedMentions([]);
+    setTrackedMentions(mentions);
     setMentionDismissedAt(null);
     setMentionHighlight(null);
     setRoomNeeded(0);
     resetIntake();
-    setText('');
-    setTitle('');
-    setCaret(0);
-    setAttachments((prev) => {
-      disposeAttachmentItems(prev, true);
-      return [];
-    });
+    setText(draftText);
+    setTitle(draft?.title ?? '');
+    setCaret(draftText.length);
+    setAttachments(items);
+    return () => {
+      clearBlurCompositionTimer();
+      const left = attachmentsRef.current;
+      const text = textRef.current;
+      const { title } = titleRef.current;
+      const filled = text || title || left.length > 0;
+      const kept = groupDrafts.write(
+        scopeKey,
+        groupId,
+        filled
+          ? {
+              text,
+              title,
+              mentions: trackedMentionsRef.current,
+              files: left.map(({ previewUrl: _previewUrl, uploading: _uploading, ...file }) => file),
+            }
+          : undefined,
+        since,
+      );
+      disposeAttachmentItems(left, !kept);
+    };
   }, [scopeKey, groupId, disposeAttachmentItems, clearBlurCompositionTimer, resetIntake]);
 
   useEffect(() => {
     setLastSelfSendByGroup({});
   }, [scopeKey]);
-
-  useEffect(() => {
-    return () => {
-      clearBlurCompositionTimer();
-      disposeAttachmentItems(attachmentsRef.current, true);
-    };
-  }, [disposeAttachmentItems, clearBlurCompositionTimer]);
 
   const selfMember = useMemo(
     () => group?.members.find((m) => m.isSelf === true) ?? null,
@@ -319,6 +348,7 @@ export const BotGroupComposer = forwardRef<
 
   const canSend = Boolean(group && !readOnlyReason);
   const hasTitleField = group?.chatMode === 'topic';
+  const quoteTarget = hasTitleField ? null : chosenQuote;
   titleRef.current = { title, hasField: hasTitleField };
   const titleLostField = Boolean(group && !hasTitleField && title.trim());
   useEffect(() => {
@@ -344,7 +374,9 @@ export const BotGroupComposer = forwardRef<
   );
   const canStopRound = Boolean(canSend && hostOnline && group && canStopBotGroupRound(group));
 
+  const groupLoaded = group?.id === groupId;
   useEffect(() => {
+    if (!groupLoaded) return;
     const canRetain = (item: DraftAttachmentItem) =>
       canRetainAttachments &&
       (item.deviceId === executorId || (!item.uploaded && !item.uploading && item.file !== null));
@@ -357,7 +389,7 @@ export const BotGroupComposer = forwardRef<
       disposeAttachmentItems(incompatible, true);
       return prev.filter(canRetain);
     });
-  }, [canRetainAttachments, executorId, disposeAttachmentItems]);
+  }, [groupLoaded, canRetainAttachments, executorId, disposeAttachmentItems]);
 
   const mentionRoster = useMemo(() => {
     if (!group) return [];
@@ -624,7 +656,7 @@ export const BotGroupComposer = forwardRef<
         })),
         ...prev,
       ]);
-      if (quote) onRestoreQuote(quote);
+      if (quote && !titleRef.current.hasField) onRestoreQuote(quote);
       if (quotes.length > 0) onSelectionQuotesChange((present) => [...quotes, ...present]);
       requestAnimationFrame(() => {
         pendingSelectionRef.current = null;
@@ -644,7 +676,7 @@ export const BotGroupComposer = forwardRef<
       const targetDeviceId = executorId;
       for (const file of accepted) {
         const localId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
+        const previewUrl = previewUrlOf(file);
         liveDraftIdsRef.current.add(localId);
         const added: DraftAttachmentItem = {
           localId,
@@ -819,6 +851,7 @@ export const BotGroupComposer = forwardRef<
     }
     clearBlurCompositionTimer();
     textRef.current = '';
+    titleRef.current = { ...titleRef.current, title: '' };
     attachmentsRef.current = [];
     caretRef.current = 0;
     composingRef.current = false;

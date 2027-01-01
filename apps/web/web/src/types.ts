@@ -142,6 +142,14 @@ export interface BuddyReadMark {
   lastReadAt: number;
   /** What the computer tells of a topic instead: how many replies up to this time are unread. */
   unread?: { count: number; upTo: number | null };
+  replies?: BuddyReplyCounts;
+}
+
+export interface BuddyReplyCounts {
+  lastReplyAt: number;
+  unreadCount?: number;
+  topicUnreadCount?: number;
+  topicTimestamp?: number;
 }
 
 /** A computer that can pin this buddy, and whether it does. */

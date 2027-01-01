@@ -17,6 +17,11 @@ export interface BuddyTopic {
   lastMessageAt: number | null;
 }
 
+export interface BuddyTopicTask {
+  title: string;
+  pinnedAt: string | null;
+}
+
 /** The chat topics branch off from, and all of its buddy's topics. */
 export interface BuddyTopicHome {
   canonicalSessionId: string;
@@ -53,6 +58,18 @@ export function parseBuddyTopicHome(raw: unknown, botId: string): BuddyTopicHome
     });
   }
   return { canonicalSessionId, topics };
+}
+
+export const readBuddyTopicTask = (row: Record<string, unknown>): BuddyTopicTask => ({
+  title: text(row.title).trim(),
+  pinnedAt: text(row.pinnedAt).trim() || null,
+});
+
+export function parseBuddyTopicTasks(raw: unknown): Record<string, BuddyTopicTask> {
+  if (!Array.isArray(raw)) throw new Error('Unexpected task batch response');
+  return Object.fromEntries(
+    raw.flatMap((row) => (isRecord(row) && text(row.id) ? [[text(row.id), readBuddyTopicTask(row)]] : [])),
+  );
 }
 
 export function parseBuddyTopics(raw: unknown, rootSessionId: string): BuddyTopicSummary[] {

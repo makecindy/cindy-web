@@ -109,6 +109,18 @@ describe('buddies', () => {
       items: [item('read', { lastReadAt: 5000 }), item('never', { lastReadAt: 0 }), item('old-host', {})],
     });
     expect(parsed?.map((bot) => bot.lastReadAt)).toEqual([5000, 0, undefined]);
+    expect(
+      parseTeammatesCollection({
+        collectionId: 'teammates',
+        items: [
+          item('counts', { unreadCount: 2, topicUnreadCount: 0, topicTimestamp: 9 }),
+          item('broken', { unreadCount: -1, topicUnreadCount: '3', topicTimestamp: 0 }),
+        ],
+      })?.map(({ unreadCount, topicUnreadCount, topicTimestamp }) => [unreadCount, topicUnreadCount, topicTimestamp]),
+    ).toEqual([
+      [2, 0, 9],
+      [undefined, undefined, undefined],
+    ]);
 
     const cindyOn = (executorId: string, lastReadAt: number): BuddyProfile => ({
       id: `${executorId}::cindy-default`,

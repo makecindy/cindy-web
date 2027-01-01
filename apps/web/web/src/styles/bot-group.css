@@ -1368,6 +1368,68 @@ button.nara-bg-thread-toggle:focus-visible {
   flex-shrink: 0;
 }
 
+.nara-bg-plugin-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: min(320px, 100%);
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--nara-border);
+  border-radius: 10px;
+  background: var(--nara-card);
+  color: var(--nara-fg);
+  text-decoration: none;
+}
+
+a.nara-bg-plugin-card:hover {
+  border-color: var(--nara-border-strong);
+}
+
+.nara-bg-plugin-card > svg {
+  flex-shrink: 0;
+  color: var(--nara-fg-muted);
+}
+
+.nara-bg-plugin-icon {
+  display: grid;
+  flex: 0 0 28px;
+  place-items: center;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--nara-subtle);
+  color: var(--nara-fg-secondary);
+}
+
+.nara-bg-plugin-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.nara-bg-plugin-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.71875rem;
+  line-height: 1.35;
+  color: var(--nara-fg-muted);
+}
+
+.nara-bg-plugin-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-bg-plugin-text strong {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--nara-fg);
+}
+
 .nara-bg-task-card {
   display: flex;
   flex-direction: column;

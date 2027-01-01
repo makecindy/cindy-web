@@ -18,6 +18,7 @@ import {
 } from '../net/makerMemory';
 import { isAnswerLost } from '../net/uncertainDelivery';
 import { ActionModal } from './ActionModal';
+import { DiscardChangesDialog } from './DiscardChangesDialog';
 import { MEMORY_TYPE_LABEL_KEYS } from './memoryTypeLabels';
 import { Spinner } from './Spinner';
 
@@ -63,6 +64,7 @@ export function MemoryEntryDialog({
   const [unsaved, setUnsaved] = useState(false);
   const [busy, setBusy] = useState<'reading' | 'saving' | 'deleting' | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const [leaving, setLeaving] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
 
   const show = (next: MemoryEntry) => {
@@ -173,6 +175,11 @@ export function MemoryEntryDialog({
   const working = busy === 'saving' || busy === 'deleting';
   const shownProblem = online ? problem : 'automations.action.offlineHint';
 
+  const close = () => {
+    if (dirty || unsaved) setLeaving(true);
+    else onClose();
+  };
+
   return createPortal(
     <ActionModal
       title={
@@ -192,11 +199,11 @@ export function MemoryEntryDialog({
       closeDisabled={working}
       closeButtonRef={closeRef}
       initialFocusRef={closeRef}
-      onClose={onClose}
+      onClose={close}
       onEscape={() => {
         if (working) return;
         if (confirming) setConfirming(false);
-        else onClose();
+        else close();
       }}
       footerClassName="is-wrapping"
       footer={
@@ -322,6 +329,7 @@ export function MemoryEntryDialog({
           <p>{latest.detail.body}</p>
         </div>
       )}
+      {leaving && <DiscardChangesDialog onKeep={() => setLeaving(false)} onDiscard={onClose} />}
     </ActionModal>,
     document.body,
   );

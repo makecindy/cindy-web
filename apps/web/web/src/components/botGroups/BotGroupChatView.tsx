@@ -14,6 +14,7 @@ import { AlertCircle, ArrowDown } from 'lucide-react';
 import {
   canPostNewBotGroupTopic,
   type BotGroupMemberView,
+  type BotGroupMention,
   type BotGroupMessageView,
   type BotGroupRemoteChatData,
 } from '@cindy/maker-shared/botGroupChat';
@@ -39,6 +40,7 @@ import {
   formatBotTimelineDate,
   isSameBotTimelineDay,
 } from '@cindy/maker-shared/botTimeline';
+import { groupDraftGenerations, groupReadingPositions, useGroupDraftQuote } from '../../groupDrafts';
 import { readGroupSelectionQuotes, useGroupSelectionQuotes } from '../../groupSelectionQuotes';
 import {
   ATTACHMENT_LOST,
@@ -171,6 +173,21 @@ export function findMessageRow(container: HTMLElement, messageId: string): HTMLE
   return null;
 }
 
+const allowsMentionAllBots = (group: BotGroupRemoteChatData): boolean =>
+  group.supportsMentionAudiences === true && group.allowMentionAllBots === true;
+
+function wakesNoBuddies(group: BotGroupRemoteChatData, mentions: BotGroupMention): boolean {
+  return (
+    mentions.all &&
+    !mentions.allBots &&
+    canMentionAllInBotGroup(group) &&
+    allowsMentionAllBots(group) &&
+    !group.members.some(
+      (member) => member.actorKind !== 'human' && mentions.botIds.includes(member.botId),
+    )
+  );
+}
+
 const WRITTEN_MENTION_RE = /(?:^|[^\w.+-])@(?![\w.-]+\/)\S/;
 
 type RichAnswerAuthor = Pick<BotGroupMessageView, 'authorKind' | 'authorBotId'>;
@@ -299,11 +316,6 @@ export function BotGroupChatView({
     onReadRecorded,
   });
 
-  const [quoteState, setQuoteState] = useState<{
-    accountScope: string | null;
-    groupId: string;
-    message: BotGroupMessageView;
-  } | null>(null);
   const [renameTarget, setRenameTarget] = useState<{
     accountScope: string | null;
     groupId: string;
@@ -314,10 +326,10 @@ export function BotGroupChatView({
   const [filePreviewTarget, setFilePreviewTarget] = useState<FilePreviewTarget | null>(null);
   const [showJumpLatest, setShowJumpLatest] = useState(false);
   const [unreadEntry, setUnreadEntry] = useState<UnreadEntry | null>(null);
-  const quoteTarget =
-    quoteState?.accountScope === accountScope && quoteState.groupId === groupId
-      ? quoteState.message
-      : null;
+  const { quote: quoteTarget, readQuote, setQuote } = useGroupDraftQuote(accountScope ?? '', groupId);
+  const inTopicMode = group?.chatMode === 'topic';
+  const inTopicModeRef = useRef(inTopicMode);
+  inTopicModeRef.current = inTopicMode;
   const { quotes: selectionQuotes, update: updateSelectionQuotes } = useGroupSelectionQuotes(
     accountScope ?? '',
     groupId,
@@ -364,7 +376,6 @@ export function BotGroupChatView({
 
   useLayoutEffect(() => {
     clearAutoScrollTimer();
-    setQuoteState(null);
     setRenameTarget(null);
     setHighlightedId(null);
     setLightboxTarget(null);
@@ -384,7 +395,18 @@ export function BotGroupChatView({
     visitRef.current = newVisit();
     lastTailKeyRef.current = '';
     tailScrollRef.current = false;
+    const since = groupDraftGenerations(accountScope ?? '');
     return () => {
+      if (visitRef.current.placed !== 'none') {
+        const anchor = readAnchorRef.current;
+        const first = anchor?.anchors[0];
+        groupReadingPositions.write(
+          accountScope ?? '',
+          groupId,
+          anchor && first ? { messageId: first.key, offset: first.contentTop - anchor.prevScrollTop } : undefined,
+          since,
+        );
+      }
       clearAutoScrollTimer();
       programmaticScroll.clear();
       if (markReadTimerRef.current !== null) clearTimeout(markReadTimerRef.current);
@@ -594,6 +616,21 @@ export function BotGroupChatView({
     readNearBottom(el);
   }, [applyProgrammaticTop, clearAutoScrollTimer, readNearBottom]);
 
+  const placeAtReadingPosition = useCallback((): boolean => {
+    const el = scrollRef.current;
+    const saved = groupReadingPositions.read(accountScope ?? '', groupId);
+    const row = el && saved && findMessageRow(el, saved.messageId);
+    if (!row) return false;
+    applyProgrammaticTop(
+      el,
+      el.scrollTop +
+        row.getBoundingClientRect().top -
+        el.getBoundingClientRect().top -
+        saved.offset,
+    );
+    return !readNearBottom(el);
+  }, [accountScope, applyProgrammaticTop, groupId, readNearBottom]);
+
   const visibleMessages = useMemo(
     () => (group ? group.messages.filter((m) => !m.threadRootId) : []),
     [group],
@@ -653,6 +690,9 @@ export function BotGroupChatView({
       ) {
         lastTailKeyRef.current = latestTailKey;
         visit.holdId = unseenId;
+        if (unseenId === null && !sent && placeAtReadingPosition()) {
+          return;
+        }
         if (unseenId === null) {
           isNearBottomRef.current = true;
           scrollToEnd(true, true);
@@ -690,6 +730,7 @@ export function BotGroupChatView({
     landingId,
     latestTailKey,
     pendingSends,
+    placeAtReadingPosition,
     placeAtUnread,
     scrollIntent,
     scrollToBottom,
@@ -1294,8 +1335,7 @@ export function BotGroupChatView({
     async (text: string, source: RichAnswerAuthor): Promise<boolean> => {
       if (!canExecute || !group) return false;
       const allowAll = canMentionAllInBotGroup(group);
-      const allowAllBots =
-        group.supportsMentionAudiences === true && group.allowMentionAllBots === true;
+      const allowAllBots = allowsMentionAllBots(group);
       const resolved = resolveBotGroupMentions(text, {
         members: mentionRoster,
         allLabels: allowAll
@@ -1495,6 +1535,12 @@ export function BotGroupChatView({
           ) {
             return;
           }
+          const chosen = readQuote();
+          const quote = entry.group?.quote;
+          if (!inTopicModeRef.current && chosen && quote && quote.id !== chosen.id) {
+            onToast?.(t('botGroup.quote.editBlocked'), 'info');
+            return;
+          }
           if (!composerRef.current.hasRoomFor(files.length + local.length)) return;
           const taken = withdrawOutboxEntry(outboxScope, conversation, entry.clientId);
           if (!taken) return;
@@ -1667,11 +1713,11 @@ export function BotGroupChatView({
                       executorId={activeDeviceId}
                       hostOnline={hostOnline}
                       canExecute={canExecute}
-                      canQuote={canExecute}
+                      canQuote={canExecute && !inTopicMode}
                       busyAction={busyAction}
                       highlighted={highlightedId === block.message.id}
                       onQuote={(msg) => {
-                        setQuoteState({ accountScope, groupId, message: msg });
+                        setQuote(msg);
                         composerRef.current?.focus();
                       }}
                       onCopyFailed={() => onToast?.(t('ghostCard.copyFailed'), 'error')}
@@ -1789,13 +1835,15 @@ export function BotGroupChatView({
         selectionQuotes={selectionQuotes}
         onSelectionQuotesChange={updateSelectionQuotes}
         busyAction={busyAction}
-        onClearQuote={() =>
-          setQuoteState((cur) =>
-            cur?.accountScope === accountScope && cur.groupId === groupId ? null : cur,
-          )
-        }
-        onRestoreQuote={(msg) => setQuoteState({ accountScope, groupId, message: msg })}
-        onSend={sendAtEnd}
+        onClearQuote={() => setQuote(null)}
+        onRestoreQuote={setQuote}
+        onSend={(params) => {
+          const queued = sendAtEnd(params);
+          if (queued && group && wakesNoBuddies(group, params.mentions)) {
+            onToast?.(t('botGroup.composer.everyoneNotice'), 'info');
+          }
+          return queued;
+        }}
         onStop={() => void stopRound()}
       />
 

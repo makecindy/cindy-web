@@ -36,6 +36,9 @@ interface ReadReport {
 const keyOf = (deviceId: string, botId: string, topicSessionId = ''): string =>
   `${deviceId}\n${botId}\n${topicSessionId}`;
 
+const repliesKey = ({ replies }: BuddyReadMark): string =>
+  `${replies?.topicUnreadCount ?? ''}:${replies?.topicTimestamp ?? ''}`;
+
 function readConfirmedPosition(response: unknown): number | null {
   const at = (response as { lastReadAt?: unknown } | null | undefined)?.lastReadAt;
   return typeof at === 'number' && Number.isFinite(at) ? at : null;
@@ -46,6 +49,9 @@ export class BuddyReadReports {
   private known = new Set<string>();
   private online: ReadonlySet<string> = new Set();
   private recordedOutages = new Set<string>();
+  private readTopics = new Map<string, { base: string; counts: Map<string, number> }>();
+  private listeners = new Set<() => void>();
+  private version = 0;
 
   constructor(
     private readonly send: (
@@ -56,12 +62,43 @@ export class BuddyReadReports {
     ) => Promise<unknown>,
   ) {}
 
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  getVersion = (): number => this.version;
+
+  private changed(): void {
+    this.version += 1;
+    for (const listener of this.listeners) listener();
+  }
+
+  unreadCount(marks: readonly BuddyReadMark[] = []): number {
+    let total = 0;
+    for (const mark of marks) {
+      const { replies } = mark;
+      if (!replies) continue;
+      const readAt = Math.max(mark.lastReadAt, this.position(mark));
+      if (readAt > 0 && replies.lastReplyAt > readAt) total += replies.unreadCount ?? 1;
+      const read = this.readTopics.get(keyOf(mark.executorId, mark.botId));
+      const readCount =
+        read?.base === repliesKey(mark)
+          ? [...read.counts.values()].reduce((sum, count) => sum + count, 0)
+          : 0;
+      total += Math.max(0, (replies.topicUnreadCount ?? 0) - readCount);
+    }
+    return total;
+  }
+
   clear(): void {
     for (const report of this.reports.values()) this.clearTimer(report);
     this.reports = new Map();
     this.known = new Set();
     this.online = new Set();
     this.recordedOutages = new Set();
+    this.readTopics = new Map();
+    this.changed();
   }
 
   sync(marks: readonly BuddyReadMark[], onlineDeviceIds: ReadonlySet<string>): void {
@@ -69,8 +106,13 @@ export class BuddyReadReports {
     this.online = new Set(onlineDeviceIds);
     this.known = new Set(marks.map((mark) => keyOf(mark.executorId, mark.botId)));
     for (const mark of marks) {
-      const report = this.reports.get(keyOf(mark.executorId, mark.botId));
+      const key = keyOf(mark.executorId, mark.botId);
+      const report = this.reports.get(key);
       if (report) report.acked = Math.max(report.acked, mark.lastReadAt);
+      const base = repliesKey(mark);
+      if (this.readTopics.get(key)?.base !== base) {
+        this.readTopics.set(key, { base, counts: new Map() });
+      }
     }
     for (const deviceId of this.online) {
       if (!wasOnline.has(deviceId)) this.recordedOutages.delete(deviceId);
@@ -98,6 +140,13 @@ export class BuddyReadReports {
     // A computer that keeps the read position of the chat keeps those of its topics.
     if (!this.known.has(keyOf(mark.executorId, mark.botId))) return;
     const key = keyOf(mark.executorId, mark.botId, mark.topicSessionId);
+    if (mark.topicSessionId && mark.unread && mark.unread.upTo !== null && at >= mark.unread.upTo) {
+      const counts = this.readTopics.get(keyOf(mark.executorId, mark.botId))?.counts;
+      if (counts && !counts.has(mark.topicSessionId)) {
+        counts.set(mark.topicSessionId, mark.unread.count);
+        this.changed();
+      }
+    }
     let report = this.reports.get(key);
     if (!report) {
       if (mark.lastReadAt >= at) return;
@@ -123,6 +172,7 @@ export class BuddyReadReports {
         report.failures = 0;
         report.notBefore = 0;
       }
+      this.changed();
     }
     this.flush(report);
   }
@@ -174,7 +224,10 @@ export class BuddyReadReports {
     report.sending = false;
     const key = keyOf(report.deviceId, report.botId, report.topicSessionId);
     if (this.reports.get(key) !== report) return;
-    report.acked = Math.max(report.acked, confirmed);
+    if (confirmed > Math.max(report.seen, report.acked)) {
+      report.acked = confirmed;
+      this.changed();
+    } else report.acked = Math.max(report.acked, confirmed);
     if (report.acked >= at) {
       report.failures = 0;
       report.notBefore = 0;

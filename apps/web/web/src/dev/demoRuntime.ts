@@ -2398,7 +2398,26 @@ function createDemoController(
           return demoPluginsHost.handleList(deviceId);
         }
         if (req?.collectionId === 'teammates') {
-          return buddySettings.handleList(deviceId, req);
+          const buddies = buddySettings.handleList(deviceId, req);
+          return {
+            ...buddies,
+            items: buddies.items.map((item) => {
+              const { lastReadAt } = item.display;
+              const target = item.links?.find(({ rel }) => rel === 'conversation')?.target;
+              if (typeof lastReadAt !== 'number' || target?.kind !== 'session') return item;
+              const messages = records.get(makeThreadKey(deviceId, target.sessionId))?.messages ?? [];
+              return {
+                ...item,
+                display: {
+                  ...item.display,
+                  unreadCount: messages.filter(
+                    ({ role, createdAt }) => role === 'assistant' && Number(createdAt) > lastReadAt,
+                  ).length,
+                  topicUnreadCount: buddyTopics.unreadCount(deviceId, item.ref.id),
+                },
+              };
+            }),
+          };
         }
         return demoSessionResources.list(req);
       }
@@ -2439,9 +2458,13 @@ function createDemoController(
         }
         const cardRes = ghostCards.handleInvoke(deviceId, req);
         if (cardRes !== undefined) return cardRes;
+        const topicRead = buddyTopics.read(deviceId, req);
+        if (topicRead) {
+          pushRemote(deviceId, REMOTE_RESOURCE_CHANGED_CHANNEL, { collectionId: 'teammates' });
+          return topicRead;
+        }
         return (
           demoSessionResources.invoke(deviceId, req) ??
-          buddyTopics.read(deviceId, req) ??
           buddySettings.handleInvoke(deviceId, req)
         );
       }
