@@ -31,7 +31,7 @@ import {
   type ChatJoinRequestItem,
   type ChatMaskMention,
 } from '@cindy/maker-shared/botGroupChat';
-import { DEMO_ORGANIZATION_PLUGIN_ID } from './demoPluginMarket';
+import { DEMO_ORGANIZATION_PLUGIN_ID, DEMO_PUBLIC_PLUGIN_ID } from './demoPluginMarket';
 import { DEMO_CLARA_AVATAR_URL } from './demoBuddySettings';
 import { DEMO_MAIL_BANNER_URL } from './demoFiles';
 import {
@@ -359,7 +359,7 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
     },
   ];
 
-  const weatherCard = buildBotGroupPluginCard('cweather00000000000000001', 'public', 'Weather');
+  const diagramCard = buildBotGroupPluginCard(DEMO_PUBLIC_PLUGIN_ID, 'public', 'Diagram Kit');
   const sharedPlugin = (
     sequence: number,
     content: string,
@@ -383,7 +383,7 @@ function buildInitialGroups(now: number): Map<string, DemoGroupState> {
     ...rest,
   });
   const householdMessages: BotGroupMessageView[] = [
-    sharedPlugin(-2, `This one knows when it rains.\n${weatherCard.fallback}`, { pluginCard: weatherCard }),
+    sharedPlugin(-2, `This one can draw the seating plan.\n${diagramCard.fallback}`, { pluginCard: diagramCard }),
     sharedPlugin(
       -1,
       `And ours for the photos:\n${organizationPluginReference(DEMO_ORGANIZATION_PLUGIN_ID)}`,

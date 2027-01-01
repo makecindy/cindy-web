@@ -433,6 +433,23 @@ describe('the topics of a buddy', () => {
       expect(action('Unpin: Beta')).not.toBeNull();
     });
 
+    it('still looks for a title when a topic is pinned before one is found', async () => {
+      read.mockRejectedValueOnce(new Error('timeout'));
+      let found!: (answer: Awaited<ReturnType<typeof api.getThreadSession>>) => void;
+      const session = vi
+        .spyOn(api, 'getThreadSession')
+        .mockReturnValueOnce(new Promise((resolve) => (found = resolve)))
+        .mockResolvedValue({ status: 'unknown' });
+      answer(topic('a', 0, 3_000));
+      await render();
+      await click(trigger()!);
+      await click(action('Pin: Thread'));
+      await act(async () => found({ status: 'found', session: { title: 'Alpha' } }));
+      expect(titles()).toEqual(['Alpha']);
+      expect(action('Unpin: Alpha')).not.toBeNull();
+      expect(session).toHaveBeenCalledOnce();
+    });
+
     it('renames one, but not with the Enter that ends a composition', async () => {
       await render();
       await click(trigger()!);

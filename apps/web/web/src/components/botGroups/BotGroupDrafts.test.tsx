@@ -258,6 +258,11 @@ describe('what is written in a group but not sent', () => {
     await type('A new topic', true);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.quote).toBeUndefined();
+    patch = {};
+    await show(DEMO_SQUAD_GROUP_ID);
+    await show();
+    expect(quoteButtons().length).toBeGreaterThan(0);
+    expect(quoted()).toBeNull();
   });
 
   it('says that @Everyone wakes no buddy, where there is a way to wake them', async () => {

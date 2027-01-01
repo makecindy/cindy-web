@@ -865,7 +865,7 @@ export const BotGroupComposer = forwardRef<
     setMentionDismissedAt(null);
     setMentionHighlight(null);
     setAttachments([]);
-    if (quoteTarget) onClearQuote();
+    if (chosenQuote) onClearQuote();
     if (selectionQuotes.length > 0) onSelectionQuotesChange(() => []);
     disposeAttachmentItems(items, false);
     const now = Date.now();
@@ -884,6 +884,7 @@ export const BotGroupComposer = forwardRef<
     allLabels,
     allBotLabels,
     trackedMentions,
+    chosenQuote,
     quoteTarget,
     selectionQuotes,
     onClearQuote,

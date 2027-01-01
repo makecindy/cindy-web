@@ -12,6 +12,7 @@ export function useBuddyTopicTasks(
   const knownThread = useContext(KnownThreadLookupContext);
   const [tasks, setTasks] = useState<Readonly<Record<string, BuddyTopicTask>>>({});
   const [asked, setAsked] = useState('');
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const writesRef = useRef(new Map<string, number>());
 
   const taskOf = (sessionId: string): BuddyTopicTask | undefined => {
@@ -46,6 +47,7 @@ export function useBuddyTopicTasks(
             }),
           ),
         }));
+        setAnswered(new Set(Object.keys(found)));
         setAsked(ids);
       });
     return () => {
@@ -55,7 +57,7 @@ export function useBuddyTopicTasks(
 
   const untitled =
     ids && asked === ids
-      ? topics.find(({ sessionId }) => taskOf(sessionId) === undefined)?.sessionId
+      ? topics.find(({ sessionId }) => !answered.has(sessionId) && !taskOf(sessionId)?.title)?.sessionId
       : undefined;
   useEffect(() => {
     if (!untitled) return undefined;
@@ -66,6 +68,7 @@ export function useBuddyTopicTasks(
       .catch(() => readBuddyTopicTask({}))
       .then((task) => {
         if (!live) return;
+        setAnswered((prev) => new Set(prev).add(untitled));
         setTasks((prev) => {
           const present = prev[untitled];
           return {
