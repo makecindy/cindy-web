@@ -46,6 +46,9 @@ export function subscribeReplyReading(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Waits until the computer let go of the last reading. */
+export const replyReaderReleased = (): Promise<unknown> => released;
+
 export const getReplyReading = (): ReplyReading | null => reading;
 
 /** Stops what is read aloud in this tab, or only this reply. */

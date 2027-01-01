@@ -47,11 +47,13 @@ import type { useAppPreferences } from './useAppPreferences';
 import type { useAppRouting, useRouteThreadReconciliation } from './useAppRouting';
 import type { usePendingCreationsState } from './usePendingThreadCreations';
 
-function hasUnsentFormOrModal(): boolean {
+export function hasUnsentFormOrModal(): boolean {
   if (typeof document === 'undefined') return false;
   if (leavingLosesOutbox()) return true;
   if (withdrawnQuestionStore.hasAny()) return true;
   if (document.querySelector('[data-composer-busy="true"]')) return true;
+  // Reloading would hang up.
+  if (document.querySelector('[data-voice-call-active="true"]')) return true;
   if (document.querySelector('[data-plugin-sandbox-active="true"]')) return true;
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return true;
   for (const el of document.querySelectorAll<HTMLTextAreaElement>('textarea')) {

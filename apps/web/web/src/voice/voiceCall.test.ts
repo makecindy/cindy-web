@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteVoiceCallPushPayload, RemoteVoiceCallRequest } from '@cindy/device-link';
 import { api } from '../api';
 import type { NaraRuntimeEvent } from '../net/runtimeContract';
+import { CallAudio } from './callAudio';
 import { getReplyReading, startReplyReading } from './replyReader';
 import {
   answerByVoice,
@@ -94,7 +95,8 @@ let hidden: boolean;
 const passed = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const ops = () => sent.map(({ op }) => op);
 const callId = () => [...pushes.keys()].at(-1)!;
-const push = (event: Event) => pushes.get(callId())?.({ callId: callId(), event });
+const push = (event: Event, inputGeneration?: number) =>
+  pushes.get(callId())?.({ callId: callId(), event, inputGeneration });
 const start = async () => {
   startVoiceCall(address);
   await passed(0);
@@ -260,6 +262,35 @@ describe('a voice call', () => {
     expect(getReplyReading()).toBeNull();
   });
 
+  it('calls only once the computer let go of the reply it was reading', async () => {
+    let release: (value: unknown) => void = () => undefined;
+    answer = ({ op }) => {
+      if (op === 'open-reply') return { count: 1 };
+      if (op === 'end') return new Promise((resolve) => (release = resolve));
+      return { inputGeneration: 0 };
+    };
+    startReplyReading({ deviceId: 'dev', sessionId: 's', messageId: 'm' }, () => undefined);
+    await passed(0);
+    await start();
+    expect(ops()).toEqual(['open-reply', 'read-segment', 'end']);
+    release({ ok: true });
+    await passed(0);
+    expect(ops()).toEqual(['open-reply', 'read-segment', 'end', 'start']);
+    expect(getVoiceCall()?.phase).toBe('listening');
+  });
+
+  it('does not call when you hang up before the computer let go of the reply', async () => {
+    let release: (value: unknown) => void = () => undefined;
+    answer = ({ op }) => (op === 'open-reply' ? { count: 1 } : new Promise((resolve) => (release = resolve)));
+    startReplyReading({ deviceId: 'dev', sessionId: 's', messageId: 'm' }, () => undefined);
+    await passed(0);
+    await start();
+    endVoiceCall();
+    release({ ok: true });
+    await passed(0);
+    expect(ops()).toEqual(['open-reply', 'read-segment', 'end']);
+  });
+
   it('sends one piece of sound at a time and drops what is too old', async () => {
     await start();
     let next: (value: unknown) => void = () => undefined;
@@ -286,6 +317,39 @@ describe('a voice call', () => {
     expect(tracks[0]!.enabled).toBe(true);
     hear(2_560);
     expect(sent.at(-1)).toMatchObject({ op: 'audio', inputGeneration: 2 });
+  });
+
+  it('drops what was said before a mute, but not the end of the call', async () => {
+    const receive = vi.fn();
+    const close = answerByVoice('t', receive);
+    await start();
+    answer = (request) => (request.op === 'set-muted' ? { inputGeneration: request.muted ? 1 : 2 } : { ok: true });
+    const said = (text: string): Event => ({ type: 'realtime-utterance', itemId: 'i', text, question: true });
+    push(said('first'), 0);
+    toggleCallMute();
+    // The computer has not answered yet, so the old round is still the current one.
+    push(said('late'), 0);
+    await passed(0);
+    push({ type: 'draft', text: 'late' }, 0);
+    expect(getVoiceCall()?.words).toBeNull();
+    toggleCallMute();
+    await passed(0);
+    push(said('Hang up.'), 0);
+    expect(isInVoiceCall()).toBe(true);
+    push(said('second'), 2);
+    expect(receive.mock.calls).toEqual([['first'], ['second']]);
+    push({ type: 'ended' }, 0);
+    expect(isInVoiceCall()).toBe(false);
+    close();
+  });
+
+  it('offers no half sentence to send once you mute', async () => {
+    answer = ({ op }) => (op === 'start' ? { inputGeneration: 0, mode: 'speech' } : { inputGeneration: 1 });
+    await start();
+    push({ type: 'draft', text: 'Half a' }, 0);
+    expect(getVoiceCall()?.canFinish).toBe(true);
+    toggleCallMute();
+    expect(getVoiceCall()?.canFinish).toBe(false);
   });
 
   it('tells how far it was heard when you interrupt, and plays no more of it', async () => {
@@ -317,6 +381,21 @@ describe('a voice call', () => {
     expect(sent.at(-1)).toMatchObject({ op: 'set-question', pending: false });
   });
 
+  it('keeps the question of its task while another task asks one, too', async () => {
+    const [mine, other] = [vi.fn(), vi.fn()];
+    const close = answerByVoice('t', mine);
+    await start();
+    const closeOther = answerByVoice('other', other);
+    const say = (text: string) => push({ type: 'realtime-utterance', itemId: 'i', text, question: true });
+    say('one');
+    closeOther();
+    say('two');
+    expect(mine.mock.calls).toEqual([['one'], ['two']]);
+    expect(other).not.toHaveBeenCalled();
+    expect(sent.filter(({ op }) => op === 'set-question')).toMatchObject([{ pending: true }]);
+    close();
+  });
+
   it('leaves a little after a goodbye, unless you stay', async () => {
     await start();
     const bye: Event = { type: 'realtime-utterance', itemId: 'i', text: 'Bye!', question: false };
@@ -328,6 +407,24 @@ describe('a voice call', () => {
     push(bye);
     await passed(5_000);
     expect(isInVoiceCall()).toBe(false);
+  });
+});
+
+describe('the sound of a call', () => {
+  it('forgets what has played, and still tells how far it came', async () => {
+    const audio = new CallAudio();
+    const { parts } = audio as unknown as { parts: unknown[] };
+    const second = new Uint8Array(48_000);
+    audio.play('a', second, 24_000);
+    for (let i = 0; i < 50; i += 1) {
+      await passed(900);
+      audio.play('b', second, 24_000);
+    }
+    expect(parts.length).toBeLessThan(10);
+    // Of the 45 seconds, the first 0.1 were silent and the next one was the other item.
+    expect(audio.hush()).toEqual({ itemId: 'b', playedMs: 43_900 });
+    expect(audio.hush()).toBeNull();
+    audio.close();
   });
 });
 

@@ -12,7 +12,7 @@ import { base64ToUint8Array, randomUuid, uint8ArrayToBase64 } from '../net/brows
 import { readHostErrorCode } from '../net/channelErrors';
 import { COARSE_TOUCH_MEDIA_QUERY } from '../responsive';
 import { CallAudio } from './callAudio';
-import { stopReplyReading } from './replyReader';
+import { replyReaderReleased, stopReplyReading } from './replyReader';
 import { pushedVoiceError, voiceErrorKey } from './voiceErrors';
 import { losesDevice } from './voiceLink';
 
@@ -54,14 +54,21 @@ interface Run {
 
 /** At most half a second waits for a slow connection. What is older is not worth hearing. */
 const MAX_WAITING_BYTES = 16_000;
+/** What you said. These belong to one round of the microphone, and a mute starts a new one. */
+const INPUT_EVENTS: ReadonlySet<RemoteVoiceCallPushPayload['event']['type']> = new Set([
+  'draft',
+  'utterance',
+  'realtime-input-start',
+  'realtime-utterance',
+]);
 const FAREWELL_MS = 5_000;
 /** Lets the first tone ring out. */
 const GREETING_DELAY_MS = 300;
 
 let current: Run | null = null;
 let call: VoiceCall | null = null;
-/** The open question that takes what you say, instead of the chat. */
-let question: { threadId: string; receive: (text: string) => void } | null = null;
+/** The open questions that take what you say, instead of the chat. Several tasks can be on screen. */
+const questions = new Set<{ threadId: string; receive: (text: string) => void }>();
 const listeners = new Set<() => void>();
 
 function publish(next: VoiceCall | null): void {
@@ -95,11 +102,10 @@ export const stayInCall = (): void => current?.stay();
 /** While a question is open in the task of the call, what you say becomes its answer. */
 export function answerByVoice(threadId: string, receive: (text: string) => void): () => void {
   const mine = { threadId, receive };
-  question = mine;
+  questions.add(mine);
   current?.askQuestion();
   return () => {
-    if (question !== mine) return;
-    question = null;
+    questions.delete(mine);
     current?.askQuestion();
   };
 }
@@ -139,7 +145,7 @@ export function startVoiceCall(address: CallAddress): void {
   };
   const fail = (error: unknown) => run.stop(voiceErrorKey(error) ?? 'voiceCall.error.connection');
   const isOver = (error: unknown) => readHostErrorCode(error) === 'VOICE_CALL_ENDED';
-  const hasQuestion = () => question?.threadId === threadId;
+  const question = () => [...questions].findLast((each) => each.threadId === threadId);
 
   const stay = () => {
     window.clearTimeout(farewell);
@@ -192,7 +198,7 @@ export function startVoiceCall(address: CallAddress): void {
       farewell = window.setTimeout(() => run.stop(null), FAREWELL_MS);
       return show({ leavesAt: Date.now() + FAREWELL_MS });
     }
-    if (isAnswer && hasQuestion() && text.trim()) question?.receive(text.trim());
+    if (isAnswer && text.trim()) question()?.receive(text.trim());
   };
 
   const onPush = (event: RemoteVoiceCallPushPayload['event']): void => {
@@ -236,7 +242,7 @@ export function startVoiceCall(address: CallAddress): void {
         if (itemId === hushedItem) return;
         begun = true;
         lastItem = itemId;
-        if (hasQuestion()) return interrupt();
+        if (question()) return interrupt();
         thinking = false;
         audio.play(itemId, base64ToUint8Array(pcmBase64), sampleRate);
         if (call?.phase !== 'speaking') show({ phase: 'speaking' });
@@ -269,8 +275,10 @@ export function startVoiceCall(address: CallAddress): void {
   };
 
   const unlisten = [
-    api.onVoicePush(deviceId, callId, ({ event }) => {
-      if (isCurrent()) onPush(event);
+    api.onVoicePush(deviceId, callId, ({ event, inputGeneration: round = inputGeneration }) => {
+      if (!isCurrent()) return;
+      if (INPUT_EVENTS.has(event.type) && (call?.muted || round !== inputGeneration)) return;
+      onPush(event);
     }),
     api.subscribeEvents((event) => {
       if (losesDevice(event, deviceId)) run.stop('voiceCall.error.offline');
@@ -327,7 +335,7 @@ export function startVoiceCall(address: CallAddress): void {
         begun = true;
         waiting = [];
         audio.setMuted(true);
-        show({ muted });
+        show({ muted, canFinish: false });
       }
       const answer = (await send({ op: 'set-muted', callId, muted }).catch((error: unknown) => {
         if (isCurrent() && isOver(error)) fail(error);
@@ -343,7 +351,7 @@ export function startVoiceCall(address: CallAddress): void {
       tell({ op: 'finish-utterance', callId });
     },
     askQuestion: () => {
-      const pending = hasQuestion();
+      const pending = question() !== undefined;
       if (!opened || pending === asked) return;
       asked = pending;
       if (pending && call?.phase === 'speaking') interrupt();
@@ -373,6 +381,8 @@ export function startVoiceCall(address: CallAddress): void {
       const refused = error instanceof DOMException && error.name === 'NotAllowedError';
       return run.stop(refused ? 'voiceCall.error.permission' : 'voiceCall.error.microphone');
     }
+    // The computer does not take a call before it let go of the reply it was reading.
+    await replyReaderReleased();
     if (!isCurrent()) return;
     starting = send({ op: 'start', callId, sessionId, locale, ...(botId ? { botId } : {}) });
     try {
@@ -387,7 +397,7 @@ export function startVoiceCall(address: CallAddress): void {
       run.askQuestion();
       if (!answer.openingGreeting) return;
       greeting = window.setTimeout(() => {
-        if (!begun && !hasQuestion()) tell({ op: 'play-opening-greeting', callId });
+        if (!begun && !question()) tell({ op: 'play-opening-greeting', callId });
       }, GREETING_DELAY_MS);
     } catch (error) {
       if (isCurrent()) fail(error);

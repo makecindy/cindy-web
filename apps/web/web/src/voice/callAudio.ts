@@ -16,7 +16,10 @@ export class CallAudio {
   private readonly hears = this.context.createAnalyser();
   private readonly speaks = this.context.createAnalyser();
   private readonly wave = new Float32Array(this.hears.fftSize);
+  /** What is playing or still to play. */
   private parts: { itemId: string; startsAt: number; length: number }[] = [];
+  /** How much of the last item has played to its end. */
+  private heard: { itemId: string; seconds: number } | null = null;
   private stream: MediaStream | null = null;
   private closed = false;
 
@@ -52,6 +55,7 @@ export class CallAudio {
   }
 
   play(itemId: string, pcm: Uint8Array, sampleRate: number): void {
+    this.settle();
     const part = this.player.enqueue(pcm, sampleRate);
     if (part) this.parts.push({ itemId, ...part });
   }
@@ -62,15 +66,19 @@ export class CallAudio {
 
   /** Falls silent and tells how far it came. */
   hush(): PlaybackPosition | null {
-    const now = this.context.currentTime;
-    const started = this.parts.filter((part) => part.startsAt < now);
-    const itemId = started.at(-1)?.itemId;
-    const seconds = started
-      .filter((part) => part.itemId === itemId)
-      .reduce((sum, part) => sum + Math.min(part.length, now - part.startsAt), 0);
+    this.settle();
+    const { heard } = this;
+    const next = this.parts[0];
+    const playing = next && next.startsAt < this.context.currentTime ? next : null;
     this.parts = [];
+    this.heard = null;
     this.player.clear();
-    return itemId === undefined ? null : { itemId, playedMs: Math.round(seconds * 1_000) };
+    const itemId = playing?.itemId ?? heard?.itemId;
+    if (itemId === undefined) return null;
+    const seconds =
+      (heard?.itemId === itemId ? heard.seconds : 0) +
+      (playing ? this.context.currentTime - playing.startsAt : 0);
+    return { itemId, playedMs: Math.round(seconds * 1_000) };
   }
 
   cue(kind: keyof typeof CUES): void {
@@ -100,6 +108,17 @@ export class CallAudio {
     this.closed = true;
     this.release();
     this.player.close();
+  }
+
+  /** Lets go of what has played to its end, as a call can go on for hours. */
+  private settle(): void {
+    const now = this.context.currentTime;
+    for (let part = this.parts[0]; part && part.startsAt + part.length <= now; part = this.parts[0]) {
+      const { itemId, length } = part;
+      const before = this.heard?.itemId === itemId ? this.heard.seconds : 0;
+      this.heard = { itemId, seconds: before + length };
+      this.parts.shift();
+    }
   }
 
   private release(): void {

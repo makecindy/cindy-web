@@ -114,6 +114,12 @@ describe('closing the questions a task does not wait for', () => {
     expect(inTask).toBe(THREAD);
     await act(async () => hear('Blue'));
     expect(container.querySelector('textarea')!.value).toBe('Blue');
+    await type('Blue, I think ');
+    await act(async () => {
+      hear('or green.');
+      hear('Not red.');
+    });
+    expect(container.querySelector('textarea')!.value).toBe('Blue, I think or green. Not red.');
   });
 
   it('is offered only while several of them wait', async () => {

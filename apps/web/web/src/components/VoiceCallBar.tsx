@@ -115,7 +115,11 @@ export function VoiceCallBar({ onOpenThread }: { onOpenThread: (threadId: string
         : words.text
       : status;
   return (
-    <section className={`nara-call${ended ? ' is-ended' : ''}`} aria-label={t('systemCard.voiceCall.title')}>
+    <section
+      className={`nara-call${ended ? ' is-ended' : ''}`}
+      aria-label={t('systemCard.voiceCall.title')}
+      data-voice-call-active={!ended}
+    >
       {ended ? (
         <CircleAlert size={16} className="nara-call-alert" aria-hidden="true" />
       ) : (

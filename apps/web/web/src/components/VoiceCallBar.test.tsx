@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../api';
+import { hasUnsentFormOrModal } from '../app/useAppLifecycle';
 import { I18nProvider } from '../i18n';
 import type { UnifiedThread } from '../types';
 import { useVoiceAccess } from '../voice/useVoiceAccess';
@@ -62,6 +63,15 @@ it('tells why a call ended and calls again', async () => {
   expect(button('End call')).toBeNull();
   button('Reconnect')!.click();
   expect(start).toHaveBeenCalledExactlyOnceWith(call.address);
+});
+
+it('holds back automatic updates until the call is over', async () => {
+  const shown = vi.spyOn(voiceCall, 'getVoiceCall').mockReturnValue({ ...call, phase: 'connecting' });
+  await render(<VoiceCallBar key="on" onOpenThread={onOpenThread} />);
+  expect(hasUnsentFormOrModal()).toBe(true);
+  shown.mockReturnValue({ ...call, phase: 'ended', problem: 'voice.quota' });
+  await render(<VoiceCallBar key="over" onOpenThread={onOpenThread} />);
+  expect(hasUnsentFormOrModal()).toBe(false);
 });
 
 const thread = {
