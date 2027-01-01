@@ -306,6 +306,12 @@ describe('botGroups data model and host ranking', () => {
     });
     expect(isBotGroupUnsupportedError(Object.assign(new Error('HOST_NOT_READY'), { code: 'NOT_FOUND' }))).toBe(false);
     expect(isBotGroupUnsupportedError(Object.assign(new Error('missing'), { code: 'CHANNEL_NOT_ALLOWED' }))).toBe(true);
+    expect(resolveBotGroupErrorKey(new Error('[INVALID_PARAMS] SLOWMODE_LIMITED'), 'send')).toBe(
+      'botGroup.error.slowmode',
+    );
+    expect(resolveBotGroupErrorKey(new Error('ALL_HUMANS_MENTION_FORBIDDEN'), 'send')).toBe(
+      'botGroup.error.permissionDenied',
+    );
     expect(resolveBotGroupErrorKey(new Error('TOPIC_POST_FORBIDDEN'), 'send')).toBe(
       'botGroup.state.topicManagersOnly',
     );

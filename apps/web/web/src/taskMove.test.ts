@@ -84,6 +84,14 @@ describe('parseTaskMoveDivider', () => {
     });
   });
 
+  it('reads where the model still runs, and that one has to be chosen', () => {
+    const read = (note: object) => parseTaskMoveDivider({ taskMove: { from: 'Laptop', to: 'Studio', ...note } });
+    expect(read({ modelHost: ' Laptop ' })).toMatchObject({ modelHost: 'Laptop' });
+    expect(read({ modelHost: ' ' })).toMatchObject({ modelHost: null });
+    expect(read({ needsModel: true })).toMatchObject({ needsModel: true });
+    expect(read({ modelHost: 3, needsModel: 'yes' })).toEqual({ from: 'Laptop', to: 'Studio', model: null });
+  });
+
   it('ignores messages without move metadata', () => {
     expect(parseTaskMoveDivider(null)).toBeNull();
     expect(parseTaskMoveDivider({ turnCompleted: true })).toBeNull();

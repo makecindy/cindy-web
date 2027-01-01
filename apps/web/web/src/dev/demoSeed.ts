@@ -1921,6 +1921,22 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
         content: '已配置定时任务，下一次将在明天 09:00 自动拉取 `origin/nara` 提交记录并更新草稿。',
         createdAt: now - 3 * HOUR + 15_000,
       },
+      {
+        id: 'm-sched-move-1',
+        role: 'assistant',
+        content: '',
+        agentMeta: { taskMove: { from: 'Windows · Office', to: 'MacBook Pro · Studio', needsModel: true } },
+        createdAt: now - 2 * HOUR,
+      },
+      {
+        id: 'm-sched-move-2',
+        role: 'assistant',
+        content: '',
+        agentMeta: {
+          taskMove: { from: 'MacBook Pro · Studio', to: 'Linux Build Box', modelHost: 'MacBook Pro · Studio' },
+        },
+        createdAt: now - 1 * HOUR,
+      },
     ],
   });
 

@@ -1,3 +1,4 @@
+import type { TurnStopTrigger } from '@cindy/maker-shared/turn-end';
 import type {
   AccountDeletionChallenge,
   AccountDeletionStatus,
@@ -497,7 +498,7 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   ): Promise<{ url: string; mimeType: string; size: number } | null>;
   invalidateCachedAvatar(deviceId: string, url: string): Promise<void>;
   touchCachedAvatar(deviceId: string, url: string): Promise<void>;
-  abortThread(threadId: string): Promise<ThreadInputProjection | null>;
+  abortThread(threadId: string, trigger?: TurnStopTrigger): Promise<ThreadInputProjection | null>;
   compactThread(threadId: string, channel: CompactThreadChannel): Promise<CompactThreadResult>;
   moveQueuedInput(
     threadId: string,

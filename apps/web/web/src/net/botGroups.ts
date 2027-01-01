@@ -1074,7 +1074,8 @@ export type BotGroupUserErrorKey =
   | 'botGroup.state.archived'
   | 'botGroup.state.dissolved'
   | 'botGroup.state.offline'
-  | 'botGroup.state.topicManagersOnly';
+  | 'botGroup.state.topicManagersOnly'
+  | 'botGroup.error.slowmode';
 
 export function resolveBotGroupErrorKey(
   err: unknown,
@@ -1088,13 +1089,15 @@ export function resolveBotGroupErrorKey(
   const haystack = `${code} ${msg}`.toUpperCase();
   if (haystack.includes('GROUP_ARCHIVED')) return 'botGroup.state.archived';
   if (haystack.includes('GROUP_DISSOLVED')) return 'botGroup.state.dissolved';
+  if (haystack.includes('SLOWMODE_LIMITED')) return 'botGroup.error.slowmode';
   if (haystack.includes('TOPIC_POST_FORBIDDEN')) return 'botGroup.state.topicManagersOnly';
   if (
     haystack.includes('PERMISSION_DENIED') ||
     haystack.includes('ROLE_REQUIRED') ||
     haystack.includes('TOPIC_LOCK_FORBIDDEN') ||
     haystack.includes('TOPIC_RENAME_FORBIDDEN') ||
-    haystack.includes('ALL_BOTS_MENTION_DISABLED')
+    haystack.includes('ALL_BOTS_MENTION_DISABLED') ||
+    haystack.includes('ALL_HUMANS_MENTION_FORBIDDEN')
   ) {
     return 'botGroup.error.permissionDenied';
   }

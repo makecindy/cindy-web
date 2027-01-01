@@ -1641,7 +1641,7 @@ export function useThreadActions({
         key: thread.id,
         choice,
         members: prompt.members,
-        stop: (id) => void api.abortThread(id).catch(() => undefined),
+        stop: (id) => void api.abortThread(id, 'move-task').catch(() => undefined),
         subscribe: (listener) => {
           taskActivityListenersRef.current.add(listener);
           return () => taskActivityListenersRef.current.delete(listener);

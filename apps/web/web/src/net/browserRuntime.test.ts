@@ -2620,6 +2620,11 @@ describe('BrowserNaraRuntime & review regressions', () => {
         stopRequestId: expect.any(String),
       });
       expect(stoppedProj).toEqual({ pendingQueue: [], queuePaused: false, error: null, errorRetryText: null });
+      expect(calls[0]!.args[1]).toMatchObject({ stopTrigger: 'stop-button' });
+
+      calls.length = 0;
+      await rt.abortThread('dev-1::s-acp', 'move-task');
+      expect(calls[0]!.args[1]).toMatchObject({ stopTrigger: 'move-task' });
 
       calls.length = 0;
       await rt.resumeThreadQueue('dev-1::s-acp');

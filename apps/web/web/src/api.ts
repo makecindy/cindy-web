@@ -1,3 +1,4 @@
+import type { TurnStopTrigger } from '@cindy/maker-shared/turn-end';
 import type { PrDetailKind, PrIdentity, SessionDeleteTarget } from '@cindy/maker-shared';
 import type { AuthRegion } from '@cindy/auth-client';
 import type { NaraSerializedAttachment } from './attachments';
@@ -65,9 +66,10 @@ const apiOverrides = {
     activeRuntime.sendQuestionSupplement(threadId, supplement),
   abortThread: async (
     threadId: string,
+    trigger?: TurnStopTrigger,
   ): Promise<{ ok: boolean; inputProjection: ThreadInputProjection | null }> => ({
     ok: true,
-    inputProjection: await activeRuntime.abortThread(threadId),
+    inputProjection: await activeRuntime.abortThread(threadId, trigger),
   }),
   archiveThread: wrapOk(
     (

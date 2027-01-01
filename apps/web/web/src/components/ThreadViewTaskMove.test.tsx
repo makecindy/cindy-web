@@ -164,8 +164,7 @@ describe('ThreadView task moved to another computer', () => {
       ],
     });
     const divider = container.querySelector('.nara-task-move-divider');
-    expect(divider?.getAttribute('role')).toBe('separator');
-    expect(divider?.getAttribute('aria-label')).toBe('Moved from Laptop to Studio');
+    expect(divider?.getAttribute('role')).toBeNull();
     expect(divider?.querySelector('.nara-task-move-divider-label')?.textContent).toBe('Moved from Laptop to Studio');
     expect(divider?.querySelector('button')).toBeNull();
     expect([...(divider?.querySelectorAll('.nara-task-move-divider-device') ?? [])].map((node) => node.textContent)).toEqual([

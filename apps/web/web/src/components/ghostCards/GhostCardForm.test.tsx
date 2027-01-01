@@ -1202,7 +1202,7 @@ describe('GhostCardForm & PluginCardActions form lifecycle', () => {
 
     await expect(sendPromise).rejects.toMatchObject({ code: 'CANCELLED_BY_STOP' });
     expect(runOrProxy).toHaveBeenCalledTimes(1);
-    expect(runOrProxy).toHaveBeenCalledWith('abortThread', ['dev-stop::sess-stop'], expect.any(Function));
+    expect(runOrProxy).toHaveBeenCalledWith('abortThread', ['dev-stop::sess-stop', 'stop-button'], expect.any(Function));
   });
 
   it('cancels mail send if host updates recipients during flush, retires deliveries when host removes form, and keeps failed edits on unrelated actions', async () => {

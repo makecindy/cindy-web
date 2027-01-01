@@ -1,3 +1,4 @@
+import type { TurnStopTrigger } from '@cindy/maker-shared/turn-end';
 import type { BrowserRuntimeContext } from './context';
 import { expandPluginCommand } from './pluginCommands';
 import { attachTaskReferences } from './taskReferences';
@@ -824,11 +825,15 @@ export async function sendQuestionSupplement(
   );
 }
 
-export async function abortThread(runtime: BrowserRuntimeContext, threadId: string): Promise<ThreadInputProjection | null> {
+export async function abortThread(
+  runtime: BrowserRuntimeContext,
+  threadId: string,
+  trigger: TurnStopTrigger = 'stop-button',
+): Promise<ThreadInputProjection | null> {
   if (parseThreadKey(threadId)) {
     runtime.threadStopGeneration.set(threadId, (runtime.threadStopGeneration.get(threadId) ?? 0) + 1);
   }
-  return runtime.runOrProxy('abortThread', [threadId], async () => {
+  return runtime.runOrProxy('abortThread', [threadId, trigger], async () => {
     const parsed = runtime.requireThreadKey(threadId);
     const inFlightClientIds = [...(runtime.pendingEnqueueClientIds.get(threadId) ?? [])];
     let cancelledProjection: ThreadInputProjection | null = null;
@@ -849,7 +854,7 @@ export async function abortThread(runtime: BrowserRuntimeContext, threadId: stri
     }
     const raw = await runtime.controller.invoke<unknown>(parsed.executorId, 'maker:input:stop', [
       parsed.sessionId,
-      { keepQueue: true, pauseQueue: true, stopRequestId: randomUuid() },
+      { keepQueue: true, pauseQueue: true, stopRequestId: randomUuid(), stopTrigger: trigger },
     ]);
     const projection = normalizeInputProjection(raw) ?? cancelledProjection;
     if (projection) {
