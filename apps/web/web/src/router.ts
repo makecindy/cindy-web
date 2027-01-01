@@ -22,6 +22,7 @@ export type SettingsSection =
   | 'appearance'
   | 'plugins'
   | 'mcp'
+  | 'voice'
   | 'shortcuts'
   | 'account';
 export type BuddySettingsSection =
@@ -41,6 +42,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   'appearance',
   'plugins',
   'mcp',
+  'voice',
   'shortcuts',
   'account',
 ];

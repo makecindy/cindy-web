@@ -309,6 +309,7 @@ const SETTINGS_SECTION_LABEL_KEYS: Readonly<Record<SettingsSection, MessageKey>>
   appearance: 'settings.tab.appearance',
   plugins: 'settings.tab.plugins',
   mcp: 'settings.tab.mcp',
+  voice: 'settings.tab.voice',
   shortcuts: 'settings.tab.shortcuts',
   account: 'settings.tab.account',
 };

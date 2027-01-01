@@ -40,6 +40,8 @@ vi.mock('../useRunnerModelCatalog', () => ({
   }),
 }));
 
+import { api } from '../api';
+import { createDemoVoiceSettings } from '../dev/demoVoiceSettings';
 import { I18nProvider } from '../i18n';
 import * as buddySettingsClient from '../net/buddySettings';
 import { BuddySettingsError, type BuddySettingsSnapshot } from '../net/buddySettings';
@@ -1253,5 +1255,33 @@ describe('BuddySettingsModal', () => {
     expect(listBuddySkills).not.toHaveBeenCalled();
     await render('automations', 'older');
     expect(container.textContent).toContain('This computer does not report this section remotely');
+  });
+
+  it('offers a voice of its own next to the model', async () => {
+    const answer = createDemoVoiceSettings();
+    const ask = vi.spyOn(api, 'voiceRequest').mockImplementation(async (_, request) => answer(request));
+    vi.mocked(buddySettingsClient.loadBuddySettings).mockResolvedValue(makeSnapshot());
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <BuddySettingsModal
+            buddy={BUDDY}
+            buddyId={BUDDY.id}
+            section="model"
+            runners={[RUNNER]}
+            onSectionChange={vi.fn()}
+            onDeviceChange={vi.fn()}
+            onBuddyUpdated={vi.fn()}
+            onBuddyMoved={vi.fn()}
+            onBuddyDeleted={vi.fn()}
+            onToast={vi.fn()}
+            onClose={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    expect(ask).toHaveBeenCalledWith('exec-1', { op: 'get-settings', botId: 'bot-clara' });
+    expect(container.querySelector('select[aria-label="Voice: Voice"]')).not.toBeNull();
+    ask.mockRestore();
   });
 });
