@@ -811,7 +811,8 @@ describe('OrcaWorkerModal saved roles', () => {
     const { onCreateWorker } = await open([
       {
         ...LIGHTING,
-        model: { agent: 'acp', agentDeviceId: null, model: 'm', effort: 'high', fast: true, providerId: 'acp-plugin:demo:main' },
+        model: undefined,
+        pluginEngine: { agentDeviceId: null, model: 'm', effort: 'high', fast: true, providerId: 'acp-plugin:demo:main' },
       },
     ]);
     await submit();
