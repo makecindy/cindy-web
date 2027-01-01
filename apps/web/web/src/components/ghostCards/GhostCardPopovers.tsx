@@ -217,7 +217,9 @@ export function GhostCardModelPickerModal({
           ? reconcileEffortForHarness(item.defaultEffort, harness)
           : item.defaultEffort || '';
       const itemFastMode: PluginModelSelection['fastMode'] =
-        harness && 'supportsFastMode' in harness
+        agentKind === 'acp'
+          ? false
+          : harness && 'supportsFastMode' in harness
           ? reconcileSpeedForHarness(item.defaultSpeed, harness)
           : item.defaultSpeed === 'ultrafast'
             ? 'ultrafast'
@@ -323,7 +325,9 @@ export function GhostCardModelPickerModal({
               ? reconcileEffortForHarness(initial.effort, harness)
               : (initial?.effort ?? '');
           const initialFastMode: PluginModelSelection['fastMode'] =
-            initial && harness && 'supportsFastMode' in harness
+            agentKind === 'acp'
+              ? false
+              : initial && harness && 'supportsFastMode' in harness
               ? reconcileSpeedForHarness(initial.fastMode, harness)
               : initial?.fastMode === 'ultrafast'
                 ? 'ultrafast'

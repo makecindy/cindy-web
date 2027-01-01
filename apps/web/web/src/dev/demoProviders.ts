@@ -115,7 +115,7 @@ export function buildDemoProviders(deviceId: string): unknown[] {
             name: 'GPT-6.2 Astra',
             description: 'Cross-service bugs, open problems',
             group: 'gpt',
-            efforts: ['low', 'medium', 'high', 'xhigh', 'persistent'],
+            efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
             defaultEffort: 'high',
             supportsFastMode: true,
             supportsUltrafastMode: true,

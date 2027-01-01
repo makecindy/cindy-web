@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   ACP_MODEL_NOT_OFFERED_MESSAGE,
   formatSubscriptionResetTime,
@@ -36,6 +37,18 @@ function makeProjection(recoveryKind?: 'active-turn' | 'queue-head', recoveryCli
     ...(recoveryKind ? { recoveryKind, recoveryClientId } : {}),
   };
 }
+
+const switchRefusal = (from: string | null, to: string, why: string) =>
+  `[PRECONDITION_FAILED] Cannot switch ${from ? `from ${from} ` : ''}to ${to}. ${why}`;
+const PREVIOUS = 'Select the previous model or';
+const WINDOW_REFUSALS = {
+  targetModelWindowUnverified: (from: string | null, to: string) =>
+    switchRefusal(from, to, `The target context window could not be verified in the remote catalog. ${PREVIOUS} one with a known context window.`),
+  remoteModelCatalogStale: (from: string | null, to: string) =>
+    switchRefusal(from, to, `The remote model catalog is stale. ${PREVIOUS} retry after the catalog refreshes.`),
+  remoteModelCatalogUnchecked: (from: string | null, to: string) =>
+    switchRefusal(from, to, `The remote catalog could not be checked. ${PREVIOUS} one with a known context window.`),
+};
 
 describe('localizeCodedError', () => {
   it('decodes plugin engine pool rejection variants and formats future resetAtMs', () => {
@@ -332,6 +345,14 @@ describe('localizeCodedError', () => {
       [transfer('local_storage_failed'), 'thread.error.attachmentLocalStorageFailed'],
       [transfer('source_unavailable'), 'thread.error.attachmentSourceUnavailable'],
       [transfer('something_new'), 'thread.error.attachmentTransferFailed'],
+      [
+        '[IPC_ERROR] [UNSUPPORTED_CAPABILITY] Direct peer attachments are not supported on this Host; retry to send via relay',
+        'thread.error.attachmentUnsupported',
+      ],
+      [
+        '[UNSUPPORTED_CAPABILITY] Agent-Net encrypted media is not supported on this Host',
+        'thread.error.attachmentUnsupported',
+      ],
       ['[DEVICE_LINK_MEDIA_TRANSFER_FAILED] x', 'thread.error.attachmentTransferFailed'],
       ['[DEVICE_LINK_MEDIA_ACCESS_DENIED] Cannot read the source attachment.', 'thread.error.attachmentAccessDenied'],
       ['LAZY_CREATE_FAILED: [DEVICE_LINK_MEDIA_ACCESS_DENIED] denied', 'thread.error.attachmentAccessDenied'],
@@ -620,6 +641,44 @@ describe('localizeCodedError', () => {
     expect(
       localizeCodedError('SEND_FAILED: The agent does not offer model "gpt-premium"', tEn),
     ).toBe('SEND_FAILED: The agent does not offer model "gpt-premium"');
+  });
+
+  it('has words for every reason a route can be skipped', () => {
+    const source = readFileSync(
+      new URL('../../../../vendor/cindy/packages/maker-shared/src/errorRedaction.ts', import.meta.url),
+      'utf8',
+    );
+    const reasons = [
+      .../MODEL_GROUP_SKIP_REASONS = new Set\(\[([^\]]+)\]/.exec(source)![1]!.matchAll(/'(\w+)'/g),
+    ].map(([, reason]) => reason!);
+    expect(reasons).toContain('quotaUnreadable');
+    for (const reason of reasons) {
+      const message = localizeCodedError(
+        `[MODEL_SELECTION_UNAVAILABLE] ${formatUnavailableModelGroup('Daily', [reason])}`,
+        tEn,
+      );
+      expect(message).not.toContain('modelGroups.');
+      expect(message.length).toBeGreaterThan(
+        tEn('thread.error.routeSwitchUnavailable', { name: 'Daily' }).length + 1,
+      );
+    }
+  });
+
+  it('explains a speed that a plugin engine cannot run', () => {
+    expect(
+      localizeCodedError('[IPC_ERROR] [ACP_SPEED_UNAVAILABLE] The engine cannot run "m" at this speed', tEn),
+    ).toBe(en['thread.error.acpSpeedUnavailable']);
+  });
+
+  it.each([
+    'targetModelWindowUnverified',
+    'remoteModelCatalogStale',
+    'remoteModelCatalogUnchecked',
+  ] as const)('explains %s and names the two models when both are known', (reason) => {
+    const words = en[`thread.error.${reason}`];
+    const refusal = WINDOW_REFUSALS[reason];
+    expect(localizeCodedError(refusal('Opus', 'Astra'), tEn)).toBe(`Opus → Astra: ${words}`);
+    expect(localizeCodedError(refusal(null, 'Astra'), tEn)).toBe(words);
   });
 
   it('localizes MODEL_SELECTION_UNAVAILABLE route-unavailable and reserve-floor payloads across all 12 locales', async () => {

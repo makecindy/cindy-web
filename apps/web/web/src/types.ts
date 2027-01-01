@@ -240,6 +240,7 @@ export interface OrcaEnableTeamOptions {
   routeTaskEffort?: string | null;
   effort?: string;
   fast?: boolean | 'ultrafast';
+  carriedFast?: true | 'ultrafast';
   providerId?: string;
   workerPermissionMode?: 'auto' | 'bypassPermissions';
   executionDeviceId?: string;
@@ -259,6 +260,7 @@ export interface OrcaCreateWorkerOptions {
   routeTaskEffort?: string | null;
   effort?: string;
   fast?: boolean | 'ultrafast';
+  carriedFast?: true | 'ultrafast';
   providerId?: string;
   workerPermissionMode?: 'auto' | 'bypassPermissions';
   followsWorkerPermissionDefault?: true;
@@ -320,6 +322,7 @@ export interface OrcaTeamMutationResult {
   softLimitExceeded?: boolean;
   dispatched?: boolean;
   dispatchError?: string | null;
+  dispatchUnconfirmed?: boolean;
 }
 
 export interface UnifiedThread {
@@ -780,6 +783,7 @@ export interface NaraPluginEngineModel {
   description?: string;
   efforts: string[];
   defaultEffort?: string;
+  speeds?: import('@cindy/maker-shared/agent-capabilities').ModelSpeed[];
 }
 
 export interface NaraPluginEngine {

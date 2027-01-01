@@ -8,6 +8,7 @@ import { base64ToUint8Array, randomUuid } from '../net/browserCrypto';
 import { PcmPlayer } from './pcmPlayer';
 import { pushedVoiceError } from './voiceErrors';
 import { losesDevice } from './voiceLink';
+import { stopVoicePreview } from './voicePreview';
 import { releaseVoice, voiceReleased } from './voiceRelease';
 
 export interface ReplyAddress {
@@ -56,6 +57,7 @@ export function stopReplyReading(address?: ReplyAddress): void {
 export function startReplyReading(address: ReplyAddress, onFailed: (error: unknown) => void): void {
   const player = new PcmPlayer();
   stopReplyReading();
+  stopVoicePreview();
 
   const { deviceId, sessionId, botId, messageId } = address;
   const callId = randomUuid();

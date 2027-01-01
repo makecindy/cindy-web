@@ -1166,6 +1166,24 @@
   min-width: 0;
 }
 
+.nara-model-subrow-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nara-model-subrow-hint {
+  font-size: 0.71875rem;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--nara-fg-muted);
+}
+
+.nara-model-subrow .nara-popover-check {
+  flex-shrink: 0;
+}
+
 .nara-model-detail-submenu {
   padding: 8px;
   gap: 4px;

@@ -4,8 +4,10 @@ import {
   PLUGIN_PAGE_PRIMITIVE,
   REMOTE_RESOURCE_PROTOCOL_VERSION,
   isPluginPageSurface,
+  parsePluginAccountReconnect,
   parsePluginUsageSummary,
   resolveRemoteText,
+  type PluginAccountReconnect,
   type PluginPageAsset,
   type PluginPageDocument,
   type PluginPageFile,
@@ -52,6 +54,8 @@ export interface NaraInstalledPlugin {
   builtin: boolean;
   /** The newer release its market offers. */
   update: PluginUpdate | null;
+  /** Where its account may have to be reconnected: in the plugin itself, or in the one that lends it. */
+  accountReconnect?: PluginAccountReconnect;
   revision: string;
   sourceConflict: boolean;
   /** Set when the plugin is enabled and has a `$` command. */
@@ -200,6 +204,7 @@ interface ParsedSnapshotGhost {
   hasSettingsHtml: boolean;
   builtin: boolean;
   update: PluginUpdate | null;
+  accountReconnect?: PluginAccountReconnect;
   composer: ComposerPlugin | null;
 }
 
@@ -280,6 +285,7 @@ function parseManagementSnapshot(raw: unknown): ParsedManagementSnapshot | null 
       hasSettingsHtml,
       builtin: rec.builtin === true,
       update: findUpdate(market?.items, { id, manifestId, namespace }),
+      accountReconnect: parsePluginAccountReconnect(rec.accountReconnect),
       composer: parseComposerPlugins([rec])[0] ?? null,
     });
   }
@@ -466,6 +472,7 @@ export async function listRunnerPlugins(
       canToggle,
       builtin: ghost?.builtin ?? false,
       update: ghost?.update ?? null,
+      accountReconnect: enabled ? ghost?.accountReconnect : undefined,
       revision: item?.revision ?? '',
       sourceConflict,
       composer: ghost?.composer ?? null,

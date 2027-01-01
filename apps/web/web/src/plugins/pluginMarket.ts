@@ -41,6 +41,8 @@ export interface MarketEntryDetail extends MarketEntry {
 export interface MarketPage {
   entries: MarketEntry[];
   nextCursor: string | null;
+  /** The order the next page has to ask for, which the market may have changed. */
+  sort: string | null;
   /** The market itself could not be read; what is there comes from elsewhere. */
   unavailable: boolean;
   organizationUnavailable: boolean;
@@ -121,7 +123,7 @@ export function parseMarketEntry(raw: unknown): MarketEntry | null {
 /** Null when the computer has no market. */
 export async function readMarketPage(
   deviceId: string,
-  { query, filter, cursor }: { query: string; filter: MarketFilter; cursor: string | null },
+  { query, filter, cursor, sort = null }: { query: string; filter: MarketFilter; cursor: string | null; sort?: string | null },
   opts?: Options & { isWanted?: () => boolean },
 ): Promise<MarketPage | null> {
   // The market does not tell official and community plugins apart when asked for a scope.
@@ -129,6 +131,7 @@ export async function readMarketPage(
   const page: MarketPage = {
     entries: [],
     nextCursor: cursor,
+    sort,
     unavailable: false,
     organizationUnavailable: false,
     unavailableSources: [],
@@ -137,6 +140,7 @@ export async function readMarketPage(
   };
   for (let read = 0; read < MAX_PAGES; read += 1) {
     const { nextCursor } = page;
+    const order = query || filter === 'custom' ? null : nextCursor ? page.sort : 'trending';
     const result = await invokePluginAction(
       deviceId,
       null,
@@ -148,6 +152,7 @@ export async function readMarketPage(
           scope: isPublisher ? 'public' : filter,
           limit: isPublisher ? PUBLIC_PAGE_SIZE : PAGE_SIZE,
           ...(nextCursor ? { cursor: nextCursor } : {}),
+          ...(order ? { sort: order } : {}),
         },
       },
       opts,
@@ -168,6 +173,7 @@ export async function readMarketPage(
     page.hasCustomSources ||= names(raw.customSourceNames).length > 0;
     const counts = asRecord(raw.counts);
     if (counts) page.hasOrganization = Number(counts.organization) + Number(counts.organizationAdopted ?? 0) > 0;
+    page.sort = typeof raw.sort === 'string' ? raw.sort : raw.unavailableReason ? order : 'default';
     page.nextCursor = typeof raw.nextCursor === 'string' && raw.nextCursor ? raw.nextCursor : null;
     if (page.entries.length > 0 || !page.nextCursor || opts?.isWanted?.() === false) break;
   }

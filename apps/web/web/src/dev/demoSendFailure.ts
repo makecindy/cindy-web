@@ -1,5 +1,6 @@
 export const DEMO_LINK_DROP_MARK = '#offline';
 export const DEMO_REFUSED_MARK = '#refused';
+export const DEMO_ANSWER_LOST_MARK = '#lost';
 
 const failedOnce = new Set<string>();
 

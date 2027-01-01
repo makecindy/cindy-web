@@ -57,6 +57,13 @@ const model = {
 } as unknown as Parameters<typeof chooseDraftModel>[1];
 
 describe('schedule patches', () => {
+  it('carries the speed of a plugin engine', () => {
+    const plugin = { ...model, item: { ...model.item, kind: 'plugin' }, harness: { ...model.harness, id: 'acp' } };
+    expect(chooseDraftModel(draftFromRecord(record()), plugin as typeof model)).toMatchObject({
+      fastMode: true,
+    });
+  });
+
   it('sends only what changed', () => {
     const current = record();
     const base = draftFromRecord(current);

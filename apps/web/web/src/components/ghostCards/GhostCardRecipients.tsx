@@ -4,6 +4,7 @@ import {
   GHOST_CARD_FORM_MAX_VALUE,
   fitGhostCardRecipients,
   ghostCardRecipients,
+  ghostCardSummaryRecipients,
   type GhostCardFormField,
 } from '@cindy/maker-shared/ghost-card-form';
 import { useI18n } from '../../i18n';
@@ -130,6 +131,24 @@ export type GhostCardDraftCommitMode = 'close' | 'submit';
 export type GhostCardDraftCommitHandler = (
   mode: GhostCardDraftCommitMode,
 ) => GhostCardDraftCommitResult;
+
+type Recipient = ReturnType<typeof ghostCardRecipients>[number];
+
+function RecipientText({ entry }: { entry: Recipient }) {
+  const address = extractAngleEmail(entry.address) ?? entry.address;
+  return (
+    <>
+      <span className="nara-gcard-rcpt-chip-label">{entry.label}</span>
+      {entry.label !== entry.address && entry.label !== address && (
+        <span className="nara-gcard-rcpt-chip-addr">{address}</span>
+      )}
+    </>
+  );
+}
+
+function summaryChipClass(entry: Recipient): string {
+  return `nara-gcard-rcpt-chip is-summary${entry.unresolved ? ' is-unresolved' : ''}`;
+}
 
 function RecipientChipInput({
   field,
@@ -263,12 +282,7 @@ function RecipientChipInput({
               className={`nara-gcard-rcpt-chip ${valid ? '' : 'is-invalid'}`}
               title={valid ? entry.address : `${entry.address} — ${t('ghostCard.recipientInvalid')}`}
             >
-              <span className="nara-gcard-rcpt-chip-label">{entry.label}</span>
-              {entry.label !== entry.address && (
-                <span className="nara-gcard-rcpt-chip-addr">
-                  {extractAngleEmail(entry.address) ?? entry.address}
-                </span>
-              )}
+              <RecipientText entry={entry} />
               {!readOnly && (
                 <button
                   type="button"
@@ -452,9 +466,10 @@ export function GhostCardRecipients({
 
   const hasOverflow = Object.keys(overflowFields).length > 0;
 
-  const summaryFields = fields.filter((field) => field.name !== 'bcc' && !field.collapsed);
-  const visibleSummaryFields = summaryFields.length > 0 ? summaryFields : fields;
-  const entries = visibleSummaryFields.map((field) => ghostCardRecipients(field.value));
+  const summarized = ghostCardSummaryRecipients(fields);
+  const summary =
+    summarized.length > 0 ? summarized : fields.map((field) => ({ field, entries: [] as Recipient[] }));
+  const entries = summary.map((group) => group.entries);
   const signature = JSON.stringify(fields);
   const canExpand = !readOnly || needsExpansion;
 
@@ -466,9 +481,7 @@ export function GhostCardRecipients({
       const availableWidth = node.clientWidth;
       if (!availableWidth) {
         const fallbackCounts = entries.map((items) => Math.min(items.length, 2));
-        const hasHidden =
-          fields.some((f) => (f.name === 'bcc' || f.collapsed) && Boolean(f.value.trim())) ||
-          entries.some((items, idx) => fallbackCounts[idx]! < items.length);
+        const hasHidden = entries.some((items, idx) => fallbackCounts[idx]! < items.length);
         setNeedsExpansion(hasHidden);
         setCounts((old) =>
           JSON.stringify(old) === JSON.stringify(fallbackCounts) ? old : fallbackCounts,
@@ -483,23 +496,21 @@ export function GhostCardRecipients({
         chips: items.map((_, chipIdx) => width(`chip-${idx}-${chipIdx}`)),
         more: Array.from({ length: items.length + 1 }, (_, rem) => width(`more-${idx}-${rem}`)),
       }));
-      const available = availableWidth - visibleSummaryFields.length * 12;
+      const available = availableWidth - summary.length * 12;
       const fullCounts = fitGhostCardRecipients(available, groups);
-      const hidden =
-        fields.some((f) => (f.name === 'bcc' || f.collapsed) && Boolean(f.value.trim())) ||
-        entries.some(
-          (items, idx) =>
-            fullCounts[idx]! < items.length ||
-            items.some((entry, chipIdx) => {
-              const chip = probe.querySelector<HTMLElement>(
-                `[data-measure="chip-${idx}-${chipIdx}"]`,
-              );
-              return (
-                entry.label !== entry.address ||
-                (Boolean(chip) && chip!.scrollWidth > chip!.clientWidth)
-              );
-            }),
-        );
+      const hidden = entries.some(
+        (items, idx) =>
+          fullCounts[idx]! < items.length ||
+          items.some((entry, chipIdx) => {
+            const chip = probe.querySelector<HTMLElement>(
+              `[data-measure="chip-${idx}-${chipIdx}"]`,
+            );
+            return (
+              entry.label !== entry.address ||
+              (Boolean(chip) && chip!.scrollWidth > chip!.clientWidth)
+            );
+          }),
+      );
       const next =
         !readOnly || hidden
           ? fitGhostCardRecipients(available - width('toggle'), groups)
@@ -554,7 +565,7 @@ export function GhostCardRecipients({
       ) : (
         <>
           <div className="nara-gcard-rcpt-summary">
-            {visibleSummaryFields.map((field, idx) => {
+            {summary.map(({ field }, idx) => {
               const count = counts[idx] ?? Math.min(entries[idx]!.length, 2);
               const remaining = entries[idx]!.length - count;
               return (
@@ -565,30 +576,20 @@ export function GhostCardRecipients({
                       <button
                         key={chipIdx}
                         type="button"
-                        className={`nara-gcard-rcpt-chip is-summary ${isValidRecipientAddress(entry.address) ? '' : 'is-invalid'}`}
+                        className={`${summaryChipClass(entry)} ${isValidRecipientAddress(entry.address) ? '' : 'is-invalid'}`}
                         title={entry.address}
                         aria-label={`${field.label}: ${entry.address}`}
                         onClick={() => setExpanded(true)}
                       >
-                        <span className="nara-gcard-rcpt-chip-label">{entry.label}</span>
-              {entry.label !== entry.address && (
-                <span className="nara-gcard-rcpt-chip-addr">
-                  {extractAngleEmail(entry.address) ?? entry.address}
-                </span>
-              )}
+                        <RecipientText entry={entry} />
                       </button>
                     ) : (
                       <span
                         key={chipIdx}
-                        className="nara-gcard-rcpt-chip is-summary"
+                        className={summaryChipClass(entry)}
                         title={entry.address}
                       >
-                        <span className="nara-gcard-rcpt-chip-label">{entry.label}</span>
-              {entry.label !== entry.address && (
-                <span className="nara-gcard-rcpt-chip-addr">
-                  {extractAngleEmail(entry.address) ?? entry.address}
-                </span>
-              )}
+                        <RecipientText entry={entry} />
                       </span>
                     ),
                   )}
@@ -620,7 +621,7 @@ export function GhostCardRecipients({
             <span data-measure="toggle" className="nara-gcard-rcpt-toggle">
               {expandLabel}
             </span>
-            {visibleSummaryFields.map((field, idx) => (
+            {summary.map(({ field }, idx) => (
               <div key={field.name} className="nara-gcard-rcpt-measure-group">
                 <span data-measure={`label-${idx}`} className="nara-gcard-form-label">
                   {field.label}
@@ -629,14 +630,9 @@ export function GhostCardRecipients({
                   <span
                     key={chipIdx}
                     data-measure={`chip-${idx}-${chipIdx}`}
-                    className="nara-gcard-rcpt-chip is-summary"
+                    className={summaryChipClass(entry)}
                   >
-                    <span className="nara-gcard-rcpt-chip-label">{entry.label}</span>
-              {entry.label !== entry.address && (
-                <span className="nara-gcard-rcpt-chip-addr">
-                  {extractAngleEmail(entry.address) ?? entry.address}
-                </span>
-              )}
+                    <RecipientText entry={entry} />
                   </span>
                 ))}
                 {Array.from({ length: entries[idx]!.length + 1 }, (_, rem) => (

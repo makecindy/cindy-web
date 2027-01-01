@@ -1,5 +1,5 @@
 import type { BrowserRuntimeContext } from './context';
-import { RUNNER_INVOKE_RPC_TIMEOUT_MS } from './constants';
+import { ORCA_WORKER_CREATE_RPC_TIMEOUT_MS, RUNNER_INVOKE_RPC_TIMEOUT_MS } from './constants';
 import { DEVICE_REMOTE_SETTINGS_CHANNEL } from '@cindy/device-link';
 import { normalizeMobileAgentCapabilities } from '@cindy/maker-shared/agent-capabilities';
 import {
@@ -139,6 +139,16 @@ export async function readOrcaWorkerProjectSupport(runtime: BrowserRuntimeContex
   );
 }
 
+async function beforeWorkerRequest(check: Promise<void>): Promise<void> {
+  try {
+    await check;
+  } catch (error) {
+    throw error instanceof Error
+      ? Object.assign(error, { uncertainDelivery: false, inFlight: false })
+      : error;
+  }
+}
+
 async function assertOrcaWorkerCapabilities(
   runtime: BrowserRuntimeContext,
   executorId: string,
@@ -192,7 +202,9 @@ async function assertOrcaWorkerCapabilities(
 export async function enableOrcaTeam(runtime: BrowserRuntimeContext, leadThreadId: string, options: OrcaEnableTeamOptions): Promise<OrcaTeamMutationResult> {
   const parsed = runtime.requireThreadKey(leadThreadId);
   return runtime.runOrProxy('enableOrcaTeam', [leadThreadId, options], async () => {
-    await assertOrcaWorkerCapabilities(runtime, parsed.executorId, options.workerAgent, options);
+    await beforeWorkerRequest(
+      assertOrcaWorkerCapabilities(runtime, parsed.executorId, options.workerAgent, options),
+    );
     const raw = await runtime.controller.invoke<Record<string, unknown> | null>(
       parsed.executorId,
       'maker:session:enable-orca',
@@ -217,13 +229,15 @@ export async function enableOrcaTeam(runtime: BrowserRuntimeContext, leadThreadI
       workerSessionId: typeof raw?.workerSessionId === 'string' ? raw.workerSessionId : undefined,
       ...extractDispatchReceipt(raw, Boolean(options.delegateTask?.trim())),
     };
-  });
+  }, { timeoutMs: ORCA_WORKER_CREATE_RPC_TIMEOUT_MS });
 }
 
 export async function createOrcaWorker(runtime: BrowserRuntimeContext, leadThreadId: string, options: OrcaCreateWorkerOptions): Promise<OrcaTeamMutationResult> {
   const parsed = runtime.requireThreadKey(leadThreadId);
   return runtime.runOrProxy('createOrcaWorker', [leadThreadId, options], async () => {
-    await assertOrcaWorkerCapabilities(runtime, parsed.executorId, options.agent, options);
+    await beforeWorkerRequest(
+      assertOrcaWorkerCapabilities(runtime, parsed.executorId, options.agent, options),
+    );
     const raw = await runtime.controller.invoke<Record<string, unknown> | null>(
       parsed.executorId,
       'maker:worker:create',
@@ -245,5 +259,5 @@ export async function createOrcaWorker(runtime: BrowserRuntimeContext, leadThrea
       softLimitExceeded: raw?.softLimitExceeded === true,
       ...extractDispatchReceipt(raw, Boolean(options.initialTask?.trim())),
     };
-  });
+  }, { timeoutMs: ORCA_WORKER_CREATE_RPC_TIMEOUT_MS });
 }
