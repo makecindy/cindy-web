@@ -85,6 +85,7 @@ describe('TerminalPane', () => {
   let requests: WebTerminalRequest[];
   let refuse: Error | null;
   let touch: boolean;
+  let inputChanged: Set<() => void>;
   /** What the shell has printed before it is opened. */
   let printed: string[];
   let emit: (event: RemoteTerminalEvent['event']) => void;
@@ -123,10 +124,11 @@ describe('TerminalPane', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(4_000);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
     touch = false;
+    inputChanged = new Set();
     vi.stubGlobal('matchMedia', (query: string) => ({
       matches: touch && /coarse/.test(query),
-      addEventListener() {},
-      removeEventListener() {},
+      addEventListener: (_type: string, changed: () => void) => inputChanged.add(changed),
+      removeEventListener: (_type: string, changed: () => void) => inputChanged.delete(changed),
     }));
     Object.assign(emulator.modes, { bracketedPasteMode: false, applicationCursorKeysMode: false });
     Object.assign(emulator, { shown: '', selection: false, scrolled: [] });
@@ -513,10 +515,12 @@ describe('TerminalPane', () => {
     it('shows them on touch devices only', async () => {
       await render();
       expect(container.querySelector('[role=toolbar]')).toBeNull();
-      await act(async () => root.render(<div />));
+      // The mouse of a tablet was disconnected.
       touch = true;
-      await render();
+      await act(async () => inputChanged.forEach((changed) => changed()));
       expect(container.querySelector('[role=toolbar]')).not.toBeNull();
+      await act(async () => root.render(<div />));
+      expect(inputChanged.size).toBe(0);
     });
 
     it('sends what the keys of a keyboard send', async () => {
@@ -553,6 +557,31 @@ describe('TerminalPane', () => {
       expect(written()).toEqual(['pwd']);
       expect(button('Paste')).toBeDefined();
     });
+  });
+
+  it.each([
+    ['another tab was shown', async () => {
+      await act(async () => root.render(<div />));
+      await render();
+    }],
+    ['a new shell was started', async () => {
+      await act(async () => openTerminals.end(() => true));
+      await act(async () => again()!.click());
+    }],
+  ])('drops clipboard text that arrives after %s', async (_name, meanwhile) => {
+    touch = true;
+    let allow: (text: string) => void = () => undefined;
+    const readText = () => new Promise<string>((resolve) => (allow = resolve));
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { readText } }));
+    await render();
+    await click('Paste');
+    await meanwhile();
+    expect(container.textContent).toContain('End-to-end encrypted');
+    await act(async () => allow('pwd'));
+    expect(written()).toEqual([]);
+    await click('Paste');
+    await act(async () => allow('pwd'));
+    expect(written()).toEqual(['pwd']);
   });
 
   it('warns when encryption is lost and then tells what to turn on', async () => {

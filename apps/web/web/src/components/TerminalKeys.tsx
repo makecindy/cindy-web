@@ -21,9 +21,8 @@ export function TerminalKeys({
   const [pasteDenied, setPasteDenied] = useState(false);
   const paste = async () => {
     try {
-      const text = await navigator.clipboard.readText();
+      await terminal?.pasteFrom(navigator.clipboard.readText());
       setPasteDenied(false);
-      terminal?.paste(text);
     } catch {
       setPasteDenied(true);
     }

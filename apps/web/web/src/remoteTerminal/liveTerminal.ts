@@ -60,6 +60,8 @@ export class LiveTerminal implements TerminalPlace {
   private readonly observer: ResizeObserver;
   private readonly listeners = new Set<() => void>();
   private ended = false;
+  /** Changes when the tab is left or the shell stops running. */
+  private stay = 0;
 
   constructor(
     { threadId, tabId }: TerminalPlace,
@@ -137,12 +139,11 @@ export class LiveTerminal implements TerminalPlace {
         api.subscribeEvents((event) => {
           if (event.type === 'remote-terminal') listener(event.data);
         }),
-      onState: (state, shell) =>
-        this.show({
-          state,
-          shell,
-          ...(state.phase === 'running' ? {} : { ctrl: false, lines: null }),
-        }),
+      onState: (state, shell) => {
+        const running = state.phase === 'running';
+        if (!running) this.stay += 1;
+        this.show({ state, shell, ...(running ? {} : { ctrl: false, lines: null }) });
+      },
       isVisible: isDocumentVisible,
     });
     terminal.onData((data) => this.type(data));
@@ -201,6 +202,13 @@ export class LiveTerminal implements TerminalPlace {
     }
   }
 
+  /** Pastes what arrives later, unless another tab was shown or the shell stopped meanwhile. */
+  async pasteFrom(text: Promise<string>): Promise<void> {
+    const { stay } = this;
+    const arrived = await text;
+    if (stay === this.stay) this.paste(arrived);
+  }
+
   /** The answer to whether the pasted lines may run. */
   decideLines(send: boolean): void {
     const { lines } = this.view;
@@ -245,6 +253,7 @@ export class LiveTerminal implements TerminalPlace {
   }
 
   detach(): void {
+    this.stay += 1;
     this.element.remove();
     if (this.ended) {
       this.dispose();

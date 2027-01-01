@@ -5,7 +5,7 @@ import { useI18n, type MessageKey } from '../i18n';
 import { LiveTerminal, STARTING } from '../remoteTerminal/liveTerminal';
 import { openTerminals } from '../remoteTerminal/openTerminals';
 import type { TerminalEnd, TerminalFailure } from '../remoteTerminal/session';
-import { COARSE_TOUCH_MEDIA_QUERY } from '../responsive';
+import { useIsCoarseTouch } from '../responsive';
 import { ActionModal } from './ActionModal';
 import { TerminalKeys } from './TerminalKeys';
 
@@ -46,7 +46,7 @@ export function TerminalPane({
   const { t } = useI18n();
   const slotRef = useRef<HTMLDivElement>(null);
   const [live, setLive] = useState<LiveTerminal | null>(null);
-  const [touch] = useState(() => window.matchMedia(COARSE_TOUCH_MEDIA_QUERY).matches);
+  const touch = useIsCoarseTouch();
   const { state, shell, link, ctrl, lines } = useSyncExternalStore(
     live?.subscribe ?? (() => () => undefined),
     () => live?.view ?? STARTING,
