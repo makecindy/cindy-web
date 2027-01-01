@@ -16,6 +16,7 @@ import { api } from './api';
 import {
   captureAuthCallbackFromLocation,
   clearCapturedAuthCallback,
+  isMatchedWebAuthCallback,
   type CapturedWebAuthCallback,
 } from './net/webAuthCallback';
 import {
@@ -647,7 +648,7 @@ export function App() {
   ]);
 
   useEffect(() => {
-    if (auth?.authenticated && pendingAuthCallback && pendingAuthCallback.kind !== 'exchange') {
+    if (auth?.authenticated && pendingAuthCallback && !isMatchedWebAuthCallback(pendingAuthCallback)) {
       clearCapturedAuthCallback(pendingAuthCallback.id);
       setPendingAuthCallback(null);
     }
@@ -1076,7 +1077,7 @@ export function App() {
     routing,
     prefs,
     session,
-    authenticated: Boolean(auth?.authenticated) && pendingAuthCallback?.kind !== 'exchange',
+    authenticated: Boolean(auth?.authenticated) && !isMatchedWebAuthCallback(pendingAuthCallback),
     effectiveBackgroundRoute,
     buddies,
     threads,
@@ -1799,11 +1800,12 @@ export function App() {
     return <AppLoadingShell />;
   }
 
-  if (!auth?.authenticated || pendingAuthCallback?.kind === 'exchange') {
+  if (!auth?.authenticated || isMatchedWebAuthCallback(pendingAuthCallback)) {
     return (
       <LoginView
         region={auth?.region ?? 'global'}
         initialAuthCallback={pendingAuthCallback}
+        canDismissCallback={Boolean(auth?.authenticated && isMatchedWebAuthCallback(pendingAuthCallback))}
         onClearAuthCallback={() => setPendingAuthCallback(null)}
         onRegionChange={async (next, opts) => {
           sync.liveSyncedStatusesRef.current.clear();

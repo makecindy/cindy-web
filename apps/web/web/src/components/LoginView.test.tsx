@@ -431,4 +431,153 @@ describe('LoginView enterprise SSO region auto-switch', () => {
     expect(alertText).toContain('Authorization timed out');
     expect(alertText).not.toContain('Raw English transport error');
   });
+
+  it('restores intended region with skipSessionRestore on matched cross-region error callback and keeps callback active until dismissed', async () => {
+    const regionChanges: Array<{ next: 'cn' | 'global'; opts?: { skipSessionRestore?: boolean } }> = [];
+    const onClearAuthCallback = vi.fn();
+    vi.spyOn(api, 'getProviders').mockImplementation(async () => ({
+      region: regionChanges.at(-1)?.next ?? 'global',
+      attribution: regionChanges.at(-1)?.next === 'cn' ? 'phone' : 'email',
+      email: regionChanges.at(-1)?.next !== 'cn',
+      phone: regionChanges.at(-1)?.next === 'cn',
+      social: regionChanges.at(-1)?.next === 'cn' ? ['wechat', 'apple'] : ['google', 'apple'],
+    }));
+
+    function Harness() {
+      const [region, setRegion] = useState<'cn' | 'global'>('global');
+      return (
+        <I18nProvider>
+          <LoginView
+            region={region}
+            initialAuthCallback={{
+              kind: 'error',
+              id: 'cb-cross-region-err',
+              region: 'cn',
+              errorKey: 'login.errSsoFailed',
+              errorCode: 'access_denied',
+              returnTo: '/',
+            }}
+            canDismissCallback
+            onClearAuthCallback={onClearAuthCallback}
+            onRegionChange={async (next, opts) => {
+              regionChanges.push({ next, opts });
+              setRegion(next);
+            }}
+            onAuthenticated={() => undefined}
+          />
+        </I18nProvider>
+      );
+    }
+
+    root.render(<Harness />);
+    await flushUi();
+
+    expect(regionChanges).toEqual([{ next: 'cn', opts: { skipSessionRestore: true } }]);
+    expect(onClearAuthCallback).not.toHaveBeenCalled();
+    expect(container.querySelector('#nara-login-tab-cn')?.getAttribute('aria-selected')).toBe('true');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('access_denied');
+
+    const closeBtn = container.querySelector('.nara-login-header button') as HTMLButtonElement | null;
+    expect(closeBtn).toBeTruthy();
+    closeBtn!.click();
+    expect(onClearAuthCallback).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves failed exchange and binding_required callbacks until explicitly dismissed so a concurrent session does not hide errors', async () => {
+    vi.spyOn(api, 'getProviders').mockResolvedValue({
+      region: 'global',
+      attribution: 'email',
+      email: true,
+      phone: false,
+      social: ['google', 'apple'],
+    });
+    const onClearAuthCallback = vi.fn();
+    vi.spyOn(api, 'completeAuthCallback').mockResolvedValueOnce({
+      loginId: 'login-bind-1',
+      org: 'google',
+      orgName: 'Google',
+      connectionId: 'google',
+      connectionName: 'Google',
+      authorizeUrl: '',
+      status: 'binding_required',
+      error: 'Complete binding first',
+    });
+
+    root.render(
+      <I18nProvider>
+        <LoginView
+          key="bind-cb"
+          region="global"
+          initialAuthCallback={{
+            kind: 'exchange',
+            id: 'cb-bind-1',
+            code: 'c-bind',
+            codeVerifier: 'v-bind',
+            region: 'global',
+            expectedDeviceId: 'dev-1',
+            org: 'google',
+            orgName: 'Google',
+            connectionId: 'google',
+            connectionName: 'Google',
+            returnTo: '/',
+          }}
+          canDismissCallback
+          onClearAuthCallback={onClearAuthCallback}
+          onRegionChange={async () => undefined}
+          onAuthenticated={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    await flushUi();
+
+    expect(onClearAuthCallback).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Complete binding first');
+
+    // Switching tabs to try another login method must not clear the callback guard either.
+    const ssoTab = [...container.querySelectorAll('button')].find((b) =>
+      b.classList.contains('nara-login-method-tab') && /SSO/i.test(b.textContent ?? ''),
+    ) as HTMLButtonElement;
+    ssoTab.click();
+    await flushUi();
+    expect(onClearAuthCallback).not.toHaveBeenCalled();
+
+    // Rejection on exchange also preserves callback until explicitly dismissed.
+    vi.spyOn(api, 'completeAuthCallback').mockRejectedValueOnce(
+      Object.assign(new Error('expired'), { code: 'AUTH_CODE_EXPIRED' }),
+    );
+    root.render(
+      <I18nProvider>
+        <LoginView
+          key="reject-cb"
+          region="global"
+          initialAuthCallback={{
+            kind: 'exchange',
+            id: 'cb-reject-1',
+            code: 'c-reject',
+            codeVerifier: 'v-reject',
+            region: 'global',
+            expectedDeviceId: 'dev-1',
+            org: 'google',
+            orgName: 'Google',
+            connectionId: 'google',
+            connectionName: 'Google',
+            returnTo: '/',
+          }}
+          canDismissCallback
+          onClearAuthCallback={onClearAuthCallback}
+          onRegionChange={async () => undefined}
+          onAuthenticated={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    await flushUi();
+
+    expect(onClearAuthCallback).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Authorization expired');
+
+    const closeBtn = container.querySelector('.nara-login-header button') as HTMLButtonElement | null;
+    expect(closeBtn).toBeTruthy();
+    closeBtn!.click();
+    expect(onClearAuthCallback).toHaveBeenCalledTimes(1);
+  });
 });

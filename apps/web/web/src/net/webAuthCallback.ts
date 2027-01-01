@@ -57,6 +57,17 @@ export type CapturedWebAuthCallback =
       returnTo: string;
     };
 
+/**
+ * Whether a captured callback matched a PKCE transaction initiated by this tab
+ * (either an authorization code exchange or a provider/expiry error tied to a stored transaction).
+ */
+export function isMatchedWebAuthCallback(
+  callback: CapturedWebAuthCallback | null | undefined,
+): boolean {
+  if (!callback) return false;
+  return callback.kind === 'exchange' || callback.region !== undefined;
+}
+
 /** Injectable wrapper around `window.location.assign` so tests can assert redirects cleanly. */
 export const webAuthNavigator = {
   assign(url: string): void {

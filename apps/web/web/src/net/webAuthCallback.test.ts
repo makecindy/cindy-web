@@ -7,6 +7,7 @@ import {
   captureAuthCallbackFromLocation,
   clearCapturedAuthCallback,
   clearWebAuthTransaction,
+  isMatchedWebAuthCallback,
   readWebAuthTransaction,
   runAuthCallbackExchangeOnce,
   sanitizeWebAuthReturnTo,
@@ -248,6 +249,9 @@ describe('webAuthCallback', () => {
       errorKey: 'login.errCallbackStateMismatch',
       returnTo: '/',
     });
+    expect(isMatchedWebAuthCallback(unsafeCode)).toBe(true);
+    expect(isMatchedWebAuthCallback(unmatched)).toBe(false);
+    expect(isMatchedWebAuthCallback(null)).toBe(false);
   });
 
   it('cleans bare /auth/callback navigations silently without reporting an error', () => {

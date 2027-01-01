@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { APPLE_GLYPH_PATH } from './deviceVisuals';
-import { Building2, Globe, Info, Mail, ShieldCheck, Smartphone } from 'lucide-react';
+import { Building2, Globe, Info, Mail, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { Spinner } from './Spinner';
 import type { ProviderConfig, SocialProvider } from '@cindy/auth-client';
 import { api } from '../api';
@@ -115,12 +115,14 @@ function localizeCallbackExchangeError(
 export function LoginView({
   region,
   initialAuthCallback = null,
+  canDismissCallback = false,
   onClearAuthCallback,
   onRegionChange,
   onAuthenticated,
 }: {
   region: 'cn' | 'global';
   initialAuthCallback?: CapturedWebAuthCallback | null;
+  canDismissCallback?: boolean;
   onClearAuthCallback?: () => void;
   onRegionChange: (next: 'cn' | 'global', opts?: { skipSessionRestore?: boolean }) => Promise<void>;
   onAuthenticated: () => void;
@@ -148,8 +150,20 @@ export function LoginView({
   const globalTabRef = useRef<HTMLButtonElement | null>(null);
   const redirectRecoveryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handledCallbackIdRef = useRef<string | null>(null);
-  const callbackActionsRef = useRef({ onAuthenticated, onClearAuthCallback, t });
-  callbackActionsRef.current = { onAuthenticated, onClearAuthCallback, t };
+  const callbackActionsRef = useRef({
+    region,
+    onAuthenticated,
+    onClearAuthCallback,
+    onRegionChange,
+    t,
+  });
+  callbackActionsRef.current = {
+    region,
+    onAuthenticated,
+    onClearAuthCallback,
+    onRegionChange,
+    t,
+  };
   const controlsBusy = busy || completingCallback;
 
   const clearRedirectRecoveryTimer = () => {
@@ -213,7 +227,12 @@ export function LoginView({
   useEffect(() => {
     if (!initialAuthCallback || handledCallbackIdRef.current === initialAuthCallback.id) return;
     if (initialAuthCallback.kind === 'error') {
-      const { onClearAuthCallback: clearCb, t: translate } = callbackActionsRef.current;
+      const {
+        region: currentRegion,
+        onClearAuthCallback: clearCb,
+        onRegionChange: changeRegion,
+        t: translate,
+      } = callbackActionsRef.current;
       handledCallbackIdRef.current = initialAuthCallback.id;
       setCompletingCallback(false);
       setError(
@@ -222,7 +241,15 @@ export function LoginView({
           : translate(initialAuthCallback.errorKey),
       );
       clearCapturedAuthCallback(initialAuthCallback.id);
-      clearCb?.();
+      if (initialAuthCallback.region) {
+        if (initialAuthCallback.region !== currentRegion) {
+          void changeRegion(initialAuthCallback.region, { skipSessionRestore: true }).catch(
+            () => undefined,
+          );
+        }
+      } else {
+        clearCb?.();
+      }
       return;
     }
 
@@ -260,22 +287,30 @@ export function LoginView({
           // Keep LoginView mounted across multi-step callback completion even if another session
           // was restored concurrently in the background.
         } else if (next.status === 'binding_required') {
-          clearCb?.();
           setError(next.error || translate('login.errBindingRequired'));
-        } else {
-          clearCb?.();
-          if (next.status === 'error' && next.error) {
-            setError(next.error);
-          }
+        } else if (next.status === 'error' && next.error) {
+          setError(next.error);
         }
       })
       .catch((err) => {
         if (!active) return;
-        const { onClearAuthCallback: clearCb, t: translate } = callbackActionsRef.current;
+        const {
+          region: currentRegion,
+          onRegionChange: changeRegion,
+          t: translate,
+        } = callbackActionsRef.current;
         handledCallbackIdRef.current = initialAuthCallback.id;
         clearCapturedAuthCallback(initialAuthCallback.id);
-        clearCb?.();
         setCompletingCallback(false);
+        const rawCode =
+          err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
+            ? (err as { code: string }).code.trim()
+            : '';
+        if (rawCode !== 'CALLBACK_STATE_MISMATCH' && initialAuthCallback.region !== currentRegion) {
+          void changeRegion(initialAuthCallback.region, { skipSessionRestore: true }).catch(
+            () => undefined,
+          );
+        }
         setError(localizeCallbackExchangeError(err, translate));
       });
     return () => {
@@ -284,7 +319,6 @@ export function LoginView({
   }, [initialAuthCallback]);
 
   const resetTransient = () => {
-    onClearAuthCallback?.();
     setPending(null);
     setDiscovery(null);
     setRegionNotice(null);
@@ -301,6 +335,7 @@ export function LoginView({
     resetTransient();
     try {
       await onRegionChange(next);
+      onClearAuthCallback?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -327,7 +362,6 @@ export function LoginView({
   const handleStartSocial = async (provider: SocialProvider) => {
     if (controlsBusy) return;
     let redirecting = false;
-    onClearAuthCallback?.();
     setBusy(true);
     setError(null);
     setRegionNotice(null);
@@ -336,6 +370,7 @@ export function LoginView({
     try {
       const started = await api.startSocial(provider);
       if (started.status === 'ok') {
+        onClearAuthCallback?.();
         onAuthenticated();
         return;
       }
@@ -354,7 +389,6 @@ export function LoginView({
     kind: 'email' | 'phone',
     captchaToken?: string,
   ) => {
-    onClearAuthCallback?.();
     setBusy(true);
     setError(null);
     setPending(null);
@@ -418,7 +452,6 @@ export function LoginView({
     }
     localStorage.setItem('nara_last_org', trimmed);
     let redirecting = false;
-    onClearAuthCallback?.();
     setBusy(true);
     setError(null);
     setRegionNotice(null);
@@ -434,6 +467,7 @@ export function LoginView({
       if (res.connections.length === 1) {
         const started = await api.startSso(trimmed, res.connections[0]!.connectionId, res);
         if (started.status === 'ok') {
+          onClearAuthCallback?.();
           onAuthenticated();
           return;
         }
@@ -451,7 +485,6 @@ export function LoginView({
 
   const handleStartConnection = async (connectionId: string) => {
     let redirecting = false;
-    onClearAuthCallback?.();
     setBusy(true);
     setError(null);
     setPending(null);
@@ -462,6 +495,7 @@ export function LoginView({
         discovery && discovery.region === region ? discovery : undefined,
       );
       if (started.status === 'ok') {
+        onClearAuthCallback?.();
         onAuthenticated();
         return;
       }
@@ -487,10 +521,8 @@ export function LoginView({
         onClearAuthCallback?.();
         onAuthenticated();
       } else if (next.status === 'binding_required') {
-        onClearAuthCallback?.();
         setError(next.error || t('login.errBindingRequired'));
       } else if (next.error) {
-        onClearAuthCallback?.();
         setError(next.error);
       }
     } catch (err) {
@@ -511,10 +543,8 @@ export function LoginView({
         onClearAuthCallback?.();
         onAuthenticated();
       } else if (next.status === 'binding_required') {
-        onClearAuthCallback?.();
         setError(next.error || t('login.errBindingRequired'));
       } else if (next.error) {
-        onClearAuthCallback?.();
         setError(next.error);
       }
     } catch (err) {
@@ -540,8 +570,22 @@ export function LoginView({
     <div className="nara-login-shell">
       <div className="nara-login-card">
         <div className="nara-login-header">
-          <div className="nara-page-kicker">{t('login.kicker')}</div>
-          <h1>{t('login.title')}</h1>
+          <div className="nara-login-header-text">
+            <div className="nara-page-kicker">{t('login.kicker')}</div>
+            <h1>{t('login.title')}</h1>
+          </div>
+          {canDismissCallback && !completingCallback && onClearAuthCallback && (
+            <button
+              type="button"
+              className="nara-icon-btn"
+              aria-label={t('overlay.close')}
+              title={t('overlay.close')}
+              onClick={() => onClearAuthCallback()}
+              disabled={controlsBusy}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          )}
         </div>
 
         <div className="nara-login-methods">
