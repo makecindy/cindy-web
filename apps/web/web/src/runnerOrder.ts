@@ -26,9 +26,7 @@ function routeRank(runner: RunnerDevice): number {
 export function compareRunners(a: RunnerDevice, b: RunnerDevice): number {
   return (
     Number(b.online) - Number(a.online) ||
-    (a.online
-      ? routeRank(a) - routeRank(b)
-      : Number(b.remoteControlEnabled) - Number(a.remoteControlEnabled) || b.lastSeenAt - a.lastSeenAt) ||
+    (a.online ? routeRank(a) - routeRank(b) : b.lastSeenAt - a.lastSeenAt) ||
     nameCollator.compare(a.name, b.name) ||
     (a.deviceId < b.deviceId ? -1 : a.deviceId > b.deviceId ? 1 : 0)
   );

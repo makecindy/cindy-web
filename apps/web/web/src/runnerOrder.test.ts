@@ -66,6 +66,6 @@ describe('sortRunners', () => {
         runner('no-remote', { online: false, lastSeenAt: 20, remoteControlEnabled: false }),
         runner('z-online', { transport: 'device-link', path: null, lastSeenAt: 0 }),
       ]),
-    ).toEqual(['z-online', 'recent', 'old-direct', 'no-remote']);
+    ).toEqual(['z-online', 'no-remote', 'recent', 'old-direct']);
   });
 });
