@@ -1,3 +1,4 @@
+import { readChatReplyQuote, type ChatReplyQuote } from '@cindy/maker-shared/chat-reply-quote';
 import { projectSlashCommandsInText } from '@cindy/maker-shared/composer-palette';
 import {
   answeredAsyncQuestionRequestId,
@@ -81,6 +82,7 @@ interface UserOriginFields {
   fallbackRoute?: FallbackDispatchRoute;
   hookSource?: TranscriptHookSource;
   ghostDirective?: TranscriptGhostDirective;
+  replyQuote?: ChatReplyQuote;
 }
 
 function readSlashCommandRanges(raw: unknown): Array<{ start: number; end: number }> | undefined {
@@ -284,6 +286,7 @@ function flattenUserMessage(
     !sender && !automationOrigin
       ? readHookSource(msg.agentMeta, rawTextForHook, pastedTextRanges)
       : null;
+  const replyQuote = readChatReplyQuote(obj?.replyQuote);
   const originField: UserOriginFields = {
     ...(automationOrigin ? { automationOrigin } : {}),
     ...(sender ? { sender } : {}),
@@ -291,6 +294,7 @@ function flattenUserMessage(
     ...(followUpEvent ? { followUpEvent: true } : {}),
     ...(fallbackRoute ? { fallbackRoute } : {}),
     ...(hookSource ? { hookSource } : {}),
+    ...(replyQuote ? { replyQuote } : {}),
   };
   const skipGhostDirective = Boolean(sender || automationOrigin || hookSource);
   const applyPluginSplitText = (events: FlatEvent[]): FlatEvent[] => {

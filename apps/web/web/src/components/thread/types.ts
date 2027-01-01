@@ -42,6 +42,7 @@ import type {
   UnifiedSchedule,
   UnifiedThread,
 } from '../../types';
+import type { ChatReplyQuote } from '../../replyQuote';
 import type { ThreadHeaderTaskAction } from './ThreadHeader';
 
 export interface ThreadSendOptions {
@@ -49,6 +50,7 @@ export interface ThreadSendOptions {
   slashCommandRanges?: readonly SlashCommandRange[];
   taskReferences?: readonly TaskReference[];
   planMode?: boolean;
+  replyQuote?: ChatReplyQuote;
 }
 
 export interface ThreadViewProps {
@@ -219,6 +221,7 @@ export interface ApplyWithdrawnPromptArgs {
   scope: string | undefined;
   text: string;
   attachments: readonly { file: File | null; uploaded: NaraSerializedAttachment }[];
+  replyQuote?: ChatReplyQuote | null;
   focusAfter?: boolean;
   fromRecovery?: boolean;
 }
@@ -233,6 +236,7 @@ export interface PendingQueueWithdrawalRecord {
   text: string;
   attachments: NaraSerializedAttachment[];
   freshlyUploaded: NaraSerializedAttachment[];
+  replyQuote?: ChatReplyQuote;
   hadEditLock?: boolean;
   scope?: string;
   createdAt: number;

@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { BotGroupMention, BotGroupMessageView } from '@cindy/maker-shared/botGroupChat';
 import type { BotGroupTrackedMention } from '@cindy/maker-shared/botGroupMentions';
+import { readChatReplyQuote, type ChatReplyQuote } from '@cindy/maker-shared/chat-reply-quote';
 import { api } from './api';
 import {
   annotationOfFile,
@@ -8,6 +9,7 @@ import {
   extractFileExt,
   resolveUploadMimeType,
   sanitizeAttachmentFilename,
+  stringifyPersistedUserContent,
   type NaraSerializedAttachment,
 } from './attachments';
 import type { StashedDraftAttachment } from './composerState';
@@ -63,6 +65,7 @@ export interface OutboxEntry {
   planMode?: boolean;
   planKept?: boolean;
   taskReferences?: TaskReference[];
+  replyQuote?: ChatReplyQuote;
   approved?: boolean;
   /** Stored for a rewind that may still be running, perhaps in another tab. */
   rewinding?: boolean;
@@ -119,6 +122,7 @@ function readEntry(raw: unknown): OutboxEntry | null {
   if (!raw.text.trim() && attachments.length === 0) return null;
   const group = readGroupSend(raw.group);
   const taskReferences = readTaskReferences(raw.taskReferences);
+  const replyQuote = readChatReplyQuote(raw.replyQuote);
   return {
     clientId: raw.clientId,
     state: raw.state === 'waiting' || raw.state === 'withdrawn' ? raw.state : 'failed',
@@ -136,6 +140,7 @@ function readEntry(raw: unknown): OutboxEntry | null {
     ...(typeof raw.planMode === 'boolean' ? { planMode: raw.planMode } : {}),
     ...(raw.planKept === true ? { planKept: true } : {}),
     ...(taskReferences.length > 0 ? { taskReferences } : {}),
+    ...(replyQuote ? { replyQuote } : {}),
     ...(isRecord(raw.goal)
       ? {
           goal: {
@@ -678,6 +683,16 @@ export function failedTimelineRow(entry: OutboxEntry): UnsentTimelineRow {
         text: entry.text,
         ...(entry.attachments.length > 0 ? { files: entry.attachments } : {}),
       },
+      ...(entry.replyQuote
+        ? {
+            persistedContent: stringifyPersistedUserContent(
+              entry.text,
+              entry.attachments,
+              undefined,
+              entry.replyQuote,
+            ),
+          }
+        : {}),
     }),
     failed: entry,
   };

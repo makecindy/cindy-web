@@ -96,13 +96,14 @@ export function defaultWebSocketFactory(url: string): DraftCloudWebSocketLike {
 }
 
 export function hasAnyThreadDraftContent(draft: SyncedThreadDraft): boolean {
-  return Boolean(draft.text || draft.attachments.length > 0 || draft.stashedDrafts.length > 0);
+  return Boolean(draft.text || draft.replyQuote || draft.attachments.length > 0 || draft.stashedDrafts.length > 0);
 }
 
 export function buildThreadDraftWirePayload(entry: PendingThreadEntry): Record<string, unknown> {
   return {
     threadId: entry.threadId,
     text: entry.draft.text,
+    replyQuote: entry.draft.replyQuote,
     attachments: entry.draft.attachments,
     stashedDrafts: entry.draft.stashedDrafts,
     rev: entry.draft.rev,

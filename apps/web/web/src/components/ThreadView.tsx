@@ -138,6 +138,7 @@ import {
   isDifferentEngineRoute,
   useTurnPolicyFailedRoute,
 } from './thread/errorModelRecovery';
+import { ComposerReplyQuote } from './ReplyQuote';
 import { ThreadComposerDock, ThreadInteractionDock } from './thread/ThreadComposerDock';
 import { AgentNetUpgradeBanner, ThreadHeader } from './thread/ThreadHeader';
 import { FailedScheduleNotice } from './thread/FailedScheduleNotice';
@@ -1723,6 +1724,7 @@ export function ThreadView({
     tRef,
   });
 
+  const openMessageRef = useRef<(hash: string) => void>(() => undefined);
   const messageTools = useMessageTools({
     activeThread,
     accountScope,
@@ -1739,6 +1741,10 @@ export function ThreadView({
     onStop: handleAbort,
     onOpenTab: onOpenFeatureTab,
     onToast,
+    buddyName: buddyName ?? t('app.title'),
+    focusComposer: focusComposerEnd,
+    onOpenMessage: (clientId) =>
+      openMessageRef.current(`#msg=${encodeURIComponent(clientId)}`),
   });
 
   const deepLink = useMessageDeepLink({
@@ -1756,6 +1762,7 @@ export function ThreadView({
     scroll,
     onLoadMessageAroundClientId,
   });
+  openMessageRef.current = deepLink.handleThreadHashNavigate;
 
   const handlePluginPageReady = useMemo(
     () =>
@@ -2660,6 +2667,13 @@ export function ThreadView({
 
         <ThreadComposerDock
           activeThread={activeThread}
+          replyQuote={
+            <ComposerReplyQuote
+              scope={accountScope}
+              threadId={activeThread.id}
+              buddyName={buddyName ?? t('app.title')}
+            />
+          }
           acceptsInput={acceptsInput}
           executorPresence={executorPresence}
           inTurn={inTurn}

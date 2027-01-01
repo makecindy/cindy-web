@@ -52,13 +52,15 @@ function Harness({
   messages,
   id = thread.id,
   busy = false,
+  about,
 }: {
   messages: RawMessage[];
   id?: string;
   busy?: boolean;
+  about?: Partial<UnifiedThread>;
 }) {
   const value = useMessageTools({
-    activeThread: { ...thread, id },
+    activeThread: { ...thread, id, ...about },
     accountScope: SCOPE,
     outboxScope: SCOPE,
     messages,
@@ -71,6 +73,8 @@ function Harness({
     insertQuote: vi.fn(),
     onStop: vi.fn(),
     onToast,
+    focusComposer: vi.fn(),
+    onOpenMessage: vi.fn(),
   });
   dialog = value.dialog;
   return value.wrap(<Probe />);
@@ -108,6 +112,33 @@ describe('editing the last message', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: 'new' }), expect.anything());
     expect(applyDraft).not.toHaveBeenCalled();
     expect(onToast).not.toHaveBeenCalled();
+  });
+
+  it('answers a message in the own chat with a buddy, not in a routine or a task', async () => {
+    const answers = async (about: Partial<UnifiedThread>) => {
+      await act(async () => root.render(<Harness messages={[]} about={about} />));
+      return tools.onReply !== undefined;
+    };
+    expect(await answers({ isBuddyThread: true })).toBe(true);
+    expect(await answers({ isBuddyThread: true, companionRole: 'thread' })).toBe(true);
+    expect(await answers({ isBuddyThread: true, companionRole: 'routine' })).toBe(false);
+    expect(await answers({})).toBe(false);
+  });
+
+  it('keeps the quote of an edited message, sent or not', async () => {
+    const replyQuote = { clientId: 'a0', role: 'assistant', excerpt: 'the answer' };
+    const quoting = withFiles('u1', { text: 'old', replyQuote });
+    await render([quoting]);
+    await act(async () => tools.onEdit('u1'));
+    await submit();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ text: 'new', replyQuote }), expect.anything());
+
+    // The quote can sit on another of the messages sent together.
+    await render([quoting, withFiles('u2', { text: 'and' })]);
+    await act(async () => tools.onEdit('u2'));
+    await act(async () => edit.note({ text: 'again', files: [], batchClientIds: ['u1', 'u2'] }));
+    await render([]);
+    expect(applyDraft).toHaveBeenCalledWith(expect.objectContaining({ text: 'again', replyQuote }));
   });
 
   it('keeps an unsent edit when the message disappears or the thread changes', async () => {

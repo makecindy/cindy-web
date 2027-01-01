@@ -26,6 +26,7 @@ import { messageSenderDisplay, readMessageSender } from '@cindy/maker-shared/mes
 import { extractMessageAutomationOrigin } from './schedules';
 import { readSharedAuthor } from './sharedAuthor';
 import type { SlashCommandRange } from './slashCommandTypes';
+import { readContentQuote } from './replyQuote';
 import { readTaskReferences, textNamesReference } from './taskLinks';
 import type {
   QueuedInputItem,
@@ -191,6 +192,7 @@ export function normalizeQueuedInputItems(rawQueue: readonly unknown[]): QueuedI
       const nonSteerable = synthetic || answeredQuestion || autoSent;
       const sharedAuthor = readSharedAuthor(item);
       const automation = extractMessageAutomationOrigin(item);
+      const replyQuote = readContentQuote(item.persistedContent);
       return {
         clientId,
         text: synthetic ? '' : shownText,
@@ -199,6 +201,7 @@ export function normalizeQueuedInputItems(rawQueue: readonly unknown[]): QueuedI
         ...(files.length > 0 ? { files } : {}),
         ...(slashCommandRanges !== undefined ? { slashCommandRanges } : {}),
         ...(taskReferences.length > 0 ? { taskReferences } : {}),
+        ...(replyQuote ? { replyQuote } : {}),
         ...(synthetic ? { synthetic: true } : {}),
         ...(nonEditable && !synthetic ? { nonEditable: true } : {}),
         ...(nonSteerable && !synthetic ? { nonSteerable: true } : {}),

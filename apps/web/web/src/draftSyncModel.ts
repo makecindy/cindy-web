@@ -1,3 +1,4 @@
+import { readChatReplyQuote, type ChatReplyQuote } from '@cindy/maker-shared/chat-reply-quote';
 import type { NaraSerializedAttachment } from './attachments';
 import type { StashedComposerDraft } from './composerState';
 import { sanitizeSerializedAttachment } from './draftStorage';
@@ -21,10 +22,13 @@ export interface SyncedStashedDraft {
   attachments: NaraSerializedAttachment[];
   createdAt: number;
   sendClientId?: string;
+  replyQuote?: ChatReplyQuote;
 }
 
 export interface SyncedThreadDraft {
   text: string;
+  /** The message the draft answers. It is part of the `text` field: newest text, newest quote. */
+  replyQuote?: ChatReplyQuote | null;
   attachments: NaraSerializedAttachment[];
   stashedDrafts: SyncedStashedDraft[];
   rev: number;
@@ -35,6 +39,7 @@ export interface SyncedThreadDraft {
 
 export interface ThreadDraftPatch {
   text?: string;
+  replyQuote?: ChatReplyQuote | null;
   attachments?: readonly NaraSerializedAttachment[];
   stashedDrafts?: readonly SyncedStashedDraft[];
 }
@@ -129,6 +134,7 @@ export function serializeStashedDrafts(
     attachments: item.attachments.map((att) => ({ ...att.uploaded })),
     createdAt: item.createdAt,
     ...(item.sendClientId ? { sendClientId: item.sendClientId } : {}),
+    ...quoteField(item),
   }));
 }
 
@@ -141,14 +147,23 @@ export function deserializeStashedDrafts(
     attachments: item.attachments.map((uploaded) => ({ file: null, uploaded: { ...uploaded } })),
     createdAt: item.createdAt,
     ...(item.sendClientId ? { sendClientId: item.sendClientId } : {}),
+    ...quoteField(item),
   }));
 }
 
 export function isThreadDraftEmpty(
-  draft: Pick<SyncedThreadDraft, 'text' | 'attachments' | 'stashedDrafts'>,
+  draft: Pick<SyncedThreadDraft, 'text' | 'replyQuote' | 'attachments' | 'stashedDrafts'>,
 ): boolean {
-  return !draft.text && draft.attachments.length === 0 && draft.stashedDrafts.length === 0;
+  return (
+    !draft.text &&
+    !draft.replyQuote &&
+    draft.attachments.length === 0 &&
+    draft.stashedDrafts.length === 0
+  );
 }
+
+const quoteField = ({ replyQuote }: Pick<SyncedThreadDraft, 'replyQuote'>) =>
+  replyQuote ? { replyQuote } : {};
 
 function sanitizeStamp(raw: unknown, fallbackRev: number, fallbackUpdatedAt: number): DraftFieldStamp {
   if (!isRecord(raw)) {
@@ -194,12 +209,14 @@ function sanitizeStashedEntry(entry: unknown): SyncedStashedDraft | null {
         .map((att) => sanitizeSerializedAttachment(att))
         .filter((x): x is NaraSerializedAttachment => x !== null)
     : [];
+  const replyQuote = readChatReplyQuote(item.replyQuote);
   return {
     id: item.id,
     text: typeof item.text === 'string' ? item.text : '',
     attachments,
     createdAt: typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : 0,
     ...(typeof item.sendClientId === 'string' && item.sendClientId ? { sendClientId: item.sendClientId } : {}),
+    ...quoteField({ replyQuote }),
   };
 }
 
@@ -222,6 +239,7 @@ export function sanitizeThreadDraft(raw: unknown): SyncedThreadDraft | null {
   const rawFields = isRecord(obj.fields) ? (obj.fields as Partial<DraftFieldStamps>) : undefined;
   return {
     text: typeof obj.text === 'string' ? obj.text : '',
+    ...quoteField({ replyQuote: readChatReplyQuote(obj.replyQuote) }),
     attachments,
     stashedDrafts,
     rev,
@@ -239,6 +257,7 @@ export function cloneThreadDraft(draft: SyncedThreadDraft): SyncedThreadDraft {
   const fields = getFieldStamps(draft);
   return {
     text: draft.text,
+    ...quoteField(draft),
     attachments: cloneAttachments(draft.attachments),
     stashedDrafts: cloneStashedDrafts(draft.stashedDrafts),
     rev: draft.rev,
@@ -274,8 +293,10 @@ export function buildUpdatedThreadDraft(
     updatedAt: now,
     senderTabId: tabId,
   });
+  const textPatched = patch.text !== undefined || patch.replyQuote !== undefined;
   return {
     text: patch.text !== undefined ? patch.text : prev.text,
+    ...quoteField(patch.replyQuote !== undefined ? patch : prev),
     attachments: cloneAttachments(patch.attachments !== undefined ? patch.attachments : prev.attachments),
     stashedDrafts: cloneStashedDrafts(
       patch.stashedDrafts !== undefined ? patch.stashedDrafts : prev.stashedDrafts,
@@ -283,7 +304,7 @@ export function buildUpdatedThreadDraft(
     rev: Math.max(prev.rev, revFloor) + 1,
     updatedAt: now,
     fields: {
-      text: patch.text !== undefined ? nextStamp(prevFields.text) : { ...prevFields.text },
+      text: textPatched ? nextStamp(prevFields.text) : { ...prevFields.text },
       attachments:
         patch.attachments !== undefined
           ? nextStamp(prevFields.attachments)
@@ -322,6 +343,7 @@ export function computeThreadAckCalibration(
     const adoptStashed = shouldAdoptField(curF.stashedDrafts, srvF.stashedDrafts);
 
     const nextText = adoptText ? serverDraft.text : cached.text;
+    const nextQuote = (adoptText ? serverDraft : cached).replyQuote ?? null;
     const nextAttachments = adoptAttachments
       ? cloneAttachments(serverDraft.attachments)
       : cached.attachments;
@@ -331,6 +353,7 @@ export function computeThreadAckCalibration(
 
     contentChanged =
       (adoptText && nextText !== cached.text) ||
+      nextQuote?.clientId !== cached.replyQuote?.clientId ||
       (adoptAttachments && JSON.stringify(nextAttachments) !== JSON.stringify(cached.attachments)) ||
       (adoptStashed && JSON.stringify(nextStashed) !== JSON.stringify(cached.stashedDrafts));
 
@@ -362,6 +385,7 @@ export function computeThreadAckCalibration(
       nextDraft = {
         ...nextDraft,
         text: nextText,
+        replyQuote: nextQuote,
         attachments: nextAttachments,
         stashedDrafts: nextStashed,
         rev: nextRev,
@@ -439,6 +463,7 @@ export function mergeRemoteThreadDraft(
       } else if (!localBeatCloud && current.dirty !== false) {
         const exactContentMatch =
           incoming.text === current.text &&
+          incoming.replyQuote?.clientId === current.replyQuote?.clientId &&
           JSON.stringify(incoming.attachments) === JSON.stringify(current.attachments) &&
           JSON.stringify(incoming.stashedDrafts) === JSON.stringify(current.stashedDrafts);
         if (incoming.dirty === false || (rebroadcastCloud && exactContentMatch)) {
@@ -467,6 +492,7 @@ export function mergeRemoteThreadDraft(
     allFieldsTaken,
     draft: {
       text: takeText ? incoming.text : current.text,
+      ...quoteField(takeText ? incoming : current),
       attachments: cloneAttachments(takeAttachments ? incoming.attachments : current.attachments),
       stashedDrafts: cloneStashedDrafts(
         takeStashed ? incoming.stashedDrafts : current.stashedDrafts,

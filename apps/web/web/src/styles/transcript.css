@@ -566,3 +566,14 @@
 .nara-msg-user-bubble .nara-prose a {
   color: var(--nara-blue);
 }
+
+.nara-msg-user-bubble > .nara-reply-quote:not(:last-child) {
+  margin-bottom: 6px;
+}
+
+.nara-reply-quote > .nara-bg-quote-author {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

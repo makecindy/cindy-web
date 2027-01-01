@@ -54,6 +54,7 @@ import {
 import { MarkdownResizedContext, UserMessageMarkdown, linkifyBareUrls } from '../MarkdownProse';
 import { GhostToolCard } from '../ghostCards/GhostToolCard';
 import { McpAppCard } from '../McpAppCard';
+import { ReplyQuoteBlock } from '../ReplyQuote';
 import { EditableUserMessage } from '../../messageTools/MessageEditor';
 import { LearnedNotes } from '../LearnedNotes';
 import { MessageActionBar } from '../MessageActionBar';
@@ -363,6 +364,7 @@ function areTranscriptItemRowPropsEqual(
       return false;
     }
     if (a.followUpEvent !== b.followUpEvent) return false;
+    if (a.replyQuote?.clientId !== b.replyQuote?.clientId) return false;
     if (!sameMessageSender(a.sender, b.sender)) return false;
     if (
       a.sharedAuthor?.accountId !== b.sharedAuthor?.accountId ||
@@ -886,6 +888,7 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
           shareKey: isShareable(item) ? item.key : undefined,
           author: sender || origin || item.hookSource || item.ghostDirective ? 'other-user' : 'user',
           hasAttachments,
+          attachmentName: item.files?.[0]?.name || item.images?.[0]?.name,
           queuedBatchHeadClientId: item.queuedBatchHeadClientId,
         }}
       />
@@ -987,11 +990,14 @@ export const TranscriptItemRow = memo(function TranscriptItemRow({
         {item.ghostDirective && <GhostSummonCard directive={item.ghostDirective} />}
         <EditableUserMessage clientId={clientId} text={item.text}>
           {attachments}
-          {item.text.trim() && (
+          {(item.text.trim() || item.replyQuote) && (
             <div className="nara-msg-user-bubble">
-              <div className="nara-msg-user-text">
-                <UserMessageMarkdown text={item.text} />
-              </div>
+              {item.replyQuote && <ReplyQuoteBlock quote={item.replyQuote} />}
+              {item.text.trim() && (
+                <div className="nara-msg-user-text">
+                  <UserMessageMarkdown text={item.text} />
+                </div>
+              )}
             </div>
           )}
           {actionBar}

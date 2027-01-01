@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../api';
 import { MAX_ATTACHMENTS, isAbsoluteDevicePath } from '../attachments';
+import { setDraftQuote } from '../draftQuote';
 import { useI18n } from '../i18n';
 import { randomUuid } from '../net/browserCrypto';
+import { isBuddyPersonalThread } from '../net/buddyTasks';
 import { putOutboxEntry, stageLocalAttachment } from '../outbox';
 import { holdMessage, withConversationLock } from '../outboxRunner';
+import { replyQuoteOf } from '../replyQuote';
 import type { ThreadFeatureTab } from '../threadTabs';
 import type { NaraAgentCapabilitySnapshot, RawMessage, UnifiedThread } from '../types';
 import type { ApplyWithdrawnPromptArgs } from '../components/thread/types';
@@ -22,6 +25,7 @@ import {
   MessageToolsContext,
   clientIdsFrom,
   lastUserMessageClientId,
+  quoteOfMessages,
   rewoundDraftText,
   threadSupportsRewind,
   type MessageSubject,
@@ -46,6 +50,9 @@ export interface UseMessageToolsParams {
   onStop: () => Promise<void>;
   onOpenTab?: (tab: ThreadFeatureTab) => void;
   onToast?: (message: string, kind?: 'info' | 'error') => void;
+  buddyName?: string;
+  focusComposer: () => void;
+  onOpenMessage: (clientId: string) => void;
 }
 
 export function useMessageTools(params: UseMessageToolsParams): {
@@ -82,6 +89,7 @@ export function useMessageTools(params: UseMessageToolsParams): {
           scope: from.accountScope,
           text: edit.text,
           attachments,
+          replyQuote: edit.replyQuote,
         });
         return true;
       }
@@ -98,6 +106,7 @@ export function useMessageTools(params: UseMessageToolsParams): {
           ),
           deviceId: executorId,
           reason: '',
+          ...(edit.replyQuote ? { replyQuote: edit.replyQuote } : {}),
         },
         { files: attachments },
       );
@@ -138,6 +147,21 @@ export function useMessageTools(params: UseMessageToolsParams): {
   const onQuote = useCallback((text: string) => {
     paramsRef.current.insertQuote(text);
   }, []);
+  const onReply = useCallback((subject: MessageSubject) => {
+    const { accountScope, activeThread: thread, focusComposer } = paramsRef.current;
+    setDraftQuote(
+      accountScope ?? '',
+      thread.id,
+      replyQuoteOf(
+        subject.clientId!,
+        subject.author === 'agent' ? 'assistant' : 'user',
+        subject.text.trim() || subject.attachmentName || '',
+      ),
+    );
+    focusComposer();
+  }, []);
+  const onOpenMessage = useCallback((clientId: string) => paramsRef.current.onOpenMessage(clientId), []);
+  const canReply = canQuote && isBuddyPersonalThread(activeThread);
   const onRewind = useCallback((subject: MessageSubject) => {
     setEditingClientId(null);
     setRewinding(subject);
@@ -167,6 +191,9 @@ export function useMessageTools(params: UseMessageToolsParams): {
       onEdit,
       // The row of the message being edited holds the editor.
       onSelect: editingClientId ? undefined : params.onSelect,
+      onReply: canReply ? onReply : undefined,
+      onOpenMessage,
+      buddyName: params.buddyName,
     }),
     [
       threadId,
@@ -181,6 +208,10 @@ export function useMessageTools(params: UseMessageToolsParams): {
       onRewind,
       onEdit,
       params.onSelect,
+      canReply,
+      onReply,
+      onOpenMessage,
+      params.buddyName,
     ],
   );
 
@@ -188,6 +219,7 @@ export function useMessageTools(params: UseMessageToolsParams): {
     async ({ clientId, text, files, restoreFiles, batchClientIds }: MessageEditSubmission) => {
       const at = paramsRef.current;
       const thread = at.activeThread;
+      const replyQuote = quoteOfMessages(at.messages, [clientId, ...batchClientIds]);
       const isEditing = () =>
         mountedRef.current &&
         paramsRef.current.activeThread.id === thread.id &&
@@ -213,7 +245,12 @@ export function useMessageTools(params: UseMessageToolsParams): {
         const held = holdMessage(
           at.outboxScope,
           thread.id,
-          { clientId: randomUuid(), text, deviceId: thread.executorId },
+          {
+            clientId: randomUuid(),
+            text,
+            deviceId: thread.executorId,
+            ...(replyQuote ? { replyQuote } : {}),
+          },
           files,
         );
         if (!held) return t('messageTools.notSaved');
@@ -227,7 +264,7 @@ export function useMessageTools(params: UseMessageToolsParams): {
               ]),
             onCommitted: () => setEditingClientId(null),
             resend: held.send,
-            keepAsDraft: () => keepEditAsDraft(at, { text, files }),
+            keepAsDraft: () => keepEditAsDraft(at, { text, files, replyQuote }),
           },
           restoreFiles,
           batchClientIds,
@@ -240,8 +277,8 @@ export function useMessageTools(params: UseMessageToolsParams): {
         }
         if (result.error) {
           held.drop();
-          if (isEditing()) unsentEditRef.current = { text, files };
-          else keepEditAsDraft(at, { text, files });
+          if (isEditing()) unsentEditRef.current = { text, files, replyQuote };
+          else keepEditAsDraft(at, { text, files, replyQuote });
         }
         if (result.keptAsDraft) at.onToast?.(t('messageTools.keptAsDraft'), 'error');
         return result.error && t(result.error);
@@ -261,7 +298,11 @@ export function useMessageTools(params: UseMessageToolsParams): {
         setEditingClientId(null);
       },
       note: (edit) => {
-        unsentEditRef.current = edit;
+        const { messages: rows } = paramsRef.current;
+        unsentEditRef.current =
+          edit && editingRef.current
+            ? { ...edit, replyQuote: quoteOfMessages(rows, [editingRef.current, ...(edit.batchClientIds ?? [])]) }
+            : edit;
       },
     }),
     [editable, activeThread.executorId, submitEdit],
@@ -291,6 +332,7 @@ export function useMessageTools(params: UseMessageToolsParams): {
         scope: at.accountScope,
         text,
         attachments: kept.map((attachment) => ({ file: null, uploaded: attachment })),
+        replyQuote: quoteOfMessages(at.messages, clientIds),
         focusAfter: true,
       });
       // Messages sent together can have more files than one message may take.

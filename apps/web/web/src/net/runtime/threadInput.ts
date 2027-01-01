@@ -62,6 +62,7 @@ import { parseContent } from '../../transcript/contentParsing';
 import { flattenAskUserMessage } from '../../transcript/flatten';
 import type { SlashCommandRange } from '../../slashCommands';
 import type { TaskReference } from '../../taskLinks';
+import type { ChatReplyQuote } from '../../replyQuote';
 import type { PendingInteractionEntry, ThreadInputProjection } from '../../types';
 import { fetchLatestUserMessages, fetchRemoteRowAndRepliesAfter } from './threadHistory';
 
@@ -329,6 +330,7 @@ export async function sendMessage(
         uiLanguage?: string | null;
         planMode?: boolean;
         taskReferences?: readonly TaskReference[];
+        replyQuote?: ChatReplyQuote;
       },
 ): Promise<ThreadInputProjection | null> {
   const stopGenBeforeBarrier = runtime.threadStopGeneration?.get(threadId) ?? 0;
@@ -374,6 +376,7 @@ async function sendMessageLocal(
         uiLanguage?: string | null;
         planMode?: boolean;
         taskReferences?: readonly TaskReference[];
+        replyQuote?: ChatReplyQuote;
         displayText?: string;
         assertCurrent?: () => void;
         restoredQuestion?: boolean;
@@ -404,6 +407,7 @@ async function sendMessageLocal(
       slashCommandRanges: opts?.slashCommandRanges,
       uiLanguage: opts?.uiLanguage ?? readRuntimeLocale(),
       planMode: opts?.planMode,
+      replyQuote: opts?.replyQuote,
       ...ctx,
     }),
     text: trimmed,
@@ -1298,6 +1302,7 @@ export async function steerQueuedInput(
         uiLanguage?: string | null;
         pluginDirective?: string;
         taskReferences?: readonly TaskReference[];
+        replyQuote?: ChatReplyQuote;
       },
 ): Promise<{ steered: boolean; inputProjection: ThreadInputProjection | null }> {
   const located =
@@ -1318,6 +1323,7 @@ export async function steerQueuedInput(
       slashCommandRanges: item.slashCommandRanges,
       clientId: item.clientId,
       uiLanguage: located.uiLanguage ?? readRuntimeLocale(),
+      replyQuote: item.replyQuote,
       ...ctx,
     });
     queued.text = item.pluginDirective

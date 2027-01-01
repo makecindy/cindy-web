@@ -618,6 +618,7 @@ export function createSharedThreadInputActions(
         files: item.files,
         slashCommandRanges: item.slashCommandRanges,
         ...(item.taskReferences ? { taskReferences: item.taskReferences } : {}),
+        ...(item.replyQuote ? { replyQuote: item.replyQuote } : {}),
       });
       if (res.inputProjection) applyInputProjection(targetId, res.inputProjection);
       return res.steered;

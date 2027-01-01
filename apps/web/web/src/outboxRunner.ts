@@ -586,7 +586,7 @@ export interface HeldMessage {
 export function holdMessage(
   scope: string,
   id: string,
-  message: Pick<OutboxEntry, 'clientId' | 'text' | 'deviceId'>,
+  message: Pick<OutboxEntry, 'clientId' | 'text' | 'deviceId' | 'replyQuote'>,
   files: readonly StashedDraftAttachment[],
 ): HeldMessage | null {
   const { clientId } = message;

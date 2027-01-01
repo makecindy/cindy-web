@@ -118,6 +118,7 @@ export function useThreadOutbox({
             mode: inFlight && isStreaming ? 'enqueue' : 'send',
             text: entry.text,
             attachments: withLocalPreviews(outboxScope, entry.attachments),
+            replyQuote: entry.replyQuote,
             now: entry.createdAt,
           });
         return send ? [send.acked ? send : { ...send, entry, inFlight }] : [];
@@ -200,6 +201,7 @@ export function useThreadOutboxActions(params: {
           scope: accountScope,
           text: taken.text,
           attachments: files,
+          replyQuote: taken.replyQuote,
         });
         if (reused) paramsRef.current.attachments.reuploadProtectedItems();
         if (local.length > 0) {

@@ -2,6 +2,7 @@ import { resolveQueuePauseState } from './queuePauseState';
 import type { NaraSerializedAttachment } from './attachments';
 import type { OutboxEntry } from './outbox';
 import { buildOptimisticUserMessage } from './pendingThreadCreation';
+import type { ChatReplyQuote } from './replyQuote';
 import { buildTranscriptItems, type TranscriptItem } from './transcriptModel';
 import type { QueuedInputItem, ThreadInputProjection } from './types';
 
@@ -26,6 +27,7 @@ export function createPendingSend(input: {
   text: string;
   attachments: readonly NaraSerializedAttachment[];
   slashCommandRanges?: readonly { start: number; end: number }[];
+  replyQuote?: ChatReplyQuote;
   now?: number;
 }): PendingSend | null {
   const message = buildOptimisticUserMessage({
@@ -33,6 +35,7 @@ export function createPendingSend(input: {
     prompt: input.text,
     attachments: input.attachments,
     slashCommandRanges: input.slashCommandRanges,
+    replyQuote: input.replyQuote,
     now: input.now,
   });
   if (!message) return null;
@@ -49,6 +52,7 @@ export function createPendingSend(input: {
       text,
       ...(input.attachments.length > 0 ? { filesCount: input.attachments.length } : {}),
       ...(input.slashCommandRanges ? { slashCommandRanges: [...input.slashCommandRanges] } : {}),
+      ...(input.replyQuote ? { replyQuote: input.replyQuote } : {}),
     },
     userItem: built
       ? { ...built, key, clientId: input.clientId }
@@ -77,6 +81,7 @@ export function reconcilePendingSends(
         text: queued.text,
         attachments: queued.files ?? [],
         slashCommandRanges: queued.slashCommandRanges,
+        replyQuote: queued.replyQuote,
         now: send.userItem.createdAtMs,
       });
       next.push({

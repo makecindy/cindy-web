@@ -23,6 +23,7 @@ import type { PendingThreadCreation } from '../../pendingThreadCreation';
 import type { SlashCommandRange } from '../../slashCommands';
 import { compareThreadsByRecency } from '../../threadFilters';
 import type { QueuedTaskReferences } from '../taskReferences';
+import type { ChatReplyQuote } from '../../replyQuote';
 import type {
   AppStateResponse,
   RawMessage,
@@ -299,6 +300,7 @@ export interface QueuedMessagePayload extends QueuedTaskReferences {
     images?: NaraPersistImageRef[];
     files?: NaraPersistFileRef[];
     slashCommandRanges?: SlashCommandRange[];
+    replyQuote?: ChatReplyQuote;
     createdAt: string;
   };
   createOpts: {
@@ -346,6 +348,7 @@ export function buildQueuedMessagePayload(opts: {
   createdAt?: string;
   uiLanguage?: string | null;
   planMode?: boolean;
+  replyQuote?: ChatReplyQuote;
 }): QueuedMessagePayload {
   const trimmed = opts.text.trim();
   const uiLanguage = opts.uiLanguage?.trim() || undefined;
@@ -387,6 +390,7 @@ export function buildQueuedMessagePayload(opts: {
     trimmed,
     attachments,
     slashCommandRanges,
+    opts.replyQuote,
   );
 
   return {
@@ -408,6 +412,7 @@ export function buildQueuedMessagePayload(opts: {
       ...(persistedImages.length > 0 ? { images: persistedImages } : {}),
       ...(persistedFiles.length > 0 ? { files: persistedFiles } : {}),
       ...(slashCommandRanges !== undefined ? { slashCommandRanges } : {}),
+      ...(opts.replyQuote ? { replyQuote: opts.replyQuote } : {}),
       createdAt,
     },
     createOpts: {
