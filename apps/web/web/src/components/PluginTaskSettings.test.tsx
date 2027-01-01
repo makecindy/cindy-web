@@ -10,7 +10,7 @@ import { PluginAbout } from './PluginAbout';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-vi.mock('../api', () => ({ api: { remoteResourceGet: vi.fn(), remoteResourceInvoke: vi.fn() } }));
+vi.mock('../api', () => ({ api: { remoteResourceGet: vi.fn(), remoteResourceInvoke: vi.fn(), subscribeEvents: vi.fn() } }));
 vi.mock('../useRunnerModelCatalog', () => ({
   useRunnerModelCatalog: () => ({
     catalog: {
@@ -68,6 +68,7 @@ describe('PluginTaskSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     host = createDemoPluginsHost();
+    vi.mocked(api.subscribeEvents).mockReturnValue(() => undefined);
     vi.mocked(api.remoteResourceGet).mockImplementation(async (id, req) => host.handleGet(id, req)!);
     vi.mocked(api.remoteResourceInvoke).mockImplementation(async (id, req) => host.handleInvoke(id, req));
     container = document.createElement('div');
@@ -228,6 +229,33 @@ describe('PluginTaskSettings', () => {
     vi.mocked(api.remoteResourceInvoke).mockReturnValue(new Promise(() => {}));
     await render();
     expect(q('[role="status"]')?.textContent).toContain('Loading');
+  });
+
+  it('follows changes made elsewhere, but not while the user is choosing', async () => {
+    await render();
+    const elsewhere = async (permissionMode: string, expectedRevision: string) => {
+      host.handleInvoke(DEVICE, {
+        ...(vi.mocked(api.remoteResourceInvoke).mock.calls[0]![1] as RemoteActionInvokeRequest),
+        actionId: 'task-settings:set',
+        input: { expectedRevision, permissionMode },
+      });
+      act(() => void window.dispatchEvent(new Event('focus')));
+      await flush();
+    };
+    await elsewhere('auto', '1');
+    expect(permission().value).toBe('auto');
+    await choose('bypassPermissions');
+    await elsewhere('plan', '2');
+    expect(permission().value).toBe('auto');
+    await answer(false);
+    expect(permission().value).toBe('plan');
+
+    // A read that fails in the background says nothing.
+    vi.mocked(api.remoteResourceInvoke).mockRejectedValueOnce(new Error('[IPC_ERROR] [TIMEOUT]'));
+    act(() => void window.dispatchEvent(new Event('focus')));
+    await flush();
+    expect(q('[role="alert"]')).toBeNull();
+    expect(permission().value).toBe('plan');
   });
 
   it('offers to read again after a failure', async () => {

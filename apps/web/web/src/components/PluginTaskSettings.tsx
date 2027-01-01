@@ -9,6 +9,7 @@ import {
   savePluginTaskPreferences,
   type PluginTaskPatch,
 } from '../plugins/pluginTaskSettings';
+import { watchPluginChanges } from '../plugins/pluginChanges';
 import { useRunnerModelCatalog } from '../useRunnerModelCatalog';
 import { Failed } from './PluginAbout';
 import { PluginConfirmDialog, PluginModelPickerModal } from './PluginDialogs';
@@ -55,6 +56,34 @@ export function PluginTaskSettings({ deviceId, pluginId }: { deviceId: string; p
       currentRef.current = {};
     };
   }, [read]);
+
+  const idle = saving === null && !picking && confirming === null;
+  const idleRef = useRef(idle);
+  idleRef.current = idle;
+  const shownRef = useRef(preferences);
+  shownRef.current = preferences;
+  const outdatedRef = useRef(false);
+  /** Reads again without a trace. What the user is choosing from does not change meanwhile. */
+  const refresh = useCallback(async () => {
+    outdatedRef.current = !idleRef.current;
+    if (outdatedRef.current) return;
+    const run = (currentRef.current = {});
+    const next = await loadPluginTaskPreferences(deviceId, pluginId, { locale }).catch(() => null);
+    if (run !== currentRef.current) return;
+    outdatedRef.current = !idleRef.current;
+    if (!next) {
+      // It may have replaced the first read.
+      if (!shownRef.current) setReadFailed(true);
+      return;
+    }
+    if (outdatedRef.current) return;
+    setPreferences(next);
+    setReadFailed(false);
+  }, [deviceId, locale, pluginId]);
+  useEffect(() => watchPluginChanges([deviceId], () => void refresh()), [deviceId, refresh]);
+  useEffect(() => {
+    if (idle && outdatedRef.current) void refresh();
+  }, [idle, refresh]);
 
   const config = preferences?.config;
   const { catalog } = useRunnerModelCatalog({

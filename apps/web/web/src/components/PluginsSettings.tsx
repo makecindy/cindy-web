@@ -14,13 +14,12 @@ import {
   Store,
   Trash2,
 } from 'lucide-react';
-import { REMOTE_RESOURCE_CHANGED_CHANNEL, PLUGIN_COLLECTION } from '@cindy/device-link';
-import { api } from '../api';
 import { useI18n } from '../i18n';
 import {
   formatPluginAuthScopeKey,
   syncPluginCleanupContext,
 } from '../plugins/pluginCleanupScope';
+import { watchPluginChanges } from '../plugins/pluginChanges';
 import {
   listRunnerPlugins,
   setPluginEnabled,
@@ -377,29 +376,7 @@ export function PluginsSettings({
       loadedRunnersRef.current.add(id);
       void loadRunner(id, alreadyLoaded);
     }
-    const onFocusOrVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      for (const id of ids) {
-        void loadRunner(id, true);
-      }
-    };
-    window.addEventListener('focus', onFocusOrVisible);
-    document.addEventListener('visibilitychange', onFocusOrVisible);
-    const unsub = api.subscribeEvents((event) => {
-      if (event.type !== 'remote-push') return;
-      const data = event.data as { deviceId?: unknown; channel?: unknown; payload?: unknown } | null;
-      if (data?.channel !== REMOTE_RESOURCE_CHANGED_CHANNEL) return;
-      const payload = data.payload as { collectionId?: unknown } | null;
-      if (payload?.collectionId !== PLUGIN_COLLECTION) return;
-      if (typeof data.deviceId === 'string' && ids.includes(data.deviceId)) {
-        void loadRunner(data.deviceId, true);
-      }
-    });
-    return () => {
-      window.removeEventListener('focus', onFocusOrVisible);
-      document.removeEventListener('visibilitychange', onFocusOrVisible);
-      unsub();
-    };
+    return watchPluginChanges(ids, (id) => void loadRunner(id, true));
   }, [authScopeKey, clearConflictRetryTimer, loadRunner, onlineRunnerIdsKey]);
 
   const handleToggleEnabled = useCallback(
