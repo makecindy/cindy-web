@@ -1543,13 +1543,16 @@ export function BotGroupChatView({
               deviceId={mentionsDeviceId}
               groupId={groupId}
               unread={mentions.unread}
+              olderThan={mentions.olderThan}
               failed={mentions.failed}
               supportsHistory={group?.supportsPersonalMentionHistory === true}
               isMobile={isMobile}
               isOnPage={(messageId) =>
                 Boolean(scrollRef.current && findMessageRow(scrollRef.current, messageId))
               }
-              onReload={() => void mentions.reload()}
+              onReload={mentions.reload}
+              onReadOlder={mentions.readOlder}
+              onClosed={mentions.readLess}
               onLocate={handleJumpToMessage}
               onRead={mentions.markRead}
             />

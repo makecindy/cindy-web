@@ -38,11 +38,14 @@ export function BotGroupMentions({
   deviceId,
   groupId,
   unread,
+  olderThan,
   failed,
   supportsHistory,
   isMobile,
   isOnPage,
   onReload,
+  onReadOlder,
+  onClosed,
   onLocate,
   onRead,
 }: {
@@ -50,11 +53,15 @@ export function BotGroupMentions({
   groupId: string;
   /** Null until the first answer. */
   unread: readonly ChatMaskMention[] | null;
+  /** Set while there are unread mentions older than this that `unread` leaves out. */
+  olderThan: string | null;
   failed: boolean;
   supportsHistory: boolean;
   isMobile: boolean;
   isOnPage: (messageId: string) => boolean;
-  onReload: () => void;
+  onReload: () => Promise<void>;
+  onReadOlder: () => Promise<void>;
+  onClosed: () => void;
   onLocate: (messageId: string) => void;
   onRead: (messageId: string) => void;
 }) {
@@ -64,7 +71,9 @@ export function BotGroupMentions({
   const [history, setHistory] = useState<{ mentions: ChatMaskMention[]; before?: string } | null>(
     null,
   );
-  const [status, setStatus] = useState<'loading' | 'failed' | 'unavailable' | null>(null);
+  const [status, setStatus] = useState<'loading' | 'unavailable' | { again: () => void } | null>(
+    null,
+  );
   const [original, setOriginal] = useState<ChatMaskOriginal | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -77,26 +86,30 @@ export function BotGroupMentions({
     setHistory(null);
     setOriginal(null);
     setStatus(null);
-  }, []);
+    onClosed();
+  }, [onClosed]);
   useDismissableLayer({ enabled: open, refs: [triggerRef, popoverRef], onDismiss: close });
   useEffect(() => () => void (turn.current += 1), []);
 
-  const load = async <T,>(read: Promise<T>, failure: 'failed' | 'unavailable', show: (value: T) => void) => {
+  const load = async <T,>(
+    read: () => Promise<T>,
+    show: (value: T) => void,
+    failure?: 'unavailable',
+  ) => {
     const mine = ++turn.current;
     setStatus('loading');
     try {
-      const value = await read;
+      const value = await read();
       if (turn.current !== mine) return;
       setStatus(null);
       show(value);
     } catch {
-      if (turn.current === mine) setStatus(failure);
+      if (turn.current === mine) setStatus(failure ?? { again: () => void load(read, show) });
     }
   };
   const loadHistory = (before?: string) =>
     load(
-      readBotGroupMentions(deviceId, groupId, locale, { history: true, before }),
-      'failed',
+      () => readBotGroupMentions(deviceId, groupId, locale, { history: true, before }),
       (page) =>
         setHistory((present) => ({
           mentions: [...(before ? (present?.mentions ?? []) : []), ...page.mentions],
@@ -112,9 +125,16 @@ export function BotGroupMentions({
 
   const title = t('botGroup.mentions.title');
   const count = unread?.length ?? 0;
-  const label = count > 0 ? `${title} (${count})` : title;
+  const counted = olderThan ? `${count}+` : count;
+  const label = count > 0 ? `${title} (${counted})` : title;
   const mentions = (all ? history?.mentions : unread) ?? [];
-  const shown = status ?? (all || original ? null : failed ? 'failed' : unread ? null : 'loading');
+  const shown =
+    status ??
+    (all || original ? null : failed ? { again: () => void onReload() } : unread ? null : 'loading');
+  const mayBeUnread = ({ messageId, sequence }: ChatMaskMention) =>
+    !unread ||
+    unread.some((mention) => mention.messageId === messageId) ||
+    (olderThan !== null && BigInt(sequence) < BigInt(olderThan));
 
   return (
     <>
@@ -132,11 +152,11 @@ export function BotGroupMentions({
             return;
           }
           setOpen(true);
-          onReload();
+          void onReload();
         }}
       >
         <AtSign size={isMobile ? 16 : 15} />
-        {count > 0 && <span className="nara-bg-mentions-trigger-count">{count}</span>}
+        {count > 0 && <span className="nara-bg-mentions-trigger-count">{counted}</span>}
       </button>
       {open && (
         <div
@@ -190,22 +210,18 @@ export function BotGroupMentions({
                     return;
                   }
                   void load(
-                    readBotGroupMentionOriginal(deviceId, groupId, locale, mention.messageId),
-                    'unavailable',
+                    () => readBotGroupMentionOriginal(deviceId, groupId, locale, mention.messageId),
                     (message) => {
                       setOriginal(message);
-                      if (!all) onRead(mention.messageId);
+                      if (mayBeUnread(mention)) onRead(mention.messageId);
                     },
+                    'unavailable',
                   );
                 }}
               />
             )}
-            {shown === 'failed' ? (
-              <button
-                type="button"
-                className="nara-bg-btn-quiet"
-                onClick={() => (all ? void loadHistory(history?.before) : onReload())}
-              >
+            {typeof shown === 'object' && shown ? (
+              <button type="button" className="nara-bg-btn-quiet" onClick={shown.again}>
                 {t('botGroup.mentions.retry')}
               </button>
             ) : shown ? (
@@ -222,11 +238,13 @@ export function BotGroupMentions({
                 <p role="status">{t(all ? 'botGroup.preview.empty' : 'botGroup.mentions.empty')}</p>
               )
             )}
-            {!original && all && history?.before && !shown && (
+            {!original && !shown && (all ? history?.before : olderThan) && (
               <button
                 type="button"
                 className="nara-bg-btn-quiet"
-                onClick={() => void loadHistory(history.before)}
+                onClick={() =>
+                  void (all ? loadHistory(history?.before) : load(onReadOlder, () => undefined))
+                }
               >
                 {t('botGroup.mentions.older')}
               </button>

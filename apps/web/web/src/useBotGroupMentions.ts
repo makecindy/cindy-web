@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { ChatMaskMention } from '@cindy/maker-shared/botGroupChat';
-import { GROUP_MENTION_READ_MS, hasReadableGroupMention } from '@cindy/maker-shared/botGroupMentions';
+import { GROUP_MENTION_READ_MS, GROUP_MENTION_VISIBLE_FRACTION } from '@cindy/maker-shared/botGroupMentions';
 import { useI18n } from './i18n';
 import { markBotGroupMentionsRead, readBotGroupMentions } from './net/botGroups';
 
-const MAX_UNREAD_PAGES = 5;
+const UNREAD_PAGES = 5;
 const NONE: ReadonlySet<string> = new Set();
 
 /** What others wrote to the user in a group, kept only while the group is open. */
@@ -23,49 +23,73 @@ export function useBotGroupMentions({
 }) {
   const { locale } = useI18n();
   const target = deviceId && groupId ? `${scope}:${deviceId}:${groupId}` : null;
-  const [loaded, setLoaded] = useState<{ target: string; mentions: ChatMaskMention[] } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    target: string;
+    mentions: ChatMaskMention[];
+    /** Where reading stopped although there are older ones. */
+    olderThan: string | null;
+  } | null>(null);
   const [failed, setFailed] = useState(false);
   const [read, setRead] = useState(NONE);
   const sent = useRef(new Set<string>());
   const waiting = useRef<string[]>([]);
-  const reading = useRef<{ target: string; again: boolean } | null>(null);
+  const reading = useRef<{ target: string; again: boolean; done: Promise<void> } | null>(null);
+  const pages = useRef(UNREAD_PAGES);
+  const leftRef = useRef({ onlyOlder: false });
   const targetRef = useRef(target);
   targetRef.current = target;
 
-  const reload = useCallback(async () => {
-    if (!target || !deviceId || !groupId) return;
+  const reload = useCallback((): Promise<void> => {
+    if (!target || !deviceId || !groupId) return Promise.resolve();
     if (reading.current?.target === target) {
       reading.current.again = true;
-      return;
+      return reading.current.done;
     }
-    const mine = { target, again: false };
+    const mine = { target, again: false, done: Promise.resolve() };
     reading.current = mine;
     const current = () => reading.current === mine && targetRef.current === target;
-    do {
-      mine.again = false;
-      const mentions: ChatMaskMention[] = [];
-      try {
-        for (let page = 0, before: string | undefined; page < MAX_UNREAD_PAGES; page += 1) {
-          const answer = await readBotGroupMentions(deviceId, groupId, locale, { before });
+    const read = async () => {
+      do {
+        mine.again = false;
+        const mentions: ChatMaskMention[] = [];
+        let olderThan: string | null = null;
+        try {
+          for (let page = 0; page < pages.current; page += 1) {
+            const answer = await readBotGroupMentions(deviceId, groupId, locale, {
+              before: olderThan ?? undefined,
+            });
+            if (!current()) return;
+            mentions.push(...answer.mentions);
+            olderThan = (answer.hasMore && answer.mentions.at(-1)?.sequence) || null;
+            if (!olderThan) break;
+          }
+          setLoaded({ target, mentions, olderThan });
+          setFailed(false);
+        } catch {
           if (!current()) return;
-          mentions.push(...answer.mentions);
-          before = answer.mentions.at(-1)?.sequence;
-          if (!answer.hasMore || !before) break;
+          setFailed(true);
         }
-        setLoaded({ target, mentions });
-        setFailed(false);
-      } catch {
-        if (!current()) return;
-        setFailed(true);
-      }
-    } while (mine.again);
-    reading.current = null;
+      } while (mine.again);
+      reading.current = null;
+    };
+    mine.done = read();
+    return mine.done;
   }, [target, deviceId, groupId, locale]);
+
+  /** Reads further back, and keeps doing so until `readLess`. */
+  const readOlder = useCallback(() => {
+    pages.current += UNREAD_PAGES;
+    return reload();
+  }, [reload]);
+  const readLess = useCallback(() => {
+    pages.current = UNREAD_PAGES;
+  }, []);
 
   useEffect(() => {
     reading.current = null;
     sent.current = new Set();
     waiting.current = [];
+    pages.current = UNREAD_PAGES;
     setRead(NONE);
     setFailed(false);
   }, [target]);
@@ -83,7 +107,11 @@ export function useBotGroupMentions({
         const ids = waiting.current;
         waiting.current = [];
         if (ids.length === 0 || targetRef.current !== target) return;
-        markBotGroupMentionsRead(deviceId, groupId, locale, ids).catch(() => {
+        const marked = () => {
+          // Nothing left of what was read, but there are older ones.
+          if (targetRef.current === target && leftRef.current.onlyOlder) void reload();
+        };
+        markBotGroupMentionsRead(deviceId, groupId, locale, ids).then(marked, () => {
           if (targetRef.current !== target) return;
           // Sent once: the next reading tells which of them the computer did mark.
           setRead((present) => new Set([...present].filter((id) => !ids.includes(id))));
@@ -94,14 +122,50 @@ export function useBotGroupMentions({
     [target, deviceId, groupId, locale, reload],
   );
 
+  const own = loaded?.target === target ? loaded : null;
   const unread = useMemo(
-    () =>
-      loaded && loaded.target === target
-        ? loaded.mentions.filter((mention) => !read.has(mention.messageId))
-        : null,
-    [loaded, target, read],
+    () => own?.mentions.filter((mention) => !read.has(mention.messageId)) ?? null,
+    [own, read],
   );
-  return { unread, failed, reload, markRead };
+  const olderThan = own?.olderThan ?? null;
+  leftRef.current.onlyOlder = unread?.length === 0 && olderThan !== null;
+  return { unread, olderThan, failed, reload, readOlder, readLess, markRead };
+}
+
+/**
+ * Calls back once enough of a row stayed in view: 60% of the row, or of the view where the row is
+ * taller. The observer only speaks up at its thresholds, so that share is one of them.
+ */
+function watchReading(root: HTMLElement, row: Element, onRead: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let observer: IntersectionObserver | undefined;
+  const observe = () => {
+    observer?.disconnect();
+    const height = row.getBoundingClientRect().height;
+    const tallest = root.clientHeight;
+    const share =
+      GROUP_MENTION_VISIBLE_FRACTION * (height > tallest && tallest > 0 ? tallest / height : 1);
+    observer = new IntersectionObserver(
+      (entries) => {
+        // The browser rounds thresholds.
+        if (entries.at(-1)!.intersectionRatio < share - 1e-6) {
+          clearTimeout(timer);
+          timer = undefined;
+        } else timer ??= setTimeout(onRead, GROUP_MENTION_READ_MS);
+      },
+      { root, threshold: [0, share] },
+    );
+    observer.observe(row);
+  };
+  observe();
+  const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(observe);
+  sizes?.observe(row);
+  sizes?.observe(root);
+  return () => {
+    sizes?.disconnect();
+    observer?.disconnect();
+    clearTimeout(timer);
+  };
 }
 
 /** Marks a mention read once its message has stayed in view. */
@@ -118,35 +182,10 @@ export function useMentionReading(
   useEffect(() => {
     const root = scrollRef.current;
     if (!active || !root || !unreadIds || typeof IntersectionObserver === 'undefined') return;
-    const timers = new Map<Element, ReturnType<typeof setTimeout>>();
-    const ids = new Map<Element, string>();
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const { target, intersectionRect, boundingClientRect, rootBounds } of entries) {
-          const readable = hasReadableGroupMention(
-            intersectionRect.height,
-            boundingClientRect.height,
-            rootBounds?.height ?? 0,
-          );
-          if (!readable) {
-            clearTimeout(timers.get(target));
-            timers.delete(target);
-          } else if (!timers.has(target)) {
-            timers.set(target, setTimeout(() => markRead(ids.get(target)!), GROUP_MENTION_READ_MS));
-          }
-        }
-      },
-      { root, threshold: [0, 0.2, 0.4, 0.6, 0.8, 1] },
-    );
-    for (const messageId of unreadIds.split('\n')) {
+    const stops = unreadIds.split('\n').flatMap((messageId) => {
       const row = findRow(root, messageId);
-      if (!row) continue;
-      ids.set(row, messageId);
-      observer.observe(row);
-    }
-    return () => {
-      observer.disconnect();
-      for (const timer of timers.values()) clearTimeout(timer);
-    };
+      return row ? [watchReading(root, row, () => markRead(messageId))] : [];
+    });
+    return () => stops.forEach((stop) => stop());
   }, [scrollRef, findRow, unreadIds, rows, active, markRead]);
 }
