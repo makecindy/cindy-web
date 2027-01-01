@@ -129,15 +129,25 @@ test('layers local overrides without duplicating upstream overrides', () => {
   const renderedPinned = renderWorkspaceFile(upstreamPinned, [], { 'vitest@<4.1.12': '^4.1.12' });
   assert.match(renderedPinned, /overrides:\n {2}vitest: \^5\.0\.0\n$/);
   assert.doesNotMatch(renderedPinned, /vitest@<4\.1\.12/);
+  const vulnerablePin = 'packages:\n  - apps/*\noverrides:\n  vitest: 3.2.4\n';
+  assert.match(
+    renderWorkspaceFile(vulnerablePin, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest: \^4\.1\.12\n$/,
+  );
+  const vulnerableScopedPin = 'packages:\n  - apps/*\noverrides:\n  vitest@<4.1.12: ^3.2.4\n';
+  assert.match(
+    renderWorkspaceFile(vulnerableScopedPin, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
   const inlineEmpty = 'packages:\n  - apps/*\noverrides: {}\nallowUnusedPatches: true\n';
   assert.match(
     renderWorkspaceFile(inlineEmpty, [], { 'vitest@<4.1.12': '^4.1.12' }),
     /overrides:\n {2}vitest@<4\.1\.12: \^4\.1\.12\nallowUnusedPatches: true\n$/,
   );
-  const inlinePopulated = 'packages:\n  - apps/*\noverrides: { zod: 4.6.7 }\n';
+  const inlineCompact = 'packages:\n  - apps/*\noverrides: {"zod":"4.6.7","foo":">=1.0.0"}\n';
   assert.match(
-    renderWorkspaceFile(inlinePopulated, [], { 'vitest@<4.1.12': '^4.1.12' }),
-    /overrides:\n {2}zod: 4\.6\.7\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+    renderWorkspaceFile(inlineCompact, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}"zod": "4\.6\.7"\n {2}"foo": ">=1\.0\.0"\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
   );
 });
 

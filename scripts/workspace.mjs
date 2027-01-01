@@ -51,16 +51,56 @@ function formatOverrideLine(spec, range) {
   return `  ${key}: ${range}`;
 }
 
+function parseStableFloor(range) {
+  const match = /^(?:>=|\^|~|=)?\s*(\d+)\.(\d+)\.(\d+)$/.exec(unquote(range));
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+function meetsMinVersion(candidateRange, requiredRange) {
+  const candidate = parseStableFloor(candidateRange);
+  const required = parseStableFloor(requiredRange);
+  if (!candidate || !required) return false;
+  for (let i = 0; i < 3; i += 1) {
+    if (candidate[i] !== required[i]) return candidate[i] > required[i];
+  }
+  return true;
+}
+
+function splitFlowEntries(inner) {
+  const entries = [];
+  let start = 0;
+  let quote = '';
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') i += 1;
+      else if (ch === quote) quote = '';
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === ',') {
+      entries.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  entries.push(inner.slice(start));
+  return entries.map((part) => part.trim()).filter(Boolean);
+}
+
+function parseOverrideEntry(text) {
+  const match = /^\s*('[^']+'|"[^"]+"|[^'":\s]+)\s*:\s*(.+?)\s*$/.exec(text);
+  if (!match) return null;
+  return { rawKey: match[1], key: unquote(match[1]), range: match[2].replace(/\s+#.*$/, '').trim() };
+}
+
 function normalizeInlineOverrides(block) {
   const inline = /^overrides:\s*\{(.*)\}\s*(?:#.*)?$/.exec(block.lines[0]);
   if (!inline) return;
   const inner = inline[1].trim();
   const entries = inner
-    ? inner
-        .split(',')
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .map((part) => `  ${part}`)
+    ? splitFlowEntries(inner).map((part) => {
+        const parsed = parseOverrideEntry(part);
+        return parsed ? `  ${parsed.rawKey}: ${parsed.range}` : `  ${part}`;
+      })
     : [];
   block.lines = ['overrides:', ...entries, ...block.lines.slice(1)];
 }
@@ -80,24 +120,24 @@ function mergeLocalOverrides(blocks, localOverrides) {
     return result;
   }
   normalizeInlineOverrides(overridesBlock);
-  const existingKeys = new Set(
-    overridesBlock.lines
-      .slice(1)
-      .map((line) => /^\s+('[^']+'|"[^"]+"|[^'":\s]+):/.exec(line)?.[1])
-      .filter(Boolean)
-      .map(unquote),
-  );
-  const missing = entries.filter(
-    ([spec]) => !existingKeys.has(spec) && !existingKeys.has(overrideBaseName(spec)),
-  );
-  if (missing.length > 0) {
+  const existingLines = new Map();
+  for (let i = 1; i < overridesBlock.lines.length; i += 1) {
+    const parsed = parseOverrideEntry(overridesBlock.lines[i]);
+    if (parsed) existingLines.set(parsed.key, { index: i, ...parsed });
+  }
+  const toAppend = [];
+  for (const [spec, range] of entries) {
+    const match = existingLines.get(spec) ?? existingLines.get(overrideBaseName(spec));
+    if (!match) {
+      toAppend.push(formatOverrideLine(spec, range));
+    } else if (!meetsMinVersion(match.range, range)) {
+      overridesBlock.lines[match.index] = `  ${match.rawKey}: ${range}`;
+    }
+  }
+  if (toAppend.length > 0) {
     let insertAt = overridesBlock.lines.length;
     while (insertAt > 1 && overridesBlock.lines[insertAt - 1].trim() === '') insertAt -= 1;
-    overridesBlock.lines.splice(
-      insertAt,
-      0,
-      ...missing.map(([spec, range]) => formatOverrideLine(spec, range)),
-    );
+    overridesBlock.lines.splice(insertAt, 0, ...toAppend);
   }
   return result;
 }
