@@ -157,6 +157,25 @@ describe('useInputSuggestion', () => {
     expect(suggestInput.mock.calls.map((call) => call[3])).toEqual([false, false, false, false]);
   });
 
+  it.each([
+    ['another task is open', () => show('dev-1::b', null)],
+    ['something is written', () => show('dev-1::a', DONE, false)],
+    ['the page is hidden', () => setVisible(false)],
+  ])('stops trying again while %s, and goes on afterwards', async (_name, leave) => {
+    suggestInput.mockResolvedValue(answer(null, true));
+    await show();
+    await wait(500);
+    await leave();
+    await wait(60_000);
+    expect(suggestInput).toHaveBeenCalledTimes(1);
+    await setVisible(true);
+    await show();
+    await wait(500 + 1_000);
+    expect(suggestInput).toHaveBeenCalledTimes(2);
+    await wait(60_000);
+    expect(suggestInput).toHaveBeenCalledTimes(4);
+  });
+
   it('after a lost answer only fetches what the computer already has', async () => {
     suggestInput.mockRejectedValueOnce(new Error('timeout'));
     await show();

@@ -14,8 +14,18 @@ const RETRY_DELAYS_MS = [1_000, 3_000, 5_000];
 
 /** The choice when the browser could not keep it. */
 let unsavedChoice: boolean | null = null;
+interface Asked {
+  revision: number;
+  text: string | null;
+  /** Still to be tried, as the delays before each try; empty once the computer has answered. */
+  tries: readonly number[];
+  cacheOnly: boolean;
+  running: boolean;
+  /** The task is in view and its draft empty. */
+  wanted: boolean;
+}
 /** What was asked about the last reply of each task. */
-const asked = new Map<string, { revision: number; text: string | null }>();
+const asked = new Map<string, Asked>();
 const listeners = new Set<() => void>();
 
 const notify = () => {
@@ -78,25 +88,31 @@ export function finishedReplyRevision(
 }
 
 async function ask(key: string, threadId: string, agentKind: string, revision: number) {
-  if (!readEnabled() || asked.get(key)?.revision === revision) return;
-  const entry = { revision, text: null as string | null };
-  asked.set(key, entry);
-  let cacheOnly = false;
-  for (const delay of [...RETRY_DELAYS_MS, null]) {
+  let entry = asked.get(key);
+  if (entry?.revision !== revision) {
+    entry = { revision, text: null, tries: [0, ...RETRY_DELAYS_MS], cacheOnly: false, running: false, wanted: true };
+    asked.set(key, entry);
+  }
+  entry.wanted = true;
+  if (entry.running) return;
+  entry.running = true;
+  while (entry.tries.length > 0) {
+    const [delay, ...later] = entry.tries;
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    if (!entry.wanted || !readEnabled() || asked.get(key) !== entry) break;
+    entry.tries = later;
     try {
-      const { text, retryable } = await api.suggestInput(threadId, agentKind, revision, cacheOnly);
+      const { text, retryable } = await api.suggestInput(threadId, agentKind, revision, entry.cacheOnly);
       entry.text = text;
       if (text) notify();
-      if (text || !retryable) return;
+      if (text || !retryable) entry.tries = [];
     } catch (error) {
-      if (isUnsupportedChannelError(error)) return;
+      if (isUnsupportedChannelError(error)) entry.tries = [];
       // The computer may have paid for an answer that got lost, so only fetch what it has.
-      cacheOnly = true;
+      entry.cacheOnly = true;
     }
-    if (delay === null) return;
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    if (!readEnabled() || asked.get(key) !== entry) return;
   }
+  entry.running = false;
 }
 
 /** What the computer suggests to say next. `revision` is null while nothing may be suggested. */
@@ -124,7 +140,11 @@ export function useInputSuggestion({
   useEffect(() => {
     if (!enabled || !visible || !canAsk || revision === null || !agentKind) return;
     const timer = setTimeout(() => void ask(key, threadId, agentKind, revision), SETTLE_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      const entry = asked.get(key);
+      if (entry) entry.wanted = false;
+    };
   }, [enabled, visible, canAsk, revision, agentKind, key, threadId]);
 
   const dismiss = useCallback(() => {
