@@ -165,7 +165,7 @@ const PEER_APP_UNAVAILABLE_MARKERS: ReadonlySet<string> = new Set(
 );
 
 function stripIpcEnvelope(raw: string): string {
-  let current = raw.trim().replace(/^\[IPC_ERROR\]\s*/, '');
+  let current = raw.trim().replace(/^Error:\s*/, '').replace(/^\[IPC_ERROR\]\s*/, '');
   const prefix = "Error invoking remote method '";
   const sep = "': Error: ";
   if (current.startsWith(prefix)) {

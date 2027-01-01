@@ -230,6 +230,7 @@ export function useBotGroups({
           const attempts = retryByDeviceRef.current.get(deviceId)?.attempts ?? 0;
           const delay = RETRY_DELAYS_MS[attempts];
           if (delay === undefined) {
+            if (appNotRunningTarget(error) === 'peer') return;
             diagnosticsReporter.record({
               level: 'warn',
               category: 'sync-error',
@@ -265,8 +266,7 @@ export function useBotGroups({
               if (
                 generationRef.current === startGen &&
                 deviceRequestSeqRef.current.get(deviceId) === requestSeqs[index] &&
-                !isBotGroupUnsupportedError(error) &&
-                appNotRunningTarget(error) !== 'peer'
+                !isBotGroupUnsupportedError(error)
               ) {
                 retryLater(deviceId, error);
               }
@@ -306,8 +306,6 @@ export function useBotGroups({
             if (entriesByDeviceRef.current.delete(deviceId)) {
               changed = true;
             }
-          } else if (appNotRunningTarget(result.reason) === 'peer') {
-            clearRetry(deviceId);
           }
         }
         if (activeGroupIds.size > 0) {

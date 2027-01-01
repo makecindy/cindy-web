@@ -128,7 +128,8 @@ export function queueEditUnlock(
     } catch (error) {
       inFlight = false;
       const rawCode = extractErrorCode(error);
-      const code = classifySyncErrorCode(String(error), rawCode);
+      const message = error instanceof Error ? error.message : String(error);
+      const code = classifySyncErrorCode(message, rawCode);
       if (
         !acknowledged ||
         (!isUncertainDeliveryError(error) &&

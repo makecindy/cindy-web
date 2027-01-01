@@ -235,6 +235,7 @@ describe('diagnosticsReporter redaction & sanitization', () => {
     ],
     [undefined, 'CINDY_UPSTREAM_DISCONNECTED', 'SYNC_APP_NOT_RUNNING'],
     ['CINDY_APP_UPGRADING', 'IPC_ERROR', 'SYNC_APP_UNAVAILABLE'],
+    ['Error: CINDY_APP_UPGRADING', 'IPC_ERROR', 'SYNC_APP_UNAVAILABLE'],
     ['[IPC_ERROR] CINDY_DAEMON_UPGRADING', undefined, 'SYNC_APP_UNAVAILABLE'],
     [undefined, 'CINDY_APP_UPGRADING', 'SYNC_APP_UNAVAILABLE'],
     // Remote agent closed or filename mentions must not be treated as peer app closed
