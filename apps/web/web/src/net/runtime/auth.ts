@@ -1,9 +1,11 @@
+import { translateRuntime } from '../../i18n/runtimeBridge';
 import type { BrowserRuntimeContext } from './context';
 import { createRuntimeError } from './helpers';
 import type {
   AccountDeletionChallenge,
   AccountDeletionStatus,
   AuthRegion,
+  SocialProvider,
 } from '@cindy/auth-client';
 import {
   beginAccountStoreSignOut,
@@ -11,7 +13,8 @@ import {
   invalidateAccountStores,
 } from '../../scopedStorage';
 import { resolveAuthCacheScope, type CacheInvalidationSnapshot } from '../localCache';
-import type { AccountScopeTarget, CloudAuthContext } from '../runtimeContract';
+import { projectUser } from '../browserAuth';
+import type { AccountScopeTarget, CloudAuthContext, SavedAccountView } from '../runtimeContract';
 import { threadDraftSync } from '../../draftSync';
 import { newThreadDraftStore } from '../../newThreadDraftStore';
 import { clearRichAnswerViewState } from '../../richAnswerStore';
@@ -19,7 +22,8 @@ import { clearThreadPrStatusCache } from '../../threadPrStatusCache';
 import { draftCloudSocket, makeDraftScopeFromAuth } from '../../draftCloudSocket';
 import { resetSlashCommandCache } from '../../slashCommands';
 import { resetThreadUsageCache } from '../../threadUsageCache';
-import type { AppStateResponse } from '../../types';
+import type { AppStateResponse, PendingSsoLogin, SsoDiscovery } from '../../types';
+import type { CompleteWebAuthCallbackInput } from '../webAuthCallback';
 
 export function clearBackgroundAuthRetry(runtime: BrowserRuntimeContext, resetAttempt = false): void {
   if (runtime.backgroundAuthRetryTimer !== null) {
@@ -94,6 +98,20 @@ export function startBackgroundAuthRestore(
             runtime.aggregator.cancelInFlightSyncs();
           }
           void runtime.controller.stop();
+        } else if (
+          !runtime.auth.isSessionCachedOnly() &&
+          runtime.tabLeader.getState() === 'leader' &&
+          !runtime.isFollowerProxy()
+        ) {
+          const currentScope = runtime.getCurrentScope();
+          if (
+            currentScope &&
+            (currentScope !== runtime.activeScope || currentScope !== runtime.activeMediaScope)
+          ) {
+            await runtime.activateScope(currentScope);
+          }
+          void runtime.controller.start();
+          runtime.tabHub.announceLeaderReady();
         }
         return;
       }
@@ -395,29 +413,158 @@ export function getStateSnapshot(runtime: BrowserRuntimeContext): AppStateRespon
   };
 }
 
+function syncLocalAuthRegionFromMirror(runtime: BrowserRuntimeContext): void {
+  const mirroredAuth = runtime.isFollowerProxy() ? runtime.mirroredAppState?.auth : null;
+  if (!mirroredAuth) return;
+  runtime.auth.syncRegionFromStorage(
+    mirroredAuth.region,
+    mirroredAuth.skipSessionRestore ? { skipSessionRestore: true } : undefined,
+  );
+}
+
+/**
+ * Initiates social OAuth login in the current tab so the one-time PKCE verifier and
+ * `state` are stored in this tab's `sessionStorage` before the top-level redirect.
+ */
+export async function startSocial(
+  runtime: BrowserRuntimeContext,
+  provider: SocialProvider,
+): Promise<PendingSsoLogin> {
+  syncLocalAuthRegionFromMirror(runtime);
+  return runtime.auth.startSocialLogin(provider);
+}
+
+/**
+ * Initiates Enterprise SSO login in the current tab so the one-time PKCE verifier and
+ * `state` are stored in this tab's `sessionStorage` before the top-level redirect.
+ */
+export async function startSso(
+  runtime: BrowserRuntimeContext,
+  org: string,
+  connectionId?: string,
+  discovery?: SsoDiscovery,
+): Promise<PendingSsoLogin> {
+  syncLocalAuthRegionFromMirror(runtime);
+  return runtime.auth.startSsoLogin({ org, connectionId, discovery });
+}
+
+async function detachActiveScopeForRegionSwitch(runtime: BrowserRuntimeContext): Promise<void> {
+  runtime.clearBackgroundAuthRetry(true);
+  const hadActiveScope = Boolean(runtime.activeScope ?? runtime.getCurrentScope());
+  if (runtime.activeScope) {
+    await runtime.localCache.flushPendingWrites(runtime.activeScope);
+  }
+  runtime.scopeGeneration += 1;
+  resetSlashCommandCache();
+  resetThreadUsageCache();
+  runtime.activeScope = null;
+  runtime.hydrationPromise = null;
+  runtime.tabHub.clearAccountScopedSubscriptions({ markBoundary: hadActiveScope });
+  runtime.releaseAllLeaderConfigRetainers();
+  runtime.aggregator.clear();
+  runtime.controller.clearLogs();
+  runtime.clearMemoryCaches();
+  clearThreadPrStatusCache();
+  await runtime.controller.stop();
+}
+
+/**
+ * Exchanges a one-time OAuth/SSO authorization code on the active tab leader.
+ * If an older pre-deployment leader rejects the new RPC with `UNKNOWN_RPC` (definite
+ * pre-dispatch failure, code untouched), requests an upgrade handoff and retries once.
+ */
+export async function completeAuthCallback(
+  runtime: BrowserRuntimeContext,
+  input: CompleteWebAuthCallbackInput,
+): Promise<PendingSsoLogin> {
+  const localComplete = async () => {
+    if (input.expectedDeviceId && input.expectedDeviceId !== runtime.auth.getState().deviceId) {
+      throw Object.assign(new Error(translateRuntime('login.errCallbackStateMismatch')), {
+        code: 'CALLBACK_STATE_MISMATCH',
+      });
+    }
+    if (runtime.auth.getRegion() !== input.region) {
+      await detachActiveScopeForRegionSwitch(runtime);
+    }
+    const result = await runtime.auth.completeAuthCallback(input);
+    if (
+      result.status === 'ok' &&
+      runtime.auth.getState().authenticated &&
+      !runtime.auth.isSessionCachedOnly() &&
+      runtime.tabLeader.getState() === 'leader' &&
+      !runtime.isFollowerProxy()
+    ) {
+      const currentScope = runtime.getCurrentScope();
+      if (
+        currentScope &&
+        (currentScope !== runtime.activeScope || currentScope !== runtime.activeMediaScope)
+      ) {
+        await runtime.activateScope(currentScope);
+      }
+      void runtime.controller.start();
+      runtime.tabHub.announceLeaderReady();
+    }
+    return result;
+  };
+  const initialLeaderTabId = runtime.tabLeader.getLeaderTabId();
+  let attemptedLeaderTabId: string | null = null;
+  try {
+    return await runtime.runOrProxy('completeAuthCallback', [input], localComplete, {
+      onLeaderId: (leaderTabId) => {
+        attemptedLeaderTabId = leaderTabId;
+      },
+    });
+  } catch (err) {
+    const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+    const preDispatch =
+      err && typeof err === 'object'
+        ? (err as { uncertainDelivery?: unknown }).uncertainDelivery === false
+        : false;
+    const incompatibleLeader =
+      code === 'UNKNOWN_RPC' || (code === 'ACCOUNT_SCOPE_CHANGED' && preDispatch);
+    if (!incompatibleLeader) {
+      throw err;
+    }
+    const excludeLeaderTabId = attemptedLeaderTabId ?? initialLeaderTabId;
+    const currentLeaderId = runtime.tabLeader.getLeaderTabId();
+    let nextRole: 'leader' | 'follower' | null = null;
+    if (!runtime.isFollowerProxy()) {
+      nextRole = 'leader';
+    } else if (excludeLeaderTabId && currentLeaderId && currentLeaderId !== excludeLeaderTabId) {
+      nextRole = 'follower';
+    } else if (runtime.tabLeader.requestUpgradeHandoff()) {
+      nextRole = await runtime.tabHub
+        .waitForLeader(22_000, excludeLeaderTabId ? { excludeLeaderTabId } : undefined)
+        .catch(() => null);
+    } else {
+      const afterLeaderId = runtime.tabLeader.getLeaderTabId();
+      if (!runtime.isFollowerProxy()) {
+        nextRole = 'leader';
+      } else if (excludeLeaderTabId && afterLeaderId && afterLeaderId !== excludeLeaderTabId) {
+        nextRole = 'follower';
+      }
+    }
+    if (nextRole === 'leader') {
+      if (runtime.promotionPromise) await runtime.promotionPromise;
+      if (runtime.isFollowerProxy()) {
+        return runtime.runOrProxy('completeAuthCallback', [input], localComplete);
+      }
+      return runtime.runTrackedLeaderOp(localComplete);
+    }
+    if (nextRole === 'follower') {
+      return runtime.runOrProxy('completeAuthCallback', [input], localComplete);
+    }
+    throw err;
+  }
+}
+
 export async function setRegion(
   runtime: BrowserRuntimeContext,
   region: AuthRegion,
   opts?: { skipSessionRestore?: boolean },
 ): Promise<AppStateResponse> {
   return runtime.runOrProxy('setRegion', [region, opts], async () => {
-    runtime.clearBackgroundAuthRetry(true);
-    const hadActiveScope = Boolean(runtime.activeScope ?? runtime.getCurrentScope());
-    if (runtime.activeScope) {
-      await runtime.localCache.flushPendingWrites(runtime.activeScope);
-    }
-    runtime.scopeGeneration += 1;
-    resetSlashCommandCache();
-    resetThreadUsageCache();
-    runtime.activeScope = null;
-    runtime.hydrationPromise = null;
-    runtime.tabHub.clearAccountScopedSubscriptions({ markBoundary: hadActiveScope });
-    runtime.releaseAllLeaderConfigRetainers();
-    runtime.aggregator.clear();
-    runtime.controller.clearLogs();
-    runtime.clearMemoryCaches();
-    clearThreadPrStatusCache();
-    await runtime.controller.stop();
+    await detachActiveScopeForRegionSwitch(runtime);
     await runtime.auth.setRegion(region, opts);
     if (runtime.auth.getState().authenticated) {
       if (runtime.tabLeader.getState() === 'leader') {
@@ -429,7 +576,80 @@ export async function setRegion(
   });
 }
 
-export async function logout(runtime: BrowserRuntimeContext): Promise<void> {
+export function listSavedAccounts(runtime: BrowserRuntimeContext): SavedAccountView[] {
+  const scope = runtime.activeScope ?? runtime.getCurrentScope();
+  return runtime.auth
+    .listSavedAccounts()
+    .filter(({ region, membership }) => `${region}:${membership.id}` !== scope)
+    .map(({ region, membership, refreshToken }) => ({
+      region,
+      user: projectUser(membership),
+      expired: refreshToken === null,
+    }));
+}
+
+/**
+ * Goes on as another account without signing the current one out: its drafts, caches and session
+ * stay. The change itself reaches every tab as an `auth` event, as after a sign-in.
+ */
+export async function switchAccount(
+  runtime: BrowserRuntimeContext,
+  target: AccountScopeTarget,
+): Promise<void> {
+  const originScope = runtime.activeScope ?? runtime.getCurrentScope();
+  const switchLocally = async (): Promise<void> => {
+    let stopped = false;
+    try {
+      await runtime.auth.switchAccount(target, async () => {
+        runtime.clearBackgroundAuthRetry(true);
+        await runtime.localCache.flushPendingWrites(originScope ?? undefined);
+        stopped = true;
+        await runtime.controller.stop();
+      });
+    } catch (err) {
+      if (
+        stopped &&
+        runtime.tabLeader.getState() === 'leader' &&
+        runtime.auth.getState().authenticated
+      ) {
+        void runtime.controller.start();
+      }
+      throw err;
+    }
+    await runtime.activateScope(runtime.getCurrentScope());
+  };
+  const attempt = () => runtime.runOrProxy('switchAccount', [target], switchLocally);
+  try {
+    await attempt();
+  } catch (err) {
+    if ((err as { code?: unknown } | null)?.code !== 'UNKNOWN_RPC') throw err;
+    // An older tab is in charge, which cannot switch. It hands over to a newer one when asked.
+    const excludeLeaderTabId = runtime.tabLeader.getLeaderTabId() ?? undefined;
+    const handedOver =
+      runtime.tabLeader.requestUpgradeHandoff() &&
+      (await runtime.tabHub.waitForLeader(22_000, { excludeLeaderTabId }).catch(() => null));
+    if (runtime.promotionPromise) await runtime.promotionPromise;
+    if ((runtime.activeScope ?? runtime.getCurrentScope()) !== originScope) {
+      throw createRuntimeError('Account scope changed', { code: 'ACCOUNT_SCOPE_CHANGED' });
+    }
+    if (!handedOver) throw createSwitchUnavailableError();
+    await attempt().catch((retryErr: unknown) => {
+      throw (retryErr as { code?: unknown } | null)?.code === 'UNKNOWN_RPC'
+        ? createSwitchUnavailableError()
+        : retryErr;
+    });
+  }
+}
+
+const createSwitchUnavailableError = (): Error =>
+  createRuntimeError('Reload older tabs to switch accounts', {
+    code: 'ACCOUNT_SWITCH_HANDOFF_UNAVAILABLE',
+  });
+
+export async function logout(
+  runtime: BrowserRuntimeContext,
+  opts?: { samePerson?: boolean },
+): Promise<void> {
   const originScopeGen = runtime.scopeGeneration;
   const originScope = runtime.activeScope ?? runtime.getCurrentScope();
   const originInvalidationSig = runtime.localCache.getPersistedInvalidationSignature(originScope);
@@ -479,10 +699,20 @@ export async function logout(runtime: BrowserRuntimeContext): Promise<void> {
         clearRichAnswerViewState();
         clearThreadPrStatusCache();
       }
-      const clearScopePromise = prevScope ? runtime.localCache.clearScope(prevScope) : null;
+      const savedScopes = runtime.auth
+        .signOutSavedAccounts(opts)
+        .map(({ region, userId }) => `${region}:${userId}`);
+      for (const scope of savedScopes) {
+        threadDraftSync.clearScope(scope);
+        newThreadDraftStore.clearScope(scope);
+        invalidateAccountStores(scope);
+      }
+      const clearScopePromise = Promise.all(
+        [prevScope, ...savedScopes].map((scope) => scope && runtime.localCache.clearScope(scope)),
+      );
       const authLogoutPromise = runtime.auth.logout();
       const [clearResult, authResult] = await Promise.allSettled([
-        clearScopePromise ?? Promise.resolve(),
+        clearScopePromise,
         authLogoutPromise,
       ]);
       if (clearResult.status === 'rejected') {
@@ -501,8 +731,8 @@ export async function logout(runtime: BrowserRuntimeContext): Promise<void> {
   let attemptedLeaderTabId: string | null = null;
   const proxyScopedLogout = (captureLeader: boolean) =>
     runtime.runOrProxy(
-      'logoutScoped',
-      [originScope, originInvalidationSig],
+      'signOutAccounts',
+      opts ? [originScope, originInvalidationSig, opts] : [originScope, originInvalidationSig],
       localLogout,
       captureLeader
         ? {
@@ -666,7 +896,7 @@ async function signOutDeletedAccount(
     (runtime.activeScope ?? runtime.getCurrentScope()) === `${account.region}:${account.userId}`;
   if (!isCurrent()) return;
   try {
-    await runtime.facade.logout();
+    await runtime.facade.logout({ samePerson: true });
   } catch (err) {
     // The server ends the sessions of the account too, which may have signed it out meanwhile.
     // Trying again must only finish the sign-out, never send the request once more.

@@ -12,7 +12,6 @@ import type {
   AccountDeletionAvailability,
   AccountDeletionChallenge,
   ProviderConfig,
-  SocialProvider,
 } from '@cindy/auth-client';
 import {
   BOT_GROUP_SEND_TIMEOUT_MS,
@@ -310,14 +309,7 @@ type EndpointEmittedEvent =
 export interface EndpointHost {
   readonly auth: {
     getProviders(): Promise<ProviderConfig>;
-    startSocialLogin(provider: SocialProvider): Promise<PendingSsoLogin>;
     discoverSso(org: string): Promise<SsoDiscovery>;
-    startSsoLogin(opts: {
-      org: string;
-      connectionId?: string;
-      discovery?: SsoDiscovery;
-    }): Promise<PendingSsoLogin>;
-    getPendingLogin(loginId: string): PendingSsoLogin | null | undefined;
     requestVerificationCode(
       kind: 'email' | 'phone',
       identifier: string,
@@ -710,31 +702,11 @@ export const HOST_ENDPOINTS = {
     retryOnFailover: true,
     local: (host) => host.auth.getProviders(),
   }),
-  startSocial: proxyEndpoint<[provider: SocialProvider], PendingSsoLogin>({
-    unscoped: true,
-    local: (host, provider) => host.auth.startSocialLogin(provider),
-  }),
   discoverSso: proxyEndpoint<[org: string], SsoDiscovery>({
     unscoped: true,
     retryOnFailover: true,
     timeout: 'discoverSso',
     local: (host, org) => host.auth.discoverSso(org),
-  }),
-  startSso: proxyEndpoint<
-    [org: string, connectionId?: string, discovery?: SsoDiscovery],
-    PendingSsoLogin
-  >({
-    unscoped: true,
-    local: (host, org, connectionId, discovery) =>
-      host.auth.startSsoLogin({ org, connectionId, discovery }),
-  }),
-  getSsoStatus: proxyEndpoint<[loginId: string], PendingSsoLogin>({
-    unscoped: true,
-    local: async (host, loginId) => {
-      const pending = host.auth.getPendingLogin(loginId);
-      if (!pending) throw new Error(translateRuntime('runtime.errSessionExpired'));
-      return pending;
-    },
   }),
   requestCode: proxyEndpoint<
     [kind: 'email' | 'phone', identifier: string, captchaToken?: string],

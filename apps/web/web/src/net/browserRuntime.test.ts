@@ -5723,7 +5723,7 @@ describe('BrowserNaraRuntime & review regressions', () => {
       const rpcSpy = vi
         .spyOn(intern.tabHub, 'callRpc')
         .mockRejectedValueOnce(
-          Object.assign(new Error('Unknown cross-tab RPC method: logoutScoped'), {
+          Object.assign(new Error('Unknown cross-tab RPC method: signOutAccounts'), {
             code: 'UNKNOWN_RPC',
           }),
         )
@@ -5734,13 +5734,13 @@ describe('BrowserNaraRuntime & review regressions', () => {
       expect(waitSpy).toHaveBeenCalledTimes(1);
       expect(rpcSpy).toHaveBeenNthCalledWith(
         1,
-        'logoutScoped',
+        'signOutAccounts',
         [scope, expect.any(String)],
         expect.objectContaining({ onLeaderResolved: expect.any(Function) }),
       );
       expect(rpcSpy).toHaveBeenNthCalledWith(
         2,
-        'logoutScoped',
+        'signOutAccounts',
         [scope, expect.any(String)],
         undefined,
       );

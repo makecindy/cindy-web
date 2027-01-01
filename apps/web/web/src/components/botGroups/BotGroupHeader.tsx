@@ -25,6 +25,7 @@ export function BotGroupHeader({
   canMention,
   isMobile,
   leadingControl,
+  mentions,
   onMentionMember,
   onOpenSettings,
 }: {
@@ -38,6 +39,7 @@ export function BotGroupHeader({
   canMention: boolean;
   isMobile: boolean;
   leadingControl?: ReactNode;
+  mentions?: ReactNode;
   onMentionMember?: (member: BotGroupMemberView) => void;
   onOpenSettings?: () => void;
 }) {
@@ -170,6 +172,7 @@ export function BotGroupHeader({
           </div>
         </div>
         <div className="nara-bg-header-actions">
+          {mentions}
           <button
             ref={triggerRef}
             type="button"
@@ -218,6 +221,7 @@ export function BotGroupHeader({
         </span>
       </div>
       <div className="nara-bg-header-actions">
+        {mentions}
         <button
           ref={triggerRef}
           type="button"

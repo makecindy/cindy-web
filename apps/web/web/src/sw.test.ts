@@ -252,6 +252,7 @@ describe('service worker fetch routing', () => {
     ['API proxy call', request('/proxy/cn/device-link/api/threads')],
     ['proxy health probe', request('/proxy/health')],
     ['page navigation under /proxy', navigate('/proxy/auth/callback')],
+    ['OAuth callback navigation', navigate('/auth/callback?code=abc&state=xyz')],
     ['version probe', request('/version.json', { cache: 'no-cache' })],
     ['version probe opened as a page', navigate('/version.json')],
     ['the worker script itself', request('/sw.js')],

@@ -2,6 +2,7 @@ import type {
   AccountDeletionChallenge,
   AccountDeletionStatus,
   AuthRegion,
+  SocialProvider,
 } from '@cindy/auth-client';
 import type {
   FilePeerVideoCompat,
@@ -38,6 +39,7 @@ import type {
 import type {
   AppStateResponse,
   AuthState,
+  AuthUser,
   CreateThreadPayload,
   CreateThreadResult,
   DeleteMessageResult,
@@ -49,6 +51,7 @@ import type {
   OrcaEnableTeamOptions,
   OrcaTeamMutationResult,
   OrcaWorkerProjectSupport,
+  PendingSsoLogin,
   RawMessage,
   RunnerDevice,
   RunnerMetaResponse,
@@ -59,6 +62,7 @@ import type {
   SaveRunnerProjectInput,
   ScheduleRunEntry,
   SchedulesResponse,
+  SsoDiscovery,
   SwitchThreadModelPayload,
   SwitchThreadModelResult,
   ThreadInputProjection,
@@ -68,6 +72,7 @@ import type {
   ThreadsResponse,
   UnifiedSchedule,
 } from '../types';
+import type { CompleteWebAuthCallbackInput } from './webAuthCallback';
 import type { ConfigDomain, DeviceConfigSnapshot } from './deviceConfigStore';
 import type { EndpointClient, HostEndpointMap } from './endpoints';
 import type {
@@ -182,6 +187,13 @@ export interface CloudAuthContext {
 export interface AccountScopeTarget {
   region: AuthRegion;
   userId: string;
+}
+
+/** What may be shown of an account kept in this browser; its tokens stay in `accountVault.ts`. */
+export interface SavedAccountView {
+  region: AuthRegion;
+  user: AuthUser;
+  expired: boolean;
 }
 
 export function isAccountScopeTarget(value: unknown): value is AccountScopeTarget {
@@ -382,7 +394,18 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   bootstrap(): Promise<AppStateResponse>;
   getStateSnapshot(): AppStateResponse;
   setRegion(region: AuthRegion, opts?: { skipSessionRestore?: boolean }): Promise<AppStateResponse>;
-  logout(): Promise<void>;
+  startSocial(provider: SocialProvider): Promise<PendingSsoLogin>;
+  startSso(
+    org: string,
+    connectionId?: string,
+    discovery?: SsoDiscovery,
+  ): Promise<PendingSsoLogin>;
+  completeAuthCallback(input: CompleteWebAuthCallbackInput): Promise<PendingSsoLogin>;
+  /** Signs out every account of this browser, with `samePerson` only those of the person in use. */
+  logout(opts?: { samePerson?: boolean }): Promise<void>;
+  listSavedAccounts(): SavedAccountView[];
+  /** Goes on as a saved account; `SAVED_ACCOUNT_EXPIRED` when that one has to sign in again. */
+  switchAccount(target: AccountScopeTarget): Promise<void>;
   /** Deletes `account` and signs out; `ACCOUNT_DELETION_UNCLEAR` when the answer got lost. */
   confirmAccountDeletion(
     account: AccountScopeTarget,

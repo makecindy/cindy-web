@@ -138,6 +138,8 @@ export class RemoteTerminalSession {
   private sending = false;
   private input = '';
   private online = true;
+  /** Somebody else goes on with the shell. */
+  private released = false;
   private retries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private resizeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -172,7 +174,7 @@ export class RemoteTerminalSession {
       });
       if (attempt !== this.attempt) {
         // Given up while the computer was still starting it.
-        if (sessionId !== this.sessionId) this.close(sessionId);
+        if (sessionId !== this.sessionId && !this.released) this.close(sessionId);
         return;
       }
       const opened = readable(parseRemoteTerminalOpenReply(reply));
@@ -253,11 +255,28 @@ export class RemoteTerminalSession {
 
   dispose(): void {
     const sessionId = this.sessionId;
+    this.stop();
+    if (sessionId) this.close(sessionId);
+  }
+
+  /** Ends the shell, and says so. */
+  finish(reason: TerminalEnd = 'closed'): void {
+    const { sessionId } = this;
+    this.end(reason);
+    if (sessionId) this.close(sessionId);
+  }
+
+  /** Stops, and leaves the shell running. */
+  release(): void {
+    this.released = true;
+    this.stop();
+  }
+
+  private stop(): void {
     this.forget();
     this.unsubscribe();
     clearInterval(this.pingTimer);
     clearTimeout(this.resizeTimer);
-    if (sessionId) this.close(sessionId);
   }
 
   private nextAttempt(): number {

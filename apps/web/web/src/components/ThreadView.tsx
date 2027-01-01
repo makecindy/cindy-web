@@ -1855,7 +1855,9 @@ export function ThreadView({
             deviceId={activeThread.executorId}
             online={activeThread.executorOnline}
             cwd={activeThread.workingDir}
-            place={`${activeThread.id}:${activeFeatureTab.id}`}
+            threadId={activeThread.id}
+            tabId={activeFeatureTab.id}
+            title={headerTitle ?? formatThreadDisplayTitle(activeThread.title, t)}
           />
         ) : null))
       : null;

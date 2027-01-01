@@ -50,7 +50,9 @@ export async function handleAssetRequest(
       );
       if (indexRes.ok || indexRes.status === 304) {
         const headers = new Headers(indexRes.headers);
-        headers.set('cache-control', 'no-cache');
+        const isAuthCallback =
+          url.pathname === '/auth/callback' || url.pathname.startsWith('/auth/callback/');
+        headers.set('cache-control', isAuthCallback ? 'no-store' : 'no-cache');
         return new Response(indexRes.status === 304 ? null : indexRes.body, {
           status: indexRes.status,
           statusText: indexRes.statusText,

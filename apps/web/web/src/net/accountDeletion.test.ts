@@ -137,7 +137,7 @@ describe('account deletion', () => {
 
     replies['/account/deletion/confirm'] = [json(PENDING)];
     await confirmAccountDeletion(runtime, ACCOUNT, CHALLENGE, CODE);
-    expect(logout).toHaveBeenCalledTimes(1);
+    expect(logout).toHaveBeenCalledWith({ samePerson: true });
   });
 
   it('asks for the status instead of confirming again when the answer got lost', async () => {

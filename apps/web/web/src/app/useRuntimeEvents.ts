@@ -60,6 +60,7 @@ import {
   type ThreadNotificationTracker,
 } from '../pwa';
 import type { ReadReceiptGate } from '../readReceipt';
+import { openTerminals } from '../remoteTerminal/openTerminals';
 import { EMPTY_STREAMING } from '../streamingReconcile';
 import {
   INITIAL_SYNC_DIAGNOSTICS,
@@ -72,6 +73,7 @@ import {
   type HeartbeatBackoffState,
 } from '../syncDiagnostics';
 import { settledStoredCreations } from '../pendingCreationStore';
+import { reloadAtHome } from './reloadAtHome';
 import { readExtraDirs } from '../threadExtraDirs';
 import { isThreadOnDevice, parseThreadKey } from '../threadKey';
 import {
@@ -1326,6 +1328,7 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
         session.forgetThreadSessionState?.(threadKey);
         clearThreadInteractionDrafts(threadKey);
         withdrawnQuestionStore.releaseThread(threadKey);
+        openTerminals.end((place) => place.threadId === threadKey);
         notifications.setThreadActiveAttention(threadKey, false, { removed: true });
         void closeThreadNotifications(threadKey);
         const activeThreadsById = new Map<string, UnifiedThread>(
@@ -1621,6 +1624,8 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
             notifications.clearActiveAttention?.();
           }
         }
+        // Going on as another account starts afresh, so that nothing of the last one stays around.
+        if (authScopeSwitched) reloadAtHome();
         if (!next.authenticated || authScopeSwitched) {
           diagnosticsReporter.clearPendingQueue();
           shared.lastControllerIssueSigRef.current = null;
@@ -2210,6 +2215,7 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
           if (push.status === 'deleted') {
             applyDeletedThreadRemoval(threadKey);
           } else if (push.status === 'archived') {
+            openTerminals.end((place) => place.threadId === threadKey);
             const removedThread =
               shared.threadsRef.current.find((t) => t.id === threadKey) ??
               (shared.deepLinkThreadRef?.current?.id === threadKey

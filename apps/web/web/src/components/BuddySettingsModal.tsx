@@ -84,6 +84,7 @@ import { BuddyAutomations } from './BuddyAutomations';
 import { BuddyChannels } from './BuddyChannels';
 import { BuddyProjects } from './BuddyProjects';
 import { BuddySkills } from './BuddySkills';
+import { BuddyVoice } from './VoiceSettings';
 import { ModelPicker } from './ModelPicker';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 
@@ -1824,6 +1825,10 @@ export function BuddySettingsModal({
                   )}
                 </>
               )
+            )}
+
+            {section === 'model' && targetOnline && (
+              <BuddyVoice key={`voice:${targetKey}`} deviceId={targetExecutorId} botId={targetBotId} />
             )}
 
             {section === 'memory' && (

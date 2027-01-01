@@ -3,6 +3,7 @@ import type {
   RemoteVoiceCallRecord,
   RemoteVoiceCallRequest,
 } from '@cindy/device-link';
+import { createDemoVoiceSettings } from './demoVoiceSettings';
 
 const SAMPLE_RATE = 24_000;
 const REPLY_PARTS = 2;
@@ -36,6 +37,10 @@ function hum(seconds: number, seed: number): Int16Array {
 /** Studio reads aloud and takes calls, the Linux box has no quota left, and the others have no voice. */
 export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCallPushPayload) => void) {
   let active: string | null = null;
+  const settings = new Map([
+    ['runner-studio', createDemoVoiceSettings()],
+    ['runner-linux', createDemoVoiceSettings([])],
+  ]);
 
   const speak = async (deviceId: string, callId: string, itemId: string, samples: Int16Array) => {
     const size = SAMPLE_RATE / 2;
@@ -86,6 +91,14 @@ export function createDemoVoice(push: (deviceId: string, payload: RemoteVoiceCal
             ? { available: true, readAloud: true }
             : { available: false, reason: 'model_unavailable' }),
         };
+      case 'get-settings':
+      case 'set-settings':
+      case 'get-voices': {
+        await wait(300);
+        const answer = settings.get(deviceId);
+        if (answer) return answer(request);
+        throw Object.assign(new Error('[CHANNEL_NOT_ALLOWED] demo'), { code: 'CHANNEL_NOT_ALLOWED' });
+      }
       case 'start':
         active = request.callId;
         await wait(700);

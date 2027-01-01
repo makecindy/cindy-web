@@ -4059,7 +4059,7 @@ describe('cross-tab RPC errors', () => {
         code: 'ACCOUNT_SCOPE_CHANGED',
         uncertainDelivery: false,
       });
-      expect(oldLeaderMethods).toEqual(['logoutScoped']);
+      expect(oldLeaderMethods).toEqual(['signOutAccounts']);
       expect(upgradeHandoffSpy).toHaveBeenCalledTimes(1);
       expect(followerAuthLogoutSpy).not.toHaveBeenCalled();
       expect(authLogoutSpy).not.toHaveBeenCalled();
@@ -4075,7 +4075,7 @@ describe('cross-tab RPC errors', () => {
       const unavailableRpcSpy = vi
         .spyOn(followerInt.tabHub, 'callRpc')
         .mockRejectedValueOnce(
-          Object.assign(new Error('Unknown cross-tab RPC method: logoutScoped'), {
+          Object.assign(new Error('Unknown cross-tab RPC method: signOutAccounts'), {
             code: 'UNKNOWN_RPC',
           }),
         );
@@ -4111,7 +4111,7 @@ describe('cross-tab RPC errors', () => {
               leaderTabId: 'old-leader-tab',
               leaderBuildVersion: null,
             });
-            throw Object.assign(new Error('Unknown cross-tab RPC method: logoutScoped'), {
+            throw Object.assign(new Error('Unknown cross-tab RPC method: signOutAccounts'), {
               code: 'UNKNOWN_RPC',
             });
           },
@@ -4121,7 +4121,7 @@ describe('cross-tab RPC errors', () => {
       expect(alreadyReplacedHandoffSpy).not.toHaveBeenCalled();
       expect(alreadyReplacedRpcSpy).toHaveBeenNthCalledWith(
         2,
-        'logoutScoped',
+        'signOutAccounts',
         ['cn:user-a', expect.any(String)],
         undefined,
       );
@@ -4140,12 +4140,12 @@ describe('cross-tab RPC errors', () => {
       const repeatedOldRpcSpy = vi
         .spyOn(followerInt.tabHub, 'callRpc')
         .mockRejectedValueOnce(
-          Object.assign(new Error('Unknown cross-tab RPC method: logoutScoped'), {
+          Object.assign(new Error('Unknown cross-tab RPC method: signOutAccounts'), {
             code: 'UNKNOWN_RPC',
           }),
         )
         .mockRejectedValueOnce(
-          Object.assign(new Error('Unknown cross-tab RPC method: logoutScoped'), {
+          Object.assign(new Error('Unknown cross-tab RPC method: signOutAccounts'), {
             code: 'UNKNOWN_RPC',
           }),
         );
@@ -4185,7 +4185,7 @@ describe('cross-tab RPC errors', () => {
       expect(promoDemoteAuthSpy).not.toHaveBeenCalled();
       expect(promoDemoteRpcSpy).toHaveBeenNthCalledWith(
         2,
-        'logoutScoped',
+        'signOutAccounts',
         ['cn:user-a', expect.any(String)],
         undefined,
       );
@@ -4196,7 +4196,7 @@ describe('cross-tab RPC errors', () => {
       leaderInt.activeScope = 'cn:user-b';
       await expect(
         leaderInt.handleHubRpc(
-          'logoutScoped',
+          'signOutAccounts',
           ['cn:user-b', 'stale-invalidation-sig'],
           {
             fromTabId: 'follower-relogin',
@@ -4268,7 +4268,7 @@ describe('cross-tab RPC errors', () => {
       const demotedRpcSpy = vi
         .spyOn(followerInt.tabHub, 'callRpc')
         .mockRejectedValueOnce(
-          Object.assign(new Error('Unknown cross-tab RPC method: logoutScoped'), {
+          Object.assign(new Error('Unknown cross-tab RPC method: signOutAccounts'), {
             code: 'UNKNOWN_RPC',
           }),
         )
@@ -4289,7 +4289,7 @@ describe('cross-tab RPC errors', () => {
       expect(demotedLocalAuthSpy).not.toHaveBeenCalled();
       expect(demotedRpcSpy).toHaveBeenNthCalledWith(
         2,
-        'logoutScoped',
+        'signOutAccounts',
         ['cn:user-a', expect.any(String)],
         undefined,
       );

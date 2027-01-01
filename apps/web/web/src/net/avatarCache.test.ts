@@ -191,10 +191,11 @@ function makeFakeAuth(initial: { region: AuthRegion; userId: string }): BrowserA
       authUrl: '',
       expiresAt: Date.now() + 60_000,
     }),
-    getSsoStatus: async () => ({ status: 'pending' as const }),
+    completeAuthCallback: async () => ({ status: 'ok' as const }),
     requestSsoVerificationCode: async () => undefined,
     verifySsoCode: async () => ({ status: 'authenticated' as const, state: getState() }),
     selectAccount: async () => getState(),
+    signOutSavedAccounts: () => [],
     logout: async () => {
       userId = null;
       emit();

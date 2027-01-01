@@ -80,6 +80,18 @@
   color: var(--nara-amber);
 }
 
+.nara-terminal-notice-text {
+  min-width: 0;
+}
+
+.nara-terminal-other {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--nara-fg-muted);
+}
+
 .nara-terminal-notice .nara-icon-btn {
   flex: none;
 }

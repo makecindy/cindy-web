@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthApiError } from '@cindy/auth-client';
 import { loadLocaleCatalog, setActiveLocaleForTests } from '../i18n';
+import { sha256Base64Url } from './browserCrypto';
 import { AUTH_REQUEST_TIMEOUT_MS, BrowserAuth, detectBrowserDeviceName } from './browserAuth';
+import { readWebAuthTransaction } from './webAuthCallback';
 
 function createMemoryStorage(): Storage {
   const map = new Map<string, string>();
@@ -29,13 +31,22 @@ function createMemoryStorage(): Storage {
 
 describe('BrowserAuth social login & multi-region flows', () => {
   const origLocalStorage = globalThis.localStorage;
+  const origSessionStorage = globalThis.sessionStorage;
   const origWindow = globalThis.window;
   const origFetch = globalThis.fetch;
 
   beforeEach(() => {
     vi.stubGlobal('localStorage', createMemoryStorage());
-    vi.stubGlobal('window', { location: { origin: 'https://runcindy.com', protocol: 'https:' } });
-    // Keep background poll pending so tests stay deterministic and instant
+    vi.stubGlobal('sessionStorage', createMemoryStorage());
+    vi.stubGlobal('window', {
+      location: {
+        origin: 'https://web.example.com',
+        protocol: 'https:',
+        pathname: '/threads/dev-1/sess-1',
+        search: '',
+        hash: '',
+      },
+    });
     vi.stubGlobal(
       'fetch',
       vi.fn(() => new Promise(() => undefined)),
@@ -45,6 +56,7 @@ describe('BrowserAuth social login & multi-region flows', () => {
   afterEach(async () => {
     vi.unstubAllGlobals();
     if (origLocalStorage) globalThis.localStorage = origLocalStorage;
+    if (origSessionStorage) globalThis.sessionStorage = origSessionStorage;
     if (origWindow) globalThis.window = origWindow;
     if (origFetch) globalThis.fetch = origFetch;
   });
@@ -279,31 +291,46 @@ describe('BrowserAuth social login & multi-region flows', () => {
     expect(new BrowserAuth().getRegion()).toBe('global');
   });
 
-  it('builds official Global Google and Apple authorize URLs with PKCE and desktop callback', async () => {
+  it('builds official Global Google and Apple authorize URLs with PKCE, client_type=web, and same-origin /auth/callback', async () => {
     const auth = new BrowserAuth();
     await auth.setRegion('global');
 
     const google = await auth.startSocialLogin('google');
-    expect(google.status).toBe('polling');
+    expect(google.status).toBe('redirecting');
     expect(google.orgName).toBe('Google');
     const gUrl = new URL(google.authorizeUrl);
     expect(gUrl.origin).toBe('https://auth.cindy.app');
     expect(gUrl.pathname).toBe('/api/auth/social/google/authorize');
-    expect(gUrl.searchParams.get('redirect_uri')).toBe('https://auth.cindy.app/api/auth/desktop/callback');
+    expect(gUrl.searchParams.get('client_type')).toBe('web');
+    expect(gUrl.searchParams.get('redirect_uri')).toBe('https://web.example.com/auth/callback');
     expect(gUrl.searchParams.get('code_challenge_method')).toBe('S256');
     expect(gUrl.searchParams.get('code_challenge')).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(gUrl.searchParams.get('client_state')).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(gUrl.searchParams.get('device_id')).toBe(auth.deviceId);
 
+    const savedTx = readWebAuthTransaction();
+    expect(savedTx).toMatchObject({
+      region: 'global',
+      deviceId: auth.deviceId,
+      kind: 'social',
+      org: 'google',
+      orgName: 'Google',
+      returnTo: '/threads/dev-1/sess-1',
+    });
+    expect(savedTx?.state).toBe(gUrl.searchParams.get('client_state'));
+    expect(sha256Base64Url(savedTx!.codeVerifier)).toBe(gUrl.searchParams.get('code_challenge'));
+
     const apple = await auth.startSocialLogin('apple');
     const aUrl = new URL(apple.authorizeUrl);
     expect(aUrl.origin).toBe('https://auth.cindy.app');
     expect(aUrl.pathname).toBe('/api/auth/social/apple/authorize');
+    expect(aUrl.searchParams.get('client_type')).toBe('web');
+    expect(aUrl.searchParams.get('redirect_uri')).toBe('https://web.example.com/auth/callback');
 
     await auth.logout();
   });
 
-  it('builds official CN WeChat and Apple authorize URLs', async () => {
+  it('builds official CN WeChat and Apple authorize URLs with same-origin /auth/callback', async () => {
     const auth = new BrowserAuth();
     await auth.setRegion('cn');
 
@@ -312,7 +339,8 @@ describe('BrowserAuth social login & multi-region flows', () => {
     const wUrl = new URL(wechat.authorizeUrl);
     expect(wUrl.origin).toBe('https://auth.cindy.com.cn');
     expect(wUrl.pathname).toBe('/api/auth/social/wechat/authorize');
-    expect(wUrl.searchParams.get('redirect_uri')).toBe('https://auth.cindy.com.cn/api/auth/desktop/callback');
+    expect(wUrl.searchParams.get('client_type')).toBe('web');
+    expect(wUrl.searchParams.get('redirect_uri')).toBe('https://web.example.com/auth/callback');
 
     await loadLocaleCatalog('zh-CN');
     setActiveLocaleForTests('zh-CN');
@@ -327,13 +355,16 @@ describe('BrowserAuth social login & multi-region flows', () => {
     const aUrl = new URL(apple.authorizeUrl);
     expect(aUrl.origin).toBe('https://auth.cindy.com.cn');
     expect(aUrl.pathname).toBe('/api/auth/social/apple/authorize');
+    expect(aUrl.searchParams.get('client_type')).toBe('web');
 
     await auth.logout();
   });
 
   it('starts social login over plain HTTP Tailscale/LAN origin without crypto.randomUUID', async () => {
     const realGetRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
-    vi.stubGlobal('window', { location: { origin: 'http://100.64.0.10:5179', protocol: 'http:' } });
+    vi.stubGlobal('window', {
+      location: { origin: 'http://100.64.0.10:5179', protocol: 'http:', pathname: '/', search: '', hash: '' },
+    });
     vi.stubGlobal('crypto', {
       getRandomValues: realGetRandomValues,
       randomUUID: undefined,
@@ -343,8 +374,523 @@ describe('BrowserAuth social login & multi-region flows', () => {
 
     const login = await auth.startSocialLogin('google');
     expect(login.loginId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
-    expect(login.status).toBe('polling');
+    expect(login.status).toBe('redirecting');
+    expect(new URL(login.authorizeUrl).searchParams.get('redirect_uri')).toBe(
+      'http://100.64.0.10:5179/auth/callback',
+    );
     await auth.logout();
+  });
+
+  it('completes web PKCE callbacks across ok, select_account, sso_verification_required, binding_required, and device mismatch', async () => {
+    const mockJson = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+
+    const auth = new BrowserAuth();
+    await auth.setRegion('global');
+    localStorage.setItem('nara_region_v1', 'global');
+    // Seed a dormant CN session to confirm cross-region callback switches without restoring it.
+    localStorage.setItem(
+      'nara_auth_session_v1_cn',
+      JSON.stringify({
+        version: 1,
+        region: 'cn',
+        deviceId: auth.deviceId,
+        refreshToken: 'rt-dormant-cn',
+      }),
+    );
+
+    await expect(
+      auth.completeAuthCallback({
+        code: 'c-bad',
+        codeVerifier: 'v-bad',
+        region: 'global',
+        expectedDeviceId: 'different-device-id',
+      }),
+    ).rejects.toThrow();
+
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        requests.push({ url, body });
+        if (url.endsWith('/api/auth/token')) {
+          if (body.code === 'code-select') {
+            return mockJson({
+              status: 'select_account',
+              loginTicket: 'lt-1',
+              accounts: [
+                {
+                  id: 'acc-1',
+                  displayName: 'Alice',
+                  email: 'alice@example.com',
+                  orgId: 'org-acme',
+                  orgName: 'Acme',
+                  kind: 'org',
+                  role: 'member',
+                },
+              ],
+            });
+          }
+          if (body.code === 'code-verify') {
+            return mockJson({
+              status: 'sso_verification_required',
+              verificationTicket: 'vt-1',
+              channel: 'email',
+              targetMasked: 'a***@example.com',
+            });
+          }
+          if (body.code === 'code-bind') {
+            return mockJson({
+              status: 'binding_required',
+              bindType: 'phone',
+              bindTicket: 'bt-1',
+            });
+          }
+          return mockJson({
+            status: 'ok',
+            accessToken: 'at-cb-ok',
+            refreshToken: 'rt-cb-ok',
+            membership: {
+              id: 'u-cn-1',
+              displayName: 'CN User',
+              email: 'cn@example.com',
+              kind: 'org',
+              orgId: 'org-1',
+              orgName: 'Acme CN',
+              role: 'member',
+            },
+          });
+        }
+        if (url.endsWith('/api/auth/select-account')) {
+          return mockJson({
+            status: 'ok',
+            accessToken: 'at-selected',
+            refreshToken: 'rt-selected',
+            membership: {
+              id: 'acc-1',
+              displayName: 'Alice',
+              email: 'alice@example.com',
+              kind: 'org',
+              orgId: 'org-acme',
+              orgName: 'Acme',
+              role: 'member',
+            },
+          });
+        }
+        if (url.endsWith('/api/auth/sso/verification/verify')) {
+          return mockJson({
+            status: 'ok',
+            accessToken: 'at-verified',
+            refreshToken: 'rt-verified',
+            membership: {
+              id: 'u-verified',
+              displayName: 'Verified',
+              email: 'v@example.com',
+              kind: 'org',
+              orgId: 'org-v',
+              orgName: 'Org V',
+              role: 'member',
+            },
+          });
+        }
+        if (url.endsWith('/api/auth/email/verify-code')) {
+          return mockJson({
+            status: 'ok',
+            accessToken: 'at-email',
+            refreshToken: 'rt-email',
+            membership: {
+              id: 'u-email',
+              displayName: 'Email User',
+              email: 'e@example.com',
+              kind: 'personal',
+              orgId: null,
+              orgName: null,
+              role: 'owner',
+            },
+          });
+        }
+        return mockJson({ status: 'ok' });
+      }),
+    );
+
+    // 1. Cross-region callback returning select_account switches region temporarily (without writing nara_region_v1).
+    const selectOutcome = await auth.completeAuthCallback({
+      code: 'code-select',
+      codeVerifier: 'verifier-1',
+      region: 'cn',
+      expectedDeviceId: auth.deviceId,
+      org: 'acme',
+      orgName: 'Acme',
+      connectionId: 'conn-1',
+      connectionName: 'OIDC',
+    });
+    expect(selectOutcome.status).toBe('select_account');
+    expect(auth.getRegion()).toBe('cn');
+    expect(auth.getState().authenticated).toBe(false);
+    expect(localStorage.getItem('nara_region_v1')).toBe('global');
+    expect(requests[0]).toMatchObject({
+      url: 'https://web.example.com/proxy/cn/auth/api/auth/token',
+      body: {
+        grantType: 'authorization_code',
+        code: 'code-select',
+        codeVerifier: 'verifier-1',
+        deviceId: auth.deviceId,
+      },
+    });
+    const selected = await auth.selectAccount(selectOutcome.loginId, 'acc-1');
+    expect(selected.status).toBe('ok');
+    expect(auth.getState().authenticated).toBe(true);
+    expect(localStorage.getItem('nara_region_v1')).toBe('cn');
+
+    // 2. sso_verification_required
+    const verifyOutcome = await auth.completeAuthCallback({
+      code: 'code-verify',
+      codeVerifier: 'verifier-2',
+      region: 'cn',
+      expectedDeviceId: auth.deviceId,
+    });
+    expect(verifyOutcome.status).toBe('sso_verification_required');
+    expect(verifyOutcome.verificationTarget).toBe('a***@example.com');
+    const verified = await auth.verifySsoCode(verifyOutcome.loginId, '654321');
+    expect(verified.status).toBe('ok');
+
+    // 3. binding_required
+    const bindOutcome = await auth.completeAuthCallback({
+      code: 'code-bind',
+      codeVerifier: 'verifier-3',
+      region: 'cn',
+      expectedDeviceId: auth.deviceId,
+    });
+    expect(bindOutcome.status).toBe('binding_required');
+    expect(bindOutcome.bindType).toBe('phone');
+
+    // 4. Direct ok + email verify-code sends clientType: 'web'
+    const okOutcome = await auth.completeAuthCallback({
+      code: 'code-ok',
+      codeVerifier: 'verifier-4',
+      region: 'cn',
+      expectedDeviceId: auth.deviceId,
+    });
+    expect(okOutcome.status).toBe('ok');
+    expect(auth.getState().user?.id).toBe('u-cn-1');
+
+    await auth.verifyLoginCode('email', 'e@example.com', '123456');
+    const emailReq = requests.find((r) => r.url.endsWith('/api/auth/email/verify-code'));
+    expect(emailReq?.body.clientType).toBe('web');
+
+    await auth.logout();
+  });
+
+  it('discards stale completeAuthCallback outcomes if region switches or session clears mid-exchange, and rejects login initiation when sessionStorage is unavailable', async () => {
+    const auth = new BrowserAuth();
+    await auth.setRegion('cn');
+    let resolveExchange!: (res: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveExchange = resolve;
+          }),
+      ),
+    );
+
+    const exchangePromise = auth.completeAuthCallback({
+      code: 'code-stale',
+      codeVerifier: 'verifier-stale',
+      region: 'cn',
+      expectedDeviceId: auth.deviceId,
+      org: 'xd',
+      orgName: 'XD',
+    });
+    await Promise.resolve();
+    // Switch region to global while CN code exchange is still pending
+    await auth.setRegion('global');
+
+    resolveExchange(
+      new Response(
+        JSON.stringify({
+          status: 'ok',
+          accessToken: 'at-late-cn',
+          refreshToken: 'rt-late-cn',
+          membership: {
+            id: 'u-late-cn',
+            displayName: 'Late CN',
+            email: null,
+            kind: 'personal',
+            orgId: null,
+            orgName: null,
+            role: 'owner',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    const result = await exchangePromise;
+    expect(result.status).toBe('error');
+    expect(auth.getRegion()).toBe('global');
+    expect(auth.getState().authenticated).toBe(false);
+    expect(localStorage.getItem('nara_auth_session_v1_global')).toBeNull();
+    expect(localStorage.getItem('nara_auth_session_v1_cn')).toBeNull();
+
+    // Unavailable sessionStorage stops social login initiation before returning an authorizeUrl
+    vi.stubGlobal('sessionStorage', undefined);
+    await expect(auth.startSocialLogin('google')).rejects.toMatchObject({
+      code: 'STORAGE_UNAVAILABLE',
+    });
+
+    // Concurrent same-region callbacks: newer login wins and older delayed exchange is discarded.
+    vi.stubGlobal('sessionStorage', createMemoryStorage());
+    const resolvers = new Map<string, (res: Response) => void>();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: string | URL, init?: RequestInit) => {
+        const body = init?.body ? (JSON.parse(String(init.body)) as { code?: string }) : {};
+        return new Promise<Response>((resolve) => {
+          resolvers.set(body.code ?? '', resolve);
+        });
+      }),
+    );
+
+    const firstExchange = auth.completeAuthCallback({
+      code: 'code-first',
+      codeVerifier: 'verifier-first',
+      region: 'global',
+      expectedDeviceId: auth.deviceId,
+    });
+    await Promise.resolve();
+    const secondExchange = auth.completeAuthCallback({
+      code: 'code-second',
+      codeVerifier: 'verifier-second',
+      region: 'global',
+      expectedDeviceId: auth.deviceId,
+    });
+    await Promise.resolve();
+
+    resolvers.get('code-second')!(
+      new Response(
+        JSON.stringify({
+          status: 'ok',
+          accessToken: 'at-second',
+          refreshToken: 'rt-second',
+          membership: {
+            id: 'u-second',
+            displayName: 'Second User',
+            email: null,
+            kind: 'personal',
+            orgId: null,
+            orgName: null,
+            role: 'owner',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    await expect(secondExchange).resolves.toMatchObject({ status: 'ok' });
+    expect(auth.getState().user?.id).toBe('u-second');
+
+    resolvers.get('code-first')!(
+      new Response(
+        JSON.stringify({
+          status: 'ok',
+          accessToken: 'at-first',
+          refreshToken: 'rt-first',
+          membership: {
+            id: 'u-first',
+            displayName: 'First User',
+            email: null,
+            kind: 'personal',
+            orgId: null,
+            orgName: null,
+            role: 'owner',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    await expect(firstExchange).resolves.toMatchObject({ status: 'error' });
+    expect(auth.getState().user?.id).toBe('u-second');
+    expect(
+      JSON.parse(localStorage.getItem('nara_auth_session_v1_global') ?? '{}').refreshToken,
+    ).toBe('rt-second');
+
+    // Stale selectAccount response superseded by a newer login is also discarded.
+    auth.clearLocalSession();
+    let resolveSelect!: (res: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/auth/token')) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                status: 'select_account',
+                loginTicket: 'lt-race',
+                accounts: [
+                  {
+                    id: 'acc-old',
+                    displayName: 'Old Account',
+                    email: 'old@example.com',
+                    orgId: null,
+                    orgName: null,
+                    kind: 'personal',
+                    role: 'owner',
+                  },
+                ],
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            ),
+          );
+        }
+        if (url.endsWith('/api/auth/select-account')) {
+          return new Promise<Response>((resolve) => {
+            resolveSelect = resolve;
+          });
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              status: 'ok',
+              accessToken: 'at-newer-email',
+              refreshToken: 'rt-newer-email',
+              membership: {
+                id: 'u-newer',
+                displayName: 'Newer User',
+                email: 'new@example.com',
+                kind: 'personal',
+                orgId: null,
+                orgName: null,
+                role: 'owner',
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+        );
+      }),
+    );
+
+    const pendingSelect = await auth.completeAuthCallback({
+      code: 'code-select-race',
+      codeVerifier: 'v-select-race',
+      region: 'global',
+      expectedDeviceId: auth.deviceId,
+    });
+    expect(pendingSelect.status).toBe('select_account');
+    const selectPromise = auth.selectAccount(pendingSelect.loginId, 'acc-old');
+    await Promise.resolve();
+
+    // Newer email sign-in succeeds before the slow selectAccount response returns.
+    await auth.verifyLoginCode('email', 'new@example.com', '123456');
+    expect(auth.getState().user?.id).toBe('u-newer');
+
+    resolveSelect(
+      new Response(
+        JSON.stringify({
+          status: 'ok',
+          accessToken: 'at-stale-select',
+          refreshToken: 'rt-stale-select',
+          membership: {
+            id: 'acc-old',
+            displayName: 'Old Account',
+            email: 'old@example.com',
+            kind: 'personal',
+            orgId: null,
+            orgName: null,
+            role: 'owner',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    await expect(selectPromise).resolves.toMatchObject({ status: 'error' });
+    expect(auth.getState().user?.id).toBe('u-newer');
+    expect(
+      JSON.parse(localStorage.getItem('nara_auth_session_v1_global') ?? '{}').refreshToken,
+    ).toBe('rt-newer-email');
+
+    // In-flight background refresh started before a successful callback must not overwrite the new login.
+    auth.clearLocalSession();
+    localStorage.setItem(
+      'nara_auth_session_v1_global',
+      JSON.stringify({
+        version: 1,
+        region: 'global',
+        deviceId: auth.deviceId,
+        refreshToken: 'rt-old-bg',
+      }),
+    );
+    let resolveBgRefresh!: (res: Response) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL) => {
+        const url = String(input);
+        if (url.endsWith('/api/auth/refresh')) {
+          return new Promise<Response>((resolve) => {
+            resolveBgRefresh = resolve;
+          });
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              status: 'ok',
+              accessToken: 'at-fresh-cb',
+              refreshToken: 'rt-fresh-cb',
+              membership: {
+                id: 'u-fresh-cb',
+                displayName: 'Fresh Callback User',
+                email: 'fresh@example.com',
+                kind: 'personal',
+                orgId: null,
+                orgName: null,
+                role: 'owner',
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          ),
+        );
+      }),
+    );
+
+    const bgRefreshPromise = auth.refreshAccessToken();
+    await Promise.resolve();
+    const freshCb = await auth.completeAuthCallback({
+      code: 'code-fresh-cb',
+      codeVerifier: 'v-fresh-cb',
+      region: 'global',
+      expectedDeviceId: auth.deviceId,
+    });
+    expect(freshCb.status).toBe('ok');
+    expect(auth.getState().user?.id).toBe('u-fresh-cb');
+
+    resolveBgRefresh(
+      new Response(
+        JSON.stringify({
+          accessToken: 'at-stale-bg',
+          refreshToken: 'rt-stale-bg',
+          membership: {
+            id: 'u-stale-bg',
+            displayName: 'Stale Background User',
+            email: 'stale@example.com',
+            kind: 'personal',
+            orgId: null,
+            orgName: null,
+            role: 'owner',
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
+    );
+    await expect(bgRefreshPromise).resolves.toBeNull();
+    expect(auth.getState().user?.id).toBe('u-fresh-cb');
+    expect(
+      JSON.parse(localStorage.getItem('nara_auth_session_v1_global') ?? '{}').refreshToken,
+    ).toBe('rt-fresh-cb');
   });
 
   // Basis: Codex pass-3 fix #1 — cross-tab logout (`clearLocalSession`) must invalidate any in-flight
@@ -625,7 +1171,7 @@ describe('BrowserAuth social login & multi-region flows', () => {
     const sameRegion = await auth.discoverSso('global-corp');
     expect(sameRegion.region).toBe('global');
     expect(sameRegion.orgName).toBe('Global Corp');
-    expect(calledUrls).toEqual(['https://runcindy.com/proxy/global/auth/api/auth/sso/discovery']);
+    expect(calledUrls).toEqual(['https://web.example.com/proxy/global/auth/api/auth/sso/discovery']);
 
     // 2. Current region returns ORG_SSO_NOT_FOUND -> falls back to CN and returns CN discovery
     calledUrls.length = 0;
@@ -651,8 +1197,8 @@ describe('BrowserAuth social login & multi-region flows', () => {
     expect(matchedCn.region).toBe('cn');
     expect(matchedCn.orgName).toBe('XD Inc');
     expect(calledUrls).toEqual([
-      'https://runcindy.com/proxy/global/auth/api/auth/sso/discovery',
-      'https://runcindy.com/proxy/cn/auth/api/auth/sso/discovery',
+      'https://web.example.com/proxy/global/auth/api/auth/sso/discovery',
+      'https://web.example.com/proxy/cn/auth/api/auth/sso/discovery',
     ]);
 
     // 2b. Switching to CN with skipSessionRestore must NOT restore an unrelated dormant CN session
@@ -689,10 +1235,12 @@ describe('BrowserAuth social login & multi-region flows', () => {
       connectionId: 'conn-cn',
       discovery: matchedCn,
     });
-    expect(started.status).toBe('polling');
+    expect(started.status).toBe('redirecting');
     const authUrl = new URL(started.authorizeUrl);
     expect(authUrl.origin).toBe('https://auth.cindy.com.cn');
     expect(authUrl.pathname).toBe('/api/auth/sso/conn-cn/authorize');
+    expect(authUrl.searchParams.get('client_type')).toBe('web');
+    expect(authUrl.searchParams.get('redirect_uri')).toBe('https://web.example.com/auth/callback');
     expect(calledUrls.some((u) => u.endsWith('/sso/discovery'))).toBe(false);
 
     // Completing authentication on the temporarily switched region persists nara_region_v1.
@@ -741,8 +1289,8 @@ describe('BrowserAuth social login & multi-region flows', () => {
     expect(matchedGlobal.region).toBe('global');
     expect(matchedGlobal.orgName).toBe('Acme Global');
     expect(calledUrls).toEqual([
-      'https://runcindy.com/proxy/cn/auth/api/auth/sso/discovery',
-      'https://runcindy.com/proxy/global/auth/api/auth/sso/discovery',
+      'https://web.example.com/proxy/cn/auth/api/auth/sso/discovery',
+      'https://web.example.com/proxy/global/auth/api/auth/sso/discovery',
     ]);
 
     // 4. Both regions report not found -> rethrows primary region's error
@@ -809,7 +1357,7 @@ describe('BrowserAuth social login & multi-region flows', () => {
       statusCode: 503,
       message: 'CN auth temporarily down',
     });
-    expect(calledUrls).toEqual(['https://runcindy.com/proxy/cn/auth/api/auth/sso/discovery']);
+    expect(calledUrls).toEqual(['https://web.example.com/proxy/cn/auth/api/auth/sso/discovery']);
 
     calledUrls.length = 0;
     vi.stubGlobal(
@@ -823,7 +1371,7 @@ describe('BrowserAuth social login & multi-region flows', () => {
       code: 'AUTH_REQUEST_FAILED',
       statusCode: 404,
     });
-    expect(calledUrls).toEqual(['https://runcindy.com/proxy/cn/auth/api/auth/sso/discovery']);
+    expect(calledUrls).toEqual(['https://web.example.com/proxy/cn/auth/api/auth/sso/discovery']);
 
     await auth.logout();
   });
