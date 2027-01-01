@@ -18,6 +18,13 @@ export function isPeerAppUnavailableError(error: unknown): boolean {
   );
 }
 
+export function isLostInClosedApp(error: unknown): boolean {
+  return (
+    isPeerAppUnavailableError(error) &&
+    (error as { uncertainDelivery?: unknown } | null)?.uncertainDelivery !== false
+  );
+}
+
 export function markClosedApps(
   runners: RunnerDevice[],
   errors: readonly RunnerSyncError[],

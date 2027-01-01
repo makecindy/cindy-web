@@ -134,6 +134,18 @@ describe('outbox runner', () => {
     expect(sent).toEqual(['a', 'b']);
   });
 
+  it('keeps retrying when the closed app was found out before anything was sent', async () => {
+    const send = vi.fn(async () => {
+      throw Object.assign(appClosed(), { uncertainDelivery: false });
+    });
+    put(waiting('a'));
+    connect({ send, asksBeforeRetry: () => true });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(send.mock.calls.length).toBeGreaterThan(1);
+    expect(states()).toEqual(['a:waiting']);
+    expect(listOutbox(SCOPE, THREAD)[0]?.uncertain).not.toBe(true);
+  });
+
   it('stops with the reason when repeating the request could do its work twice', async () => {
     const send = vi.fn(async () => {
       throw appClosed();

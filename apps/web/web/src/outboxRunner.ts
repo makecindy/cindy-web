@@ -22,7 +22,7 @@ import {
   uploadLocalAttachment,
   type OutboxEntry,
 } from './outbox';
-import { isPeerAppUnavailableError } from './peerApp';
+import { isLostInClosedApp, isPeerAppUnavailableError } from './peerApp';
 import { INPUT_RETAINED_UNSENT_ERROR_CODE } from './runtimeErrorCodes';
 import {
   extractCacheScope,
@@ -436,8 +436,8 @@ async function attempt(
     if (!latest) return true;
     const code = extractErrorCode(error);
     const unanswered = dispatched && isUncertainDeliveryError(error);
-    const appUnavailable = dispatched && isPeerAppUnavailableError(error);
-    const uncertain = uncertainBefore || unanswered || appUnavailable;
+    const lostInApp = dispatched && isLostInClosedApp(error);
+    const uncertain = uncertainBefore || unanswered || lostInApp;
     if (latest.state === 'withdrawn') {
       if (!uncertain) {
         drop(scope, id, clientId);
@@ -455,7 +455,7 @@ async function attempt(
     if (code === INPUT_RETAINED_UNSENT_ERROR_CODE) {
       return fail(scope, id, clientId, { uncertain, hostKept: true, reason: '' });
     }
-    if (appUnavailable && route.asksBeforeRetry?.(latest)) {
+    if (lostInApp && route.asksBeforeRetry?.(latest)) {
       return fail(scope, id, clientId, { uncertain, reason: describe(error) });
     }
     const uploadInterrupted = !dispatched && isTransientAgentNetMediaError(error);
