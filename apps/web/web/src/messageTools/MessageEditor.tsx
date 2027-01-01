@@ -7,6 +7,7 @@ import {
   extractClipboardFiles,
   useComposerAttachments,
 } from '../components/ComposerAttachments';
+import { UnreadableFilesNotice } from '../components/attachments/UnreadableFilesNotice';
 import { Spinner } from '../components/Spinner';
 import { useI18n } from '../i18n';
 import { isImeComposing } from '../ime';
@@ -142,7 +143,7 @@ function MessageEditor({
   }, [text]);
 
   const fileCount = preview && rewindRestoresFiles(preview) ? preview.filesChanged.length : 0;
-  const filesReady = items.every((item) => item.uploaded !== null);
+  const filesReady = attachments.sendable && items.every((item) => item.uploaded !== null);
   const canSend =
     (text.trim().length > 0 || items.length > 0) &&
     filesReady &&
@@ -165,7 +166,7 @@ function MessageEditor({
 
   const addFiles = (files: Iterable<File> | FileList | null) => {
     setFilesTouched(true);
-    attachments.addFiles(files);
+    attachments.addPickedFiles(files);
   };
 
   const discard = () => {
@@ -263,7 +264,11 @@ function MessageEditor({
           title={t('composer.attach')}
           aria-label={t('composer.attach')}
         >
-          <Paperclip size={15} aria-hidden="true" />
+          {attachments.checking ? (
+            <Spinner size={15} />
+          ) : (
+            <Paperclip size={15} aria-hidden="true" />
+          )}
         </button>
         <input
           ref={fileInputRef}
@@ -300,6 +305,10 @@ function MessageEditor({
           )}
         </button>
       </div>
+      <UnreadableFilesNotice
+        files={attachments.unreadable}
+        onDismiss={attachments.dismissUnreadable}
+      />
       {(error ?? attachments.notice) && (
         <div className="nara-msg-editor-error" role="alert">
           {error ?? attachments.notice}

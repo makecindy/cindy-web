@@ -604,7 +604,7 @@ export function ThreadView({
     enabled: canCompose,
     onDropFiles: (files) => {
       pendingSend.invalidate();
-      attachments.addFiles(files);
+      attachments.addPickedFiles(files);
     },
   });
 
@@ -2009,7 +2009,8 @@ export function ThreadView({
       queuedPendingSends.length > 0 ||
       draftBridge.stashedDrafts.length > 0 ||
       sendError ||
-      attachments.notice,
+      attachments.notice ||
+      attachments.unreadable.length > 0,
   );
 
   const filePreviewMediaContext = useMemo(

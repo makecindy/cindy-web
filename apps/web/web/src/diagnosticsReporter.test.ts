@@ -5,6 +5,7 @@ import {
   DiagnosticsReporter,
   bucketMediaSizeBytes,
   classifyMediaUploadErrorCode,
+  mediaUploadDiagnosticErrorCode,
   classifySyncErrorCode,
   redactDiagnosticText,
   sanitizeDiagnosticRoute,
@@ -129,6 +130,25 @@ describe('diagnosticsReporter redaction & sanitization', () => {
     expect(sanitizeMediaUploadDiagnosticErrorCode('CUSTOM_SECRET_CODE')).toBeNull();
     expect(sanitizeMediaUploadDiagnosticErrorCode('/Users/alice/secret.las')).toBeNull();
     expect(sanitizeMediaUploadDiagnosticErrorCode(123)).toBeNull();
+
+    const unreadable = new DOMException('/Users/alice/secret.las', 'NotReadableError');
+    expect(classifyMediaUploadErrorCode(unreadable)).toBe('UPLOAD_FILE_UNREADABLE');
+    expect(mediaUploadDiagnosticErrorCode(unreadable)).toBe('NOT_READABLE_ERROR');
+    expect(mediaUploadDiagnosticErrorCode(new DOMException('x', 'NotFoundError'))).toBe('NOT_FOUND_ERROR');
+    expect(mediaUploadDiagnosticErrorCode(new DOMException('x', 'SecurityError'))).toBe('SECURITY_ERROR');
+    for (const code of [
+      'MEDIA_STREAM_UNSUPPORTED',
+      'MEDIA_OFFSET_MISMATCH',
+      'MEDIA_SOURCE_CHANGED',
+      'MEDIA_SIZE_MISMATCH',
+      'INVALID_MEDIA_CHUNK',
+      'INVALID_MEDIA_KEY',
+    ]) {
+      expect(mediaUploadDiagnosticErrorCode(new Error(code))).toBe(code);
+      expect(mediaUploadDiagnosticErrorCode(new Error(`${code}: /Users/alice/secret.las`))).toBeNull();
+    }
+    expect(mediaUploadDiagnosticErrorCode(Object.assign(new Error('secret'), { code: 'PRIVATE' }))).toBeNull();
+    expect(mediaUploadDiagnosticErrorCode('/Users/alice/secret.las')).toBeNull();
 
     expect(bucketMediaSizeBytes(512)).toBe('<1MB');
     expect(bucketMediaSizeBytes(2 * 1024 * 1024)).toBe('1-10MB');

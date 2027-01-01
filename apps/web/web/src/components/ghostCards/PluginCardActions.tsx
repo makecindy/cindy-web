@@ -47,6 +47,7 @@ import { api } from '../../api';
 import { sanitizeAttachmentFilename } from '../../attachments';
 import { usePluginResultCard } from '../../ghostCards/useGhostCard';
 import { msUntilNextSecondBoundary, useDocumentVisible } from '../../useDocumentVisible';
+import { unreadableFileCode } from '../../fileReadability';
 import { useI18n, type MessageKey } from '../../i18n';
 import {
   ArchivedThreadLookupContext,
@@ -1335,9 +1336,13 @@ export function PluginCardActions({
             setUploadError(t('ghostCard.mailAttachFailed'));
           }
           return delivered;
-        } catch {
+        } catch (error) {
           if (mountedRef.current && !controller.signal.aborted) {
-            setUploadError(t('ghostCard.mailAttachFailed'));
+            setUploadError(
+              unreadableFileCode(error)
+                ? t('composer.attachErrUnreadable', { name: file.name })
+                : t('ghostCard.mailAttachFailed'),
+            );
           }
           return false;
         } finally {

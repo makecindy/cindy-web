@@ -1,5 +1,5 @@
 import { guardPlaintextMediaSocket } from './controller/mediaGuard';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   CONTROLLER_CAPABILITY_ORCA_WORKER_ACTIVITY_V1,
   CONTROLLER_CAPABILITY_UNSENT_INPUTS_V1,
@@ -1077,6 +1077,39 @@ describe('BrowserNaraController device naming & rename', () => {
     expect(internal.officialFetch).not.toHaveBeenCalled();
   });
 
+  it('sends nothing for a file the system will not let the page read, and reports it only as a warning', async () => {
+    const { controller } = makeControllerHarness();
+    const internal = controller.state as unknown as {
+      officialFetch: ReturnType<typeof vi.fn>;
+      agentNetApi: Record<string, ReturnType<typeof vi.fn>>;
+    };
+    internal.officialFetch = vi.fn();
+    internal.agentNetApi = { directory: vi.fn(), createMedia: vi.fn(), request: vi.fn() };
+    const recordSpy = vi.spyOn(diagnosticsReporter, 'record').mockImplementation(() => undefined);
+    onTestFinished(() => recordSpy.mockRestore());
+    const file = new File(['x'], 'salary.pdf', { type: 'application/pdf' });
+    file.slice = () =>
+      ({
+        arrayBuffer: () =>
+          Promise.reject(new DOMException('/Users/alice/salary.pdf', 'NotReadableError')),
+      }) as unknown as Blob;
+
+    await expect(controller.uploadAttachment('peer', file)).rejects.toMatchObject({
+      code: 'NOT_READABLE_ERROR',
+      message: 'NOT_READABLE_ERROR',
+    });
+    expect(internal.officialFetch).not.toHaveBeenCalled();
+    for (const call of Object.values(internal.agentNetApi)) expect(call).not.toHaveBeenCalled();
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+    const event = recordSpy.mock.calls[0]![0];
+    expect(event).toMatchObject({
+      level: 'warn',
+      code: 'UPLOAD_FILE_UNREADABLE',
+      meta: { stage: 'init', errorCode: 'NOT_READABLE_ERROR' },
+    });
+    expect(JSON.stringify(event)).not.toMatch(/salary|alice/);
+  });
+
   // Basis: Dropping multiple files for a non-Agent-Net legacy peer must share in-flight and
   // batch-scoped directory discovery instead of sending N /directory requests.
   // Coverage gap: prior tests did not assert single-flight / batch directory reuse across uploads.
@@ -1125,8 +1158,7 @@ describe('BrowserNaraController device naming & rename', () => {
       const f2 = new File([new Uint8Array([3, 4])], 'b.txt', { type: 'text/plain' });
       const p1 = controller.uploadAttachment('legacy-peer', f1);
       const p2 = controller.uploadAttachment('legacy-peer', f2);
-      await Promise.resolve();
-      await Promise.resolve();
+      await vi.waitFor(() => expect(internal.agentNetApi.directory).toHaveBeenCalled());
       resolveDir([]);
       const [r1, r2] = await Promise.all([p1, p2]);
       expect(r1.path).toMatch(/^xdt-oss-attach:\/\/m\//);

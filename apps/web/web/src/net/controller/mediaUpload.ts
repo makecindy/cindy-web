@@ -20,8 +20,9 @@ import {
   bucketMediaSizeBytes,
   classifyMediaUploadErrorCode,
   diagnosticsReporter,
-  sanitizeMediaUploadDiagnosticErrorCode,
+  mediaUploadDiagnosticErrorCode,
 } from '../../diagnosticsReporter';
+import { probeFile, unreadableFileCode, unreadableFileError } from '../../fileReadability';
 import { applyAgentNetExplicitRefusal } from './agentNetBoot';
 import { LEGACY_PROXY_UPLOAD_MAX_BYTES } from './constants';
 import {
@@ -62,11 +63,11 @@ function recordUploadFailureDiagnostic(
   );
   const errObj =
     typeof params.err === 'object' && params.err !== null
-      ? (params.err as { code?: unknown; status?: unknown; upstreamStatus?: unknown })
+      ? (params.err as { status?: unknown; upstreamStatus?: unknown })
       : null;
   if (!params.isSameInitiatingSession()) return;
   const diagCode = classifyMediaUploadErrorCode(params.err);
-  const safeErrorCode = sanitizeMediaUploadDiagnosticErrorCode(errObj?.code);
+  const safeErrorCode = mediaUploadDiagnosticErrorCode(params.err);
   const errStatus =
     typeof errObj?.status === 'number' && Number.isFinite(errObj.status) ? errObj.status : null;
   const upstreamStatus =
@@ -74,7 +75,8 @@ function recordUploadFailureDiagnostic(
       ? errObj.upstreamStatus
       : null;
   diagnosticsReporter.record({
-    level: 'error',
+    // The user's own system refused the file, so nothing here needs fixing.
+    level: unreadableFileCode(params.err) ? 'warn' : 'error',
     category: 'media-error',
     code: diagCode,
     message: `Attachment upload failed (${diagCode})`,
@@ -131,6 +133,9 @@ export async function uploadControllerAttachment(
   };
 
   try {
+    assertCurrent();
+    const unreadable = await raceWithAbort(probeFile(file), opts?.signal);
+    if (unreadable) throw unreadableFileError(unreadable);
     assertCurrent();
     if (ctx.startInFlight) {
       await raceWithAbort(ctx.startInFlight.catch(() => undefined), opts?.signal);
@@ -272,7 +277,9 @@ export async function uploadControllerAttachment(
         err,
       });
     }
-    throw err;
+    // Another tab only receives an error's own fields, so give it a code.
+    const code = unreadableFileCode(err);
+    throw code ? unreadableFileError(code) : err;
   }
 }
 

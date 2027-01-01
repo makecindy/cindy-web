@@ -74,6 +74,7 @@ import {
   type LightboxImageTarget,
   type useComposerAttachments,
 } from '../ComposerAttachments';
+import { UnreadableFilesNotice } from '../attachments/UnreadableFilesNotice';
 import { AtMentionPalette, PluginCommandPalette } from '../composer/AtMentionPalette';
 import { GoalBar } from '../composer/GoalBar';
 import { PlanModeToggle } from '../composer/PlanModeToggle';
@@ -555,7 +556,13 @@ export function ThreadComposerDock({
     : 'Enter';
   const sendTooltip: { label: string; shortcut: string | null; ariaShortcut: string | null } =
     !attachments.sendable
-      ? { label: t('composer.attachFailedSend'), shortcut: null, ariaShortcut: null }
+      ? {
+          label: t(
+            attachments.checking ? 'composer.attachPendingSend' : 'composer.attachFailedSend',
+          ),
+          shortcut: null,
+          ariaShortcut: null,
+        }
       : actionButton.mode === 'enqueue'
         ? {
             label: t('thread.queueSend'),
@@ -1038,6 +1045,10 @@ export function ThreadComposerDock({
             })}
           </div>
         )}
+        <UnreadableFilesNotice
+          files={attachments.unreadable}
+          onDismiss={attachments.dismissUnreadable}
+        />
         {(sendError || attachments.notice) && (
           <div
             className={`nara-msg-error ${isCompanionModelRefusal(sendError) ? 'nara-input-error-bar' : ''}`}
@@ -1192,7 +1203,7 @@ export function ThreadComposerDock({
               onChange={(e) => {
                 if (e.target.files && e.target.files.length > 0) {
                   invalidatePendingSend();
-                  attachments.addFiles(e.target.files);
+                  attachments.addPickedFiles(e.target.files);
                 }
                 e.target.value = '';
               }}
@@ -1224,7 +1235,7 @@ export function ThreadComposerDock({
               onPlainEnterSendChange={setPlainEnterSends}
               onPasteFiles={(files) => {
                 invalidatePendingSend();
-                attachments.addFiles(files);
+                attachments.addPickedFiles(files);
               }}
               onSubmit={() => {
                 void onSubmit();
@@ -1243,7 +1254,7 @@ export function ThreadComposerDock({
                 title={t('composer.attach')}
                 aria-label={t('composer.attach')}
               >
-                <Paperclip size={15} />
+                {attachments.checking ? <Spinner size={15} /> : <Paperclip size={15} />}
               </button>
               {session.plan.available && (
                 <PlanModeToggle
