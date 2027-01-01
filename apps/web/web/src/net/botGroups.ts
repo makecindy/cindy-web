@@ -45,6 +45,8 @@ import {
   type BotGroupRoundView,
   type BotGroupSpeaker,
   type BotGroupThreadPreview,
+  type ChatMaskMention,
+  type ChatMaskOriginal,
   type BotGroupThreadPreviewReply,
   type BotGroupThreadShareView,
   type BotGroupThreadUnread,
@@ -54,6 +56,7 @@ import { isPayloadDesktopLocalMediaUrl } from '@cindy/maker-shared/payload-summa
 import { api } from '../api';
 import { createScopedStore } from '../scopedStorage';
 import type { BuddyProfile, RunnerDevice } from '../types';
+import { randomUuid } from './browserCrypto';
 import { isAnswerLost } from './uncertainDelivery';
 
 export const BOT_GROUP_TEAMMATES_COLLECTION_ID = 'teammates';
@@ -1570,6 +1573,97 @@ export async function readBotGroupMessageReaders(
     if (message.includes('GROUP_TOO_LARGE')) return 'too-large';
     return message.includes('MESSAGE_AUTHOR_REQUIRED') ? 'forbidden' : 'failed';
   }
+}
+
+function parseMention(value: unknown): ChatMaskMention[] {
+  const record = recordOf(value);
+  const messageId = idOf(record?.messageId);
+  const authorName = text(record?.authorName, MAX_NAME);
+  const words = text(record?.text, MAX_TEXT);
+  if (
+    !record ||
+    !messageId ||
+    authorName === null ||
+    words === null ||
+    typeof record.sequence !== 'string' ||
+    !/^\d{1,30}$/.test(record.sequence)
+  ) {
+    return [];
+  }
+  const reply = recordOf(record.reply);
+  const companion = recordOf(reply?.companion);
+  const companionId = idOf(companion?.id);
+  const companionName = text(companion?.name, MAX_NAME);
+  const replyText = text(reply?.text, MAX_TEXT);
+  return [
+    {
+      messageId,
+      sequence: record.sequence,
+      ...(idOf(record.threadRootId) ? { threadRootId: idOf(record.threadRootId)! } : {}),
+      authorName,
+      text: words,
+      ...(companionId && companionName && replyText !== null
+        ? {
+            reply: {
+              companion: { id: companionId, name: companionName, avatarUrl: null },
+              text: replyText,
+            },
+          }
+        : {}),
+    },
+  ];
+}
+
+/** One page of the messages that mention the user. Never stored or logged. */
+export async function readBotGroupMentions(
+  deviceId: string,
+  groupId: string,
+  locale: string,
+  page: { history?: true; before?: string },
+): Promise<{ mentions: ChatMaskMention[]; hasMore: boolean }> {
+  const response = await invokeRemoteBotGroupAction(
+    deviceId,
+    groupId,
+    'mask-mentions',
+    locale,
+    Object.fromEntries(Object.entries(page).filter(([, value]) => value !== undefined)),
+  );
+  const result = recordOf(response?.result);
+  if (!Array.isArray(result?.mentions)) throw new Error('INVALID_RESPONSE');
+  return { mentions: result.mentions.flatMap(parseMention), hasMore: result.hasMore === true };
+}
+
+export async function readBotGroupMentionOriginal(
+  deviceId: string,
+  groupId: string,
+  locale: string,
+  originalId: string,
+): Promise<ChatMaskOriginal> {
+  const response = await invokeRemoteBotGroupAction(deviceId, groupId, 'mask-mentions', locale, {
+    originalId,
+  });
+  const original = recordOf(recordOf(response?.result)?.original);
+  const words = text(original?.text, MAX_TEXT);
+  if (original?.messageId !== originalId || words === null) throw new Error('INVALID_RESPONSE');
+  return {
+    messageId: originalId,
+    authorName: text(original.authorName, MAX_NAME) ?? '',
+    text: words,
+    deleted: original.deleted === true,
+  };
+}
+
+export async function markBotGroupMentionsRead(
+  deviceId: string,
+  groupId: string,
+  locale: string,
+  readIds: readonly string[],
+): Promise<void> {
+  const response = await invokeRemoteBotGroupAction(deviceId, groupId, 'mask-mentions', locale, {
+    readIds,
+    operationId: randomUuid(),
+  });
+  if (!response?.result) throw new Error('INVALID_RESPONSE');
 }
 
 const LIST_STORAGE_PREFIX = 'nara_bot_groups_list_v1:';
