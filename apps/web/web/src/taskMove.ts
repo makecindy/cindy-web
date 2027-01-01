@@ -11,6 +11,8 @@ export interface TaskMoveDivider {
   from: string | null;
   to: string | null;
   model: { from: string; to: string } | null;
+  modelHost?: string | null;
+  needsModel?: true;
 }
 
 function readText(value: unknown): string | null {
@@ -46,5 +48,7 @@ export function parseTaskMoveDivider(agentMeta: unknown): TaskMoveDivider | null
     from: readText(record.from),
     to: readText(record.to),
     model: modelFrom && modelTo ? { from: modelFrom, to: modelTo } : null,
+    ...(typeof record.modelHost === 'string' ? { modelHost: readText(record.modelHost) } : {}),
+    ...(record.needsModel === true ? { needsModel: true as const } : {}),
   };
 }

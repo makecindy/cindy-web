@@ -302,7 +302,9 @@ function areTranscriptItemRowPropsEqual(
       a.divider.from === b.divider.from &&
       a.divider.to === b.divider.to &&
       a.divider.model?.from === b.divider.model?.from &&
-      a.divider.model?.to === b.divider.model?.to
+      a.divider.model?.to === b.divider.model?.to &&
+      a.divider.modelHost === b.divider.modelHost &&
+      a.divider.needsModel === b.divider.needsModel
     );
   }
   if (a.kind === 'plan_review' && b.kind === 'plan_review') {

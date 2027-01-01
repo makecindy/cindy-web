@@ -15,6 +15,14 @@ export function TaskMoveDividerRow({
   const [truncated, setTruncated] = useState(false);
   const other = t('thread.taskMoveAnotherComputer');
   const devices = [item.divider.from ?? other, item.divider.to ?? other];
+  const { model, modelHost, needsModel } = item.divider;
+  const note = model
+    ? t('thread.taskMoveModelChanged', model)
+    : modelHost !== undefined
+      ? t('thread.taskMoveModelHost', { host: modelHost ?? other })
+      : needsModel
+        ? t('thread.taskMoveNeedsModel')
+        : null;
   const label = t('thread.taskMoveDivider', { from: devices[0], to: devices[1] });
   const labelParts = splitSlottedText(
     t('thread.taskMoveDivider', { from: textSlot(0), to: textSlot(1) }),
@@ -44,8 +52,8 @@ export function TaskMoveDividerRow({
   return (
     <div
       className="nara-task-move-divider"
-      role={disclosable ? undefined : 'separator'}
-      aria-label={disclosable ? undefined : label}
+      role={disclosable || note ? undefined : 'separator'}
+      aria-label={disclosable || note ? undefined : label}
       data-transcript-key={item.key}
     >
       <span ref={pillRef} className="nara-task-move-divider-pill">
@@ -65,11 +73,7 @@ export function TaskMoveDividerRow({
           <span className="nara-task-move-divider-label">{parts}</span>
         )}
       </span>
-      {item.divider.model && (
-        <span className="nara-task-move-divider-note">
-          {t('thread.taskMoveModelChanged', item.divider.model)}
-        </span>
-      )}
+      {note && <span className="nara-task-move-divider-note">{note}</span>}
     </div>
   );
 }
