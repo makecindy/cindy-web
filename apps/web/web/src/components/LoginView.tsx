@@ -294,23 +294,10 @@ export function LoginView({
       })
       .catch((err) => {
         if (!active) return;
-        const {
-          region: currentRegion,
-          onRegionChange: changeRegion,
-          t: translate,
-        } = callbackActionsRef.current;
+        const { t: translate } = callbackActionsRef.current;
         handledCallbackIdRef.current = initialAuthCallback.id;
         clearCapturedAuthCallback(initialAuthCallback.id);
         setCompletingCallback(false);
-        const rawCode =
-          err && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
-            ? (err as { code: string }).code.trim()
-            : '';
-        if (rawCode !== 'CALLBACK_STATE_MISMATCH' && initialAuthCallback.region !== currentRegion) {
-          void changeRegion(initialAuthCallback.region, { skipSessionRestore: true }).catch(
-            () => undefined,
-          );
-        }
         setError(localizeCallbackExchangeError(err, translate));
       });
     return () => {

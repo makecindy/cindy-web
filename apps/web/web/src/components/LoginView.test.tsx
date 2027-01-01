@@ -580,4 +580,54 @@ describe('LoginView enterprise SSO region auto-switch', () => {
     closeBtn!.click();
     expect(onClearAuthCallback).toHaveBeenCalledTimes(1);
   });
+
+  it('does not revert region when an in-flight callback exchange fails after another tab switched regions', async () => {
+    vi.spyOn(api, 'getProviders').mockResolvedValue({
+      region: 'global',
+      attribution: 'email',
+      email: true,
+      phone: false,
+      social: ['google', 'apple'],
+    });
+    const onRegionChange = vi.fn(async () => undefined);
+    let rejectExchange!: (err: unknown) => void;
+    vi.spyOn(api, 'completeAuthCallback').mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectExchange = reject;
+        }),
+    );
+
+    const exchangeCb: CapturedWebAuthCallback = {
+      kind: 'exchange',
+      id: 'cb-stale-region-reject',
+      code: 'c-cn',
+      codeVerifier: 'v-cn',
+      region: 'cn',
+      expectedDeviceId: 'dev-1',
+      org: 'xd',
+      orgName: 'XD',
+      connectionId: 'conn-xd',
+      connectionName: 'Feishu',
+      returnTo: '/',
+    };
+
+    root.render(
+      <I18nProvider>
+        <LoginView
+          region="global"
+          initialAuthCallback={exchangeCb}
+          onRegionChange={onRegionChange}
+          onAuthenticated={() => undefined}
+        />
+      </I18nProvider>,
+    );
+    await flushUi();
+
+    rejectExchange(Object.assign(new Error('expired'), { code: 'AUTH_CODE_EXPIRED' }));
+    await flushUi();
+
+    expect(onRegionChange).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Authorization expired');
+  });
 });

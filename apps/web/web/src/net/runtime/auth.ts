@@ -92,6 +92,20 @@ export function startBackgroundAuthRestore(
             runtime.aggregator.cancelInFlightSyncs();
           }
           void runtime.controller.stop();
+        } else if (
+          !runtime.auth.isSessionCachedOnly() &&
+          runtime.tabLeader.getState() === 'leader' &&
+          !runtime.isFollowerProxy()
+        ) {
+          const currentScope = runtime.getCurrentScope();
+          if (
+            currentScope &&
+            (currentScope !== runtime.activeScope || currentScope !== runtime.activeMediaScope)
+          ) {
+            await runtime.activateScope(currentScope);
+          }
+          void runtime.controller.start();
+          runtime.tabHub.announceLeaderReady();
         }
         return;
       }
@@ -466,7 +480,25 @@ export async function completeAuthCallback(
     if (runtime.auth.getRegion() !== input.region) {
       await detachActiveScopeForRegionSwitch(runtime);
     }
-    return runtime.auth.completeAuthCallback(input);
+    const result = await runtime.auth.completeAuthCallback(input);
+    if (
+      result.status === 'ok' &&
+      runtime.auth.getState().authenticated &&
+      !runtime.auth.isSessionCachedOnly() &&
+      runtime.tabLeader.getState() === 'leader' &&
+      !runtime.isFollowerProxy()
+    ) {
+      const currentScope = runtime.getCurrentScope();
+      if (
+        currentScope &&
+        (currentScope !== runtime.activeScope || currentScope !== runtime.activeMediaScope)
+      ) {
+        await runtime.activateScope(currentScope);
+      }
+      void runtime.controller.start();
+      runtime.tabHub.announceLeaderReady();
+    }
+    return result;
   };
   const initialLeaderTabId = runtime.tabLeader.getLeaderTabId();
   let attemptedLeaderTabId: string | null = null;
