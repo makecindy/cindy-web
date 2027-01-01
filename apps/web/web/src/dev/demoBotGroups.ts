@@ -954,6 +954,22 @@ function toCollectionItem(state: DemoGroupState): RemoteCollectionItem {
   };
 }
 
+/** The people who read a message of yours: Maya, once somebody wrote after it. */
+function demoReaders(detail: BotGroupDetail, messageId: string) {
+  const at = detail.messages.findIndex((message) => message.id === messageId);
+  const read = detail.messages.slice(at + 1).some((message) => message.isSelf !== true);
+  const people = detail.members.filter((member) => member.actorKind === 'human' && !member.isSelf);
+  const readers = read
+    ? people.slice(0, 1).map((member) => ({
+        actorId: member.actorId!,
+        name: member.name,
+        readAt: detail.updatedAt,
+        formerMember: false,
+      }))
+    : [];
+  return { messageId, eligibleCount: people.length, readCount: readers.length, listed: true, readers };
+}
+
 function toRemoteChatData(detail: BotGroupDetail, deviceId: string): BotGroupRemoteChatData {
   const isDesktop = deviceId === 'runner-studio';
   return {
@@ -963,6 +979,16 @@ function toRemoteChatData(detail: BotGroupDetail, deviceId: string): BotGroupRem
     supportsGroupExecution: true,
     supportsAttachments: isDesktop,
     supportsReadReceipts: detail.serverBacked === true,
+    ...(detail.serverBacked
+      ? {
+          supportsMessageReaders: true,
+          messages: detail.messages.map((message) =>
+            message.isSelf
+              ? { ...message, readByOthers: demoReaders(detail, message.id).readCount > 0 }
+              : message,
+          ),
+        }
+      : {}),
     ...(detail.serverBacked ? {} : { supportsLocalReadSync: true }),
     supportsPersonalMask: isDesktop && detail.serverBacked === true,
     supportsMemberRemoval: detail.serverBacked === true,
@@ -1372,6 +1398,10 @@ export function createDemoBotGroups(
         return { effects: [{ kind: 'refresh-resource', ref: groupRef(groupId) }] };
       }
 
+      if (request.actionId === 'readers') {
+        const readers = demoReaders(detail, String(input.messageId));
+        return { result: { ok: true, readers }, effects: [] };
+      }
       if (request.actionId === 'list-join-requests') {
         const requests = state.joinRequests ?? [];
         return { result: { requests, hasMore: false, nextBefore: null }, effects: [] };

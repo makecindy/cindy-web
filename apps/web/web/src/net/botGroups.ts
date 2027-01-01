@@ -35,6 +35,8 @@ import {
   type BotGroupMemberStatus,
   type BotGroupMemberView,
   type BotGroupMention,
+  type BotGroupMessageReader,
+  type BotGroupMessageReaders,
   type BotGroupMessageView,
   type BotGroupOpenPlanSummary,
   type BotGroupPlanStepView,
@@ -577,6 +579,7 @@ function parseMessage(value: unknown): BotGroupMessageView | null {
     ...(record.canLock === true ? { canLock: true as const } : {}),
     ...(record.canRenameTopic === true ? { canRenameTopic: true as const } : {}),
     ...(record.canDelete === true ? { canDelete: true as const } : {}),
+    ...(typeof record.readByOthers === 'boolean' ? { readByOthers: record.readByOthers } : {}),
     content,
     mentions: parseMentions(record.mentions),
     noticeCode,
@@ -894,6 +897,7 @@ export function parseBotGroupChatData(value: unknown): BotGroupRemoteChatData | 
     supportsOwnBotRemoval: record.supportsOwnBotRemoval === true,
     ...(typeof record.canInviteBots === 'boolean' ? { canInviteBots: record.canInviteBots } : {}),
     supportsReadReceipts: record.supportsReadReceipts === true,
+    ...(record.supportsMessageReaders === true ? { supportsMessageReaders: true } : {}),
     ...(record.supportsLocalReadSync === true ? { supportsLocalReadSync: true } : {}),
     supportsPersonalMask: record.supportsPersonalMask === true,
     replyMode: record.replyMode === 'mentioned' ? 'mentioned' : 'all',
@@ -1474,6 +1478,65 @@ export async function listBotGroupJoinRequests(
     if (!before) break;
   }
   return { requests, complete: false };
+}
+
+export type BotGroupReaders = BotGroupMessageReaders & {
+  /** In a group too large to list, the people this message concerns. Newer than the mirror. */
+  relevant?: { readers: BotGroupMessageReader[]; unread: BotGroupMessageReader[] };
+};
+export type BotGroupReadersFailure = 'too-large' | 'forbidden' | 'failed';
+
+function parseReaders(value: unknown): BotGroupMessageReader[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_GROUP_MEMBERS).flatMap((raw) => {
+    const record = recordOf(raw);
+    const actorId = idOf(record?.actorId);
+    if (!record || !actorId) return [];
+    return [
+      {
+        actorId,
+        name: text(record.name, MAX_NAME),
+        readAt: timestampOf(record.readAt),
+        formerMember: record.formerMember === true,
+      },
+    ];
+  });
+}
+
+/** Who has read a message. Never kept: the answer lives only as long as the list is open. */
+export async function readBotGroupMessageReaders(
+  deviceId: string,
+  groupId: string,
+  messageId: string,
+  locale: string,
+): Promise<BotGroupReaders | BotGroupReadersFailure> {
+  try {
+    const response = await invokeRemoteBotGroupAction(deviceId, groupId, 'readers', locale, {
+      messageId,
+    });
+    const record = recordOf(recordOf(response?.result)?.readers);
+    if (!record || record.messageId !== messageId || !Array.isArray(record.readers)) return 'failed';
+    const relevant = recordOf(record.relevant);
+    return {
+      messageId,
+      eligibleCount: countOf(record.eligibleCount),
+      readCount: countOf(record.readCount),
+      listed: record.listed !== false,
+      readers: parseReaders(record.readers),
+      ...(relevant
+        ? {
+            relevant: {
+              readers: parseReaders(relevant.readers),
+              unread: parseReaders(relevant.unread),
+            },
+          }
+        : {}),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('GROUP_TOO_LARGE')) return 'too-large';
+    return message.includes('MESSAGE_AUTHOR_REQUIRED') ? 'forbidden' : 'failed';
+  }
 }
 
 const LIST_STORAGE_PREFIX = 'nara_bot_groups_list_v1:';
