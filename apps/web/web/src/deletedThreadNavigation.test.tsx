@@ -54,6 +54,8 @@ import { getThreadMessagesForCaller } from './net/runtime/threadHistory';
 import type { BrowserRuntimeContext } from './net/runtime/context';
 import type { NaraRuntimeEvent } from './net/runtimeContract';
 import { ReadReceiptGate } from './readReceipt';
+import type { LiveTerminal } from './remoteTerminal/liveTerminal';
+import { openTerminals } from './remoteTerminal/openTerminals';
 import {
   formatNaraUrl,
   readOverlayHistoryMeta,
@@ -1144,6 +1146,11 @@ describe('useRouteThreadReconciliation deep-link hydration', () => {
     act(() => {
       root!.render(<Harness />);
     });
+    const endTerminal = vi.fn();
+    openTerminals.add({
+      threadId: 'dev-1::s-other-tab',
+      end: endTerminal,
+    } as unknown as LiveTerminal);
     act(() => {
       listener?.({
         type: 'threads-changed',
@@ -1155,6 +1162,24 @@ describe('useRouteThreadReconciliation deep-link hydration', () => {
       });
     });
     expect(leaveDeletedThread).toHaveBeenCalledTimes(2);
+    expect(endTerminal).toHaveBeenCalledOnce();
+
+    const endArchived = vi.fn();
+    openTerminals.add({
+      threadId: 'dev-1::s-archived',
+      end: endArchived,
+    } as unknown as LiveTerminal);
+    act(() => {
+      listener?.({
+        type: 'remote-push',
+        data: {
+          deviceId: 'dev-1',
+          channel: 'local-db:sessions:patched',
+          payload: { sessionId: 's-archived', patch: { status: 'archived' } },
+        },
+      });
+    });
+    expect(endArchived).toHaveBeenCalledOnce();
     expect(leaveDeletedThread).toHaveBeenCalledWith('dev-1::s-other-tab', null);
   });
 

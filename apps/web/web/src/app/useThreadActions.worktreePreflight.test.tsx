@@ -4,6 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseWorktreeRemovalPreview } from '../net/endpoints';
 import { buildThreadScheduleIndex } from '../schedules';
+import { openTerminals } from '../remoteTerminal/openTerminals';
+import type { LiveTerminal } from '../remoteTerminal/liveTerminal';
 import type {
   SchedulesResponse,
   UnifiedSchedule,
@@ -15,6 +17,7 @@ import { useThreadActions, type UseThreadActionsParams } from './useThreadAction
 const apiMocks = vi.hoisted(() => ({
   getWorktreeRemovalPreview: vi.fn<() => Promise<WorktreeRemovalPreflight>>(),
   archiveThread: vi.fn<() => Promise<void>>(),
+  deleteThread: vi.fn<() => Promise<void>>(),
   listOrcaWorkers: vi.fn<() => Promise<[]>>(),
   listSchedules: vi.fn<() => Promise<SchedulesResponse>>(),
 }));
@@ -204,6 +207,29 @@ describe('useThreadActions worktree removal preflight', () => {
     });
     expect(apiMocks.archiveThread).toHaveBeenCalledWith('dev-1::s1', 'archived', undefined);
     expect(latest.threadModal).toBeNull();
+  });
+
+  it('ends the terminals of a task that is archived or deleted, and of no other', async () => {
+    mount();
+    apiMocks.deleteThread.mockResolvedValue(undefined);
+    const terminal = (threadId: string) => {
+      const end = vi.fn();
+      openTerminals.add({ threadId, tabId: 'terminal', end } as unknown as LiveTerminal);
+      return end;
+    };
+    const other = terminal('dev-1::s2');
+    const archived = terminal(THREAD.id);
+    await act(async () => {
+      await latest.executeArchiveThread(THREAD, 'archived', { quiet: true });
+    });
+    expect(archived).toHaveBeenCalledOnce();
+    const deleted = terminal(THREAD.id);
+    await act(async () => {
+      await latest.executeDeleteThread(THREAD);
+    });
+    expect(deleted).toHaveBeenCalledOnce();
+    expect(other).not.toHaveBeenCalled();
+    openTerminals.end(() => true);
   });
 
   it('lets a guarded write decide, and keeps the task listed when it is refused', async () => {

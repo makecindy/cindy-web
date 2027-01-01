@@ -42,6 +42,7 @@ import {
 } from '../orcaWorkerArchive';
 import { hasRunningTurn, pluginPageBaseThread } from '../pluginPageActivity';
 import { shouldAutoOpenMobileDrawer } from '../responsive';
+import { openTerminals } from '../remoteTerminal/openTerminals';
 import { routesEqual, scrollToDomFragment, type InternalNaraLink } from '../router';
 import {
   isFailureReconcileConclusive,
@@ -1812,6 +1813,7 @@ export function useThreadActions({
         patchThreadInUiState(targetId, (th) => ({ ...th, status: nextStatus }));
       }
       if (nextStatus === 'archived') {
+        openTerminals.end((place) => place.threadId === targetId);
         shared.setBuddies((prev) => {
           const updated = stripThreadFromBuddies(prev, targetId);
           shared.buddiesRef.current = updated;
@@ -2071,6 +2073,7 @@ export function useThreadActions({
       const orderBefore = sidebarThreadOrderRef.current;
       const deleteTarget = thread.sideChatPromoted ? ('task' as const) : undefined;
       await api.deleteThread(targetId, deleteTarget ? { deleteTarget } : undefined);
+      openTerminals.end((place) => place.threadId === targetId);
       shared.setThreads((prev) => {
         const filtered = prev.filter((item) => item.id !== targetId);
         shared.threadsRef.current = filtered;

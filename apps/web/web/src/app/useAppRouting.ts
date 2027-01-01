@@ -17,6 +17,7 @@ import {
   pickPrimaryThreadForBuddy,
 } from '../net/buddies';
 import { AUTHORITATIVE_DEEP_LINK_MISSING_KEY } from '../net/channelErrors';
+import { openTerminals } from '../remoteTerminal/openTerminals';
 import {
   formatNaraUrl,
   isOverlayRoute,
@@ -139,10 +140,22 @@ export function useAppRouting({
       if (scope) {
         persistThreadTabsEntry(scope, threadId, next[threadId]);
       }
+      const { tabs } = getThreadTabsState(next, threadId);
+      openTerminals.end(
+        (place) => place.threadId === threadId && !tabs.some(({ id }) => id === place.tabId),
+      );
       return next;
     },
     [authScopeKeyRef],
   );
+
+  const terminalScopeRef = useRef(authScopeKey);
+  useEffect(() => {
+    if (terminalScopeRef.current && terminalScopeRef.current !== authScopeKey) {
+      openTerminals.end(() => true);
+    }
+    terminalScopeRef.current = authScopeKey;
+  }, [authScopeKey]);
 
   useEffect(() => {
     const loaded = authScopeKey ? loadThreadTabsMap(authScopeKey) : {};
