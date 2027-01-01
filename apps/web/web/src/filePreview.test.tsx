@@ -520,6 +520,38 @@ describe('opening a step file', () => {
     expect(fetchMedia).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { name: 'stays at the section when the file grew above it', moved: false, landings: 2 },
+    { name: 'leaves a reader who scrolled on where they are', moved: true, landings: 1 },
+  ])('$name', async ({ moved, landings }) => {
+    vi.useFakeTimers();
+    try {
+      const landed = vi.fn();
+      HTMLElement.prototype.scrollIntoView = landed;
+      serveFile('# Guide\n\n## Set up\n');
+      const base = fileTabForTarget(resolveFilePreviewTarget('guide.md', CTX)!);
+      const tab = { ...base, params: { ...base.params, fragment: 'set-up' } };
+      const render = (agentRunning: boolean) =>
+        act(async () => {
+          root.render(
+            <I18nProvider>
+              <FileTabPreview tab={tab} mediaContext={CTX} active agentRunning={agentRunning} />
+            </I18nProvider>,
+          );
+        });
+      await render(true);
+      expect(landed).toHaveBeenCalledTimes(1);
+      if (moved) container.querySelector('.nara-file-preview-body')!.scrollTop = 40;
+      vi.advanceTimersByTime(3_000);
+      serveFile('# Guide\n\n## New\n\ntext\n\n## Set up\n');
+      await render(false);
+      expect(container.querySelectorAll('h2')).toHaveLength(2);
+      expect(landed).toHaveBeenCalledTimes(landings);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the section only for Markdown links without a line', () => {
     const resolve = (href: string) => resolveDesktopMediaTarget(href, CTX, { kindHint: 'file', fromMarkdown: true });
     expect(resolve('file:///Users/alice/demo/a.md#two%20words')).toMatchObject({ fragment: 'two words' });

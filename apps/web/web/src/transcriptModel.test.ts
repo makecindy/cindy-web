@@ -3809,3 +3809,11 @@ it('reads what a queued file is from its path when its title has no type', () =>
   expect(JSON.stringify(file('Report'))).toContain('"ext":".pdf"');
   expect(JSON.stringify(file('notes.md'))).toContain('"ext":".md"');
 });
+
+it('keeps reading a message stored as text next to its files', () => {
+  const content = JSON.stringify(['See attached', { type: 'file', path: '/work/report.pdf' }]);
+  const items = buildTranscriptItems([{ id: 'm', role: 'user', content } as RawMessage]);
+  expect(items[0]).toMatchObject({ kind: 'user', text: 'See attached', files: [{ path: '/work/report.pdf' }] });
+  const list = '["one","two"]';
+  expect(buildTranscriptItems([{ id: 'l', role: 'user', content: list } as RawMessage])[0]).toMatchObject({ text: list });
+});

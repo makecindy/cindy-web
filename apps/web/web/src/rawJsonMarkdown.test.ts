@@ -16,3 +16,8 @@ it.each([
 ])('leaves %j alone', (text) => {
   expect(wrapRawMultilineJson(text)).toBe(text);
 });
+
+it('wraps JSON that holds very many backticks', () => {
+  const json = `{\n  "code": "${'` '.repeat(300_000)}"\n}`;
+  expect(wrapRawMultilineJson(json)).toBe(`\`\`\`json\n${json}\n\`\`\``);
+});

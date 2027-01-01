@@ -7,7 +7,7 @@ export function wrapRawMultilineJson(content: string): string {
     return content;
   }
   const body = trimmed.replace(/\r\n?/g, '\n');
-  const longestRun = Math.max(2, ...(body.match(/`+/g) ?? []).map((run) => run.length));
+  const longestRun = (body.match(/`+/g) ?? []).reduce((longest, run) => Math.max(longest, run.length), 2);
   const fence = '`'.repeat(longestRun + 1);
   return `${fence}json\n${body}\n${fence}`;
 }

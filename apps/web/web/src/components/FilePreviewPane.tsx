@@ -700,11 +700,13 @@ export function FilePreviewPane({
   const pendingLineRef = useRef(target.line);
   const pendingFragmentRef = useRef(target.fragment);
   const landedJumpRef = useRef<{ load: LoadState; scrollTop: number } | null>(null);
+  const landedFragmentRef = useRef<{ fragment: string; load: LoadState; scrollTop: number } | null>(null);
   if (request.line !== target.line || request.fragment !== target.fragment || request.key !== lineRequest) {
     setRequest({ line: target.line, fragment: target.fragment, key: lineRequest });
     pendingLineRef.current = target.line;
     pendingFragmentRef.current = target.fragment;
     landedJumpRef.current = null;
+    landedFragmentRef.current = null;
     if (target.line !== undefined || target.fragment) setShowSource(null);
   }
   const [wrapChoice, setWrapChoice] = useState<boolean | null>(null);
@@ -934,12 +936,18 @@ export function FilePreviewPane({
 
   useLayoutEffect(() => {
     const body = bodyRef.current;
-    if (!pendingFragmentRef.current || !active || !body) return;
-    const destination = findAnchor(body, pendingFragmentRef.current);
+    const current = loadRef.current;
+    const landed = landedFragmentRef.current;
+    const followUp = landed !== null && landed.load !== current && body?.scrollTop === landed.scrollTop;
+    const fragment = pendingFragmentRef.current || (followUp ? landed.fragment : undefined);
+    if (!fragment || !active || !body) return;
+    const destination = findAnchor(body, fragment);
     if (!destination) return;
+    const first = Boolean(pendingFragmentRef.current);
     pendingFragmentRef.current = undefined;
     destination.scrollIntoView({ block: 'start' });
     scrollTopRef.current = body.scrollTop;
+    landedFragmentRef.current = first ? { fragment, load: current, scrollTop: body.scrollTop } : null;
   });
 
   // Links and images inside the document are relative to its own folder, not the task folder.

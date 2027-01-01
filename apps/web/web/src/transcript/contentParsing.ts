@@ -46,7 +46,7 @@ const CONTENT_BLOCK_TYPES = new Set(['text', 'thinking', 'tool_use', 'tool_resul
 
 function isContentBlocks(value: unknown): boolean {
   if (!Array.isArray(value)) return false;
-  const types = value.map((item) => asRecord(item)?.type);
+  const types = value.filter((item) => typeof item !== 'string').map((item) => asRecord(item)?.type);
   return (
     types.every((type) => typeof type === 'string') &&
     types.some((type) => CONTENT_BLOCK_TYPES.has(type as string))
