@@ -29,13 +29,20 @@ import {
 import { kickOutbox, registerOutboxRoute, useOutboxSending } from './outboxRunner';
 import { useI18n } from './i18n';
 import { randomUuid } from './net/browserCrypto';
+import { isAnswerLost } from './net/uncertainDelivery';
 import {
+  MAX_GROUP_MEMBERS,
   getRemoteBotGroupOnDevice,
   invokeRemoteBotGroupAction,
+  isBotGroupEnded,
   isBotGroupUnsupportedError,
+  listBotGroupJoinRequests,
   peekCachedBotGroupDetail,
   resolveBotGroupErrorKey,
+  type BotGroupEnding,
   type BotGroupExecutionTier,
+  type BotGroupJoinDecision,
+  type BotGroupJoinRequest,
   type BotGroupLocalReadState,
   type BotGroupUserErrorKey,
   type UnifiedBotGroup,
@@ -66,15 +73,39 @@ export interface OutgoingGroupAttachment {
 
 export interface SendBotGroupMessageParams {
   text: string;
+  title?: string;
   mentions: BotGroupMention;
   trackedMentions?: BotGroupTrackedMention[];
   quote?: BotGroupMessageView | null;
   attachments?: readonly OutgoingGroupAttachment[];
 }
 
+export type BotGroupSettingsPatch = Partial<
+  Pick<
+    BotGroupRemoteChatData,
+    | 'name'
+    | 'replyMode'
+    | 'speakingMode'
+    | 'botReplyInThread'
+    | 'allowMentionAllBots'
+    | 'allowMemberMentionAll'
+    | 'allowMemberInvites'
+    | 'chatMode'
+    | 'topicPostPermission'
+    | 'slowmodeSeconds'
+    | 'topicPostSlowmodeSeconds'
+    | 'joinScope'
+    | 'joinVerification'
+    | 'memberInvitePermission'
+    | 'botInvitePermission'
+  >
+> & { disablePublicAddress?: boolean };
+
 export interface UseBotGroupChatResult {
   group: BotGroupRemoteChatData | null;
   verified: boolean;
+  /** Whether `group` is what the computer in use has told last, so that it may be changed. */
+  writable: boolean;
   hostReadAt: number | undefined;
   activeDeviceId: string | null;
   hostOnline: boolean;
@@ -99,6 +130,27 @@ export interface UseBotGroupChatResult {
   retryPlan: (planId: string) => Promise<boolean>;
   setPlanAutoContinue: (planId: string, autoContinue: boolean) => Promise<boolean>;
   skipPlanStep: (planId: string, position: number, executionId?: string) => Promise<boolean>;
+  reassignPlanStep: (planId: string, position: number, botId: string) => Promise<boolean>;
+  removePlanStep: (planId: string, position: number) => Promise<boolean>;
+  setTopicLocked: (messageId: string, locked: boolean) => Promise<boolean>;
+  renameTopic: (messageId: string, title: string) => Promise<boolean>;
+  updateSettings: (patch: BotGroupSettingsPatch, expectedRevision?: number) => Promise<boolean>;
+  setNotificationMode: (
+    mode: NonNullable<BotGroupRemoteChatData['notificationMode']>,
+  ) => Promise<boolean>;
+  addMember: (botId: string) => Promise<boolean>;
+  removeMember: (actorId: string, expectedRevision?: number) => Promise<boolean>;
+  /** Leaves, dissolves, archives, deletes or hides the group. True once it is over for this user. */
+  endGroup: (ending: BotGroupEnding, input?: Record<string, unknown>) => Promise<boolean>;
+  listJoinRequests: () => Promise<BotGroupJoinRequest[]>;
+  decideJoinRequest: (requestId: string, decision: BotGroupJoinDecision) => Promise<boolean>;
+}
+
+interface ActionOptions {
+  /** The group is no longer there to be read again. */
+  ends?: boolean;
+  /** After a failure: true when it took effect all the same, or a better reason. */
+  settle?: (deviceId: string, error: unknown) => Promise<boolean | BotGroupUserErrorKey>;
 }
 
 function isRunnerConnectable(runner: RunnerDevice | undefined): boolean {
@@ -136,9 +188,11 @@ export function useBotGroupChat({
     authenticated && accountScope && groupId ? peekCachedBotGroupDetail(accountScope, groupId) : null,
   );
   const [stateTargetKey, setStateTargetKey] = useState(targetKey);
-  const [loaded, setLoaded] = useState<{ group: BotGroupRemoteChatData; readAt?: number } | null>(
-    null,
-  );
+  const [loaded, setLoaded] = useState<{
+    group: BotGroupRemoteChatData;
+    deviceId: string;
+    readAt?: number;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [errorKey, setErrorKey] = useState<BotGroupUserErrorKey | null>(null);
   const [actionErrorKey, setActionErrorKey] = useState<BotGroupUserErrorKey | null>(null);
@@ -259,7 +313,7 @@ export function useBotGroupChat({
           throw new Error('NOT_FOUND');
         }
         setGroup(res.data);
-        setLoaded({ group: res.data, readAt: res.lastReadAt });
+        setLoaded({ group: res.data, deviceId: targetDeviceId, readAt: res.lastReadAt });
         setErrorKey(null);
         retryAttemptRef.current = 0;
         if (retryTimerRef.current !== null) {
@@ -323,7 +377,6 @@ export function useBotGroupChat({
 
   useEffect(() => {
     if (
-      verified ||
       loading ||
       !errorKey ||
       !authenticated ||
@@ -351,7 +404,7 @@ export function useBotGroupChat({
         retryTimerRef.current = null;
       }
     };
-  }, [verified, loading, errorKey, authenticated, documentVisible, groupId, activeDeviceId, hostOnline, loadFromHost]);
+  }, [loading, errorKey, authenticated, documentVisible, groupId, activeDeviceId, hostOnline, loadFromHost]);
 
   useEffect(() => {
     if (!authenticated || !groupId) return undefined;
@@ -397,16 +450,29 @@ export function useBotGroupChat({
   }, [authenticated, groupId, orderedCandidateDeviceIds, reload]);
 
   const invokeAction = useCallback(
-    async (actionId: string, input?: Record<string, unknown>, trackBusy = true): Promise<boolean> => {
+    async (
+      actionId: string,
+      input?: Record<string, unknown>,
+      { ends = false, settle }: ActionOptions = {},
+    ): Promise<boolean> => {
       if (!authenticated || !groupId || !activeDeviceId || !hostOnline) return false;
       const startEpoch = groupEpochRef.current;
       const targetDeviceId = activeDeviceId;
-      if (trackBusy) setBusyAction(actionId);
+      setBusyAction(actionId);
       setActionErrorKey(null);
       try {
-        await invokeRemoteBotGroupAction(targetDeviceId, groupId, actionId, localeRef.current, input);
+        const answer = await invokeRemoteBotGroupAction(
+          targetDeviceId,
+          groupId,
+          actionId,
+          localeRef.current,
+          input,
+        );
+        if (!answer) throw new Error('INVALID_RESPONSE');
         if (groupEpochRef.current !== startEpoch) return true;
-        if (actionId !== 'read' && activeDeviceIdRef.current === targetDeviceId) {
+        // A read still under way must not bring the group back.
+        if (ends) loadSeqRef.current += 1;
+        else if (activeDeviceIdRef.current === targetDeviceId) {
           await loadFromHost(targetDeviceId, false);
         }
         return true;
@@ -415,10 +481,19 @@ export function useBotGroupChat({
         if (isBotGroupUnsupportedError(err)) {
           setFailedHosts((prev) => new Set([...prev, targetDeviceId]));
         }
-        setActionErrorKey(resolveBotGroupErrorKey(err, 'action'));
+        const settled = (await settle?.(targetDeviceId, err)) ?? false;
+        if (groupEpochRef.current !== startEpoch) return settled === true;
+        if (settled === true && ends) {
+          loadSeqRef.current += 1;
+          return true;
+        }
+        if (activeDeviceIdRef.current === targetDeviceId) await loadFromHost(targetDeviceId, false);
+        if (settled === true) return true;
+        if (groupEpochRef.current !== startEpoch) return false;
+        setActionErrorKey(settled || resolveBotGroupErrorKey(err, 'action'));
         return false;
       } finally {
-        if (trackBusy && groupEpochRef.current === startEpoch) {
+        if (groupEpochRef.current === startEpoch) {
           setBusyAction((cur) => (cur === actionId ? null : cur));
         }
       }
@@ -505,6 +580,7 @@ export function useBotGroupChat({
         deviceId: activeDeviceId ?? '',
         reason: '',
         group: {
+          ...(params.title ? { title: params.title } : {}),
           mentions: params.mentions,
           trackedMentions: params.trackedMentions ?? [],
           quote: params.quote ?? null,
@@ -544,7 +620,7 @@ export function useBotGroupChat({
     const self = latestSelfMessage(ownGroup?.messages ?? []);
     return entries.flatMap((entry) => {
       if (entry.state !== 'failed' || !entry.group) return [];
-      const { mentions, quote, placedAfter } = entry.group;
+      const { title, mentions, quote, placedAfter } = entry.group;
       return [
         {
           entry,
@@ -552,6 +628,7 @@ export function useBotGroupChat({
           message: groupSendMessage({
             ...entry,
             attachments: withLocalPreviews(outboxScope, entry.attachments),
+            title,
             mentions,
             quote,
             placedAfter,
@@ -655,11 +732,110 @@ export function useBotGroupChat({
     [invokeAction],
   );
 
+  const reassignPlanStep = useCallback(
+    (planId: string, position: number, botId: string) =>
+      invokeAction('plan-edit', { planId, position, action: 'reassign', botId }),
+    [invokeAction],
+  );
+  const removePlanStep = useCallback(
+    (planId: string, position: number) =>
+      invokeAction('plan-edit', { planId, position, action: 'remove' }),
+    [invokeAction],
+  );
+  const setTopicLocked = useCallback(
+    (messageId: string, locked: boolean) => invokeAction('lockTopic', { messageId, locked }),
+    [invokeAction],
+  );
+  const renameTopic = useCallback(
+    (messageId: string, title: string) => invokeAction('renameTopic', { messageId, title }),
+    [invokeAction],
+  );
+  const updateSettings = useCallback(
+    (patch: BotGroupSettingsPatch, expectedRevision?: number) =>
+      invokeAction('update', {
+        ...patch,
+        ...(expectedRevision === undefined ? {} : { expectedRevision }),
+      }),
+    [invokeAction],
+  );
+  const setNotificationMode = useCallback(
+    (mode: NonNullable<BotGroupRemoteChatData['notificationMode']>) =>
+      invokeAction('notifications', { mode }),
+    [invokeAction],
+  );
+
+  const readMembers = useCallback(
+    async (deviceId: string) => {
+      const read = getRemoteBotGroupOnDevice(deviceId, groupId!, localeRef.current);
+      return (await read.catch(() => null))?.data.members;
+    },
+    [groupId],
+  );
+  const addMember = useCallback(
+    (botId: string) =>
+      invokeAction('add-member', { botId }, {
+        settle: async (deviceId, error) =>
+          isAnswerLost(error) &&
+          Boolean((await readMembers(deviceId))?.some((member) => member.botId === botId)),
+      }),
+    [invokeAction, readMembers],
+  );
+  const removeMember = useCallback(
+    (actorId: string, expectedRevision?: number) =>
+      invokeAction('remove-member', { actorId, expectedRevision }, {
+        settle: async (deviceId, error) => {
+          const members = isAnswerLost(error) ? await readMembers(deviceId) : null;
+          return Boolean(
+            members &&
+              members.length < MAX_GROUP_MEMBERS &&
+              !members.some((member) => member.actorId === actorId),
+          );
+        },
+      }),
+    [invokeAction, readMembers],
+  );
+  const endGroup = useCallback(
+    (ending: BotGroupEnding, input?: Record<string, unknown>) =>
+      invokeAction(ending, input, {
+        ends: true,
+        settle: async (deviceId, error) =>
+          isAnswerLost(error) &&
+          (await isBotGroupEnded(deviceId, groupId!, ending, localeRef.current)),
+      }),
+    [invokeAction, groupId],
+  );
+  const listJoinRequests = useCallback(async () => {
+    if (!groupId || !activeDeviceId || !hostOnline) throw new Error('OFFLINE');
+    return (await listBotGroupJoinRequests(activeDeviceId, groupId, localeRef.current)).requests;
+  }, [groupId, activeDeviceId, hostOnline]);
+  const decideJoinRequest = useCallback(
+    (requestId: string, decision: BotGroupJoinDecision) =>
+      invokeAction(
+        'decide-join-request',
+        { requestId, decision },
+        {
+          settle: async (deviceId, error) => {
+            // A request that is gone may have been answered differently by somebody else.
+            if (isAnswerLost(error)) return false;
+            const left = await listBotGroupJoinRequests(
+              deviceId,
+              groupId!,
+              localeRef.current,
+            ).catch(() => null);
+            if (!left?.complete || left.requests.some(({ id }) => id === requestId)) return false;
+            return 'botGroup.requests.alreadyDecided';
+          },
+        },
+      ),
+    [invokeAction, groupId],
+  );
+
   const clearActionError = useCallback(() => setActionErrorKey(null), []);
 
   return {
     group: ownGroup,
     verified,
+    writable: verified && hostOnline && !errorKey && loaded?.deviceId === activeDeviceId,
     hostReadAt: verified ? loaded?.readAt : undefined,
     activeDeviceId,
     hostOnline,
@@ -684,5 +860,16 @@ export function useBotGroupChat({
     retryPlan,
     setPlanAutoContinue,
     skipPlanStep,
+    reassignPlanStep,
+    removePlanStep,
+    setTopicLocked,
+    renameTopic,
+    updateSettings,
+    setNotificationMode,
+    addMember,
+    removeMember,
+    endGroup,
+    listJoinRequests,
+    decideJoinRequest,
   };
 }

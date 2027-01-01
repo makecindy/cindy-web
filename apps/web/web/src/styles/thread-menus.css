@@ -101,7 +101,8 @@
 
 .nara-thread-row-action {
   position: absolute;
-  top: 3px;
+  /* Centred on the title line at every text size. */
+  top: calc(0.625rem - 7px);
   right: 4px;
   width: 26px;
   height: 26px;
@@ -271,10 +272,12 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  width: 100%;
+  /* The frame sits outside the title line, so the text and the row stay put when renaming starts. */
+  width: calc(100% + 5px);
   min-width: 0;
-  height: 22px;
-  padding: 0 3px 0 6px;
+  height: calc(1.25rem + 2px);
+  margin: -1px 0 -1px -5px;
+  padding: 0 3px 0 4px;
   border-radius: 6px;
   border: 1px solid var(--nara-border-strong);
   background: var(--nara-surface);
@@ -290,7 +293,7 @@
   border: none;
   background: transparent;
   outline: none;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   line-height: 1.25rem;
   font-weight: 400;
   color: var(--nara-fg);

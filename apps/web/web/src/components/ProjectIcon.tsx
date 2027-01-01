@@ -1,58 +1,17 @@
-import { createElement, useEffect, useState } from 'react';
-import { PROJECT_ICON_COLORS } from '@cindy/maker-shared/project-alias-sync';
-import { projectSymbolDrawing, type ProjectSymbolName } from '@cindy/maker-shared/project-symbol-icons';
-import { loadProjectImage } from '../projectImages';
-
-const COLORS = [
-  'red',
-  'orange',
-  'yellow',
-  'green',
-  'blue',
-  'purple',
-  'gray',
-  'pink',
-  'coral',
-  'teal',
-  'indigo',
-  'white',
-] as const;
-type Color = (typeof COLORS)[number] | 'default';
-
-/** White cannot tell two generated identities apart, so it is only ever an explicit choice. */
-const GENERATED_COLORS = COLORS.slice(0, -1);
-
-function parseTinted(value: string, prefix: string): { body: string; color: Color } | null {
-  if (!value.startsWith(prefix)) return null;
-  const [body = '', color = 'default', ...rest] = value.slice(prefix.length).split(':');
-  if (rest.length > 0 || !body) return null;
-  if (color === 'default' || (COLORS as readonly string[]).includes(color)) return { body, color: color as Color };
-  return (PROJECT_ICON_COLORS as readonly string[]).includes(color) ? { body, color: 'default' } : null;
-}
-
-/**
- * The initials and color a project without an icon gets. Same rule as the desktop
- * (`defaultProjectLetters` / `defaultProjectColor` in maker-shared), so a project looks the same
- * on both.
- */
-export function generatedProjectIdentity(name: string): { letters: string; color: Color } {
-  const normalized = name.normalize('NFKC');
-  const words = normalized.replace(/([a-z0-9])([A-Z])/g, '$1 $2').match(/[\p{L}\p{N}]+/gu) ?? [];
-  let letters = 'P';
-  if (words.length > 0) {
-    const first = Array.from(words[0]!);
-    const wide = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(first[0]!);
-    const initials =
-      words.length > 1
-        ? first[0]! + Array.from(words[words.length - 1]!)[0]!
-        : first.slice(0, wide ? 2 : 1).join('');
-    letters = Array.from(initials.toUpperCase()).slice(0, 2).join('');
-  }
-  const seed = normalized.trim().toLocaleLowerCase('en-US') || 'project';
-  let index = 0;
-  for (const glyph of seed) index = (index * 31 + glyph.codePointAt(0)!) % GENERATED_COLORS.length;
-  return { letters, color: GENERATED_COLORS[index]! };
-}
+import { createElement, useEffect, useId, useState } from 'react';
+import {
+  defaultProjectColor,
+  defaultProjectLetters,
+  isProjectIconGradient,
+  isProjectImageDraft,
+  parseProjectLetters,
+  parseProjectSymbol,
+  projectIconGradientStopCount,
+  type ProjectIconColor,
+} from '@cindy/maker-shared/project-alias-sync';
+import { projectSymbolDrawing, projectSymbolPaintNode } from '@cindy/maker-shared/project-symbol-icons';
+import { loadProjectImage, useAutomaticProjectIcon } from '../projectImages';
+import type { ProjectSummary } from '../projects';
 
 function useProjectImage(icon: string | null, deviceId: string, dir: string): string | null {
   const wanted = icon?.startsWith('cindy-media://') ? icon : null;
@@ -68,9 +27,19 @@ function useProjectImage(icon: string | null, deviceId: string, dir: string): st
       live = false;
     };
   }, [wanted, key, deviceId, dir]);
+  if (isProjectImageDraft(icon)) return icon;
   return key && loaded?.key === key ? loaded.src : null;
 }
 
+/** The colors a gradient runs through; projects.css has their values. */
+export function projectGradientStops(color: ProjectIconColor): string[] {
+  return Array.from({ length: projectIconGradientStopCount(color) }, (_, index) => `var(--project-stop-${index})`);
+}
+
+/**
+ * A project's icon as its device stores it. Without one, what the device finds for the project
+ * when `automatic`, and otherwise its initials, colored as on Desktop.
+ */
 export function ProjectIcon({
   icon,
   name,
@@ -78,6 +47,8 @@ export function ProjectIcon({
   dir,
   size = 28,
   inline = false,
+  automatic = false,
+  online = false,
 }: {
   icon: string | null;
   name: string;
@@ -85,10 +56,16 @@ export function ProjectIcon({
   dir: string;
   size?: number;
   inline?: boolean;
+  /** The device looks for an icon where none was chosen. */
+  automatic?: boolean;
+  online?: boolean;
 }) {
-  const image = useProjectImage(icon, deviceId, dir);
+  const gradientId = `project-icon-${useId().replace(/\W/g, '')}`;
+  const chosen = useProjectImage(icon, deviceId, dir);
+  const { found } = useAutomaticProjectIcon(deviceId, dir, automatic && icon === null, online);
+  const image = chosen ?? (found?.candidate ? null : found?.image);
   const textScale = (text: string) => (Array.from(text).length < 2 ? 0.64 : 0.57);
-  const frame = (color: Color, body: React.ReactNode, extra = '', inlineScale = 0.64) => (
+  const frame = (color: ProjectIconColor, body: React.ReactNode, extra = '', inlineScale = 0.64) => (
     <span
       className={`nara-project-icon${extra}${inline ? ' is-inline' : ''}`}
       data-color={color}
@@ -107,41 +84,60 @@ export function ProjectIcon({
 
   if (image) return frame('default', <img src={image} alt="" />, ' is-image');
 
-  const symbol = icon ? parseTinted(icon, 'symbol:') : null;
+  const symbol = parseProjectSymbol(icon);
   if (symbol) {
-    let drawing: ReturnType<typeof projectSymbolDrawing> | null = null;
-    try {
-      drawing = projectSymbolDrawing(symbol.body as ProjectSymbolName, symbol.color);
-    } catch {
-      drawing = null;
-    }
-    if (drawing?.node) {
-      const glyph = inline ? size : Math.round(size * 0.58);
-      return frame(
-        symbol.color,
-        <svg
-          width={glyph}
-          height={glyph}
-          viewBox="0 0 24 24"
-          fill={drawing.filled ? 'currentColor' : 'none'}
-          stroke={drawing.filled ? 'none' : 'currentColor'}
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          {drawing.node.map(([tag, attrs], index) => createElement(tag, { ...attrs, key: index }))}
-        </svg>,
-        ' is-symbol',
-      );
-    }
+    const { node, filled } = projectSymbolDrawing(symbol.name, symbol.color);
+    const paint = isProjectIconGradient(symbol.color) ? `url(#${gradientId})` : 'currentColor';
+    const stops = projectGradientStops(symbol.color);
+    const glyph = inline ? size : Math.round(size * 0.58);
+    return frame(
+      symbol.color,
+      <svg
+        width={glyph}
+        height={glyph}
+        viewBox="0 0 24 24"
+        fill={filled ? paint : 'none'}
+        stroke={filled ? 'none' : paint}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        {stops.length > 0 && (
+          <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1={3} y1={3} x2={21} y2={21}>
+            {stops.map((stopColor, index) => (
+              <stop key={stopColor} offset={index / (stops.length - 1)} style={{ stopColor }} />
+            ))}
+          </linearGradient>
+        )}
+        {projectSymbolPaintNode(node, paint).map(([tag, attrs], index) =>
+          createElement(tag, { ...attrs, key: index }),
+        )}
+      </svg>,
+      ' is-symbol',
+    );
   }
 
-  const letters = icon ? parseTinted(icon, 'text:') : null;
-  if (letters) return frame(letters.color, letters.body, '', textScale(letters.body));
+  const letters = parseProjectLetters(icon);
+  if (letters) return frame(letters.color, letters.text, '', textScale(letters.text));
 
   // Anything else the device stores as an icon is a single emoji.
   if (icon && !icon.includes(':')) return frame('default', icon, ' is-emoji');
 
-  const generated = generatedProjectIdentity(name);
-  return frame(generated.color, generated.letters, '', textScale(generated.letters));
+  const initials = defaultProjectLetters(name);
+  return frame(defaultProjectColor(name), initials, '', textScale(initials));
+}
+
+/** The icon of a project on the Projects page. */
+export function ProjectSummaryIcon({ project, size }: { project: ProjectSummary; size: number }) {
+  return (
+    <ProjectIcon
+      icon={project.icon}
+      name={project.name}
+      deviceId={project.deviceId}
+      dir={project.dir}
+      size={size}
+      automatic={project.findsIcon && !project.iconUnreadable}
+      online={project.deviceOnline}
+    />
+  );
 }

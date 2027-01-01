@@ -252,6 +252,15 @@ export function createDemoScheduleEditing(host: {
           );
         }
         return null;
+      case 'maker:schedule:mark-run-read':
+        for (const [key, entries] of host.runs) {
+          if (!key.startsWith(`${deviceId}::`)) continue;
+          host.runs.set(
+            key,
+            entries.map((run) => (run.id === args[0] && !run.readAt ? { ...run, readAt: Date.now() } : run)),
+          );
+        }
+        return null;
       case 'maker:schedule:mark-all-runs-read': {
         const now = Date.now();
         for (const [key, entries] of host.runs) {
@@ -318,6 +327,7 @@ export const DEMO_SCHEDULE_CHANNELS: ReadonlySet<string> = new Set([
   'maker:schedule:create',
   'maker:schedule:update',
   'maker:schedule:delete-run',
+  'maker:schedule:mark-run-read',
   'maker:schedule:mark-all-runs-read',
   'maker:schedule:get-runtime-state',
   'maker:project-automation:pending-imports',

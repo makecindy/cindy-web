@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from 'react';
-import { Archive, Check } from 'lucide-react';
+import { Archive, ArchiveRestore, Check } from 'lucide-react';
 import type { BulkTaskActions, ProjectArchiveRow } from '../../app/useBulkTaskActions';
 import { formatThreadDisplayTitle, useI18n } from '../../i18n';
 import { ActionModal } from '../ActionModal';
@@ -103,13 +103,14 @@ function ProjectArchiveModal({
   const ready = rows.filter((row) => row.state === 'ready' && !row.skipped);
   const done = rows.filter((row) => row.state === 'done').length;
   const working = phase === 'working';
+  const restoring = target.action === 'unarchive';
   const total = phase === 'working' ? done + ready.length : 0;
 
   return (
     <ActionModal
       className="nara-bulk-modal nara-m-pop"
       titleId={titleId}
-      title={t('taskBulk.project')}
+      title={t(restoring ? 'taskBulk.projectRestore' : 'taskBulk.project')}
       onClose={bulk.closeProjectArchive}
       closeLabel={t('taskBulk.close')}
       closeDisabled={working}
@@ -128,14 +129,20 @@ function ProjectArchiveModal({
                 void bulk.applyProjectArchive(() => onChanged(target.deviceId))
               }
             >
-              {t('taskBulk.projectArchive', { count: ready.length })}
+              {t(restoring ? 'taskBulk.projectUnarchive' : 'taskBulk.projectArchive', {
+                count: ready.length,
+              })}
             </button>
           </>
         ) : undefined
       }
     >
       <div className="nara-bulk-project">
-        <Archive size={13} aria-hidden="true" />
+        {restoring ? (
+          <ArchiveRestore size={13} aria-hidden="true" />
+        ) : (
+          <Archive size={13} aria-hidden="true" />
+        )}
         <span>{target.name}</span>
         <span
           className={`nara-bulk-progress${working ? ' is-on' : ''}`}
@@ -153,7 +160,9 @@ function ProjectArchiveModal({
       ) : phase === 'failed' ? (
         <p className="nara-bulk-empty">{t('taskBulk.projectFailed')}</p>
       ) : rows.length === 0 || (going.length === 0 && kept.length === 0) ? (
-        <p className="nara-bulk-empty">{t('taskBulk.projectEmpty')}</p>
+        <p className="nara-bulk-empty">
+          {t(restoring ? 'taskBulk.projectRestoreEmpty' : 'taskBulk.projectEmpty')}
+        </p>
       ) : (
         <div className="nara-bulk-scroll">
           <ProjectRows

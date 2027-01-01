@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { UnifiedSchedule } from '../../types';
+import { unreadRunIdsForThread } from '../../schedules';
 import type { BrowserRuntimeContext } from './context';
 import {
   deleteSchedule,
@@ -1444,4 +1445,28 @@ describe('listSchedules background failure reconciliation', () => {
       invokeMock.mock.calls.filter(([, channel, args]) => channel === 'maker:schedule:list-runs' && args[1] === 30),
     ).toHaveLength(2);
   });
+});
+
+it('tells which unread finished runs belong to which task', async () => {
+  const { runtime } = createMockRuntime(async (_deviceId, channel) =>
+    channel === 'maker:schedule:list'
+      ? [{ id: 'sch-1', name: 'Digest', status: 'active' }]
+      : {
+          inflightRunIds: ['going'],
+          runs: [
+            { runId: 'going', scheduleId: 'sch-1', sessionId: 's-1', status: 'running', firedAt: 6_000 },
+            { runId: 'done', scheduleId: 'sch-1', sessionId: 's-1', status: 'success', firedAt: 5_000 },
+            { runId: 'seen', scheduleId: 'sch-1', sessionId: 's-1', status: 'success', firedAt: 4_000, readAt: 4_500 },
+            { runId: 'recovered', scheduleId: 'sch-1', sessionId: 's-1', status: 'failed', firedAt: 3_500, failureRecovered: true },
+            { runId: 'other-task', scheduleId: 'sch-1', sessionId: 's-2', status: 'success', firedAt: 3_000 },
+            { runId: 'taskless', scheduleId: 'sch-1', status: 'success', firedAt: 2_000 },
+          ],
+        },
+  );
+  const { schedules } = await listSchedules(runtime);
+  expect(unreadRunIdsForThread(schedules, 'dev-1::s-1')).toEqual(['done', 'recovered']);
+  expect(unreadRunIdsForThread(schedules, 'dev-1::s-2')).toEqual(['other-task']);
+  expect(unreadRunIdsForThread(schedules, 'dev-1::s-3')).toEqual([]);
+  const allRead = schedules.map((schedule) => ({ ...schedule, unreadCount: 0, pendingReadCount: 0 }));
+  expect(unreadRunIdsForThread(allRead, 'dev-1::s-1')).toEqual([]);
 });

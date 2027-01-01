@@ -143,6 +143,7 @@
   background: var(--nara-background);
   color: var(--nara-fg);
   font: inherit;
+  font-size: var(--nara-content-input);
   line-height: 1.5;
   resize: none;
   field-sizing: content;
@@ -193,10 +194,6 @@
   font-weight: 600;
 }
 
-.nara-at-palette {
-  max-height: min(300px, 44vh);
-}
-
 .nara-at-row {
   justify-content: flex-start;
 }
@@ -204,6 +201,14 @@
 .nara-at-row svg {
   flex-shrink: 0;
   color: var(--nara-fg-muted);
+}
+
+.nara-at-icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  object-fit: contain;
 }
 
 .nara-at-name {

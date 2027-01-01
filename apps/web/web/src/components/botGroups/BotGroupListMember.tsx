@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BotGroupMemberView } from '@cindy/maker-shared/botGroupChat';
 import { chatGroupHumanDisplayName } from '@cindy/maker-shared/botGroupPresentation';
+import { useI18n } from '../../i18n';
 import { BotIdentityAvatar } from '../BuddyAvatar';
 
 const EAGER_AVATAR_ROWS = 16;
@@ -105,5 +106,49 @@ export function BotGroupListName({ member }: { member: BotGroupMemberView }) {
         <span className="nara-bg-member-full-name">{fullName}</span>
       )}
     </>
+  );
+}
+
+export function BotGroupMemberBadges({
+  member,
+  organizerBotId,
+}: {
+  member: BotGroupMemberView;
+  organizerBotId?: string | null;
+}) {
+  const { t } = useI18n();
+  const badges: Array<{ label: string; tone?: 'accent' | 'muted' | 'external' }> = [];
+  if (member.assistant) {
+    badges.push({ label: t('botGroup.role.assistant'), tone: 'accent' });
+  } else if (member.actorKind === 'bot') {
+    badges.push({
+      label:
+        organizerBotId === member.botId ? t('botGroup.role.organizer') : t('botGroup.role.buddy'),
+    });
+  } else if (member.role === 'owner') {
+    badges.push({ label: t('botGroup.role.creator') });
+  } else if (member.role === 'admin') {
+    badges.push({ label: t('botGroup.role.admin') });
+  }
+  if (member.external) {
+    badges.push({ label: t('botGroup.external'), tone: 'external' });
+  }
+  if (member.status === 'paused') {
+    badges.push({ label: t('botGroup.memberStatus.paused'), tone: 'muted' });
+  } else if (member.status !== 'active') {
+    badges.push({ label: t('botGroup.memberStatus.unavailable'), tone: 'muted' });
+  }
+  if (badges.length === 0) return null;
+  return (
+    <span className="nara-bg-member-badges">
+      {badges.map((badge) => (
+        <span
+          key={badge.label}
+          className={`nara-bg-member-badge ${badge.tone ? `is-${badge.tone}` : ''}`}
+        >
+          {badge.label}
+        </span>
+      ))}
+    </span>
   );
 }

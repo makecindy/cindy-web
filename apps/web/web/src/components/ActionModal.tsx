@@ -77,6 +77,8 @@ export function ActionModal({
     <div
       className="nara-modal-backdrop"
       role="presentation"
+      // The drawer behind it stays put while a dialog is open.
+      data-owns-horizontal-swipe=""
       onMouseDown={
         closeOnBackdrop
           ? (e) => {

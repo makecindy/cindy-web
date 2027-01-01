@@ -868,6 +868,8 @@ export function ThreadSidebar({
     ]
       .filter(Boolean)
       .join(' ');
+    const workerUnread =
+      Boolean(scopedBuddy) && worker.unreadAttention === true && !worker.running && !worker.needsYou;
     const displayTitle = resolveWorkerName(worker, lead.orcaWorkers ?? []);
     hoverEntries.set(worker.id, { thread: worker, displayTitle });
     return (
@@ -900,7 +902,7 @@ export function ThreadSidebar({
           onBlur={prefetchIntent.cancel}
           title={isMobile ? displayTitle : undefined}
         >
-          <div className={iconClass}>
+          <div className={iconClass} title={workerUnread ? t('buddy.tasks.status.unreadDone') : undefined}>
             {unreachable ? (
               <WifiOff size={12} strokeWidth={1.85} />
             ) : (
@@ -910,8 +912,11 @@ export function ThreadSidebar({
               <span className="nara-thread-badge-dot failed" />
             ) : worker.orcaWorkerState === 'done' && !active ? (
               <span className="nara-thread-badge-dot done" />
+            ) : workerUnread ? (
+              <span className="nara-thread-avatar-dot unread" aria-hidden="true" />
             ) : null}
           </div>
+          {workerUnread && <span className="nara-sr-only">{t('buddy.tasks.status.unreadDone')}</span>}
           <div className="nara-thread-body">
             <div className="nara-thread-title-row">
               <div className="nara-thread-title">{displayTitle}</div>
@@ -936,6 +941,9 @@ export function ThreadSidebar({
     const task = taskById.get(thread.id);
     const rowNeedsYou = treeCollapsed ? teamNeedsYou(thread) : thread.needsYou;
     const taskStatus = task?.status === 'pending' && task.isRunning ? t('buddy.tasks.status.running') : task?.status === 'pending' ? task.unreadDone ? t('buddy.tasks.status.unreadDone') : null : task ? t(`buddy.tasks.status.${task.status}` as MessageKey) : null;
+    const rowUnread = Boolean(
+      task?.unreadDone && (!hasTree || treeCollapsed || thread.unreadAttention === true),
+    );
     const workersLabel = t('orca.sidebar.collabBadge', { count: workers.length });
     const withWorkers = (row: ReactNode) =>
       hasTree ? (
@@ -1001,6 +1009,7 @@ export function ThreadSidebar({
         className={iconClass}
         role={creatorBuddy ? 'img' : undefined}
         aria-label={createdByLabel}
+        title={rowUnread ? t('buddy.tasks.status.unreadDone') : undefined}
       >
         {creatorBuddy ? (
           <>
@@ -1014,6 +1023,9 @@ export function ThreadSidebar({
         )}
         {hasScheduleFailed && !rowNeedsYou && (
           <span className="nara-thread-badge-dot failed" aria-hidden="true" />
+        )}
+        {rowUnread && !hasScheduleFailed && (
+          <span className="nara-thread-avatar-dot unread" aria-hidden="true" />
         )}
       </div>
     );
@@ -1039,6 +1051,7 @@ export function ThreadSidebar({
               onCancel={() => onCancelRenameThread?.()}
               onError={onRenameError}
             />
+            {showPreviews && thread.preview && <div className="nara-thread-preview">{thread.preview}</div>}
           </div>
         </div>,
       );

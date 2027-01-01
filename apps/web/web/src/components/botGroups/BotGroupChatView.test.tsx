@@ -8,13 +8,14 @@ import {
   BOT_GROUP_MEMBER_LINK_REL,
   BOT_GROUP_REMOTE_COLLECTION_ID,
   BOT_GROUP_REMOTE_RESOURCE_KIND,
+  type BotGroupMessageView,
   type BotGroupRemoteChatData,
 } from '@cindy/maker-shared/botGroupChat';
 import { api } from '../../api';
 import { formatBotGroupSelectionQuotes } from '@cindy/maker-shared/botGroupChat';
 import { useGroupSelectionQuotes, type UpdateGroupSelectionQuotes } from '../../groupSelectionQuotes';
 import { groupConversationId, listOutbox, putOutboxEntry } from '../../outbox';
-import { reconcileGroupSends, type PendingBotGroupSend } from '../../groupOutbox';
+import { groupSendMessage, reconcileGroupSends, type PendingBotGroupSend } from '../../groupOutbox';
 import {
   DEMO_HOUSEHOLD_GROUP_ID,
   DEMO_HOUSEHOLD_MSG_4_ID,
@@ -36,8 +37,10 @@ import {
   invalidateAllAccountStores,
 } from '../../scopedStorage';
 import type { BuddyProfile, RunnerDevice } from '../../types';
+import { IME_SETTLE_MAX_WAIT_MS } from '../../useTouchSafePress';
+import { dispatchTouchTap, makeTouchTapEvent, stubTouchButtonRect } from '../../../../test/touchTap';
 import { BuddyStrip } from '../BuddyStrip';
-import { BotGroupChatView } from './BotGroupChatView';
+import { BotGroupChatView, findMessageRow } from './BotGroupChatView';
 import { BotGroupMessageRow } from './BotGroupMessageRow';
 
 function makeRunner(): RunnerDevice {
@@ -315,6 +318,10 @@ describe('BuddyStrip and BotGroupChatView', () => {
     const pending = container.querySelector('.nara-bg-msg.is-pending.is-acked');
     expect(pending?.querySelector('.nara-bg-quote-block')).toBeTruthy();
     expect(pending?.querySelector('.nara-bg-attachments')?.textContent).toContain('coffee.txt');
+    expect(pending?.querySelector('.nara-bg-self-bubble .nara-bg-attachments')).toBeNull();
+    expect(
+      pending?.querySelector('.nara-bg-self-attachments + .nara-bg-self-bubble-wrap .nara-bg-self-bubble'),
+    ).toBeTruthy();
     expect(pending?.querySelector('.nara-bg-mention-token')?.textContent).toContain('Cindy');
     await act(async () => { releaseRefresh?.(); });
     await flushUi(2);
@@ -899,6 +906,317 @@ describe('BuddyStrip and BotGroupChatView', () => {
     expect(buttons()).toEqual(['nara-stop-circle']);
   });
 
+  it('sends a group message on the first touch tap without trailing synthetic click and blurs the textarea', async () => {
+    const scope = 'test-scope-touch-send';
+    const demo = createDemoBotGroups('default', () => undefined);
+    onTestFinished(() => demo.dispose());
+    vi.spyOn(api, 'retainBotGroupView').mockReturnValue(() => undefined);
+    vi.spyOn(api, 'subscribeEvents').mockReturnValue(() => undefined);
+    vi.spyOn(api, 'fetchRemoteMedia').mockRejectedValue(new Error('offline-test'));
+    vi.spyOn(api, 'remoteResourceGet').mockImplementation(async (deviceId, req) =>
+      demo.handleGet(deviceId, req),
+    );
+    const sentPayloads: Array<Record<string, unknown>> = [];
+    vi.spyOn(api, 'remoteResourceInvoke').mockImplementation(async (deviceId, req) => {
+      if (req.actionId === 'send') {
+        sentPayloads.push(req.input as Record<string, unknown>);
+      }
+      return demo.handleInvoke(deviceId, req);
+    });
+
+    try {
+      act(() => {
+        root.render(
+          <I18nProvider>
+            <BotGroupChatView
+              authenticated
+              accountScope={scope}
+              groupId={DEMO_HOUSEHOLD_GROUP_ID}
+              unifiedGroup={null}
+              buddies={[]}
+              runners={[makeRunner()]}
+              sendMode="enter"
+              isMobile
+            />
+          </I18nProvider>,
+        );
+      });
+      await flushUi(6);
+
+      const textarea = container.querySelector<HTMLTextAreaElement>('.nara-bg-textarea')!;
+      textarea.focus();
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          '群里第一次点发送',
+        );
+        textarea.setSelectionRange('群里第一次点发送'.length, '群里第一次点发送'.length);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await flushUi(2);
+
+      const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+      stubTouchButtonRect(sendBtn);
+
+      let endEv!: Event;
+      act(() => {
+        endEv = dispatchTouchTap(sendBtn);
+      });
+      await flushUi(4);
+
+      expect(endEv.defaultPrevented).toBe(true);
+      expect(sentPayloads).toHaveLength(1);
+      expect(sentPayloads[0]?.text).toBe('群里第一次点发送');
+      expect(textarea.value).toBe('');
+      expect(document.activeElement).not.toBe(textarea);
+
+      // Trailing synthetic click must not send again.
+      act(() => {
+        sendBtn.dispatchEvent(
+          new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }),
+        );
+      });
+      await flushUi(2);
+      expect(sentPayloads).toHaveLength(1);
+
+      // Active IME composition with delayed commit after blur: must wait for compositionend
+      // and send the committed Chinese text rather than intermediate pinyin.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'nihao',
+        );
+        textarea.setSelectionRange(5, 5);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      textarea.addEventListener(
+        'blur',
+        () => {
+          setTimeout(() => {
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+              textarea,
+              '你好',
+            );
+            textarea.setSelectionRange(2, 2);
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+            textarea.dispatchEvent(
+              new CompositionEvent('compositionend', { bubbles: true, data: '你好' }),
+            );
+          }, 12);
+        },
+        { once: true },
+      );
+
+      act(() => {
+        dispatchTouchTap(sendBtn);
+      });
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      expect(sentPayloads).toHaveLength(1);
+
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(2);
+      expect(sentPayloads[1]?.text).toBe('你好');
+
+      // Omitted compositionend recovers cleanly on subsequent confirmed non-composing input.
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          '恢复发送',
+        );
+        textarea.setSelectionRange(4, 4);
+        const nonCompInput = new Event('input', { bubbles: true });
+        Object.defineProperty(nonCompInput, 'isComposing', { value: false });
+        Object.defineProperty(nonCompInput, 'inputType', { value: 'insertText' });
+        textarea.dispatchEvent(nonCompInput);
+      });
+      await flushUi(2);
+      act(() => {
+        dispatchTouchTap(sendBtn);
+      });
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(3);
+      expect(sentPayloads[2]?.text).toBe('恢复发送');
+
+      // Omitted compositionend on blur: first tap cancels after IME_SETTLE_MAX_WAIT_MS rather than
+      // sending uncommitted text, then blur fallback releases composingRef while unfocused so a
+      // follow-up touch tap succeeds without needing to refocus.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'lostend',
+        );
+        textarea.setSelectionRange(7, 7);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 2 });
+      });
+      expect(document.activeElement).not.toBe(textarea);
+      act(() => {
+        vi.advanceTimersByTime(IME_SETTLE_MAX_WAIT_MS);
+      });
+      expect(sentPayloads).toHaveLength(3);
+
+      // Advance past the blur fallback delay (> IME_SETTLE_MAX_WAIT_MS) while still unfocused.
+      act(() => {
+        vi.advanceTimersByTime(60);
+      });
+      expect(document.activeElement).not.toBe(textarea);
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 3 });
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(4);
+      expect(sentPayloads[3]?.text).toBe('lostend');
+
+      // Refocusing before the blur fallback fires cancels the timer so delayed compositionend still wins.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'shijie',
+        );
+        textarea.setSelectionRange(6, 6);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        textarea.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      act(() => {
+        textarea.focus();
+      });
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      textarea.addEventListener(
+        'blur',
+        () => {
+          setTimeout(() => {
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+              textarea,
+              '世界',
+            );
+            textarea.setSelectionRange(2, 2);
+            textarea.dispatchEvent(new Event('input', { bubbles: true }));
+            textarea.dispatchEvent(
+              new CompositionEvent('compositionend', { bubbles: true, data: '世界' }),
+            );
+          }, 12);
+        },
+        { once: true },
+      );
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 4 });
+      });
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      expect(sentPayloads).toHaveLength(4);
+      act(() => {
+        vi.advanceTimersByTime(10);
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(5);
+      expect(sentPayloads[4]?.text).toBe('世界');
+
+      // Omitted compositionend on blur followed by a tap 100ms later: an earlier blur fallback
+      // must NOT authorize the already-pending tap; only a subsequent tap after recovery sends.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'preblur',
+        );
+        textarea.setSelectionRange(7, 7);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        textarea.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      // Tap 100ms after blur: enters IME wait while blur fallback is still 100ms away.
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 5 });
+      });
+      // Blur fallback fires 100ms into the 150ms IME wait -> cancels the pending tap instead of sending.
+      act(() => {
+        vi.advanceTimersByTime(110);
+      });
+      expect(sentPayloads).toHaveLength(5);
+
+      // A subsequent tap immediately after recovery sends cleanly without refocusing.
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 6 });
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(6);
+      expect(sentPayloads[5]?.text).toBe('preblur');
+
+      // A touch gesture starting before the blur fallback and releasing after it must also be cancelled.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      textarea.focus();
+      act(() => {
+        textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(
+          textarea,
+          'spanblur',
+        );
+        textarea.setSelectionRange(8, 8);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      act(() => {
+        textarea.blur();
+      });
+      act(() => {
+        vi.advanceTimersByTime(100);
+        sendBtn.dispatchEvent(makeTouchTapEvent('touchstart', { identifier: 7 }));
+      });
+      act(() => {
+        vi.advanceTimersByTime(110);
+        sendBtn.dispatchEvent(makeTouchTapEvent('touchend', { identifier: 7 }));
+        sendBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      });
+      expect(sentPayloads).toHaveLength(6);
+
+      act(() => {
+        dispatchTouchTap(sendBtn, { identifier: 8 });
+      });
+      vi.useRealTimers();
+      await flushUi(4);
+      expect(sentPayloads).toHaveLength(7);
+      expect(sentPayloads[6]?.text).toBe('spanblur');
+    } finally {
+      vi.useRealTimers();
+      act(() => invalidateAccountStores(scope));
+    }
+  });
+
   it('omits manual refresh button on initial load error and renders interactive file links', async () => {
     vi.spyOn(api, 'retainBotGroupView').mockReturnValue(() => undefined);
     vi.spyOn(api, 'subscribeEvents').mockReturnValue(() => undefined);
@@ -1236,8 +1554,11 @@ describe('BuddyStrip and BotGroupChatView', () => {
     expect(scrollTo).not.toHaveBeenCalled();
     expect(jump()).toBeNull();
 
-    scroller.scrollTop = 100;
-    act(() => void scroller.dispatchEvent(new Event('scroll')));
+    act(() => {
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -600, bubbles: true }));
+      scroller.scrollTop = 100;
+      scroller.dispatchEvent(new Event('scroll'));
+    });
     resizeTo(1_300);
     expect(scrollTo).not.toHaveBeenCalled();
     expect(jump()).not.toBeNull();
@@ -2136,6 +2457,20 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
     excerpt:
       '~~~cindy-draft title=Note Hello ~~~ ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~',
   });
+  const snapshotUiOnlyQuoted = makeQuoted('11111111-1111-4111-8111-000000000109', {
+    messageId: '11111111-1111-4111-8111-000000000195',
+    authorName: 'Cindy',
+    authorKind: 'bot',
+    excerpt:
+      'Summary: ~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"r","kind":"row"} {"seq":2,"op":"create","id":"s","kind":"stat","parent":"r","props":{"label":"Pantry","value":2}} ~~~',
+  });
+  const humanUiQuoted = makeQuoted('11111111-1111-4111-8111-000000000110', {
+    messageId: '11111111-1111-4111-8111-000000000194',
+    authorName: 'Maya',
+    authorKind: 'user',
+    excerpt:
+      '~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~',
+  });
 
   const group = {
     id: 'g-quote-test',
@@ -2150,17 +2485,24 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
       liveProseDraftQuoted,
       snapshotProseDraftQuoted,
       snapshotDraftThenUiQuoted,
+      snapshotUiOnlyQuoted,
+      humanUiQuoted,
     ],
     plans: [],
   } as unknown as BotGroupRemoteChatData;
 
-  const renderQuote = (msg: typeof liveQuoted) => {
+  const renderQuote = (
+    msg: BotGroupMessageView,
+    opts?: { pending?: PendingBotGroupSend; failed?: boolean },
+  ) => {
     act(() => {
       root.render(
         <I18nProvider initialLocale="en">
           <BotGroupMessageRow
             group={group}
             message={msg}
+            pending={opts?.pending}
+            failed={opts?.failed}
             continued={false}
             highlighted={false}
             canQuote={false}
@@ -2197,4 +2539,93 @@ it('preserves attribute-like draft content in live bot quotes, unwraps snapshot 
     'Here it is: Hello **team**, See you Friday. Shorter?',
   );
   expect(renderQuote(snapshotDraftThenUiQuoted)).toBe('Hello Done');
+  expect(renderQuote(snapshotUiOnlyQuoted)).toBe('Summary: Pantry: 2');
+  expect(renderQuote(humanUiQuoted)).toBe(
+    '~~~cindy-ui {"version":1,"seq":1,"op":"create","id":"t","kind":"text","props":{"text":"Done"}} ~~~',
+  );
+
+  // Optimistic pending/failed bot quotes whose originals were evicted from group.messages must
+  // render their locally extracted excerpt without re-running collapsed excerpt parsing.
+  const evictedDraftWithLiteralUi = {
+    id: '00000000-0000-4000-8000-000000000099',
+    sequence: 1,
+    kind: 'message' as const,
+    authorKind: 'bot' as const,
+    authorName: 'Writer',
+    authorBotId: 'bot-1',
+    content: '~~~cindy-draft title=Example\n```cindy-ui\n{}\n```\n~~~',
+    mentions: { all: false, botIds: [] },
+    attachments: [],
+    noticeCode: null,
+    planId: null,
+    files: [],
+    createdAt: 1_000,
+  };
+  const optimisticLiteralUiQuote = groupSendMessage({
+    clientId: 'c-opt-literal-ui',
+    text: 'Looks good',
+    mentions: { all: false, botIds: [] },
+    quote: evictedDraftWithLiteralUi,
+    attachments: [],
+    placedAfter: 99,
+    createdAt: 2_000,
+    self: undefined,
+  });
+  expect(
+    renderQuote(optimisticLiteralUiQuote, {
+      pending: {
+        clientId: 'c-opt-literal-ui',
+        message: optimisticLiteralUiQuote,
+        afterSequence: 99,
+        acked: false,
+      },
+    }),
+  ).toBe('```cindy-ui {} ```');
+  expect(renderQuote(optimisticLiteralUiQuote, { failed: true })).toBe('```cindy-ui {} ```');
+
+  // Your own attachments sit above the text bubble; without text there is no bubble at all.
+  const file = { id: 'att', name: 'plan.pdf', category: 'pdf', mimeType: '', size: 1, url: null, path: null };
+  const own = (fields: Record<string, unknown>) =>
+    ({
+      ...evictedDraftWithLiteralUi,
+      authorKind: 'user',
+      isSelf: true,
+      content: '',
+      attachments: [file],
+      ...fields,
+    }) as unknown as BotGroupMessageView;
+  const above = '.nara-bg-self-attachments + .nara-bg-self-bubble-wrap > .nara-bg-self-bubble';
+
+  renderQuote(own({ content: 'The plan' }));
+  expect(container.querySelector(above)?.textContent).toBe('The plan');
+  renderQuote(own({ title: 'Trip' }));
+  expect(container.querySelector(above)?.textContent).toBe('Trip');
+  renderQuote(own({ quote: humanQuoted.quote }));
+  expect(container.querySelector(`${above} > .nara-bg-quote-block`)).not.toBeNull();
+  renderQuote(own({}), { failed: true });
+  expect(container.querySelector('.nara-bg-self-bubble')).toBeNull();
+  expect(container.querySelector('.nara-bg-self-attachments')?.textContent).toContain('plan.pdf');
+  renderQuote(own({ content: 'gone', deleted: true }));
+  expect(container.querySelector('.nara-bg-self-attachments')).toBeNull();
+  expect(container.querySelector('.nara-bg-self-bubble .nara-bg-deleted-text')).not.toBeNull();
+});
+
+it('findMessageRow matches message IDs with backslashes and quotes even when CSS.escape is unavailable', () => {
+  const host = document.createElement('div');
+  const weirdIds = ['plain-id', 'msg\\with\\slash', 'msg\\"quote\\"', 'msg"only', 'msg\nnewline'];
+  for (const id of weirdIds) {
+    const row = document.createElement('div');
+    row.setAttribute('data-bot-group-msg-id', id);
+    host.appendChild(row);
+  }
+  const origCss = (globalThis as { CSS?: unknown }).CSS;
+  try {
+    Object.defineProperty(globalThis, 'CSS', { value: undefined, configurable: true, writable: true });
+    for (const id of weirdIds) {
+      expect(findMessageRow(host, id)?.getAttribute('data-bot-group-msg-id')).toBe(id);
+    }
+    expect(findMessageRow(host, 'missing\\"id')).toBeNull();
+  } finally {
+    Object.defineProperty(globalThis, 'CSS', { value: origCss, configurable: true, writable: true });
+  }
 });

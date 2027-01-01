@@ -5,7 +5,7 @@ import {
   type Topic,
 } from '@cindy/device-link';
 import type { BrowserRuntimeContext } from './context';
-import type { RejoinDeviceResult } from '../runtimeContract';
+import type { RejoinDeviceResult, ResolveInteractionOptions } from '../runtimeContract';
 import {
   observePrReadRuntimeEvent,
   runWhileSuppressingPrReadEvent,
@@ -682,21 +682,28 @@ async function listSlashCommandsLocal(runtime: BrowserRuntimeContext, params: Li
   };
 }
 
-function hasQuestionAnswers(decision: unknown): boolean {
+function carriesUserInput(decision: unknown): boolean {
   const record = asRecord(decision);
+  if (record?.kind === 'plan_review') return true;
   const answers = asRecord(record?.answers);
   return record?.kind === 'ask_user_question' && Boolean(answers && Object.keys(answers).length > 0);
 }
 
-export async function resolveInteraction(runtime: BrowserRuntimeContext, executorId: string, requestId: string, decision: unknown): Promise<void> {
-  return runtime.runOrProxy('resolveInteraction', [executorId, requestId, decision], async () => {
+export async function resolveInteraction(
+  runtime: BrowserRuntimeContext,
+  executorId: string,
+  requestId: string,
+  decision: unknown,
+  opts?: ResolveInteractionOptions,
+): Promise<void> {
+  return runtime.runOrProxy('resolveInteraction', [executorId, requestId, decision, opts], async () => {
     const sessionId = runtime.liveThreads.findSessionIdForInteraction(executorId, requestId);
     const receipt = await runtime.controller.invoke<{ accepted?: boolean } | void>(
       executorId,
       'maker:resolve-interaction',
       [requestId, decision],
     );
-    if (receipt?.accepted === false && hasQuestionAnswers(decision)) {
+    if (receipt?.accepted === false && (opts?.requireAccepted || carriesUserInput(decision))) {
       throw createRuntimeError(translateRuntime('thread.interaction.submitFailed'), {
         code: INTERACTION_NOT_ACCEPTED_ERROR_CODE,
         uncertainDelivery: false,

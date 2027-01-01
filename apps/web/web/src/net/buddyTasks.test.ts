@@ -14,6 +14,7 @@ import {
   createBuddyOwnerResolver,
   isBuddyPersonalThread,
   nextBuddyTaskSnoozeExpiryMs,
+  toBuddyTaskRowThread,
 } from './buddyTasks';
 
 const NOW = Date.UTC(2026, 11, 14, 12, 0, 0);
@@ -140,7 +141,7 @@ describe('buddyTasks', () => {
     ]);
   });
 
-  it('orders awaiting/error before running, unread done, and pending tasks', () => {
+  it('orders awaiting/error, then running, then unread and read tasks together by recency', () => {
     const clara = makeBuddy();
     const threads: UnifiedThread[] = [
       makeThread({
@@ -190,9 +191,34 @@ describe('buddyTasks', () => {
       ['Interrupted', 'error', false],
       ['Awaiting', 'awaiting', false],
       ['Running', 'running', false],
-      ['Unread done', 'pending', true],
       ['Idle', 'pending', false],
+      ['Unread done', 'pending', true],
     ]);
+
+    const rows = items.map(toBuddyTaskRowThread);
+    expect(rows.filter((row) => row.needsYou).map((row) => row.title)).toEqual(['Interrupted', 'Awaiting']);
+    expect(rows.at(-1)).toMatchObject({ needsYou: false, unreadAttention: true });
+    // Read receipts read `needsYou` from the stored thread.
+    expect(threads.find((thread) => thread.title === 'Unread done')?.needsYou).toBe(true);
+  });
+
+  it('keeps waiting and failed workers in Need you while unread workers drop out', () => {
+    const worker = (sessionId: string, extra: Partial<UnifiedThread>) =>
+      makeThread({ id: `dev-a::${sessionId}`, sessionId, orcaRole: 'worker', needsYou: true, ...extra });
+    const lead = makeThread({
+      id: 'dev-a::s-lead',
+      sessionId: 's-lead',
+      orcaWorkers: [
+        worker('w-unread', { unreadAttention: true }),
+        worker('w-failed', { unreadAttention: true, hasError: true }),
+        worker('w-waiting', { pendingInteractionCount: 1 }),
+      ],
+    });
+    const row = toBuddyTaskRowThread({
+      thread: lead, status: 'awaiting', unreadDone: false, isRunning: false, activityAtMs: NOW,
+    });
+    expect(row.orcaWorkers?.map((item) => item.needsYou)).toEqual([false, true, true]);
+    expect(lead.orcaWorkers?.every((item) => item.needsYou)).toBe(true);
   });
 
   it('excludes archived tasks, snoozed tasks, orca workers, and idle routines while surfacing active routines and workspace-folder tasks', () => {

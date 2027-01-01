@@ -2,6 +2,7 @@ import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useStat
 import { ArrowUpRight, Bot, ChevronRight, Crown, Forward, TriangleAlert, Zap } from 'lucide-react';
 import { useI18n, type MessageKey } from '../i18n';
 import { messageSenderDisplay, type MessageSender } from '@cindy/maker-shared/message-sender';
+import { revealForReader } from '../scrollIntent';
 import { assistantPlainText } from './AssistantBody';
 import { MarkdownProse, MarkdownResizedContext, type MarkdownMediaContext } from './MarkdownProse';
 
@@ -73,7 +74,7 @@ export function AgentMessage({
     } else {
       box.setAttribute('hidden', 'until-found');
     }
-    if (expanded && openedByHandRef.current) box.scrollIntoView?.({ block: 'nearest' });
+    if (expanded && openedByHandRef.current) revealForReader(box, { block: 'nearest' });
     openedByHandRef.current = false;
   }, [expanded, hasBody]);
 

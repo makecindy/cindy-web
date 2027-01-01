@@ -22,6 +22,10 @@ const ICON_NAMES = [
   'bell',
   'file-text',
   'external-link',
+  // Of task shortcuts.
+  'gamepad',
+  'globe',
+  'panel',
 ] as const;
 export type StructuredIcon = (typeof ICON_NAMES)[number];
 

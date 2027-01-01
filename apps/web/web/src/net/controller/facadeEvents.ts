@@ -1,6 +1,12 @@
-import type { Envelope, PushPayload, RoutedDeviceLinkClient } from '@cindy/device-link';
+import {
+  DeviceLinkClient,
+  type Envelope,
+  type PushPayload,
+  type RoutedDeviceLinkClient,
+} from '@cindy/device-link';
 import type { PeerLinks } from '@cindy/agent-net/portable';
 import { normalizeConnectionIssue, normalizeLastSeenAt, sameConnectionIssue } from './constants';
+import { handleTerminalPush, isTerminalPush } from './terminalCarrier';
 import {
   noteAgentNetPeerReady,
   noteAgentNetTransientLinkClose,
@@ -203,8 +209,26 @@ export function bindFacadeEvents(
     }
   });
 
+  // The facade merges every connection. Listening to the primary one first tells which terminal
+  // output came end-to-end encrypted.
+  const encryptedTerminalPushes = new WeakSet<Envelope>();
+  DeviceLinkClient.prototype.onFrame.call(routed, (env) => {
+    if (isTerminalPush(env) && ctx.primaryEncrypted && !ctx.agentNetRefused) {
+      encryptedTerminalPushes.add(env);
+    }
+  });
+
   facade.onFrame((env: Envelope) => {
-    if (env.kind === 'push' && env.src) {
+    if (isTerminalPush(env) && env.src) {
+      if (isCurrent()) {
+        handleTerminalPush(
+          ctx,
+          env.src,
+          env.payload as PushPayload,
+          encryptedTerminalPushes.has(env),
+        );
+      }
+    } else if (env.kind === 'push' && env.src) {
       ctx.handleInboundPush(env.src, env.payload as PushPayload | undefined);
     } else if (env.kind === 'link-close' && env.src) {
       const reason = (env.payload as { reason?: unknown } | undefined)?.reason;

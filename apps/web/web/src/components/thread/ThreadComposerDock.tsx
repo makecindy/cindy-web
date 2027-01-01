@@ -1,8 +1,11 @@
 import {
   useMemo,
+  useState,
+  useSyncExternalStore,
   type Dispatch,
   type MutableRefObject,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
   type SetStateAction,
 } from 'react';
 import {
@@ -14,8 +17,10 @@ import {
   MonitorUp,
   Paperclip,
   Pencil,
+  Play,
   RotateCcw,
   Sparkles,
+  Split,
   Square,
   TimerOff,
   X,
@@ -31,16 +36,24 @@ import {
   localizeCodedError,
 } from '../../codedError';
 import type { ComposerActionButtonState } from '../../composerState';
+import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
+import { useDraftQuote } from '../../draftQuote';
 import { useI18n } from '../../i18n';
+import { useInputSuggestion } from '../../inputSuggestions';
 import type { LiveGeneration } from '../../liveGeneration';
 import type { ModelRetryProgress } from '../../modelRetry';
 import type { ThreadLiveTelemetrySource } from '../../threadSessionStore';
 import type { WebPluginAuthIdentity } from '../../net/pluginOauthClient';
+import type { ResolveInteractionOptions } from '../../net/runtimeContract';
 import type { PendingSend } from '../../pendingSends';
 import type { PendingThreadCreation } from '../../pendingThreadCreation';
 import type { resolveQueuePauseState } from '../../queuePauseState';
 import { formatNaraUrl } from '../../router';
-import type { ComposerSendMode } from '../../shortcuts';
+import {
+  detectIsMac,
+  formatShortcutForAria,
+  type ComposerSendMode,
+} from '../../shortcuts';
 import type { resolveTaskMoveFence } from '../../taskMove';
 import type {
   PendingInteractionEntry,
@@ -49,22 +62,28 @@ import type {
   UnifiedThread,
 } from '../../types';
 import { useActionSlotGuard } from '../../useActionSlotGuard';
+import { useTouchSafePress } from '../../useTouchSafePress';
 import type { UseAtMentionsResult } from '../../useAtMentions';
+import type { UsePluginCommandsResult } from '../../usePluginCommands';
 import type { useSlashCommands } from '../../useSlashCommands';
+import type { TaskLinksControl } from '../../useTaskLinks';
 import { AutoContinueWaitText, type useAutoContinueWait } from '../AutoContinueWaitLabel';
+import { TaskLinkStrip } from '../TaskLinkStrip';
 import {
   ComposerAttachmentTray,
   type LightboxImageTarget,
   type useComposerAttachments,
 } from '../ComposerAttachments';
-import { AtMentionPalette } from '../composer/AtMentionPalette';
+import { AtMentionPalette, PluginCommandPalette } from '../composer/AtMentionPalette';
 import { GoalBar } from '../composer/GoalBar';
 import { PlanModeToggle } from '../composer/PlanModeToggle';
 import { SessionDialogs } from '../composer/SessionDialogs';
 import { CollapsedInteractionBar, InteractionCard } from '../InteractionCard';
+import { useCloseAsyncQuestions } from '../interactions/useCloseAsyncQuestions';
 import { LiveTokenRate } from '../LiveTokenRate';
 import {
   MarkdownComposer,
+  useVirtualKeyboardActive,
   type MarkdownComposerChangeMeta,
   type MarkdownComposerCompositionEnd,
   type MarkdownComposerHandle,
@@ -83,25 +102,28 @@ import {
   useTurnPolicyFailedRoute,
   type ErrorModelRecoveryRequirement,
 } from './errorModelRecovery';
+import { DiagnoseErrorButton } from './DiagnoseErrorButton';
 import { ThreadQueuedInputsStrip, type QueueMoveController } from './ThreadQueueStrip';
-import { formatErrorMessage } from './types';
+import { formatErrorMessage, formatTabCallError } from './types';
 import type { useQueuedItemEditor } from './useQueuedItemEditor';
 import type { OutboxActions } from './useThreadOutbox';
 import type { QueueHoldControl } from './useQueueHold';
 import type { SessionControls } from './useSessionControls';
 import type { SafetyRefusalRecoveryState } from './useSafetyRefusalRecovery';
+import type { TailNoticeControl } from './useTailNotice';
+import type { ContinueInNewTaskControl } from './useContinueInNewTask';
 import type { useThreadDraftBridge } from './useThreadDraftBridge';
 import type { useThreadModelSwitchQueue } from './useThreadModelSwitchQueue';
 
 export interface ThreadComposerDockProps {
   activeThread: UnifiedThread;
+  replyQuote?: ReactNode;
   acceptsInput: boolean;
   canCompose: boolean;
   executorPresence: string;
   inTurn: boolean;
   isStreaming: boolean;
   awaitingTurnStart: boolean;
-  composerHasInput: boolean;
   isDragOver: boolean;
   chatSurfaceVisible: boolean;
   fileTabContext: MarkdownMediaContext;
@@ -114,10 +136,14 @@ export interface ThreadComposerDockProps {
   activeInteractionCollapsed: boolean;
   hideComposerForInteraction: boolean;
   hasComposerAuxStrip: boolean;
-  composerHasHiddenDraft: boolean;
   setActiveInteractionId: Dispatch<SetStateAction<string | null>>;
   setInteractionsCollapsed: Dispatch<SetStateAction<boolean>>;
-  onResolveInteraction: (requestId: string, decision: unknown) => Promise<void>;
+  onResolveInteraction: (
+    requestId: string,
+    decision: unknown,
+    opts?: ResolveInteractionOptions,
+  ) => Promise<void>;
+  onShowQuestionSource?: () => void;
   authIdentity?: WebPluginAuthIdentity | null;
   onOpenRemoteDesktop?: () => void;
   onOpenHandoffLiveView?: (requestId: string, title?: string) => void;
@@ -128,7 +154,9 @@ export interface ThreadComposerDockProps {
   onDismissPendingCreation?: () => void;
   inputProjection: ThreadInputProjection | null;
   autoContinueWait: ReturnType<typeof useAutoContinueWait>;
+  failedScheduleNotice: ReactNode;
   inputErrorText: string;
+  onDiagnoseError?: (error: ErrorDiagnosisSource) => void;
   safetyRefusal: Pick<
     SafetyRefusalRecoveryState,
     | 'needsModelSwitch'
@@ -144,6 +172,9 @@ export interface ThreadComposerDockProps {
     expectedTailRecoveryId?: string,
   ) => Promise<void>;
   onClearInputError?: (expectedTailRecoveryId?: string) => Promise<void>;
+  tailNotice: TailNoticeControl;
+  restoredQuestionsBar?: ReactNode;
+  continueInNewTask: ContinueInNewTaskControl | null;
   sendError: string | null;
   setSendError: Dispatch<SetStateAction<string | null>>;
   taskMoveFence: ReturnType<typeof resolveTaskMoveFence>;
@@ -171,18 +202,22 @@ export interface ThreadComposerDockProps {
   onDraftCompositionStart?: () => void;
   onDraftCompositionEnd?: (result: MarkdownComposerCompositionEnd) => boolean | void;
   sendMode: ComposerSendMode;
-  onPlainEnterSendChange: (plainEnter: boolean) => void;
+  sendShortcut: string;
   modelSwitchIntent: ThreadModelSwitchIntent | null;
   liveGeneration?: LiveGeneration | null;
   telemetrySource?: ThreadLiveTelemetrySource | null;
   recoveryProgress: ModelRetryProgress | null;
-  actionButton: ComposerActionButtonState;
+  resolveActionButton: (hasText: boolean) => ComposerActionButtonState;
   sendTooltipId: string;
-  sendTooltip: { label: string; shortcut: string | null; ariaShortcut: string | null };
   onSubmit: () => Promise<void>;
   onComposerKeyDown: (event: KeyboardEvent) => boolean;
+  /** The finished reply to suggest an answer to, if any. */
+  suggestionRevision: number | null;
+  accountScope: string;
   session: SessionControls;
   mentions: UseAtMentionsResult;
+  plugins: UsePluginCommandsResult;
+  taskLinks: TaskLinksControl;
   queueHold: QueueHoldControl;
   planShortcut: string | null;
   onAbort: () => Promise<void>;
@@ -209,7 +244,12 @@ export interface ThreadInteractionDockProps {
   composerHasHiddenDraft: boolean;
   setActiveInteractionId: Dispatch<SetStateAction<string | null>>;
   setInteractionsCollapsed: Dispatch<SetStateAction<boolean>>;
-  onResolveInteraction: (requestId: string, decision: unknown) => Promise<void>;
+  onResolveInteraction: (
+    requestId: string,
+    decision: unknown,
+    opts?: ResolveInteractionOptions,
+  ) => Promise<void>;
+  onShowQuestionSource?: () => void;
   authIdentity?: WebPluginAuthIdentity | null;
   onOpenRemoteDesktop?: () => void;
   onOpenHandoffLiveView?: (requestId: string, title?: string) => void;
@@ -234,10 +274,18 @@ export function ThreadInteractionDock({
   setActiveInteractionId,
   setInteractionsCollapsed,
   onResolveInteraction,
+  onShowQuestionSource,
   authIdentity,
   onOpenRemoteDesktop,
   onOpenHandoffLiveView,
 }: ThreadInteractionDockProps) {
+  const closeQuestions = useCloseAsyncQuestions({
+    threadId,
+    entries: interactionEntries,
+    activeRequestId: activeInteractionReqId,
+    onResolve: onResolveInteraction,
+    onShow: setActiveInteractionId,
+  });
   if (!activeInteractionEntry) return null;
   return (
     <div
@@ -277,6 +325,9 @@ export function ThreadInteractionDock({
             onOpenSettingsLink,
             visible: chatSurfaceVisible,
           }}
+          pendingRequestIds={interactionEntries.flatMap(
+            (entry) => entry.request?.requestId ?? entry.requestId ?? [],
+          )}
           queueMeta={
             interactionEntries.length > 1
               ? {
@@ -287,12 +338,15 @@ export function ThreadInteractionDock({
                     const targetId = target?.request?.requestId ?? target?.requestId ?? null;
                     setActiveInteractionId(targetId);
                   },
+                  onCloseQuestions: closeQuestions.close,
+                  closingQuestions: closeQuestions.closing,
                 }
               : undefined
           }
           onCollapse={
             canCollapseInteractions ? () => setInteractionsCollapsed(true) : undefined
           }
+          onShowSource={onShowQuestionSource}
           onResolve={onResolveInteraction}
         />
       )}
@@ -308,7 +362,6 @@ export function ThreadComposerDock({
   inTurn,
   isStreaming,
   awaitingTurnStart,
-  composerHasInput,
   isDragOver,
   chatSurfaceVisible,
   fileTabContext,
@@ -321,10 +374,10 @@ export function ThreadComposerDock({
   activeInteractionCollapsed,
   hideComposerForInteraction,
   hasComposerAuxStrip,
-  composerHasHiddenDraft,
   setActiveInteractionId,
   setInteractionsCollapsed,
   onResolveInteraction,
+  onShowQuestionSource,
   authIdentity,
   onOpenRemoteDesktop,
   onOpenHandoffLiveView,
@@ -335,11 +388,16 @@ export function ThreadComposerDock({
   onDismissPendingCreation,
   inputProjection,
   autoContinueWait,
+  failedScheduleNotice,
   inputErrorText,
+  onDiagnoseError,
   safetyRefusal,
   onCancelAutoContinue,
   onRetryInputError,
   onClearInputError,
+  tailNotice,
+  restoredQuestionsBar,
+  continueInNewTask,
   sendError,
   setSendError,
   taskMoveFence,
@@ -367,33 +425,65 @@ export function ThreadComposerDock({
   onDraftCompositionStart,
   onDraftCompositionEnd,
   sendMode,
-  onPlainEnterSendChange,
+  sendShortcut,
   modelSwitchIntent,
   liveGeneration = null,
   telemetrySource = null,
   recoveryProgress,
-  actionButton,
+  resolveActionButton,
   sendTooltipId,
-  sendTooltip,
   onSubmit,
   onComposerKeyDown,
+  suggestionRevision,
+  accountScope,
   session,
   mentions,
+  plugins,
+  taskLinks,
   queueHold,
   planShortcut,
   onAbort,
   draftBridge,
   queueEditor,
   modelQueue,
+  replyQuote,
 }: ThreadComposerDockProps) {
   const {
-    draft,
-    draftVersion,
+    draftRef,
+    subscribeDraft,
+    getDraftSnapshot,
     stashedDrafts,
     hasAnyStashedDrafts,
     handleRestoreStashedDraft: onRestoreStashedDraft,
     handleDiscardStashedDraft: onDiscardStashedDraft,
   } = draftBridge;
+  const draftState = useSyncExternalStore(subscribeDraft, getDraftSnapshot);
+  const [plainEnterSends, setPlainEnterSends] = useState(() => sendMode !== 'mod-enter');
+  const isTouchOnly = useVirtualKeyboardActive();
+  const hasDraftText = draftState.hasText;
+  const draftVersion = draftState.version;
+  const composerHasInput = hasDraftText || attachments.items.length > 0;
+  const actionButton = resolveActionButton(hasDraftText);
+  const quoted = useDraftQuote(accountScope, activeThread.id) !== null;
+  const suggestion = useInputSuggestion({
+    scope: accountScope,
+    thread: activeThread,
+    revision:
+      attachments.items.length > 0 ||
+      quoted ||
+      withdrawingEditClientId !== null ||
+      activeThread.source === 'review' ||
+      activeThread.remoteHostId
+        ? null
+        : suggestionRevision,
+    canAsk: !hasDraftText,
+  });
+  const composerHasHiddenDraft =
+    hideComposerForInteraction &&
+    (withdrawingEditClientId !== null ||
+      attachments.items.length > 0 ||
+      hasDraftText ||
+      hasAnyStashedDrafts);
   const {
     removingClientId,
     steeringClientId,
@@ -429,7 +519,50 @@ export function ThreadComposerDock({
     handleSelectModel: onSelectModel,
   } = modelQueue;
   const { locale, t, tp } = useI18n();
+  const menu = [slash, mentions, plugins].find((entry) => entry.open);
   const acceptsPress = useActionSlotGuard();
+  const sendContextKey = `${activeThread.id}\0${draftVersion}\0${session.plan.enabled ? 'plan' : 'normal'}\0${attachments.items.map((item) => item.localId).join('|')}`;
+  const sendPress = useTouchSafePress(
+    () => {
+      if (acceptsPress('send')) return onSubmit();
+    },
+    {
+      disabled: actionButton.kind !== 'send' || actionButton.disabled,
+      contextKey: sendContextKey,
+      blurContextKey: activeThread.id,
+      isComposing: () => Boolean(composerRef.current?.isComposing()),
+      shouldBlurEditableAfterPress: () => !draftRef.current.trim() && !attachments.hasItems(),
+    },
+  );
+  const stopPress = useTouchSafePress(
+    () => {
+      if (acceptsPress('stop')) return onAbort();
+    },
+    {
+      disabled: actionButton.kind !== 'stop' || actionButton.disabled,
+      contextKey: activeThread.id,
+      shouldBlurEditableAfterPress: () => true,
+    },
+  );
+  const useModEnterShortcut = !plainEnterSends || isTouchOnly;
+  const activeSendShortcut = useModEnterShortcut ? sendShortcut : 'Enter';
+  const activeSendAriaShortcut = useModEnterShortcut
+    ? formatShortcutForAria('Mod+Enter', detectIsMac())
+    : 'Enter';
+  const sendTooltip: { label: string; shortcut: string | null; ariaShortcut: string | null } =
+    !attachments.sendable
+      ? { label: t('composer.attachFailedSend'), shortcut: null, ariaShortcut: null }
+      : actionButton.mode === 'enqueue'
+        ? {
+            label: t('thread.queueSend'),
+            shortcut: activeSendShortcut,
+            ariaShortcut: activeSendAriaShortcut,
+          }
+        : {
+            label: t('thread.send'),
+            shortcut: activeSendShortcut,
+            ariaShortcut: activeSendAriaShortcut,
+          };
 
   const hasSelectableModel = modelCatalog.allItems.some((item) => !item.offline);
   const canOpenModelPicker =
@@ -455,6 +588,22 @@ export function ThreadComposerDock({
         <Sparkles size={13} />
       </button>
     ) : null;
+
+  const continueInNewTaskButton = continueInNewTask && (
+    <button
+      type="button"
+      className={`nara-input-error-pill${continueInNewTask.busy ? ' is-busy' : ''}`}
+      disabled={continueInNewTask.busy || safetyRefusal.retrying || tailNotice.busy !== null}
+      aria-busy={continueInNewTask.busy || undefined}
+      onClick={continueInNewTask.onStart}
+    >
+      <Split size={12} aria-hidden="true" />
+      <span>{t('thread.continueInNew')}</span>
+    </button>
+  );
+  const continueInNewTaskNote = continueInNewTask && (
+    <span className="nara-input-error-note">{t('thread.continueInNewNote')}</span>
+  );
 
   const isInputCompanionModelRefusal = isCompanionModelRefusal(inputProjection?.error);
   const isInputTurnPolicyUnsupported = isTurnPermissionPolicyUnsupportedReason(
@@ -568,6 +717,7 @@ export function ThreadComposerDock({
         setActiveInteractionId={setActiveInteractionId}
         setInteractionsCollapsed={setInteractionsCollapsed}
         onResolveInteraction={onResolveInteraction}
+        onShowQuestionSource={onShowQuestionSource}
         authIdentity={authIdentity}
         onOpenRemoteDesktop={onOpenRemoteDesktop}
         onOpenHandoffLiveView={onOpenHandoffLiveView}
@@ -598,6 +748,7 @@ export function ThreadComposerDock({
           running={inTurn}
           hidden={hideComposerForInteraction}
         />
+        {restoredQuestionsBar}
         {pendingCreation?.status === 'error' && pendingCreation.error && (
           <div className="nara-msg-error nara-input-error-bar" role="alert">
             <span className="nara-input-error-text">
@@ -645,7 +796,7 @@ export function ThreadComposerDock({
           <div
             className={`nara-msg-error nara-input-error-bar${
               autoContinueWait ? ' is-auto-continue' : ''
-            }${safetyRefusal.canSwitchModelAndRetry || showChooseAnotherModel ? ' has-pill-action' : ''}`}
+            }${safetyRefusal.canSwitchModelAndRetry || showChooseAnotherModel || continueInNewTask ? ' has-pill-action' : ''}`}
             role={autoContinueWait ? 'status' : 'alert'}
             data-auto-continue={autoContinueWait?.kind}
           >
@@ -654,7 +805,10 @@ export function ThreadComposerDock({
             ) : (
               <span className="nara-input-error-text">
                 <AlertCircle size={14} className="nara-input-error-icon" />
-                <span>{inputErrorText}</span>
+                <span>
+                  {inputErrorText}
+                  {continueInNewTaskNote}
+                </span>
               </span>
             )}
             <span className="nara-input-error-actions">
@@ -700,6 +854,7 @@ export function ThreadComposerDock({
                   <span>{t('thread.chooseAnotherModel')}</span>
                 </button>
               )}
+              {continueInNewTaskButton}
               {!safetyRefusal.needsModelSwitch &&
                 !isInputTurnPolicyUnsupported &&
                 Boolean(inputProjection.errorRetryText) &&
@@ -709,7 +864,10 @@ export function ThreadComposerDock({
                     type="button"
                     className={`nara-input-icon-btn${safetyRefusal.retrying ? ' is-retrying' : ''}`}
                     disabled={
-                      switchingModel || Boolean(optimisticModelSelection) || safetyRefusal.retrying
+                      switchingModel ||
+                      Boolean(optimisticModelSelection) ||
+                      safetyRefusal.retrying ||
+                      continueInNewTask?.busy
                     }
                     aria-busy={safetyRefusal.retrying || undefined}
                     title={t('thread.inputRetry')}
@@ -724,26 +882,29 @@ export function ThreadComposerDock({
                     <RotateCcw size={13} />
                   </button>
                 )}
+              {!autoContinueWait && onDiagnoseError && (
+                <DiagnoseErrorButton
+                  onClick={() =>
+                    onDiagnoseError({
+                      message: inputErrorText,
+                      details: inputProjection.error ?? '',
+                      reason: inputProjection.errorReason,
+                    })
+                  }
+                />
+              )}
               {onClearInputError && activeThread.executorOnline && (
                 <button
                   type="button"
                   className="nara-input-icon-btn"
+                  disabled={continueInNewTask?.busy}
                   title={t('thread.inputDismiss')}
                   aria-label={t('thread.inputDismiss')}
                   onClick={() => {
                     safetyRefusal.disarmAutoRetry();
                     const expectedTailRecoveryId = inputProjection.tailRecovery?.id;
                     void onClearInputError(expectedTailRecoveryId).catch((err) => {
-                      const code =
-                        err && typeof err === 'object'
-                          ? (err as { code?: unknown }).code
-                          : undefined;
-                      const message = formatErrorMessage(err);
-                      setSendError(
-                        code === 'UNKNOWN_RPC' || /Unknown cross-tab RPC method/i.test(message)
-                          ? t('account.signOutReloadOtherTabs')
-                          : message,
-                      );
+                      setSendError(formatTabCallError(err, t('account.signOutReloadOtherTabs')));
                     });
                   }}
                 >
@@ -753,6 +914,74 @@ export function ThreadComposerDock({
             </span>
           </div>
         )}
+        {tailNotice.notice && (
+          <div
+            className={`nara-msg-error nara-input-error-bar${continueInNewTask ? ' has-pill-action' : ''}`}
+            role="alert"
+          >
+            <span className="nara-input-error-text">
+              <AlertCircle size={14} className="nara-input-error-icon" />
+              <span>
+                {tailNotice.notice.error
+                  ? localizeCodedError(tailNotice.notice.error.text, t, {
+                      locale,
+                      reason: tailNotice.notice.error.reason,
+                    })
+                  : t('thread.tail.interrupted')}
+                {continueInNewTaskNote}
+              </span>
+            </span>
+            <span className="nara-input-error-actions">
+              {continueInNewTaskButton}
+              {tailNotice.notice.prompt && (
+                <button
+                  type="button"
+                  className={`nara-input-icon-btn${
+                    tailNotice.busy === 'continue' ? ' is-retrying' : ''
+                  }`}
+                  disabled={
+                    tailNotice.busy !== null ||
+                    continueInNewTask?.busy ||
+                    !tailNotice.canContinue ||
+                    Boolean(optimisticModelSelection)
+                  }
+                  aria-busy={tailNotice.busy === 'continue' || undefined}
+                  title={t('thread.tail.continue')}
+                  aria-label={t('thread.tail.continue')}
+                  onClick={tailNotice.onContinue}
+                >
+                  <Play size={13} />
+                </button>
+              )}
+              {tailNotice.notice.error && onDiagnoseError && (
+                <DiagnoseErrorButton
+                  onClick={() => {
+                    const { text, reason } = tailNotice.notice!.error!;
+                    onDiagnoseError({
+                      message: localizeCodedError(text, t, { locale, reason }),
+                      details: text,
+                      reason,
+                    });
+                  }}
+                />
+              )}
+              <button
+                type="button"
+                className={`nara-input-icon-btn${
+                  tailNotice.busy === 'dismiss' ? ' is-retrying' : ''
+                }`}
+                disabled={tailNotice.busy !== null || continueInNewTask?.busy}
+                aria-busy={tailNotice.busy === 'dismiss' || undefined}
+                title={t('thread.tail.ignore')}
+                aria-label={t('thread.tail.ignore')}
+                onClick={tailNotice.onDismiss}
+              >
+                <X size={13} />
+              </button>
+            </span>
+          </div>
+        )}
+        {failedScheduleNotice}
         {stashedDrafts.length > 0 && (
           <div className="nara-stashed-drafts" role="list">
             {[...stashedDrafts].reverse().map((stashed) => {
@@ -764,7 +993,7 @@ export function ThreadComposerDock({
                       'thread.queueAttachmentCountOne',
                       'thread.queueAttachmentCount',
                     )
-                  : '');
+                  : (stashed.replyQuote?.excerpt ?? ''));
               return (
                 <div key={stashed.id} className="nara-stashed-draft-row" role="listitem">
                   <button
@@ -892,6 +1121,7 @@ export function ThreadComposerDock({
             modelPickerOpen ||
             slash.open ||
             mentions.open ||
+            plugins.open ||
             switchingModel ||
             switchingPermission
               ? 'is-engaged'
@@ -905,7 +1135,7 @@ export function ThreadComposerDock({
           data-composer-busy={
             withdrawingEditClientId !== null ||
             attachments.items.length > 0 ||
-            draft.trim().length > 0 ||
+            hasDraftText ||
             hasAnyStashedDrafts
               ? 'true'
               : undefined
@@ -928,12 +1158,16 @@ export function ThreadComposerDock({
           {!slash.open && (mentions.open || mentions.noMatch) && (
             <AtMentionPalette mentions={mentions} composerContainerRef={composerBoxRef} />
           )}
+          {!slash.open && plugins.open && (
+            <PluginCommandPalette plugins={plugins} composerContainerRef={composerBoxRef} />
+          )}
           {isDragOver && (
             <div className="nara-composer-drop-overlay is-card" aria-hidden="true">
               <Paperclip size={15} />
               <span>{t('composer.attachDropHint')}</span>
             </div>
           )}
+          {replyQuote}
           <div className="nara-dock-body">
             <ComposerAttachmentTray
               items={attachments.items}
@@ -944,6 +1178,7 @@ export function ThreadComposerDock({
               onRetry={attachments.retryItem}
               onPreviewImage={onPreviewImage}
             />
+            <TaskLinkStrip items={taskLinks.items} />
             <input
               ref={fileInputRef}
               type="file"
@@ -964,24 +1199,25 @@ export function ThreadComposerDock({
               className="nara-composer-textarea"
               placeholder={composerPlaceholder}
               ariaLabel={composerPlaceholder}
-              value={draft}
+              value={draftRef.current}
               valueVersion={draftVersion}
               disabled={!canCompose}
               sendMode={sendMode}
               hasAttachments={attachments.count > 0 && attachments.sendable}
-              ariaExpanded={slash.open || mentions.open}
-              ariaControls={
-                slash.open ? slash.listboxId : mentions.open ? mentions.listboxId : undefined
-              }
-              ariaActiveDescendant={slash.activeOptionId ?? mentions.activeOptionId}
+              ariaExpanded={Boolean(menu)}
+              ariaControls={menu?.listboxId}
+              ariaActiveDescendant={menu?.activeOptionId}
               slashCommands={slash.availableCommands}
               onSlashTriggerChange={slash.onTriggerChange}
-              onAtTriggerChange={mentions.onTriggerChange}
+              onAtTriggerChange={(trigger) => {
+                mentions.onTriggerChange(trigger);
+                plugins.onTriggerChange(trigger);
+              }}
               onKeyDownIntercept={onComposerKeyDown}
               onChange={onDraftChange}
               onCompositionStart={onDraftCompositionStart}
               onCompositionEnd={onDraftCompositionEnd}
-              onPlainEnterSendChange={onPlainEnterSendChange}
+              onPlainEnterSendChange={setPlainEnterSends}
               onPasteFiles={(files) => {
                 invalidatePendingSend();
                 attachments.addFiles(files);
@@ -989,6 +1225,8 @@ export function ThreadComposerDock({
               onSubmit={() => {
                 void onSubmit();
               }}
+              suggestion={suggestion.text}
+              onDismissSuggestion={suggestion.dismiss}
             />
           </div>
           <div className="nara-dock-tools">
@@ -1082,9 +1320,7 @@ export function ThreadComposerDock({
                 <button
                   type="button"
                   className="nara-stop-circle"
-                  onClick={() => {
-                    if (acceptsPress('stop')) void onAbort();
-                  }}
+                  {...stopPress}
                   disabled={actionButton.disabled}
                   title={actionButton.loading ? t('thread.stoppingTitle') : t('thread.stopTitle')}
                   aria-label={t('thread.stop')}
@@ -1100,9 +1336,7 @@ export function ThreadComposerDock({
                   <button
                     type="button"
                     className="nara-send-circle"
-                    onClick={() => {
-                      if (acceptsPress('send')) void onSubmit();
-                    }}
+                    {...sendPress}
                     disabled={actionButton.disabled}
                     aria-label={
                       actionButton.mode === 'enqueue' ? t('thread.queueSend') : t('thread.send')

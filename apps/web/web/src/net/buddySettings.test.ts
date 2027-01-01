@@ -681,6 +681,7 @@ describe('buddySettings remote client', () => {
     const legacySnap = await loadBuddySettings('dev-legacy', 'bot-clara', 'en', legacyStructuredTransport);
     expect(legacySnap.capabilities.mode).toBe('structured');
     expect(legacySnap.capabilities.canKeepLocalProjectOnDelete).toBe(false);
+    expect(legacySnap.capabilities.canManageSkills).toBeFalsy();
     await expect(
       runBuddyLifecycle('dev-legacy', 'bot-clara', { action: 'delete', keepLocalProject: true }, legacySnap, 'en', legacyStructuredTransport),
     ).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
@@ -772,6 +773,10 @@ describe('buddySettings remote client', () => {
 
     const claraSnap = await loadBuddySettings('runner-studio', 'bot-clara', 'en', demoTransport);
     expect(claraSnap.capabilities.canKeepLocalProjectOnDelete).toBe(true);
+    expect(claraSnap.capabilities.canManageSkills).toBe(true);
+    expect(claraSnap.capabilities.canLinkProjects).toBe(true);
+    expect(claraSnap.capabilities.canSwitchAutomations).toBe(true);
+    expect(claraSnap.capabilities.canListChannels).toBe(true);
     await runBuddyLifecycle('runner-studio', 'bot-clara', { action: 'delete', keepLocalProject: true }, claraSnap, 'en', demoTransport);
 
     const dashSnap = await loadBuddySettings('runner-studio', 'bot-dash', 'en', demoTransport);
@@ -790,6 +795,8 @@ describe('buddySettings remote client', () => {
     };
     const legacySnap = await loadBuddySettings('runner-studio', 'bot-clara', 'en', legacyDemoTransport);
     expect(legacySnap.capabilities.mode).toBe('resource');
+    expect(legacySnap.capabilities.canLinkProjects).toBe(true);
+    expect(legacySnap.capabilities.canSwitchAutomations).toBe(false);
     expect(legacySnap.capabilities.canKeepLocalProjectOnDelete).toBe(false);
     const legacyDeleteRes = await runBuddyLifecycle('runner-studio', 'bot-clara', { action: 'delete' }, legacySnap, 'en', legacyDemoTransport);
     expect(legacyDeleteRes.status).toBe('deleted');

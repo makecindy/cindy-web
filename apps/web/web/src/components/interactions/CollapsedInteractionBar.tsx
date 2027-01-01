@@ -49,7 +49,7 @@ function hasCachedDraftForEntry(
   }
   if (req.kind === 'plan_review') {
     const draft = planReviewDraftStore.get(threadId, req.requestId);
-    return Boolean(draft && draft.feedback.trim().length > 0);
+    return Boolean(draft && (draft.edit || draft.feedback.trim().length > 0));
   }
   if (req.kind === 'issue_confirm') {
     return issueConfirmDraftStore.get(threadId, req.requestId) !== null;

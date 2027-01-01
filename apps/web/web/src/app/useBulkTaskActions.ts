@@ -3,7 +3,11 @@ import { api } from '../api';
 import { readActiveScheduleTargets } from '../archiveBoundSchedules';
 import type { MessageKey } from '../i18n';
 import { readRemotePush } from '../net/remoteEvents';
-import type { ProjectArchiveCandidate, ProjectArchiveOutcome } from '../projectArchive';
+import type {
+  ProjectArchiveAction,
+  ProjectArchiveCandidate,
+  ProjectArchiveOutcome,
+} from '../projectArchive';
 import {
   readArchiveBlock,
   readInspectionBlock,
@@ -26,6 +30,7 @@ import type { AppSharedState } from './types';
 import type { useThreadActions } from './useThreadActions';
 
 export interface ProjectArchiveTarget {
+  action: ProjectArchiveAction;
   deviceId: string;
   directory: string;
   name: string;
@@ -36,6 +41,8 @@ export interface ProjectArchiveRow {
   title: string | null;
   state: 'ready' | 'done' | 'kept';
   hasWorktree: boolean;
+  /** The archived task as this browser last read it; missing when it never did. */
+  archived?: UnifiedThread;
   skipped?: boolean;
   reason?: BulkTaskReason;
   detail?: string;
@@ -82,6 +89,7 @@ export function useBulkTaskActions({
   actions,
   isPendingCreation,
   sidebarThreads,
+  syncThreads,
   t,
   tp,
 }: {
@@ -100,6 +108,7 @@ export function useBulkTaskActions({
   >;
   isPendingCreation: (threadId: string) => boolean;
   sidebarThreads: readonly UnifiedThread[];
+  syncThreads: (deviceId: string) => void;
   t: (key: MessageKey, params?: Record<string, string | number>) => string;
   tp: (
     count: number,
@@ -113,8 +122,8 @@ export function useBulkTaskActions({
   const [projectArchive, setProjectArchive] = useState<ProjectArchiveState | null>(null);
   const busyRef = useRef(false);
   const projectRunRef = useRef(0);
-  const latest = useRef({ actions, isPendingCreation, sidebarThreads, t, tp });
-  latest.current = { actions, isPendingCreation, sidebarThreads, t, tp };
+  const latest = useRef({ actions, isPendingCreation, sidebarThreads, syncThreads, t, tp });
+  latest.current = { actions, isPendingCreation, sidebarThreads, syncThreads, t, tp };
 
   const findThread = useCallback((threadId: string): UnifiedThread | undefined => {
     const listed = latest.current.sidebarThreads.find((item) => item.id === threadId);
@@ -156,7 +165,7 @@ export function useBulkTaskActions({
         const target = read();
         let outcome: ProjectArchiveOutcome = 'changed';
         const write = async () => {
-          outcome = await api.applyProjectArchive(target.executorId, directory!, target.sessionId);
+          outcome = await api.applyProjectArchive(target.executorId, directory!, target.sessionId, 'archive');
           return outcome === 'updated';
         };
         const archived = await act.executeArchiveThread(target, 'archived', {
@@ -293,6 +302,37 @@ export function useBulkTaskActions({
     [findThread],
   );
 
+  const restoreInProject = useCallback(
+    async (
+      { id, archived }: ProjectArchiveRow,
+      target: ProjectArchiveTarget,
+    ): Promise<BulkStepResult> => {
+      const { actions: act } = latest.current;
+      const sessionId = parseThreadKey(id)?.sessionId;
+      if (!sessionId) return { reason: 'failed' };
+      let outcome: ProjectArchiveOutcome = 'changed';
+      const write = async () => {
+        outcome = await api.applyProjectArchive(
+          target.deviceId,
+          target.directory,
+          sessionId,
+          'unarchive',
+        );
+        return outcome === 'updated';
+      };
+      try {
+        const restored = archived
+          ? await act.executeArchiveThread(archived, 'active', { quiet: true, write })
+          : await write();
+        if (restored) return 'done';
+        return { reason: (outcome as ProjectArchiveOutcome) === 'updated' ? 'changed' : outcome };
+      } catch (err) {
+        return { reason: 'failed', detail: act.describeArchiveFailure(err) };
+      }
+    },
+    [],
+  );
+
   const openProjectArchive = useCallback(
     async (target: ProjectArchiveTarget) => {
       const seq = (projectRunRef.current += 1);
@@ -300,13 +340,39 @@ export function useBulkTaskActions({
       const isCurrent = () => projectRunRef.current === seq && isAccount();
       setProjectArchive({ target, phase: 'reading', rows: [] });
       try {
-        const candidates = await api.previewProjectArchive(target.deviceId, target.directory);
+        const candidates = await api.previewProjectArchive(
+          target.deviceId,
+          target.directory,
+          target.action,
+        );
         let targets: Promise<ReadonlySet<string> | null> | null = null;
         const readTargets = () =>
           (targets ??= readActiveScheduleTargets(target.deviceId, api.listSchedules));
-        const rows = await mapInLanes(candidates, PREFLIGHT_LANES, (candidate) =>
-          inspectCandidate(candidate, target.deviceId, readTargets),
+        const archivedById = new Map(
+          target.action === 'archive'
+            ? []
+            : api.getCachedThreads('archived')?.threads.map((thread) => [thread.id, thread] as const),
         );
+        const rows =
+          target.action === 'archive'
+            ? await mapInLanes(candidates, PREFLIGHT_LANES, (candidate) =>
+                inspectCandidate(candidate, target.deviceId, readTargets),
+              )
+            : candidates.map((candidate): ProjectArchiveRow => {
+                const id = makeThreadKey(target.deviceId, candidate.sessionId);
+                const known = archivedById.get(id);
+                return {
+                  id,
+                  title: known
+                    ? formatTaskTitle(known, latest.current.sidebarThreads, latest.current.t)
+                    : null,
+                  hasWorktree: candidate.hasWorktree,
+                  ...(known ? { archived: known } : {}),
+                  ...(candidate.blocked
+                    ? { state: 'kept', reason: candidate.blocked }
+                    : { state: 'ready' }),
+                };
+              });
         if (isCurrent()) setProjectArchive({ target, phase: 'ready', rows });
       } catch {
         if (isCurrent()) setProjectArchive({ target, phase: 'failed', rows: [] });
@@ -340,14 +406,17 @@ export function useBulkTaskActions({
               }
             : prev,
         );
+      const restoring = target.action === 'unarchive';
       const result = await runBulkTasks({
-        action: 'archive',
+        action: restoring ? 'restore' : 'archive',
         items: current.rows
           .filter((row) => row.state === 'ready' && !row.skipped)
           .map((row) => ({ id: row.id, title: row.title ?? '' })),
         isCurrent,
         onProgress: (_progress, settled) => settle(settled.id, settled.result),
         step: async ({ id }) => {
+          const row = restoring && current.rows.find((item) => item.id === id);
+          if (row) return restoreInProject(row, target);
           const known = findThread(id);
           if (known) return archiveOne(known, isCurrent, target.directory);
           const sessionId = parseThreadKey(id)?.sessionId;
@@ -362,6 +431,7 @@ export function useBulkTaskActions({
             target.deviceId,
             target.directory,
             sessionId,
+            'archive',
           );
           return outcome === 'updated' ? 'done' : { reason: outcome };
         },
@@ -372,7 +442,12 @@ export function useBulkTaskActions({
         return;
       }
       const count = result.done.length;
-      if (count > 0) {
+      if (count > 0 && restoring) {
+        latest.current.syncThreads(target.deviceId);
+        latest.current.actions.showToast(
+          latest.current.tp(count, 'taskBulk.restoredOne', 'taskBulk.restored', { count }),
+        );
+      } else if (count > 0) {
         latest.current.actions.offerArchiveUndo(
           result.done.map((id): ArchivedTask => {
             const thread = before.get(id) ?? null;
@@ -388,7 +463,7 @@ export function useBulkTaskActions({
       }
       setProjectArchive(null);
     },
-    [archiveOne, findThread, guardAccount, projectArchive],
+    [archiveOne, findThread, guardAccount, projectArchive, restoreInProject],
   );
 
   const toggleProjectRows = useCallback((ids: readonly string[], included: boolean) => {

@@ -465,6 +465,78 @@
   outline: 1.5px solid var(--nara-ring);
 }
 
+.nara-pr-card-pin {
+  flex-shrink: 0;
+  margin-top: 4px;
+  color: var(--nara-fg-muted);
+}
+
+.nara-pr-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  margin: -4px 6px 6px;
+}
+
+.nara-pr-link-form {
+  flex: none;
+  margin-bottom: 8px;
+}
+
+.nara-pr-cards > .nara-rside-usage-error {
+  margin-bottom: 8px;
+}
+
+:is(.nara-pr-card-actions, .nara-pr-removed) .nara-icon-btn[aria-disabled='true'],
+.nara-pr-link-form .nara-icon-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.nara-pr-fold.is-removed {
+  display: flex;
+}
+
+.nara-pr-removed {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nara-pr-removed > li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-inline-start: 21px;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+}
+
+.nara-pr-removed > li > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: inherit;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-pr-removed a:hover,
+.nara-pr-removed a:focus-visible {
+  color: var(--nara-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  :is(.nara-pr-card-actions, .nara-pr-removed) .nara-icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 .nara-pr-tally + .nara-rside-section-count {
   margin-inline-start: 5px;
 }

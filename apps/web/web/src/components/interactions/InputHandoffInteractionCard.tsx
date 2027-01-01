@@ -64,6 +64,17 @@ const VALID_PHASES = new Set([
   'expired',
 ]);
 
+const TERMINAL_PHASES = new Set<InputHandoffSnapshot['phase']>([
+  'succeeded',
+  'cancelled',
+  'failed',
+  'expired',
+]);
+
+function isTerminalHandoffSnapshot(snapshot: InputHandoffSnapshot | null): boolean {
+  return snapshot !== null && (snapshot.terminal === true || TERMINAL_PHASES.has(snapshot.phase));
+}
+
 const FAILURE_KEYS: Record<InputHandoffFailure, MessageKey> = {
   permission: 'thread.interaction.handoff.failure.permission',
   target_gone: 'thread.interaction.handoff.failure.target_gone',
@@ -284,7 +295,7 @@ export function InputHandoffInteractionCard({
     snapshot?.picture === true ? `${executorId ?? ''}:${snapshot.requestId}:${snapshot.revision}` : '';
   const pictureRevisionKeyRef = useRef(pictureRevisionKey);
   pictureRevisionKeyRef.current = pictureRevisionKey;
-  const snapshotTerminal = snapshot?.terminal === true;
+  const snapshotTerminal = isTerminalHandoffSnapshot(snapshot);
 
   const abortInFlight = useCallback(() => {
     opGenRef.current += 1;
@@ -294,6 +305,7 @@ export function InputHandoffInteractionCard({
       pictureResolverRef.current.reject(new Error('INPUT_HANDOFF_CLOSED'));
       pictureResolverRef.current = null;
     }
+    if (aliveRef.current) setSending(false);
   }, []);
 
   useEffect(() => {
@@ -319,18 +331,27 @@ export function InputHandoffInteractionCard({
     }
   }, [abortInFlight, snapshotTerminal]);
 
-  const requestEnded =
-    snapshot !== null && ['succeeded', 'cancelled', 'failed', 'expired'].includes(snapshot.phase);
   useEffect(() => {
-    if (requestEnded) inputHandoffDraftStore.delete(threadId, req.requestId);
-  }, [requestEnded, threadId, req.requestId]);
+    if (snapshotTerminal) inputHandoffDraftStore.delete(threadId, req.requestId);
+  }, [snapshotTerminal, threadId, req.requestId]);
 
-  const clearDraft = () => {
-    inputHandoffDraftStore.delete(threadId, req.requestId);
-    setDraft({});
-  };
+  const clearDraft = useCallback(
+    (requestId = req.requestId) => {
+      inputHandoffDraftStore.delete(threadId, requestId);
+      setDraft({});
+    },
+    [threadId, req.requestId],
+  );
 
   useEffect(() => {
+    if (snapshotTerminal) {
+      setDraft({});
+      setRevealedFields({});
+      setLocalError(null);
+      setCopiedTarget(null);
+      startedRef.current = false;
+      return;
+    }
     const saved = inputHandoffDraftStore.get(threadId, req.requestId);
     const kept = saved?.stepKey === stepKey && saved.place === draftPlace;
     if (saved && !kept) inputHandoffDraftStore.delete(threadId, req.requestId);
@@ -339,7 +360,7 @@ export function InputHandoffInteractionCard({
     setLocalError(null);
     setCopiedTarget(null);
     startedRef.current = false;
-  }, [stepKey, draftPlace]);
+  }, [threadId, req.requestId, stepKey, draftPlace, snapshotTerminal]);
 
   useEffect(() => {
     setPictureRevealed(false);
@@ -411,12 +432,12 @@ export function InputHandoffInteractionCard({
             shouldClearTyped: () => boolean;
           },
     ) => {
+      const generation = ++opGenRef.current;
       const targetDeviceId = executorId?.trim();
       const identity = authRef.current;
       if (!targetDeviceId || !identity || !onlineRef.current || snap.remoteInput !== true) {
         throw new Error('OAUTH_BRIDGE_UNAVAILABLE');
       }
-      const generation = ++opGenRef.current;
       const expectedScope = `${identity.region}:${identity.userId}:${identity.deviceId}`;
       const assertCurrent = () => {
         const cur = authRef.current;
@@ -459,7 +480,7 @@ export function InputHandoffInteractionCard({
           clearInput: () => {
             if (!aliveRef.current || generation !== opGenRef.current) return;
             if (mode.kind === 'submit') {
-              clearDraft();
+              clearDraft(snap.requestId);
             } else if (mode.shouldClearTyped()) {
               setPictureTyped('');
             }
@@ -470,11 +491,11 @@ export function InputHandoffInteractionCard({
         session.dispose();
       }
     },
-    [executorId, invokeChannel],
+    [clearDraft, executorId, invokeChannel],
   );
 
   const loadPicture = useCallback(() => {
-    if (!snapshot || !snapshot.picture || snapshot.terminal || !surfaceVisibleRef.current) return;
+    if (!snapshot || !snapshot.picture || snapshotTerminal || !surfaceVisibleRef.current) return;
     if (snapshot.remoteInput !== true || !executorId || !authRef.current || !onlineRef.current) {
       setPictureState('failed');
       return;
@@ -550,7 +571,7 @@ export function InputHandoffInteractionCard({
           setPictureState('failed');
         }
       });
-  }, [abortInFlight, executorId, mapRemoteError, pictureRevisionKey, runEncryptedHandoff, snapshot, stepKey]);
+  }, [abortInFlight, executorId, mapRemoteError, pictureRevisionKey, runEncryptedHandoff, snapshot, snapshotTerminal, stepKey]);
 
   const pictureEngaged = Boolean(snapshot && openedPictureFor === pictureEngageKey);
 
@@ -559,7 +580,7 @@ export function InputHandoffInteractionCard({
     pictureEngaged &&
     Boolean(snapshot?.picture) &&
     snapshot?.phase === 'ready' &&
-    !snapshot?.terminal &&
+    !snapshotTerminal &&
     snapshot?.remoteInput === true &&
     Boolean(executorId) &&
     Boolean(authIdentity) &&
@@ -738,6 +759,7 @@ export function InputHandoffInteractionCard({
     }
     const validated = validateSubmission(values, action);
     if (!validated) return;
+    const submitGen = opGenRef.current + 1;
     sendingRef.current = true;
     setSending(true);
     setLocalError(null);
@@ -746,15 +768,17 @@ export function InputHandoffInteractionCard({
         kind: 'submit',
         submission: validated,
       });
-      if (!aliveRef.current) return;
+      if (!aliveRef.current || opGenRef.current !== submitGen) return;
       setAcceptedStep({ key: stepKey, revision: snapshot.revision });
-      clearDraft();
+      clearDraft(snapshot.requestId);
     } catch (err) {
-      if (!aliveRef.current) return;
+      if (!aliveRef.current || opGenRef.current !== submitGen) return;
       setLocalError(mapRemoteError(err));
     } finally {
-      sendingRef.current = false;
-      if (aliveRef.current) setSending(false);
+      if (opGenRef.current === submitGen) {
+        sendingRef.current = false;
+        if (aliveRef.current) setSending(false);
+      }
     }
   };
 
@@ -808,7 +832,7 @@ export function InputHandoffInteractionCard({
   };
 
   const openRemoteDesktopAction =
-    snapshot.liveView === true && !snapshot.terminal && onOpenHandoffLiveView
+    snapshot.liveView === true && !snapshotTerminal && onOpenHandoffLiveView
       ? () => {
           if (sendingRef.current) return;
           if (pictureInFlightRef.current || pictureResolverRef.current) {
@@ -826,7 +850,7 @@ export function InputHandoffInteractionCard({
 
   const showDirectSignInGate =
     snapshot.phase === 'ready' &&
-    !snapshot.terminal &&
+    !snapshotTerminal &&
     !heldElsewhere &&
     !awaitingNextStep &&
     snapshot.directSignIn === true &&
@@ -837,7 +861,7 @@ export function InputHandoffInteractionCard({
   const canUseFormOrCode = textFields.length > 0 || hasDeviceCode || snapshot.picture === true;
   const canRequestPicture =
     snapshot.phase === 'ready' &&
-    !snapshot.terminal &&
+    !snapshotTerminal &&
     !heldElsewhere &&
     !awaitingNextStep &&
     !snapshot.accountVerification &&
@@ -863,7 +887,7 @@ export function InputHandoffInteractionCard({
       ? 'thread.interaction.handoff.agentControlled'
       : null;
   const recoverableFailureKey: MessageKey | null =
-    !snapshot.terminal &&
+    !snapshotTerminal &&
     snapshot.phase === 'ready' &&
     snapshot.failure &&
     (hasDeviceCode || textFields.length > 0 || snapshot.picture === true)
@@ -879,7 +903,7 @@ export function InputHandoffInteractionCard({
   let bodyContent = null;
   let footerContent = null;
 
-  if (snapshot.terminal) {
+  if (snapshotTerminal) {
     const failureKey =
       (snapshot.phase === 'failed' || snapshot.failure === 'nothing_to_fill') && snapshot.failure
         ? FAILURE_KEYS[snapshot.failure]
@@ -1688,19 +1712,19 @@ export function InputHandoffInteractionCard({
       error={combinedError}
       footer={footerContent}
     >
-      {snapshot.note && !snapshot.terminal && (
+      {snapshot.note && !snapshotTerminal && (
         <p className="nara-icard-hint">{snapshot.note}</p>
       )}
-      {snapshot.command && !snapshot.terminal && (
+      {snapshot.command && !snapshotTerminal && (
         <pre className="nara-icard-code">{snapshot.command}</pre>
       )}
-      {originWarningKey && !snapshot.terminal && (
+      {originWarningKey && !snapshotTerminal && (
         <div className="nara-icard-callout is-caution">
           <AlertTriangle size={13} aria-hidden="true" />
           <span>{t(originWarningKey)}</span>
         </div>
       )}
-      {agentWarningKey && !snapshot.terminal && (
+      {agentWarningKey && !snapshotTerminal && (
         <div className="nara-icard-callout is-caution">
           <AlertTriangle size={13} aria-hidden="true" />
           <span>{t(agentWarningKey)}</span>

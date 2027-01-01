@@ -2,6 +2,7 @@ import {
   PLUGIN_COLLECTION,
   REMOTE_RESOURCE_CHANGED_CHANNEL,
   type PluginModelSelection,
+  type PluginNativeIntent,
   type PluginPageConfirm,
   type PluginPagePoll,
   type RemoteActionInvokeRequest,
@@ -259,6 +260,7 @@ interface DemoLeaseState {
   pageId: string;
   pluginId: string;
   notifications: Array<{ id: string; text: string }>;
+  intents: PluginNativeIntent[];
   confirms: PluginPageConfirm[];
   pendingConfirmAction: Map<string, () => void>;
 }
@@ -378,6 +380,35 @@ export function createDemoGhostCardController(
       ],
     });
   };
+
+  const buildTaskShortcuts = (sessionId: string): RemoteResource => ({
+    ref: { collectionId: 'plugin-results', kind: 'card', id: sessionId },
+    display: { title: 'Task shortcuts' },
+    links: [],
+    revision: `shortcuts-${state.deploy.rev}`,
+    blocks:
+      sessionId === DEMO_GHOST_CARDS_SESSION_ID && !state.deploy.cancelled
+        ? [
+            {
+              id: 'gh-deploy-staging',
+              primitive: 'plugin-card-actions',
+              fallbackMarkdown: '',
+              data: {
+                pluginId: 'github',
+                revision: `deploy-r${state.deploy.rev}`,
+                items: [
+                  {
+                    id: 'actions:preview',
+                    label: 'Open preview',
+                    disabled: false,
+                    taskShortcut: { icon: 'globe', title: 'Staging' },
+                  },
+                ],
+              },
+            },
+          ]
+        : [],
+  });
 
   const buildDeployCard = (sessionId: string): RemoteResource => {
     const d = state.deploy;
@@ -1129,6 +1160,7 @@ export function createDemoGhostCardController(
       return null;
     }
     if (collectionId !== 'plugin-results' || kind !== 'card') return undefined;
+    if (request.query === 'task-shortcuts') return buildTaskShortcuts(id);
     try {
       const pair = JSON.parse(id) as [string, string];
       const [sessionId, callId] = pair;
@@ -1190,6 +1222,7 @@ export function createDemoGhostCardController(
           pageId,
           pluginId: id,
           notifications: [],
+          intents: [],
           confirms: [],
           pendingConfirmAction: new Map(),
         });
@@ -1205,6 +1238,7 @@ export function createDemoGhostCardController(
           events: [],
           notifications: [...lease.notifications],
           confirms: [...lease.confirms],
+          intents: [...lease.intents],
         };
         lease.notifications = [];
         return { effects: [], result: poll };
@@ -1230,6 +1264,10 @@ export function createDemoGhostCardController(
           'route' in input &&
           (input.route === null || (typeof input.route === 'object' && input.route !== null));
         return { effects: [], result: { handled: true, accepted } };
+      }
+      if (request.actionId === 'intent:ack') {
+        if (lease) lease.intents = lease.intents.filter((intent) => intent.id !== input.intentId);
+        return { effects: [] };
       }
       if (request.actionId === 'suspend') {
         if (lease) {
@@ -1259,6 +1297,15 @@ export function createDemoGhostCardController(
 
     if (callId === 'gh-deploy-staging') {
       switch (request.actionId) {
+        case 'actions:preview':
+          lease?.intents.push({
+            id: `preview-${nextNoticeSeq++}`,
+            pluginId: 'github',
+            ghostName: 'GitHub',
+            kind: 'preview',
+            url: 'https://staging.example.com/',
+          });
+          return { effects: [] };
         case 'actions:settings':
           state.deploy.settingsOpen = !state.deploy.settingsOpen;
           break;

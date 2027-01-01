@@ -49,12 +49,29 @@ function stripTransportWrappers(message: string): string {
   }
 }
 
+export const WORKDIR_ERROR_KEYS = {
+  REMOTE_WORKDIR_INVALID: 'runtime.errWorkdirInvalid',
+  REMOTE_WORKDIR_NOT_FOUND: 'runtime.errWorkdirNotFound',
+  REMOTE_WORKDIR_NOT_DIRECTORY: 'runtime.errWorkdirNotDirectory',
+  REMOTE_WORKDIR_UNAVAILABLE: 'runtime.errWorkdirUnavailable',
+} as const;
+
 export function extractErrorCode(error: unknown): string | undefined {
   if (!error || typeof error !== 'object') return undefined;
   const code = (error as { code?: unknown }).code;
   if (typeof code !== 'string') return undefined;
   const trimmed = code.trim();
   return trimmed ? trimmed : undefined;
+}
+
+/**
+ * Why a computer refused a request. A real computer always answers `IPC_ERROR` and puts its own code
+ * in front of the message, so the outer code alone never tells.
+ */
+export function readHostErrorCode(error: unknown): string | undefined {
+  const code = extractErrorCode(error);
+  if (code && code !== 'IPC_ERROR') return code;
+  return /^\[([A-Z][A-Z0-9_]*)\]/.exec(stripTransportWrappers(readErrorMessage(error)))?.[1] ?? code;
 }
 
 export function isTransportOrAccessRefusalError(error: unknown): boolean {

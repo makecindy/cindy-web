@@ -58,6 +58,7 @@ const DIRECT_CUSTOM_RPC_METHODS = [
   'commitRewind',
   'clearThreadContext',
   'manageDevice',
+  'remoteTerminalRequest',
   'readOrcaWorkerProjectSupport',
   'enableOrcaTeam',
   'createOrcaWorker',

@@ -29,6 +29,7 @@ export interface ParsedRemoteBot {
   canonicalSessionId: string | null;
   sessionIds: string[];
   pinnedAt?: number | null;
+  canPin?: boolean;
   lastReplyAt?: number;
   lastReadAt?: number;
   activityAt?: number;
@@ -199,6 +200,8 @@ export function parseTeammatesCollection(raw: unknown): ParsedRemoteBot[] | null
       canonicalSessionId,
       sessionIds: canonicalSessionId ? [canonicalSessionId] : [],
       pinnedAt,
+      // Computers from before the pin action leave `pinned` out.
+      ...(typeof display.pinned === 'boolean' ? { canPin: true } : {}),
       activityAt,
     });
   }
@@ -483,6 +486,9 @@ export function mergeBuddiesAcrossRunners(buddies: readonly BuddyProfile[]): Bud
   const canonicalThreadIds = new Set<string>();
   const sessionIds = new Set<string>();
   const readMarks = ordered.flatMap((item) => item.readMarks ?? []);
+  // A pin on a computer that cannot change it would outlive any unpin made here.
+  const hasFixedPin = ordered.some((item) => readPinnedAt(item) > 0 && !item.pinHosts);
+  const pinHosts = hasFixedPin ? [] : ordered.flatMap((item) => item.pinHosts ?? []);
   let lastActivityAt = primary.lastActivityAt;
   let lastReplyAt = 0;
   let pinnedAt = readPinnedAt(primary);
@@ -528,6 +534,7 @@ export function mergeBuddiesAcrossRunners(buddies: readonly BuddyProfile[]): Bud
     lastActivityAt,
     lastReplyAt: lastReplyAt || undefined,
     ...(readMarks.length > 0 ? { readMarks } : {}),
+    pinHosts,
     running,
     needsYou,
   };
@@ -860,6 +867,8 @@ export function removeBuddyMemberFromList(
         : { canonicalThreadIds: undefined }),
       sessionIds: nextSessionIds,
       memberKeys: filteredMembers,
+      // The sync that follows says which of the remaining computers pin it.
+      pinHosts: undefined,
       memberThreadIds: nextMemberThreadIds,
       needsYou: matchingThreads.some((t) => t.needsYou),
       running: matchingThreads.some((t) => t.running),

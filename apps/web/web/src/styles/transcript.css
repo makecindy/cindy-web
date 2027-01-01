@@ -258,17 +258,24 @@
 }
 
 .nara-msg-user-bubble,
+.nara-msg-user-row > .nara-msg-attachments,
+.nara-bg-self-attachments,
 .nara-input-queue-item-body {
   transition: opacity 280ms ease-out;
 }
 
 .nara-msg-user-bubble {
   position: relative;
+}
+
+.nara-msg-user-row {
   --nara-pending-opacity: 0.78;
 }
 
 .nara-pending-send-row:not(.is-acked) .nara-msg-user-bubble,
+.nara-pending-send-row:not(.is-acked) .nara-msg-user-row > .nara-msg-attachments,
 .nara-bg-msg.is-pending:not(.is-acked) .nara-bg-self-bubble,
+.nara-bg-msg.is-pending:not(.is-acked) .nara-bg-self-attachments,
 .nara-input-queue-item.is-pending:not(.is-acked) .nara-input-queue-item-body {
   opacity: var(--nara-pending-opacity, 0.78);
 }
@@ -310,8 +317,48 @@
   max-width: 78%;
 }
 
-.nara-unsent-row > .nara-msg-user-row > .nara-msg-user-bubble {
+.nara-unsent-row > .nara-msg-user-row > :is(.nara-msg-user-bubble, .nara-msg-attachments) {
   max-width: 100%;
+}
+
+/* With attachments above the text, the marker sits beside the text bubble, on its last line. */
+.nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) {
+  --nara-own-max: 78%;
+  align-items: flex-end;
+}
+
+.nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-outbox-marker {
+  margin-bottom: calc(0.775 * var(--nara-content-body));
+}
+
+/* The attachments are often wider than the text, so the marker shares a grid with the bubble. */
+@supports (grid-template-columns: subgrid) {
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto fit-content(var(--nara-own-max));
+  }
+
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-outbox-marker {
+    grid-area: 1 / 2;
+  }
+
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-msg-user-row {
+    display: grid;
+    grid-area: 1 / 1 / auto / -1;
+    grid-template-columns: subgrid;
+    justify-items: end;
+    max-width: 100%;
+  }
+
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-msg-user-row > * {
+    grid-column: 1 / -1;
+    max-width: var(--nara-own-max);
+  }
+
+  .nara-unsent-row:has(> .nara-msg-user-row > .nara-msg-attachments + .nara-msg-user-bubble) > .nara-msg-user-row > .nara-msg-user-bubble {
+    grid-column: 3;
+    max-width: 100%;
+  }
 }
 
 .nara-outbox-marker {
@@ -342,6 +389,16 @@
 .nara-outbox-marker:focus-visible {
   outline: 2px solid var(--nara-outbox-tone);
   outline-offset: 2px;
+}
+
+.nara-outbox-goal {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .nara-outbox-marker.is-failed {
@@ -456,7 +513,7 @@
   border-radius: 12px;
   background: var(--nara-user-bubble-bg);
   color: var(--nara-user-bubble-fg);
-  font-size: 0.875rem;
+  font-size: var(--nara-content-body);
   line-height: 1.55;
   word-break: break-word;
   overflow-wrap: anywhere;
@@ -508,4 +565,142 @@
 .nara-msg-user-bubble a,
 .nara-msg-user-bubble .nara-prose a {
   color: var(--nara-blue);
+}
+
+.nara-msg-user-bubble > .nara-reply-quote:not(:last-child) {
+  margin-bottom: 6px;
+}
+
+.nara-reply-quote > .nara-bg-quote-author {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-buddy-topic-line,
+.nara-buddy-topic-root {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  text-decoration: none;
+}
+
+.nara-buddy-topic-line {
+  position: relative;
+  width: fit-content;
+  margin-top: 6px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--nara-subtle) 65%, transparent);
+}
+
+a.nara-buddy-topic-line:hover,
+.nara-buddy-topic-root:hover {
+  background: var(--nara-hover);
+}
+
+.nara-buddy-topic-count {
+  color: var(--nara-fg-secondary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nara-buddy-topic-root {
+  flex-shrink: 0;
+  padding: 7px 24px;
+  border-bottom: 1px solid var(--nara-border);
+}
+
+.nara-buddy-topic-root > svg {
+  flex-shrink: 0;
+}
+
+.nara-buddy-topic-root > strong {
+  flex-shrink: 0;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--nara-fg-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-buddy-topic-root > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .nara-buddy-topic-line::after {
+    position: absolute;
+    inset: -8px 0;
+    content: '';
+  }
+
+  .nara-buddy-topic-root {
+    padding-block: 12px;
+  }
+}
+
+.nara-buddy-topics-btn {
+  position: relative;
+}
+
+.nara-buddy-topics-btn > .nara-bg-unread-pill {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+}
+
+.nara-buddy-topics-menu {
+  width: min(320px, calc(100vw - 16px));
+  max-width: none;
+  max-height: min(420px, calc(100dvh - 16px));
+}
+
+.nara-buddy-topics-row {
+  flex-shrink: 0;
+  align-items: flex-start;
+  padding-block: 7px;
+  text-decoration: none;
+}
+
+.nara-buddy-topics-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nara-buddy-topics-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-buddy-topics-text > strong {
+  font-weight: 500;
+}
+
+.nara-buddy-topics-text > span {
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+}
+
+.nara-buddy-topics-side {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
 }

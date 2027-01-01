@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ChevronLeft,
   ChevronRight,
+  CircleArrowUp,
   LayoutDashboard,
   ListChecks,
   Monitor,
@@ -10,14 +11,15 @@ import {
   Puzzle,
   RotateCcw,
   Settings2,
+  Store,
+  Trash2,
 } from 'lucide-react';
-import { REMOTE_RESOURCE_CHANGED_CHANNEL, PLUGIN_COLLECTION } from '@cindy/device-link';
-import { api } from '../api';
 import { useI18n } from '../i18n';
 import {
   formatPluginAuthScopeKey,
   syncPluginCleanupContext,
 } from '../plugins/pluginCleanupScope';
+import { watchPluginChanges } from '../plugins/pluginChanges';
 import {
   listRunnerPlugins,
   setPluginEnabled,
@@ -25,9 +27,26 @@ import {
   type NaraPluginPageSurface,
   type RunnerPluginCatalogState,
 } from '../plugins/pluginClient';
+import {
+  answerPluginOperation,
+  forgetPluginOperation,
+  installKey,
+  installPlugin,
+  listPluginOperations,
+  uninstallPlugin,
+  updatePlugin,
+  usePluginOperations,
+  type PluginOperation,
+} from '../plugins/pluginOperations';
 import type { PluginPageRouteSurface } from '../router';
-import type { AuthState, RunnerDevice } from '../types';
+import type { DraftChange } from '../pluginCommands';
+import type { AuthState, RunnerDevice, UnifiedThread } from '../types';
+import { PluginAbout } from './PluginAbout';
+import { PluginConfirmDialog } from './PluginDialogs';
+import { InstallState, PluginMarket } from './PluginMarket';
+import { PluginUpdateQuestion } from './PluginUpdateQuestion';
 import { PluginSettingsPane } from './PluginSettingsPane';
+import { PluginTaskActions } from './PluginTaskActions';
 
 function PluginAvatar({ plugin, size = 28 }: { plugin: NaraInstalledPlugin; size?: number }) {
   if (plugin.iconDataUrl) {
@@ -105,12 +124,16 @@ function mergeSilentCatalogRefresh(
     return {
       ...plugin,
       manifestId: preserveSnapshot ? prev.manifestId : plugin.manifestId,
+      namespace: preserveSnapshot ? prev.namespace : plugin.namespace,
       version: preserveSnapshot ? prev.version : plugin.version,
       author: preserveSnapshot ? prev.author : plugin.author,
       description: plugin.description || (preserveSnapshot ? prev.description : ''),
       iconDataUrl: plugin.iconDataUrl ?? (preserveSnapshot ? prev.iconDataUrl : null),
       approval: preserveSnapshot ? prev.approval : plugin.approval,
       approvalToken: preserveSnapshot ? prev.approvalToken : plugin.approvalToken,
+      builtin: preserveSnapshot ? prev.builtin : plugin.builtin,
+      update: preserveSnapshot ? prev.update : plugin.update,
+      composer: preserveSnapshot && plugin.enabled ? prev.composer : plugin.composer,
       hasSettingsHtml,
       hasSettingsPage: supportsSettingsWebview && hasSettingsHtml && plugin.enabled,
       hasMobileSettingsPage,
@@ -124,6 +147,8 @@ function mergeSilentCatalogRefresh(
   return {
     ...next,
     supportsSettingsWebview,
+    pageConsent: preserveSnapshot ? previous.pageConsent : next.pageConsent,
+    hasMarket: preserveSnapshot ? previous.hasMarket : next.hasMarket,
     supportsPages: mergedPlugins.some((p) => p.surfaces.length > 0 || p.hasMobileSettingsPage),
     listAvailable: next.listAvailable || previous.listAvailable,
     snapshotAvailable: next.snapshotAvailable || previous.snapshotAvailable,
@@ -142,18 +167,27 @@ export function PluginsSettings({
   auth,
   selectedRunnerId,
   selectedPluginId,
+  market,
   onSelectPlugin,
+  onOpenMarket,
   onClearSelection,
   onOpenPluginSurface,
+  onNewTask,
+  onUseInTask,
   onToast,
 }: {
   runners: readonly RunnerDevice[];
   auth: AuthState;
   selectedRunnerId?: string;
   selectedPluginId?: string;
+  /** What the selected computer offers is shown, where the selected id is one of an entry. */
+  market?: boolean;
   onSelectPlugin: (runnerId: string, pluginId: string) => void;
+  onOpenMarket: (runnerId: string, pluginId?: string) => void;
   onClearSelection: () => void;
   onOpenPluginSurface: (runnerId: string, pluginId: string, surface: PluginPageRouteSurface) => void;
+  onNewTask: (runnerId: string, change: DraftChange) => void;
+  onUseInTask: (thread: UnifiedThread, change: DraftChange) => void;
   onToast?: (message: string, kind?: 'info' | 'error') => void;
 }) {
   const { t, locale } = useI18n();
@@ -172,6 +206,8 @@ export function PluginsSettings({
     Record<string, { loading: boolean; state: RunnerPluginCatalogState | null }>
   >({});
   const [reconcilingRunners, setReconcilingRunners] = useState<ReadonlySet<string>>(() => new Set());
+  /** The plugin page that is known to have no settings for tasks either. */
+  const [withoutTaskSettings, setWithoutTaskSettings] = useState<string | null>(null);
   const [togglingKeys, setTogglingKeys] = useState<ReadonlySet<string>>(() => new Set());
   const scopeGenRef = useRef(0);
   const prevAuthScopeKeyRef = useRef(authScopeKey);
@@ -340,29 +376,7 @@ export function PluginsSettings({
       loadedRunnersRef.current.add(id);
       void loadRunner(id, alreadyLoaded);
     }
-    const onFocusOrVisible = () => {
-      if (document.visibilityState !== 'visible') return;
-      for (const id of ids) {
-        void loadRunner(id, true);
-      }
-    };
-    window.addEventListener('focus', onFocusOrVisible);
-    document.addEventListener('visibilitychange', onFocusOrVisible);
-    const unsub = api.subscribeEvents((event) => {
-      if (event.type !== 'remote-push') return;
-      const data = event.data as { deviceId?: unknown; channel?: unknown; payload?: unknown } | null;
-      if (data?.channel !== REMOTE_RESOURCE_CHANGED_CHANNEL) return;
-      const payload = data.payload as { collectionId?: unknown } | null;
-      if (payload?.collectionId !== PLUGIN_COLLECTION) return;
-      if (typeof data.deviceId === 'string' && ids.includes(data.deviceId)) {
-        void loadRunner(data.deviceId, true);
-      }
-    });
-    return () => {
-      window.removeEventListener('focus', onFocusOrVisible);
-      document.removeEventListener('visibilitychange', onFocusOrVisible);
-      unsub();
-    };
+    return watchPluginChanges(ids, (id) => void loadRunner(id, true));
   }, [authScopeKey, clearConflictRetryTimer, loadRunner, onlineRunnerIdsKey]);
 
   const handleToggleEnabled = useCallback(
@@ -442,11 +456,113 @@ export function PluginsSettings({
     [loadRunner, locale, onToast, t],
   );
 
+  const [uninstalling, setUninstalling] = useState<{ runnerId: string; plugin: NaraInstalledPlugin } | null>(null);
+  useEffect(() => setUninstalling(null), [selectedRunnerId, selectedPluginId]);
+  const selectionRef = useRef<{ runner?: string; plugin?: string }>({});
+  selectionRef.current = { runner: selectedRunnerId, plugin: market ? undefined : selectedPluginId };
+  const operationOf = usePluginOperations({
+    scope: authScopeKey,
+    runnerIds: onlineRunners.map((runner) => runner.deviceId),
+    readInstalled: async (runnerId) => {
+      const state = await loadRunner(runnerId, true);
+      if (!state?.snapshotAvailable) return null;
+      // The list next to it can still have a plugin that is gone, whose approval nobody knows then.
+      return state.plugins.filter((plugin) => plugin.approval.state !== 'unknown');
+    },
+    onEnded: (runnerId, operation) => {
+      const refreshed = loadRunner(runnerId, true);
+      if (operation.phase !== 'succeeded') return;
+      const changePlugins = (change: (plugins: NaraInstalledPlugin[]) => NaraInstalledPlugin[]) =>
+        setCatalogByRunner((prev) => {
+          const state = prev[runnerId]?.state;
+          if (!state) return prev;
+          return { ...prev, [runnerId]: { ...prev[runnerId]!, state: { ...state, plugins: change(state.plugins) } } };
+        });
+      if (operation.kind === 'install') {
+        const device = runners.find((runner) => runner.deviceId === runnerId)?.name ?? '';
+        onToast?.(t('plugins.install.done', { name: operation.name, device }), 'info');
+        return;
+      }
+      if (operation.update) {
+        const { version } = operation.update;
+        onToast?.(t('plugins.update.done', { name: operation.name, version }), 'info');
+        changePlugins((plugins) =>
+          plugins.map((plugin) =>
+            plugin.id === operation.pluginId && plugin.approvalToken === operation.approval
+              ? { ...plugin, version, update: null }
+              : plugin,
+          ),
+        );
+        return;
+      }
+      onToast?.(t('plugins.uninstall.done', { name: operation.name }), 'info');
+      // It can have been installed again since.
+      const isRemoved = (plugin: NaraInstalledPlugin) =>
+        plugin.id === operation.pluginId &&
+        (plugin.approval.state === 'unknown' || plugin.approvalToken === operation.approval);
+      changePlugins((plugins) => plugins.filter((plugin) => !isRemoved(plugin)));
+      const leave = (plugins: readonly NaraInstalledPlugin[]) => {
+        if (plugins.some((plugin) => plugin.id === operation.pluginId && !isRemoved(plugin))) return;
+        const { runner, plugin } = selectionRef.current;
+        if (runner === runnerId && plugin === operation.pluginId) onClearSelection();
+      };
+      const shown = catalogByRunner[runnerId]?.state?.plugins;
+      if (shown) return leave(shown);
+      void refreshed.then((state) => {
+        if (state?.snapshotAvailable && !unmountedRef.current) leave(state.plugins);
+      });
+    },
+  });
+  const problemOf = (operation: PluginOperation | undefined, version?: string): string | null => {
+    if (operation?.kind === 'install') {
+      if (operation.phase === 'unconfirmed') return t('plugins.install.unconfirmed');
+      if (operation.phase !== 'failed') return null;
+      return operation.code
+        ? t('plugins.install.failedCode', { code: operation.code })
+        : t('plugins.install.failed');
+    }
+    if (operation?.update) {
+      if (operation.phase === 'unconfirmed' && version) return t('plugins.update.unconfirmed', { version });
+      if (operation.phase !== 'failed' && operation.phase !== 'unconfirmed') return null;
+      return operation.code
+        ? t('plugins.update.failedCode', { code: operation.code })
+        : t('plugins.update.failed');
+    }
+    if (operation?.phase === 'unconfirmed') return t('plugins.uninstall.unconfirmed');
+    if (operation?.phase !== 'failed') return null;
+    return operation.code
+      ? t('plugins.uninstall.failedCode', { code: operation.code })
+      : t('plugins.uninstall.failed');
+  };
+
   const surfaceLabel = (surface: NaraPluginPageSurface): string => {
     if (surface === 'panel') return t('plugins.surface.panel');
     if (surface === 'taskView') return t('plugins.surface.taskView');
     return t('plugins.surface.mainView');
   };
+
+  if (selectedRunnerId && market) {
+    const catalog = catalogByRunner[selectedRunnerId]?.state;
+    const place = { scope: authScopeKey, runnerId: selectedRunnerId };
+    return (
+      <PluginMarket
+        key={`${authScopeKey}::${selectedRunnerId}`}
+        runnerId={selectedRunnerId}
+        runner={runners.find((r) => r.deviceId === selectedRunnerId) ?? null}
+        installed={catalog?.snapshotAvailable ? catalog.plugins : null}
+        entryId={selectedPluginId}
+        onOpenEntry={(pluginId) => onOpenMarket(selectedRunnerId, pluginId)}
+        onOpenList={() => onOpenMarket(selectedRunnerId)}
+        onOpenPlugin={(pluginId) => onSelectPlugin(selectedRunnerId, pluginId)}
+        onClose={onClearSelection}
+        operationOf={(pluginId) => operationOf(selectedRunnerId, installKey(pluginId))}
+        problemOf={problemOf}
+        onInstall={(entry) => void installPlugin(place, entry, { pageConsent: catalog?.pageConsent })}
+        onAnswer={(operation, allowed) => void answerPluginOperation(place, operation, allowed)}
+        onForget={(operation) => forgetPluginOperation(place, operation.operationId)}
+      />
+    );
+  }
 
   if (selectedRunnerId && selectedPluginId) {
     const runner = runners.find((r) => r.deviceId === selectedRunnerId) ?? null;
@@ -455,6 +571,21 @@ export function PluginsSettings({
     const catalog = entry?.state ?? null;
     const plugin = catalog?.plugins.find((p) => p.id === selectedPluginId) ?? null;
     const toggleKey = `${selectedRunnerId}::${selectedPluginId}`;
+    const aboutKey = `${toggleKey}:${plugin?.version}:${plugin?.approvalToken}`;
+    const operation = operationOf(selectedRunnerId, selectedPluginId);
+    const busy = operation?.phase === 'running';
+    const problem = problemOf(operation, plugin?.version);
+    const canUninstall =
+      runnerOnline && !busy && plugin?.builtin === false && plugin.approval.state !== 'unknown';
+    // Another installation can take its place while the question is open.
+    const asking =
+      canUninstall &&
+      uninstalling?.runnerId === selectedRunnerId &&
+      uninstalling.plugin.id === plugin.id &&
+      uninstalling.plugin.approvalToken === plugin.approvalToken &&
+      uninstalling.plugin.version === plugin.version
+        ? uninstalling.plugin
+        : null;
 
     return (
       <div className="nara-settings-stack nara-plugin-detail" data-testid="nara-plugin-detail">
@@ -464,7 +595,12 @@ export function PluginsSettings({
             className="nara-icon-btn"
             aria-label={t('plugins.backToList')}
             title={t('plugins.backToList')}
-            onClick={onClearSelection}
+            onClick={() => {
+              if (operation && !busy) {
+                forgetPluginOperation({ scope: authScopeKey, runnerId: selectedRunnerId }, operation.operationId);
+              }
+              onClearSelection();
+            }}
           >
             <ChevronLeft size={16} aria-hidden="true" />
           </button>
@@ -491,8 +627,19 @@ export function PluginsSettings({
             </div>
           )}
 
-          {plugin && (
+          {plugin && !busy && (
             <div className="nara-plugin-detail-actions">
+              {canUninstall && (
+                <button
+                  type="button"
+                  className="nara-icon-btn"
+                  title={t('plugins.uninstall')}
+                  aria-label={t('plugins.uninstall')}
+                  onClick={() => setUninstalling({ runnerId: selectedRunnerId, plugin })}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              )}
               {plugin.enabled &&
                 plugin.surfaces.map((surface) => (
                   <button
@@ -530,9 +677,48 @@ export function PluginsSettings({
           )}
         </div>
 
+        {asking && (
+          <PluginConfirmDialog
+            confirm={{
+              id: asking.id,
+              title: t('plugins.uninstall.title', { name: asking.name }),
+              body: t('plugins.uninstall.body', { device: runner!.name }),
+              confirmText: t('plugins.uninstall'),
+              danger: true,
+            }}
+            onDecision={(accepted) => {
+              setUninstalling(null);
+              if (accepted) void uninstallPlugin({ scope: authScopeKey, runnerId: selectedRunnerId }, asking);
+            }}
+          />
+        )}
+
         <section className="nara-settings-card nara-plugin-detail-card">
+          {problem && runnerOnline && (
+            <div className="nara-plugin-error-card" role="alert">
+              <div className="nara-plugin-error-row">
+                <AlertCircle size={15} aria-hidden="true" />
+                <span>{problem}</span>
+              </div>
+            </div>
+          )}
           {!runner || !runnerOnline ? (
             <div className="nara-plugin-state-note">{t('plugins.runnerOffline')}</div>
+          ) : busy && operation.question && operation.update && (plugin || !entry?.loading) ? (
+            <PluginUpdateQuestion
+              key={operation.question.requestId}
+              question={operation.question}
+              update={operation.update}
+              installedVersion={plugin?.approvalToken === operation.approval ? plugin.version : null}
+              onAnswer={(allowed) =>
+                void answerPluginOperation({ scope: authScopeKey, runnerId: selectedRunnerId }, operation, allowed)
+              }
+            />
+          ) : busy ? (
+            <div className="nara-plugin-loading-row" role="status">
+              <span className="nara-working-light" aria-hidden="true" />
+              <span>{t(operation.update ? 'plugins.update.running' : 'plugins.uninstall.running')}</span>
+            </div>
           ) : entry?.loading && !plugin ? (
             <div className="nara-plugin-loading-row">
               <span className="nara-working-light" aria-hidden="true" />
@@ -592,6 +778,34 @@ export function PluginsSettings({
                   </div>
                 )}
 
+                {plugin.update && (
+                  <div className="nara-plugin-task-actions">
+                    <button
+                      type="button"
+                      className="nara-btn-secondary"
+                      onClick={() =>
+                        void updatePlugin({ scope: authScopeKey, runnerId: selectedRunnerId }, plugin, plugin.update!, {
+                          pageConsent: catalog?.pageConsent,
+                        })
+                      }
+                    >
+                      <CircleArrowUp size={14} aria-hidden="true" />
+                      <span>{t('plugins.update.to', { version: plugin.update.version })}</span>
+                    </button>
+                  </div>
+                )}
+
+                {plugin.enabled && !showApprovalBadge && catalog && (
+                  <PluginTaskActions
+                    key={toggleKey}
+                    deviceId={selectedRunnerId}
+                    plugin={plugin}
+                    catalog={catalog}
+                    onNewTask={(change) => onNewTask(selectedRunnerId, change)}
+                    onUseInTask={onUseInTask}
+                  />
+                )}
+
                 {!plugin.enabled ? (
                   <div className="nara-plugin-state-note">{t('plugins.settings.disabledHint')}</div>
                 ) : plugin.hasSettingsPage ? (
@@ -623,13 +837,23 @@ export function PluginsSettings({
                     <span className="nara-working-light" aria-hidden="true" />
                     <span>{t('plugins.loading')}</span>
                   </div>
-                ) : (
+                ) : withoutTaskSettings === aboutKey ? (
                   <div className="nara-plugin-state-note">{t('plugins.settings.noSettingsUi')}</div>
-                )}
+                ) : null}
               </>
             );
           })()}
         </section>
+
+        {plugin && runnerOnline && !busy && (
+          <PluginAbout
+            key={aboutKey}
+            deviceId={selectedRunnerId}
+            pluginId={plugin.id}
+            running={plugin.enabled && plugin.approval.state === 'approved'}
+            onKnown={(hasTaskSettings) => setWithoutTaskSettings(hasTaskSettings ? null : aboutKey)}
+          />
+        )}
       </div>
     );
   }
@@ -661,8 +885,38 @@ export function PluginsSettings({
               {!loading && catalog?.status === 'supported' && (
                 <span className="nara-plugin-runner-count">{catalog.plugins.length}</span>
               )}
+              {catalog?.hasMarket && (
+                <button
+                  type="button"
+                  className="nara-icon-btn"
+                  title={t('plugins.market')}
+                  aria-label={t('plugins.market')}
+                  onClick={() => onOpenMarket(runner.deviceId)}
+                >
+                  <Store size={14} aria-hidden="true" />
+                </button>
+              )}
             </div>
 
+            {listPluginOperations({ scope: authScopeKey, runnerId: runner.deviceId })
+              .filter((operation) => operation.kind === 'install')
+              .map((operation) => (
+                <div key={operation.operationId} className="nara-plugin-row">
+                  <button
+                    type="button"
+                    className="nara-plugin-row-main"
+                    onClick={() => onOpenMarket(runner.deviceId, operation.update!.pluginId)}
+                  >
+                    <span className="nara-plugin-row-copy">
+                      <span className="nara-plugin-row-title-line">
+                        <span className="nara-plugin-row-name">{operation.name}</span>
+                        <InstallState operation={operation} />
+                      </span>
+                    </span>
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
             {loading && !catalog ? (
               <div className="nara-plugin-loading-row">
                 <span className="nara-working-light" aria-hidden="true" />
@@ -691,6 +945,8 @@ export function PluginsSettings({
               <div className="nara-plugin-list">
                 {catalog.plugins.map((plugin) => {
                   const toggleKey = `${runner.deviceId}::${plugin.id}`;
+                  const operation = operationOf(runner.deviceId, plugin.id);
+                  const busy = operation?.phase === 'running';
                   return (
                     <div
                       key={plugin.id}
@@ -706,6 +962,25 @@ export function PluginsSettings({
                         <span className="nara-plugin-row-copy">
                           <span className="nara-plugin-row-title-line">
                             <span className="nara-plugin-row-name">{plugin.name}</span>
+                            {operation && (
+                              <span className={`nara-settings-pill${busy && !operation.question ? '' : ' nara-plugin-pill-warn'}`}>
+                                {operation.question
+                                  ? t('plugins.update.waiting')
+                                  : operation.update
+                                    ? t(busy ? 'plugins.update.running' : 'plugins.update.failed')
+                                    : t(busy ? 'plugins.uninstall.running' : 'plugins.uninstall.failed')}
+                              </span>
+                            )}
+                            {!operation && plugin.update && (
+                              <span
+                                role="img"
+                                className="nara-plugin-row-update"
+                                aria-label={t('plugins.update.available')}
+                                title={t('plugins.update.available')}
+                              >
+                                <CircleArrowUp size={14} aria-hidden="true" />
+                              </span>
+                            )}
                             {!plugin.enabled && (
                               <span className="nara-settings-pill">{t('plugins.disabled')}</span>
                             )}
@@ -733,7 +1008,9 @@ export function PluginsSettings({
                       </button>
 
                       <div className="nara-plugin-row-actions">
+                        {busy && !operation.question && <span className="nara-working-light" aria-hidden="true" />}
                         {plugin.enabled &&
+                          !busy &&
                           plugin.surfaces.map((surface) => (
                             <button
                               key={surface}
@@ -746,7 +1023,7 @@ export function PluginsSettings({
                               <SurfaceIcon surface={surface} />
                             </button>
                           ))}
-                        {plugin.canToggle && (
+                        {plugin.canToggle && !busy && (
                           <>
                             {togglingKeys.has(toggleKey) && (
                               <span className="nara-working-light" aria-hidden="true" />

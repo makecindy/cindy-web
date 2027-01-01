@@ -4,7 +4,12 @@ import type { MessageSender } from '@cindy/maker-shared/message-sender';
 import type { NaraSerializedAttachment } from '../../attachments';
 import type { BackgroundToolWaitStatus } from '../../backgroundToolWait';
 import type { StashedComposerDraft } from '../../composerState';
-import type { ThreadWorkDetailRef, ThreadWorkDetailsResult } from '../../net/runtimeContract';
+import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
+import type {
+  ResolveInteractionOptions,
+  ThreadWorkDetailRef,
+  ThreadWorkDetailsResult,
+} from '../../net/runtimeContract';
 import type { MessageKey } from '../../i18n';
 import type { LiveGeneration } from '../../liveGeneration';
 import type { ModelRetryProgress } from '../../modelRetry';
@@ -15,9 +20,12 @@ import type { PendingThreadCreation } from '../../pendingThreadCreation';
 import type { SharedPermissionMode } from '../../permissionMode';
 import type { QueueMoveDirection } from '../../queueMove';
 import type { StatusTab, ThreadUrlAnchorContext } from '../../router';
+import type { FailedTaskRun } from '../../schedules';
 import type { ComposerSendMode, ShortcutBindings } from '../../shortcuts';
 import type { SlashCommandRange } from '../../slashCommands';
 import type { StreamingState } from '../../streamingReconcile';
+import type { TailNoticeTarget, TurnTail } from '../../tailNotice';
+import type { TaskReference } from '../../taskLinks';
 import type { ThreadLiveTelemetrySource } from '../../threadSessionStore';
 import type { ThreadRightSidebarController } from '../ThreadRightSidebar';
 import type { ThreadFeatureTab, ThreadFeatureTabKind } from '../../threadTabs';
@@ -34,11 +42,15 @@ import type {
   UnifiedSchedule,
   UnifiedThread,
 } from '../../types';
+import type { ChatReplyQuote } from '../../replyQuote';
+import type { ThreadHeaderTaskAction } from './ThreadHeader';
 
 export interface ThreadSendOptions {
   clientId?: string;
   slashCommandRanges?: readonly SlashCommandRange[];
+  taskReferences?: readonly TaskReference[];
   planMode?: boolean;
+  replyQuote?: ChatReplyQuote;
 }
 
 export interface ThreadViewProps {
@@ -64,6 +76,7 @@ export interface ThreadViewProps {
   awaitingTurnStart?: boolean;
   loadingMessages: boolean;
   historyFresh?: boolean;
+  turnTail?: TurnTail | null;
   hasMoreOlder?: boolean;
   loadingOlder?: boolean;
   canLoadOlderRemote?: boolean;
@@ -97,6 +110,7 @@ export interface ThreadViewProps {
   headerTitle?: string;
   leadingControl?: ReactNode;
   headerExtraAction?: ReactNode;
+  taskActions?: readonly ThreadHeaderTaskAction[];
   rightSidebar?: ThreadRightSidebarController;
   executorDevice?: RunnerDevice | null;
   knownDevices?: readonly RunnerDevice[];
@@ -127,8 +141,10 @@ export interface ThreadViewProps {
     confirmedRecoveryClientId: string | null,
     expectedTailRecoveryId?: string,
   ) => Promise<void>;
-  onClearInputError?: (expectedTailRecoveryId?: string) => Promise<void>;
+  /** Resolves to true when the error is gone. */
+  onClearInputError?: (expectedTailRecoveryId?: string) => Promise<boolean | void>;
   onCancelAutoContinue?: () => Promise<void>;
+  onDismissTailNotice?: (target: TailNoticeTarget) => Promise<void>;
   onRemoveQueuedInput?: (clientId: string) => Promise<void>;
   onMoveQueuedInput?: (
     clientId: string,
@@ -161,22 +177,32 @@ export interface ThreadViewProps {
   onDismissPendingCreation?: () => void;
   onArchiveToggle: () => Promise<void>;
   archiveDisabled?: boolean;
-  onResolveInteraction: (requestId: string, decision: unknown) => Promise<void>;
+  onResolveInteraction: (
+    requestId: string,
+    decision: unknown,
+    opts?: ResolveInteractionOptions,
+  ) => Promise<void>;
   threadSchedules?: readonly UnifiedSchedule[];
+  /** The latest failed automation run in this task that nothing has recovered from. */
+  failedTaskRun?: FailedTaskRun | null;
   onToggleSchedulePause?: (schedule: UnifiedSchedule) => Promise<void>;
   onRunScheduleNow?: (schedule: UnifiedSchedule) => Promise<RunScheduleNowResult>;
   onDeleteSchedule?: (schedule: UnifiedSchedule) => Promise<void>;
   onOpenAutomation?: (schedule: UnifiedSchedule) => void;
   onOpenAutomationById?: (executorId: string, scheduleId: string) => void;
   onOpenMessageSender?: (thread: UnifiedThread, sender: MessageSender) => void;
+  onDiagnoseError?: (executorId: string, sessionId: string, error: ErrorDiagnosisSource) => void;
   resolveMessageSenderHome?: (
     thread: UnifiedThread,
     sender: MessageSender,
   ) => MessageSenderHome | undefined;
   onScheduleHydrated?: (schedule: UnifiedSchedule) => void;
   buddyId?: string | null;
+  buddyName?: string;
   forkingMessageClientId?: string | null;
   onForkMessage?: (thread: UnifiedThread, messageClientId: string, draftText?: string) => void;
+  /** Resolves once the new task exists; `stillWanted` tells whether to open it. */
+  onContinueInNewTask?: (thread: UnifiedThread, stillWanted: () => boolean) => Promise<void>;
   onDeleteMessage?: (thread: UnifiedThread, messageClientId: string) => void;
   onLoadMessageAroundClientId?: (
     threadId: string,
@@ -195,6 +221,7 @@ export interface ApplyWithdrawnPromptArgs {
   scope: string | undefined;
   text: string;
   attachments: readonly { file: File | null; uploaded: NaraSerializedAttachment }[];
+  replyQuote?: ChatReplyQuote | null;
   focusAfter?: boolean;
   fromRecovery?: boolean;
 }
@@ -209,6 +236,7 @@ export interface PendingQueueWithdrawalRecord {
   text: string;
   attachments: NaraSerializedAttachment[];
   freshlyUploaded: NaraSerializedAttachment[];
+  replyQuote?: ChatReplyQuote;
   hadEditLock?: boolean;
   scope?: string;
   createdAt: number;
@@ -254,4 +282,13 @@ export function isCancelledByStop(err: unknown): boolean {
 
 export function formatErrorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+/** For calls added in this version: a tab still running an older one may not know the method. */
+export function formatTabCallError(err: unknown, reloadOtherTabs: string): string {
+  const message = formatErrorMessage(err);
+  const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+  return code === 'UNKNOWN_RPC' || /Unknown cross-tab RPC method/i.test(message)
+    ? reloadOtherTabs
+    : message;
 }

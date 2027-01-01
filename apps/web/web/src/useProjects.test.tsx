@@ -15,6 +15,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from './api';
+import { decodeRemotePush } from './net/remoteEvents';
 import type { RunnerDevice, RunnerProjectCatalog } from './types';
 import { useProjects } from './useProjects';
 
@@ -131,12 +132,25 @@ describe('useProjects', () => {
     expect(page.deviceState('dev-mac')).toBe('pending');
 
     // That read predates the change; the one after it has the new project.
-    await settle(() => reads[1]!.resolve(catalog('dev-mac', '/work/app')));
+    await settle(() => reads[1]!.resolve(catalog('dev-mac', '/work/before-the-change')));
+    expect(dirs()).toEqual(['/work/app']);
     expect(reads).toHaveLength(3);
     expect(page.deviceState('dev-mac')).toBe('pending');
     await settle(() => reads[2]!.resolve(catalog('dev-mac', '/work/new')));
     expect(dirs()).toEqual(['/work/new']);
     expect(page.deviceState('dev-mac')).toBe('answered');
+  });
+
+  it('reads a device again when it says its project settings changed', async () => {
+    render('cn:a:', [runner('dev-mac')]);
+    await settle(() => reads[0]!.resolve(catalog('dev-mac', '/work/app')));
+    const emit = vi.mocked(api.subscribeEvents).mock.calls.at(-1)![0];
+    const push = (channel: string) =>
+      act(() => emit({ type: 'remote-push', data: decodeRemotePush('dev-mac', channel, {}) }));
+    push('local-db:recent-workdirs:changed');
+    expect(reads).toHaveLength(1);
+    push('local-db:project-aliases:changed');
+    expect(reads.map((read) => read.deviceId)).toEqual(['dev-mac', 'dev-mac']);
   });
 
   it('retries a device that failed once, early and alone, then leaves it to the next minute', async () => {

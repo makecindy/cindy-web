@@ -11,8 +11,10 @@ import {
 } from '../sideChatHistory';
 import { loadBuddySettings, runBuddyLifecycle } from '../net/buddySettings';
 import { createDemoRuntime, parseDemoScenario } from './demoRuntime';
+import { readTurnTail, resolveTailNotice } from '../tailNotice';
 import { buildTranscriptItems } from '../transcriptModel';
 import { buildTranscriptRows } from '../turnFold';
+import type { RawMessage } from '../types';
 
 describe('demoRuntime', () => {
   it('parses ?demo query scenarios and ignores falsy values', () => {
@@ -35,7 +37,7 @@ describe('demoRuntime', () => {
     rt.onEvent((event) => events.push(event));
     expect(rt.withdrawQuestion('req-async-1', 'Found the setting')).toBe(true);
     expect(rt.withdrawQuestion('req-async-1', 'again')).toBe(false);
-    expect((await rt.getThreadMessages(threadId)).pendingInteractions).toHaveLength(1);
+    expect((await rt.getThreadMessages(threadId)).pendingInteractions).toHaveLength(2);
     expect(events).toContainEqual({
       type: 'remote-push',
       data: expect.objectContaining({
@@ -58,6 +60,60 @@ describe('demoRuntime', () => {
     rt.dispose();
   });
 
+  it('takes a late answer to a question that was closed without one', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const threadId = 'runner-studio::sess-async-questions';
+    await rt.resolveInteraction('runner-studio', 'req-async-2', { kind: 'ask_user_question', answers: {} });
+    await rt.sendQuestionSupplement(threadId, {
+      requestId: 'req-async-2',
+      persistId: 'm-async-ask-2',
+      questions: [{ id: 'req-async-2', question: 'Who?' }],
+      answers: { 'req-async-2': 'Finance' },
+      followUp: true,
+    });
+    const messages = unwrapMessages((await rt.getThreadMessages(threadId)).messages);
+    expect(messages.some((m) => m.clientId?.startsWith('question-reply:followup:req-async-2:'))).toBe(true);
+    rt.dispose();
+  });
+
+  it('reminds of questions from before a restart until they are answered or dismissed', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const threadId = 'runner-studio::sess-long';
+    const left = async () => (await rt.getThreadInputProjection(threadId))?.restoredQuestions?.clientIds;
+    expect(await left()).toHaveLength(2);
+    await rt.sendQuestionSupplement(threadId, {
+      requestId: 'req-long-ask-notify',
+      persistId: 'm-long-ask-notify',
+      questions: [{ id: 'notify', question: 'Notify?' }],
+      answers: { notify: 'Yes' },
+      followUp: true,
+    });
+    expect(await left()).toEqual(['m-long-ask']);
+    expect(await rt.dismissRestoredQuestions(threadId, 'older')).toBe(false);
+    expect(await left()).toEqual(['m-long-ask']);
+    expect(await rt.dismissRestoredQuestions(threadId, 'demo-restart-1')).toBe(true);
+    expect(await left()).toEqual([]);
+    rt.dispose();
+  });
+
+  it('takes one answer to an expired question', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const answer = (text: string) =>
+      rt.sendQuestionSupplement('runner-studio::sess-long', {
+        requestId: 'req-long-ask',
+        persistId: 'm-long-ask',
+        questions: [{ id: 'verify_device', question: 'Device?' }],
+        answers: { verify_device: text },
+        followUp: true,
+      });
+    await answer('MacBook');
+    await expect(answer('iPad')).rejects.toMatchObject({ code: 'QUESTION_ALREADY_ANSWERED' });
+    rt.dispose();
+  });
+
   it('provides rich active/archived threads, resolves interactions, and creates threads', async () => {
     const rt = createDemoRuntime('default');
     const state = await rt.bootstrap();
@@ -72,12 +128,14 @@ describe('demoRuntime', () => {
     const archived = await rt.listThreads('archived');
     expect(archived.threads.length).toBeGreaterThanOrEqual(1);
 
-    // Resolve both pending interactions on the approval thread and verify needsYou clears.
+    // Resolve every pending interaction on the approval thread and verify needsYou clears.
     const approvalThreadId = 'runner-studio::sess-approval';
     const before = await rt.getThreadMessages(approvalThreadId);
-    expect(before.pendingInteractions).toHaveLength(2);
-    await rt.resolveInteraction('runner-studio', 'req-perm-1', { kind: 'permission', behavior: 'allow' });
-    await rt.resolveInteraction('runner-studio', 'req-plan-1', { kind: 'plan_review', behavior: 'allow' });
+    expect(before.pendingInteractions.length).toBeGreaterThan(1);
+    for (const entry of before.pendingInteractions) {
+      const request = (entry.request ?? entry) as { requestId: string; kind: string };
+      await rt.resolveInteraction('runner-studio', request.requestId, { kind: request.kind, behavior: 'allow' });
+    }
     const after = await rt.getThreadMessages(approvalThreadId);
     expect(after.pendingInteractions).toHaveLength(0);
 
@@ -126,6 +184,77 @@ describe('demoRuntime', () => {
     expect(roster.some((worker) => worker.sessionId === 'sess-orca-w-unity')).toBe(false);
     const archived = await rt.listThreads('archived');
     expect(archived.threads.some((thread) => thread.id === 'runner-studio::sess-orca-w-unity')).toBe(true);
+  });
+
+  it('stops a Worker set to idle and refuses to do it again', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const leadId = 'runner-studio::sess-orca-lead';
+    await rt.idleOrcaWorker(leadId, 'w-design');
+    const roster = await rt.listOrcaWorkers(leadId);
+    expect(roster.find((worker) => worker.workerId === 'w-design')?.status).toBe('idle');
+    expect((await rt.getThreadMessages('runner-studio::sess-orca-w-design')).inTurn).toBe(false);
+    await expect(rt.idleOrcaWorker(leadId, 'w-design')).rejects.toThrow('[IPC_ERROR] [ALREADY_IDLE]');
+  });
+
+  it('restores the default Worker permission only when full access is confirmed', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    expect((await rt.getOrcaWorkerPermission('runner-studio'))?.override).toBe('auto');
+    await expect(rt.resetOrcaWorkerPermission('runner-studio', false)).rejects.toThrow('[IPC_ERROR] [PERMISSION_DENIED]');
+    expect((await rt.resetOrcaWorkerPermission('runner-studio', true))?.override).toBeNull();
+    expect((await rt.getOrcaWorkerPermission('runner-studio'))?.override).toBeNull();
+    const make = async (label: string, workerPermissionMode?: 'auto') => {
+      const options = { role: 'tester', label, agent: 'codex', workerPermissionMode } as const;
+      const { workerSessionId } = await rt.createOrcaWorker('runner-studio::sess-orca-lead', options);
+      const { threads } = await rt.listThreads('active');
+      return threads.find((thread) => thread.id === `runner-studio::${workerSessionId}`)?.permissionMode;
+    };
+    expect(await make('first')).toBe('bypassPermissions');
+    expect(await make('second', 'auto')).toBe('auto');
+    expect((await rt.getOrcaWorkerPermission('runner-studio'))?.override).toBe('auto');
+  });
+
+  it('keeps the roles of new Workers per computer', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const names = async (deviceId: string) => (await rt.getOrcaWorkerRoles(deviceId)).map((entry) => entry.role);
+    expect(await names('runner-studio')).toEqual(['Lighting artist', 'tester', 'reviewer', 'developer']);
+    await rt.applyOrcaWorkerRoles('runner-studio', { kind: 'forget', role: 'tester' });
+    await rt.applyOrcaWorkerRoles('runner-studio', { kind: 'remember', role: 'Lighting artist', modelGroup: 'daily' });
+    expect((await rt.getOrcaWorkerRoles('runner-studio'))[0]).toEqual({
+      role: 'Lighting artist',
+      permission: 'auto',
+      modelGroup: 'daily',
+    });
+    await rt.applyOrcaWorkerRoles('runner-studio', { kind: 'remember', role: 'reviewer', task: 'Read it twice' });
+    expect(await names('runner-studio')).toEqual(['reviewer', 'Lighting artist', 'developer']);
+    expect(await names('runner-linux')).toEqual(['reviewer', 'developer', 'tester']);
+  });
+
+  it('gives a Worker one task per snapshot, and queues it behind a running turn', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const leadId = 'runner-studio::sess-orca-lead';
+    const unityId = 'runner-studio::sess-orca-w-unity';
+    const assignments = async () =>
+      unwrapMessages((await rt.getThreadMessages(unityId)).messages).filter(
+        (m) => m.role === 'user' && String(m.content).includes('Check the lights'),
+      );
+    await rt.dispatchOrcaTask(leadId, 'sess-orca-w-unity', 'Check the lights', 1_000);
+    await rt.dispatchOrcaTask(leadId, 'sess-orca-w-unity', 'Check the lights', 1_000);
+    expect(await assignments()).toHaveLength(1);
+    expect((await rt.listOrcaWorkers(leadId)).find((w) => w.workerId === 'w-unity')?.status).toBe('running');
+
+    await rt.dispatchOrcaTask(leadId, 'sess-orca-w-unity', 'Check the lights again', 1_500);
+    expect(await assignments()).toHaveLength(1);
+    await vi.waitFor(async () => expect(await assignments()).toHaveLength(2), 3_000);
+    expect((await rt.getThreadInputProjection(unityId))?.pendingQueue).toEqual([]);
+
+    await rt.dispatchOrcaTask(leadId, 'sess-orca-w-design', 'Next one', 2_000);
+    const queue = await rt.getThreadInputProjection('runner-studio::sess-orca-w-design');
+    expect(queue?.pendingQueue.at(-1)?.text).toContain('Next one');
+    await expect(rt.dispatchOrcaTask(leadId, 'sess-gone', 'x', 3_000)).rejects.toThrow('[IPC_ERROR] [NOT_FOUND]');
   });
 
   it('serves a linked follow-up whose first page still carries the parent history', async () => {
@@ -219,6 +348,12 @@ describe('demoRuntime', () => {
       await rt.saveRunnerProject('runner-studio', { dir: newDir, create: true, name: 'Demo New' });
       const catalog = await rt.getRunnerProjectCatalog('runner-studio');
       expect(catalog.directories.some((entry) => entry.path === newDir)).toBe(true);
+      expect(
+        await rt.editProjectDirectory('runner-studio', newDir, { path: '/workspace/notes', access: 'read', askedAt: Date.now() }),
+      ).toEqual([{ path: '/workspace/notes', access: 'read' }]);
+      await expect(
+        rt.editProjectDirectory('runner-studio', newDir, { path: '/workspace', access: 'read', askedAt: Date.now() }),
+      ).rejects.toThrow('[INVALID_PARAMS]');
 
       const switched = await rt.switchThreadModel(threadId, {
         targetAgentKind: 'claude-code',
@@ -336,6 +471,10 @@ describe('demoRuntime', () => {
       });
       const forked = await rt.forkThread(created.threadId);
       expect(forked.threadId).toContain('runner-studio::demo-fork-');
+      expect((await rt.getThreadSession(forked.threadId)).session).toMatchObject({
+        parentSessionId: created.sessionId,
+        forkedAtMessageId: expect.any(String),
+      });
 
       const queueThreadId = 'runner-studio::sess-queue';
       const beforeQueue = await rt.getThreadMessages(queueThreadId);
@@ -711,6 +850,53 @@ describe('demoRuntime', () => {
     }
   });
 
+  it('moves a buddy and its chat to another computer', async () => {
+    const rt = createDemoRuntime('default');
+    vi.useFakeTimers();
+    try {
+      await rt.bootstrap();
+      expect(await rt.handOverBuddy('runner-studio', 'bot-clara', 'runner-linux')).toEqual({
+        ok: false,
+        code: 'BUSY',
+      });
+      const moved = rt.handOverBuddy('runner-studio', 'bot-clara', 'runner-linux', 'stop');
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await moved).toEqual({ ok: true });
+      await vi.advanceTimersByTimeAsync(3000);
+      const { threads, buddies } = await rt.listThreads('active');
+      expect(buddies.find((buddy) => buddy.botId === 'bot-clara')?.executorId).toBe('runner-linux');
+      expect(threads.some((thread) => thread.id === 'runner-linux::sess-buddy-clara-main')).toBe(true);
+      expect(threads.some((thread) => thread.id === 'runner-studio::sess-buddy-clara-main')).toBe(false);
+    } finally {
+      rt.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops moving a buddy when the demo is closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const waiting = createDemoRuntime('default');
+      await waiting.bootstrap();
+      const moved = waiting.handOverBuddy('runner-studio', 'bot-clara', 'runner-linux', 'wait');
+      await vi.advanceTimersByTimeAsync(0);
+      waiting.dispose();
+      expect(await moved).toEqual({ ok: false, code: 'OFFLINE' });
+
+      const arriving = createDemoRuntime('default');
+      await arriving.bootstrap();
+      const left = arriving.handOverBuddy('runner-studio', 'bot-clara', 'runner-linux', 'stop');
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await left).toEqual({ ok: true });
+      arriving.dispose();
+      await vi.advanceTimersByTimeAsync(10_000);
+      const { buddies } = await arriving.listThreads('active');
+      expect(buddies.some((buddy) => buddy.botId === 'bot-clara')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('allocates a non-colliding retained project path and rewrites archived buddy threads on keepLocalProject delete', async () => {
     const rt = createDemoRuntime('default');
     try {
@@ -892,5 +1078,42 @@ describe('demoRuntime', () => {
     ).rejects.toThrow();
     rt.dispose();
     legacy.dispose();
+  });
+
+  it('continues an interrupted demo task and keeps an ignored error ignored', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const cut = 'runner-studio::sess-tail-interrupted';
+    const failed = 'runner-studio::sess-tail-error';
+    const notice = async (threadId: string) => {
+      const read = await rt.getThreadMessages(threadId);
+      return resolveTailNotice(readTurnTail(threadId, read)!, read.messages as RawMessage[]);
+    };
+    expect((await notice(cut))?.target.kind).toBe('interrupted');
+    await rt.ackThreadInterruption(cut);
+    expect(await notice(cut)).toBeNull();
+
+    expect((await notice(failed))?.target.kind).toBe('error');
+    await rt.dismissThreadError(failed, 'm-tail-err-3');
+    expect(await notice(failed)).toBeNull();
+    await expect(rt.dismissThreadError(failed, 'missing')).rejects.toThrow();
+  });
+
+  it('copies an unreadable demo task once and leaves the original alone', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    const source = 'runner-studio::sess-tail-unreadable';
+    const events: unknown[] = [];
+    rt.onEvent((event) => {
+      if (event.type === 'threads-changed') events.push(event.data);
+    });
+    const made = await rt.forkReadableHistory(source);
+    expect(made).toMatchObject({ executorId: 'runner-studio', threadId: `runner-studio::${made.sessionId}` });
+    expect(events).toContainEqual({ reason: 'fork', threadId: made.threadId });
+    // Pressing again after a lost answer finds the same task.
+    expect((await rt.forkReadableHistory(source)).threadId).toBe(made.threadId);
+    const copy = await rt.getThreadMessages(made.threadId);
+    expect(copy.messages).toHaveLength((await rt.getThreadMessages(source)).messages.length);
+    expect(resolveTailNotice(readTurnTail(made.threadId, copy)!, copy.messages as RawMessage[])).toBeNull();
   });
 });

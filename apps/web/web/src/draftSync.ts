@@ -59,6 +59,7 @@ export class ThreadDraftSyncStore {
 
   private readonly cache = new Map<string, SyncedThreadDraft>();
   private readonly listeners = new Map<string, Set<(draft: SyncedThreadDraft) => void>>();
+  private readonly quoteListeners = new Map<string, Set<(draft: SyncedThreadDraft) => void>>();
   private readonly outboundListeners = new Set<(event: ThreadDraftOutboundEvent) => void>();
   private readonly cloudSeqByKey = new Map<string, number>();
   private readonly persistScheduler = new DebouncedKeyedScheduler();
@@ -155,6 +156,17 @@ export class ThreadDraftSyncStore {
     return unsubscribe;
   }
 
+  /** Unlike `subscribe`, also reports a quote set or removed in this tab. */
+  subscribeReplyQuote(scope: string, threadId: string, listener: () => void): () => void {
+    if (!scope || !threadId) return () => undefined;
+    const key = makeCompositeKey(scope, threadId);
+    const stops = [
+      this.subscribe(scope, threadId, listener),
+      addKeyedListener(this.quoteListeners, key, listener),
+    ];
+    return () => stops.forEach((stop) => stop());
+  }
+
   isImeComposing(scope: string, threadId: string): boolean {
     return Boolean(scope && threadId && this.imeHolds.isHeld(makeCompositeKey(scope, threadId)));
   }
@@ -248,6 +260,14 @@ export class ThreadDraftSyncStore {
     return this.applyLocalUpdate(scope, threadId, patch, opts, false);
   }
 
+  /** For a change made outside the composer, which may be open on this very draft. */
+  editDraftText(scope: string, threadId: string, change: (text: string) => string): void {
+    if (!scope || !threadId) return;
+    const text = change(this.getDraft(scope, threadId).text);
+    const next = this.updateDraft(scope, threadId, { text }, { immediatePersist: true });
+    emitToKeyedListeners(this.listeners, makeCompositeKey(scope, threadId), next, cloneThreadDraft);
+  }
+
   private applyLocalUpdate(
     scope: string,
     threadId: string,
@@ -302,6 +322,9 @@ export class ThreadDraftSyncStore {
     }
 
     this.emitOutboundUpdate(scope, threadId, next);
+    if (patch.replyQuote !== undefined) {
+      emitToKeyedListeners(this.quoteListeners, key, next, cloneThreadDraft);
+    }
     return cloneThreadDraft(next);
   }
 

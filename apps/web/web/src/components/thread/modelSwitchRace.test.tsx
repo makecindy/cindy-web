@@ -560,6 +560,7 @@ describe('MU-1 model-switch race hardening (queue, submit, retry, commands, work
       queuedPermissionSwitchesRef: { current: new Map<string, unknown>() },
     } as unknown as ReturnType<typeof useThreadModelSwitchQueue>;
 
+    const taskReferences = [{ sessionId: 's-2', messageClientId: 'm-1', deviceId: 'dev-2' }];
     let handleSendRef!: () => Promise<void>;
     let handleMutateUnsentRef!: (mutation: import('@cindy/device-link').UnsentInputMutation) => Promise<void>;
 
@@ -637,8 +638,8 @@ describe('MU-1 model-switch race hardening (queue, submit, retry, commands, work
         accountScopeRef,
         mountedRef,
         scroll: {
-          nearBottomRef: { current: true },
           scrollToBottom: vi.fn(),
+          followSentMessage: vi.fn(),
         } as unknown as ReturnType<typeof import('./useThreadScrollPagination').useThreadScrollPagination>,
         modelQueue: modelQueueStub,
         draftBridge: draftBridgeStub,
@@ -661,6 +662,7 @@ describe('MU-1 model-switch race hardening (queue, submit, retry, commands, work
           isActive: vi.fn(() => false),
         } as unknown as ReturnType<typeof import('../useIdempotentSend').useIdempotentSend>,
         plan: { takeForSend: () => undefined },
+        taskLinks: { prepare: (text) => ({ text, taskReferences }) },
         acceptsInput: true,
         creationPending: false,
         waitingCount: 0,
@@ -702,6 +704,7 @@ describe('MU-1 model-switch race hardening (queue, submit, retry, commands, work
       await Promise.resolve();
     });
     expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0]).toContainEqual(expect.objectContaining({ taskReferences }));
     expect(beginSendDispatch).toHaveBeenNthCalledWith(1, 'dev-1::s-1');
     expect(endSendDispatch).toHaveBeenNthCalledWith(1, 'dev-1::s-1');
 

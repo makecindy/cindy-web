@@ -28,6 +28,7 @@ import type { ThreadFeatureTab } from '../threadTabs';
 import type { UnifiedThread } from '../types';
 import { FileGlyph } from './FileGlyph';
 import { SidebarSection } from './SidebarSection';
+import { ThreadExtraFolders } from './ThreadExtraFolders';
 import { ThreadPrSection } from './ThreadPrSection';
 import { ThreadUsageSection, type ThreadSidebarUsageInput } from './ThreadUsageSection';
 import { tagSwatchColor } from './threadMenu/ThreadTagDots';
@@ -60,6 +61,7 @@ export interface ThreadRightSidebarProps {
   modelLabel: string | null;
   permissionLabel: string | null;
   prEntries: readonly ThreadPrEntry[];
+  canManagePrs?: boolean;
   usage?: ThreadSidebarUsageInput;
   files: readonly ThreadSidebarFile[];
   omittedFileCount?: number;
@@ -239,6 +241,7 @@ function ThreadSessionInfoSection({
   executorPresence,
   modelLabel,
   permissionLabel,
+  canEditFolders,
   collapsed,
   onToggle,
 }: {
@@ -246,6 +249,7 @@ function ThreadSessionInfoSection({
   executorPresence: string;
   modelLabel: string | null;
   permissionLabel: string | null;
+  canEditFolders: boolean;
   collapsed: boolean;
   onToggle: () => void;
 }) {
@@ -310,6 +314,7 @@ function ThreadSessionInfoSection({
             </dd>
           </div>
         )}
+        <ThreadExtraFolders key={thread.id} thread={thread} canEdit={canEditFolders} />
         {thread.executorName && (
           <div className="nara-rside-meta-row">
             <dt className="nara-rside-meta-label">{t('thread.sidebar.device')}</dt>
@@ -365,6 +370,7 @@ function SidebarBody({
   modelLabel,
   permissionLabel,
   prEntries,
+  canManagePrs,
   usage,
   files,
   omittedFileCount,
@@ -383,6 +389,7 @@ function SidebarBody({
   modelLabel: string | null;
   permissionLabel: string | null;
   prEntries: readonly ThreadPrEntry[];
+  canManagePrs?: boolean;
   usage?: ThreadSidebarUsageInput;
   files: readonly ThreadSidebarFile[];
   omittedFileCount: number;
@@ -409,8 +416,10 @@ function SidebarBody({
         />
       )}
       <ThreadPrSection
+        key={thread.id}
         threadId={thread.id}
         entries={prEntries}
+        canManage={canManagePrs}
         collapsed={collapsedSections.has('prs')}
         onToggle={() => onToggleSection('prs')}
       />
@@ -439,6 +448,7 @@ function SidebarBody({
         executorPresence={executorPresence}
         modelLabel={modelLabel}
         permissionLabel={permissionLabel}
+        canEditFolders={canManagePrs === true}
         collapsed={collapsedSections.has('details')}
         onToggle={() => onToggleSection('details')}
       />
@@ -458,6 +468,7 @@ export function ThreadRightSidebar({
   modelLabel,
   permissionLabel,
   prEntries,
+  canManagePrs,
   usage,
   files,
   omittedFileCount = 0,
@@ -493,6 +504,8 @@ export function ThreadRightSidebar({
   }, []);
 
   useDismissableLayer({
+    // A field inside the drawer gets Escape first.
+    escapeCapture: false,
     enabled: isMobile && open && !modalOpen,
     refs: [drawerRef],
     onDismiss: onClose,
@@ -554,6 +567,7 @@ export function ThreadRightSidebar({
               modelLabel={modelLabel}
               permissionLabel={permissionLabel}
               prEntries={prEntries}
+              canManagePrs={canManagePrs}
               usage={usage}
               files={files}
               omittedFileCount={omittedFileCount}
@@ -608,6 +622,7 @@ export function ThreadRightSidebar({
         modelLabel={modelLabel}
         permissionLabel={permissionLabel}
         prEntries={prEntries}
+        canManagePrs={canManagePrs}
         usage={usage}
         files={files}
         omittedFileCount={omittedFileCount}

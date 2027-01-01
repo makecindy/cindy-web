@@ -1,4 +1,5 @@
-import { ANSWER_CALL_REFUSED_BEFORE_RUNNING, WORKDIR_ERROR_KEYS } from './constants';
+import { ANSWER_CALL_REFUSED_BEFORE_RUNNING } from './constants';
+import { WORKDIR_ERROR_KEYS } from '../channelErrors';
 import { translateRuntime } from '../../i18n/runtimeBridge';
 import {
   defaultClassicalReplyStyleFor,
@@ -21,6 +22,8 @@ import type { TabConnectionLeader } from '../tabLeader';
 import type { PendingThreadCreation } from '../../pendingThreadCreation';
 import type { SlashCommandRange } from '../../slashCommands';
 import { compareThreadsByRecency } from '../../threadFilters';
+import type { QueuedTaskReferences } from '../taskReferences';
+import type { ChatReplyQuote } from '../../replyQuote';
 import type {
   AppStateResponse,
   RawMessage,
@@ -100,10 +103,6 @@ export function createRuntimeError<T extends Record<string, unknown>>(
 export function refusedBeforeRunning(err: unknown): boolean {
   if (!err || typeof err !== 'object' || !(err as { deviceAnswered?: unknown }).deviceAnswered) return false;
   return ANSWER_CALL_REFUSED_BEFORE_RUNNING.test(err instanceof Error ? err.message : '');
-}
-
-export function isAbsoluteDevicePath(path: string): boolean {
-  return path.startsWith('/') || path.startsWith('\\\\') || /^[A-Za-z]:[\\/]/.test(path);
 }
 
 export function localizeWorkingDirError(err: unknown): unknown {
@@ -282,7 +281,7 @@ export function isTimeoutInvokeError(error: unknown): boolean {
   return /timed?\s*out|timeout/i.test(message);
 }
 
-export interface QueuedMessagePayload {
+export interface QueuedMessagePayload extends QueuedTaskReferences {
   durableDelivery: true;
   clientId: string;
   text: string;
@@ -301,6 +300,7 @@ export interface QueuedMessagePayload {
     images?: NaraPersistImageRef[];
     files?: NaraPersistFileRef[];
     slashCommandRanges?: SlashCommandRange[];
+    replyQuote?: ChatReplyQuote;
     createdAt: string;
   };
   createOpts: {
@@ -348,6 +348,7 @@ export function buildQueuedMessagePayload(opts: {
   createdAt?: string;
   uiLanguage?: string | null;
   planMode?: boolean;
+  replyQuote?: ChatReplyQuote;
 }): QueuedMessagePayload {
   const trimmed = opts.text.trim();
   const uiLanguage = opts.uiLanguage?.trim() || undefined;
@@ -389,6 +390,7 @@ export function buildQueuedMessagePayload(opts: {
     trimmed,
     attachments,
     slashCommandRanges,
+    opts.replyQuote,
   );
 
   return {
@@ -410,6 +412,7 @@ export function buildQueuedMessagePayload(opts: {
       ...(persistedImages.length > 0 ? { images: persistedImages } : {}),
       ...(persistedFiles.length > 0 ? { files: persistedFiles } : {}),
       ...(slashCommandRanges !== undefined ? { slashCommandRanges } : {}),
+      ...(opts.replyQuote ? { replyQuote: opts.replyQuote } : {}),
       createdAt,
     },
     createOpts: {

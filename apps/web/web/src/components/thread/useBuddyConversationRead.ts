@@ -9,20 +9,19 @@ import { READ_RECEIPT_DWELL_MS } from '../../readReceipt';
 import { asRecord } from '../../record';
 import type { DisplayRow } from '../../relayFold';
 import { doesUrlTargetThread, type ThreadUrlAnchorContext } from '../../router';
+import { SCROLL_KEYS } from '../../scrollIntent';
 import {
   isUnattendedSwapPending,
   onUserInteractionAfterUnattendedSwap,
 } from '../../shellHost';
 import type { TranscriptItem } from '../../transcriptModel';
-import type { RawMessage, UnifiedThread } from '../../types';
+import type { BuddyReadMark, RawMessage, UnifiedThread } from '../../types';
 import type { ThreadViewProps } from './types';
 import type { useThreadScrollPagination } from './useThreadScrollPagination';
 
 export const FIRST_UNREAD_CONTEXT_PX = 64;
 export const FIRST_UNREAD_MAX_OLDER_PAGES = 4;
 export const FIRST_UNREAD_DEADLINE_MS = 8_000;
-
-const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
 
 interface BuddyVisit {
   id: number;
@@ -101,6 +100,15 @@ function firstCountedReplyExceeds(
   return !first || first.at > readAt;
 }
 
+/** When the last reply before the unread ones came, or null while it is not loaded. */
+function lastReadReplyAt(
+  replies: readonly CountedMessageReply[],
+  { count, upTo }: NonNullable<BuddyReadMark['unread']>,
+): number | null {
+  const known = upTo === null ? replies : replies.filter((reply) => reply.at <= upTo);
+  return known[known.length - count - 1]?.at ?? null;
+}
+
 interface CountedReply {
   key: string;
   at: number;
@@ -163,13 +171,16 @@ export function useBuddyConversationRead(view: {
   canLoadOlderRemote: boolean;
   onLoadOlder?: ThreadViewProps['onLoadOlder'];
   scroll: ReturnType<typeof useThreadScrollPagination>;
+  topicMark?: BuddyReadMark;
 }): void {
   const { activeThread, chatVisible, busy, displayRows, messages, scroll } = view;
   const { locatingHashTargetRef, scrollRef } = scroll;
   const threadId = activeThread.id;
   const buddies = useContext(BuddyLookupContext);
   const isBuddyChat = !view.embedded && activeThread.isBuddyThread === true;
-  const mark = isBuddyChat ? findBuddyReadMark(buddies, threadId) : undefined;
+  const mark = isBuddyChat
+    ? (view.topicMark ?? findBuddyReadMark(buddies, threadId))
+    : undefined;
   const visitSeqRef = useRef(0);
   const visitRef = useRef<BuddyVisit | null>(null);
   const [settledVisit, setSettledVisit] = useState(0);
@@ -239,7 +250,13 @@ export function useBuddyConversationRead(view: {
       );
     }
     if (visit.readAt === undefined) return;
-    const { readAt } = visit;
+    let { readAt } = visit;
+    if (readAt <= 0 && now.mark?.unread?.count) {
+      const at = lastReadReplyAt(now.counted, now.mark.unread);
+      if (at !== null && now.historyFresh) visit.readAt = at;
+      // Until it is loaded, all loaded replies are unread.
+      readAt = at ?? 1;
+    }
     if (readAt <= 0) {
       settle(visit);
       return;
@@ -261,11 +278,35 @@ export function useBuddyConversationRead(view: {
     ) {
       const offset =
         nodes.get(targetKey)!.getBoundingClientRect().top - el.getBoundingClientRect().top;
+      const isFoldedUnread = targetKey !== unread?.reply.key;
+      const heldReplyKey = isFoldedUnread ? unread!.reply.key : null;
       now.scroll.holdReadingPosition(
         el,
         Math.max(0, el.scrollTop + offset - FIRST_UNREAD_CONTEXT_PX),
         { key: targetKey, offsetFromContainerTop: FIRST_UNREAD_CONTEXT_PX },
-        targetKey === unread?.reply.key,
+        !isFoldedUnread,
+        heldReplyKey
+          ? () => {
+              const latest = viewRef.current;
+              const scroller = latest.scroll.scrollRef.current;
+              if (!scroller || latest.activeThread.id !== visit.threadId) return false;
+              const visibleNodes = transcriptNodes(scroller);
+              if (visibleNodes.has(heldReplyKey)) return false;
+              return latest.displayRows.some(
+                (row) =>
+                  row.kind === 'relay' &&
+                  visibleNodes.has(row.key) &&
+                  row.rounds.some((round) =>
+                    round.some(
+                      (entry) =>
+                        entry.kind === 'item' &&
+                        entry.item.kind === 'assistant' &&
+                        entry.item.key === heldReplyKey,
+                    ),
+                  ),
+              );
+            }
+          : undefined,
       );
     } else if (targetKey === null && visit.targetKey !== null) {
       now.scroll.holdReadingPosition(el, el.scrollHeight, null);
@@ -343,6 +384,7 @@ export function useBuddyConversationRead(view: {
     threadId,
     view.isChatTabActive,
     mark?.lastReadAt,
+    mark?.unread?.count,
     messages,
     displayRows,
     view.historyFresh,
@@ -363,11 +405,20 @@ export function useBuddyConversationRead(view: {
       if (target?.closest?.('input, textarea, [contenteditable="true"]')) return;
       settle(visit);
     };
+    // Writing here means the reader has moved on; a late history page must not pull them back up.
+    const takeOverByWriting = (event: Event) => {
+      const panel = scrollRef.current?.closest('.nara-chat-panel');
+      if (panel?.contains(event.target as Node | null)) settle(visit);
+    };
+    window.addEventListener('input', takeOverByWriting, true);
+    window.addEventListener('compositionstart', takeOverByWriting, true);
     window.addEventListener('pointerdown', takeOver, { capture: true, passive: true });
     window.addEventListener('click', takeOver, true);
     window.addEventListener('wheel', takeOver, { capture: true, passive: true });
     window.addEventListener('keydown', takeOverByKey, true);
     return () => {
+      window.removeEventListener('input', takeOverByWriting, true);
+      window.removeEventListener('compositionstart', takeOverByWriting, true);
       window.removeEventListener('pointerdown', takeOver, true);
       window.removeEventListener('click', takeOver, true);
       window.removeEventListener('wheel', takeOver, true);

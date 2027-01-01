@@ -20,7 +20,7 @@ export function sideChatHistoryBoundary(
   return thread.sideChatCreatedAt ?? confirmedByThreadId?.get(thread.id);
 }
 
-function precedesBoundary(message: RawMessage, boundary: number): boolean {
+export function precedesBoundary(message: RawMessage, boundary: number): boolean {
   const work = parseHistoryWorkMessage(message);
   if (work) {
     const endedAtMs = work.summary.endedAtMs;

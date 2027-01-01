@@ -647,3 +647,63 @@
     transition: none;
   }
 }
+
+.nara-device-power-note {
+  max-width: 248px;
+  margin: 0;
+  padding: 5px 9px 7px;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.nara-device-power-note.is-error {
+  color: var(--nara-red);
+}
+
+.nara-device-power-loading {
+  display: flex;
+  justify-content: center;
+  padding: 8px;
+  color: var(--nara-fg-muted);
+}
+
+.nara-device-wake-note {
+  margin: 0;
+  color: var(--nara-fg-secondary);
+  font-size: 0.6875rem;
+  line-height: 1.45;
+}
+
+.nara-update-policy {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--nara-border);
+}
+
+.nara-update-window {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-left: 26px;
+}
+
+.nara-update-window .nara-settings-select {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.nara-update-zone {
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+}
+
+button.nara-device-build {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}

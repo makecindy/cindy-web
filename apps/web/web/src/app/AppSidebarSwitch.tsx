@@ -6,6 +6,7 @@ import { api } from '../api';
 import { AccountAvatarButton, type ServerConnectionState } from '../components/AccountAvatarButton';
 import type { BotGroupRemoteChatData } from '@cindy/maker-shared/botGroupChat';
 import { BuddyStrip, useBuddyTasks } from '../components/BuddyStrip';
+import { toBuddyTaskRowThread } from '../net/buddyTasks';
 import { isBuddyMainThread, pickPrimaryThreadForBuddy } from '../net/buddies';
 import { resolveBuddyFromRoute, resolveBuddyRouteThreadId } from '../router';
 import type { BotGroupLocalReadState, UnifiedBotGroup } from '../net/botGroups';
@@ -253,6 +254,8 @@ export interface AppSidebarSwitchProps {
   onSelectThreadsNav: () => void;
   onSelectBotGroup: (group: UnifiedBotGroup) => void;
   onOpenBuddySettings: (buddy: BuddyProfile, deviceId?: string) => void;
+  onToggleBuddyPin: (buddy: BuddyProfile) => void;
+  pinningBuddyId: string | null;
   onOpenNewThread: (executorId?: string | null, workingDir?: string | null) => void;
   onOpenNewProject: () => void;
   onSelectSearchResult: (target: SearchResultNavigationTarget) => void;
@@ -319,6 +322,8 @@ export function AppSidebarSwitch({
   onSelectThreadsNav,
   onSelectBotGroup,
   onOpenBuddySettings,
+  onToggleBuddyPin,
+  pinningBuddyId,
   onOpenNewThread,
   onOpenNewProject,
   onSelectSearchResult,
@@ -473,12 +478,7 @@ export function AppSidebarSwitch({
   };
   const scopedTasks = scoped ? tasks.get(scoped.id) : undefined;
   const taskThreads = useMemo(
-    () =>
-      scopedTasks?.map((item) => ({
-        ...item.thread,
-        running: item.isRunning,
-        needsYou: item.status === 'awaiting' || item.status === 'error' || item.unreadDone,
-      })) ?? [],
+    () => scopedTasks?.map(toBuddyTaskRowThread) ?? [],
     [scopedTasks],
   );
 
@@ -568,6 +568,8 @@ export function AppSidebarSwitch({
             closeSearchAndDrawerOnMobile();
           }}
           onOpenBuddySettings={onOpenBuddySettings}
+          onTogglePin={onToggleBuddyPin}
+          pinningId={pinningBuddyId}
           onThreadContextMenu={(thread, position, isMain, buddyId) =>
             onSetThreadContextMenu({
               threadId: thread.id,

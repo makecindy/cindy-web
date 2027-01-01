@@ -20,11 +20,14 @@ import {
 import { readNetworkRecoveryWait, readUsageLimitWait } from './autoContinueWait';
 import { readPendingAutoResume } from './autoResume';
 import { readAutoResumeRecovery } from './modelRetry';
+import { splitPluginCommand } from './pluginCommands';
 import { asRecord } from './record';
 import { messageSenderDisplay, readMessageSender } from '@cindy/maker-shared/message-sender';
 import { extractMessageAutomationOrigin } from './schedules';
 import { readSharedAuthor } from './sharedAuthor';
 import type { SlashCommandRange } from './slashCommandTypes';
+import { readContentQuote } from './replyQuote';
+import { readTaskReferences, textNamesReference } from './taskLinks';
 import type {
   QueuedInputItem,
   ThreadInputProjection,
@@ -113,7 +116,9 @@ export function normalizeQueuedInputItems(rawQueue: readonly unknown[]): QueuedI
       if (!item) return null;
       const clientId = typeof item.clientId === 'string' ? item.clientId.trim() : '';
       if (!clientId) return null;
-      const visible = queueItemVisibleText(item as Parameters<typeof queueItemVisibleText>[0]).trim();
+      const full = queueItemVisibleText(item as Parameters<typeof queueItemVisibleText>[0]).trim();
+      const pluginCommand = splitPluginCommand(full);
+      const visible = pluginCommand?.body ?? full;
       const synthetic =
         item.autoResume === true ||
         item.isSyntheticTrigger === true ||
@@ -122,8 +127,14 @@ export function normalizeQueuedInputItems(rawQueue: readonly unknown[]): QueuedI
       const answeredQuestion = isAsyncQuestionReplyClientId(clientId);
       const orcaOrigin = isOrcaQueueItem(item);
       const autoSent = !orcaOrigin && isAutoSentQueueItem(item);
+      const sender = readMessageSender(item.persistedContent, item);
+      const senderDisplay = sender ? messageSenderDisplay(sender, senderBody(item) ?? visible) : null;
+      const shownText = senderDisplay?.text ?? visible;
+      const taskRefs = Array.isArray(item.sessionRefs) ? item.sessionRefs : [];
+      // The ones that editing the text keeps, and that steering may read again.
+      const taskReferences = readTaskReferences(taskRefs).filter((ref) => textNamesReference(shownText, ref));
       const hasStructuredRefs =
-        (Array.isArray(item.sessionRefs) && item.sessionRefs.length > 0) ||
+        taskReferences.length !== taskRefs.length ||
         (Array.isArray(item.agentReferences) && item.agentReferences.length > 0) ||
         (Array.isArray(item.mentions) && item.mentions.length > 0);
       const rawFiles = Array.isArray(item.files) ? item.files : [];
@@ -180,15 +191,17 @@ export function normalizeQueuedInputItems(rawQueue: readonly unknown[]): QueuedI
         hasNonRoundTripAttachments;
       const nonSteerable = synthetic || answeredQuestion || autoSent;
       const sharedAuthor = readSharedAuthor(item);
-      const sender = readMessageSender(item.persistedContent, item);
-      const senderDisplay = sender ? messageSenderDisplay(sender, senderBody(item) ?? visible) : null;
       const automation = extractMessageAutomationOrigin(item);
+      const replyQuote = readContentQuote(item.persistedContent);
       return {
         clientId,
-        text: synthetic ? '' : (senderDisplay?.text ?? visible),
+        text: synthetic ? '' : shownText,
+        ...(pluginCommand && !synthetic ? { pluginDirective: pluginCommand.directive } : {}),
         ...(filesCount > 0 ? { filesCount } : {}),
         ...(files.length > 0 ? { files } : {}),
         ...(slashCommandRanges !== undefined ? { slashCommandRanges } : {}),
+        ...(taskReferences.length > 0 ? { taskReferences } : {}),
+        ...(replyQuote ? { replyQuote } : {}),
         ...(synthetic ? { synthetic: true } : {}),
         ...(nonEditable && !synthetic ? { nonEditable: true } : {}),
         ...(nonSteerable && !synthetic ? { nonSteerable: true } : {}),
@@ -243,6 +256,30 @@ function readRecovery(raw: unknown): { kind: ThreadInputRecoveryKind; clientId: 
   return clientId ? { kind: rec.kind, clientId } : null;
 }
 
+const RESTORED_QUESTION_LIMIT = 50;
+
+function readRestoredQuestions(rec: Record<string, unknown>): ThreadInputProjection['restoredQuestions'] {
+  // Not in the shared types; a computer that does not know them sends neither field.
+  if (!Array.isArray(rec.restoredQuestionClientIds)) return undefined;
+  const batch = rec.restoredQuestionBatch;
+  return {
+    clientIds: normalizeTrimmedIdList(rec.restoredQuestionClientIds).slice(0, RESTORED_QUESTION_LIMIT),
+    ...(typeof batch === 'string' && batch ? { batch } : {}),
+  };
+}
+
+/** Answers to queue changes leave the restored questions out, which does not mean they are gone. */
+export function keepRestoredQuestions(
+  current: ThreadInputProjection | null | undefined,
+  next: ThreadInputProjection,
+): ThreadInputProjection {
+  return next.restoredQuestions === undefined &&
+    current?.restoredQuestions &&
+    current.queueSnapshot?.host === next.queueSnapshot?.host
+    ? { ...next, restoredQuestions: current.restoredQuestions }
+    : next;
+}
+
 export function normalizeInputProjection(raw: unknown): ThreadInputProjection | null {
   const rec = asRecord(raw);
   if (!rec) return null;
@@ -293,6 +330,13 @@ export function normalizeInputProjection(raw: unknown): ThreadInputProjection | 
             : {}),
         }
       : null;
+  const deliveringClientIds = normalizeTrimmedIdList([
+    ...normalizeTrimmedIdList(rawSnapshot?.pendingSteerClientIds),
+    asRecord(rec.dispatchedInput)?.clientId,
+    rec.continuationTurnClientId,
+    rec.continuationInFlightClientId,
+  ]);
+  const restoredQuestions = readRestoredQuestions(rec);
   const autoResumeRecovery = readAutoResumeRecovery(rec.autoResumePending);
   const autoResumePending = readPendingAutoResume(rec.autoResumePending);
   const usageLimitWait = readUsageLimitWait(rec.usageLimitWait);
@@ -303,6 +347,8 @@ export function normalizeInputProjection(raw: unknown): ThreadInputProjection | 
     pendingQueue,
     ...(unsentInputs.length > 0 ? { unsentInputs } : {}),
     ...(hasHiddenQueuedInput ? { hasHiddenQueuedInput: true } : {}),
+    ...(deliveringClientIds.length > 0 ? { deliveringClientIds } : {}),
+    ...(restoredQuestions ? { restoredQuestions } : {}),
     queuePaused,
     ...(hasTurnInProgress ? { turnInProgress } : {}),
     ...(steerUnsupported ? { steerUnsupported: true } : {}),

@@ -223,6 +223,47 @@ describe('BuddyStrip', () => {
     expect(container.querySelector('[data-owns-horizontal-swipe]')).not.toBeNull();
     expect(container.querySelectorAll('button')).toHaveLength(0);
   });
+  it('offers to pin or unpin a buddy only when its computer can', () => {
+    const togglePin = vi.fn();
+    const pinItem = (buddy: BuddyProfile, pinningId: string | null = null) => {
+      act(() =>
+        root.render(
+          <I18nProvider>
+            <BuddyStrip
+              buddies={[buddy]}
+              tasks={new Map()}
+              threads={[]}
+              activeBuddyId={null}
+              isMobile={false}
+              query=""
+              onSelectBuddy={vi.fn()}
+              onTogglePin={togglePin}
+              pinningId={pinningId}
+            />
+          </I18nProvider>,
+        ),
+      );
+      act(() => {
+        container.querySelector('button')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+      });
+      return [...document.querySelectorAll<HTMLButtonElement>('[role=menuitem]')].find((item) =>
+        /^(Pin|Unpin)$/.test(item.textContent ?? ''),
+      );
+    };
+    const host = { executorId: 'exec-1', botId: 'bot-1' };
+    expect(pinItem(makeBuddy())).toBeUndefined();
+    expect(pinItem(makeBuddy({ pinHosts: [{ ...host, pinned: false }], executorOnline: false }))?.disabled).toBe(true);
+    const pinned = makeBuddy({ pinnedAt: 5, pinHosts: [{ ...host, pinned: true }] });
+    expect(pinItem(pinned)?.textContent).toBe('Unpin');
+    const plain = makeBuddy({ pinHosts: [{ ...host, pinned: false }] });
+    expect(pinItem(plain, plain.id)?.disabled).toBe(true);
+    expect(container.querySelector('button')!.getAttribute('aria-busy')).toBe('true');
+    const item = pinItem(plain);
+    expect(item?.textContent).toBe('Pin');
+    act(() => item!.click());
+    expect(togglePin).toHaveBeenCalledExactlyOnceWith(plain);
+    expect(document.querySelector('[role=menu]')).toBeNull();
+  });
   it('keeps focus on the keyboard target and separates showing tasks from opening chat', () => {
     const first = makeBuddy({ pinnedAt: 1 });
     const second = makeBuddy({ id: 'dev::clara', name: 'Clara' });
@@ -280,6 +321,194 @@ describe('BuddyStrip', () => {
     press('ArrowDown');
     act(() => (document.activeElement as HTMLButtonElement).click());
     expect(select).toHaveBeenCalledExactlyOnceWith(second, 'showTasks');
+  });
+
+  describe('mouse drag', () => {
+    const select = vi.fn();
+    const buddies = ['a', 'b', 'c'].map((id, i) =>
+      makeBuddy({ id, name: id.toUpperCase(), lastReplyAt: 10 - i }),
+    );
+    let strip: HTMLElement;
+    let buttons: HTMLButtonElement[];
+
+    const show = (list = buddies) =>
+      act(() =>
+        root.render(
+          <I18nProvider>
+            <BuddyStrip
+              buddies={list}
+              tasks={new Map()}
+              threads={[]}
+              activeBuddyId={null}
+              isMobile={false}
+              query=""
+              creation={{ buddy: true, group: true, open: vi.fn() }}
+              onSelectBuddy={select}
+            />
+          </I18nProvider>,
+        ),
+      );
+    const names = () =>
+      Array.from(container.querySelectorAll('[data-key^=buddy] .nara-strip-name'), (el) => el.textContent);
+    const pointer = (type: string, clientX: number, init: PointerEventInit = {}, target: EventTarget = window) =>
+      act(() => {
+        target.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            pointerId: 1,
+            pointerType: 'mouse',
+            button: type === 'pointermove' ? -1 : 0,
+            buttons: type === 'pointerup' ? 0 : 1,
+            clientX,
+            ...init,
+          }),
+        );
+      });
+    const click = (target: HTMLElement, detail = 1) =>
+      act(() => {
+        target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail }));
+      });
+    const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+    beforeEach(() => {
+      select.mockClear();
+      show();
+      strip = container.querySelector<HTMLElement>('.nara-buddy-strip')!;
+      buttons = [...strip.querySelectorAll('button')];
+      Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 100 });
+      Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 400 });
+      strip.scrollLeft = 50;
+    });
+
+    it('scrolls with the pointer, swallows the click it ends with, then clicks normally', async () => {
+      pointer('pointerdown', 80, {}, buttons[1]);
+      buttons[1]!.focus();
+      pointer('pointermove', 70);
+      expect(strip.classList.contains('dragging')).toBe(true);
+      expect(document.activeElement).not.toBe(buttons[1]);
+      pointer('pointermove', 30);
+      expect(strip.scrollLeft).toBe(95);
+      pointer('pointerup', 30);
+      expect(strip.classList.contains('dragging')).toBe(false);
+      click(buttons[1]!);
+      expect(select).not.toHaveBeenCalled();
+      await settle();
+      pointer('pointermove', 0, { buttons: 0 });
+      expect(strip.scrollLeft).toBe(95);
+      click(buttons[1]!);
+      expect(select).toHaveBeenCalledOnce();
+    });
+
+    it('scrolls when a quick drag arrives as a single move', () => {
+      pointer('pointerdown', 80, {}, buttons[0]);
+      pointer('pointermove', 20);
+      pointer('pointerup', 20);
+      expect(strip.scrollLeft).toBe(105);
+    });
+
+    it('does not open the creation menu when a drag starts on the add button', async () => {
+      const add = strip.querySelector<HTMLButtonElement>('.nara-create-trigger')!;
+      pointer('pointerdown', 80, {}, add);
+      pointer('pointermove', 60);
+      pointer('pointerup', 60);
+      click(add);
+      expect(document.querySelector('[role=menu]')).toBeNull();
+      await settle();
+      click(add);
+      expect(document.querySelector('[role=menu]')).not.toBeNull();
+      // Presses inside the portalled menu bubble through React, but are not on the strip.
+      pointer('pointerdown', 80, {}, document.querySelector('[role=menuitem]')!);
+      pointer('pointermove', 20);
+      expect(strip.classList.contains('dragging')).toBe(false);
+    });
+
+    it('keeps a slightly shaky press a click', () => {
+      pointer('pointerdown', 80, {}, buttons[0]);
+      pointer('pointermove', 77);
+      pointer('pointerup', 77);
+      click(buttons[0]!);
+      expect(strip.scrollLeft).toBe(50);
+      expect(select).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['touch', { pointerType: 'touch' }],
+      ['the right button', { button: 2, buttons: 2 }],
+      ['ctrl+click', { ctrlKey: true }],
+    ])('ignores %s', (_name, init) => {
+      pointer('pointerdown', 80, init, buttons[0]);
+      pointer('pointermove', 20, init);
+      expect(strip.scrollLeft).toBe(50);
+      expect(strip.classList.contains('dragging')).toBe(false);
+    });
+
+    it('ignores a strip that fits', () => {
+      Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 100 });
+      pointer('pointerdown', 80, {}, buttons[0]);
+      pointer('pointermove', 20);
+      expect(strip.classList.contains('dragging')).toBe(false);
+    });
+
+    it.each(['blur', 'pointercancel', 'lostpointercapture', 'contextmenu'])(
+      'stops on %s and still swallows the late click',
+      async (type) => {
+        pointer('pointerdown', 80, {}, buttons[0]);
+        pointer('pointermove', 70);
+        act(() => {
+          window.dispatchEvent(new Event(type));
+        });
+        expect(strip.classList.contains('dragging')).toBe(false);
+        pointer('pointermove', 20);
+        expect(strip.scrollLeft).toBe(55);
+        click(buttons[0]!, 0);
+        expect(select).toHaveBeenCalledOnce();
+        pointer('pointerup', 20);
+        click(buttons[0]!);
+        expect(select).toHaveBeenCalledOnce();
+        await settle();
+        click(buttons[0]!);
+        expect(select).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it('stops when the button was released where the page could not see it', () => {
+      pointer('pointerdown', 80, {}, buttons[0]);
+      pointer('pointermove', 70);
+      pointer('pointermove', 20, { buttons: 0 });
+      expect(strip.classList.contains('dragging')).toBe(false);
+      expect(strip.scrollLeft).toBe(55);
+    });
+
+    it('holds the order until the drag ends', () => {
+      const replied = [buddies[0]!, buddies[1]!, { ...buddies[2]!, lastReplyAt: 99 }];
+      pointer('pointerdown', 80, {}, buttons[0]);
+      pointer('pointermove', 70);
+      show(replied);
+      expect(names()).toEqual(['A', 'B', 'C']);
+      pointer('pointerup', 70);
+      expect(names()).toEqual(['C', 'A', 'B']);
+    });
+
+    it('leaves snapping off after a drag until the next wheel', () => {
+      pointer('pointerdown', 80, {}, buttons[0]);
+      pointer('pointermove', 70);
+      pointer('pointerup', 70);
+      expect(strip.classList.contains('free-scroll')).toBe(true);
+      act(() => {
+        strip.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 20 }));
+      });
+      expect(strip.classList.contains('free-scroll')).toBe(false);
+      expect(strip.scrollLeft).toBe(75);
+    });
+
+    it('stops listening when unmounted mid-drag', () => {
+      pointer('pointerdown', 80, {}, buttons[0]);
+      pointer('pointermove', 70);
+      act(() => root.render(null));
+      pointer('pointermove', 20);
+      expect(strip.scrollLeft).toBe(55);
+    });
   });
 
   function setupSidebar(isMobile: boolean, buddy = makeBuddy(), extraThreads: UnifiedThread[] = []) {

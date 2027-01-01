@@ -336,6 +336,57 @@ export function buildDemoSystemCardsMessages(now: number): RawMessage[] {
       createdAt: at(7),
     },
     {
+      id: 'm-sc-authorization',
+      clientId: 'bot-authorization:auth-demo-github',
+      role: 'assistant',
+      content: 'GitHub · Pending · Finish on your computer',
+      agentMeta: {
+        botAuthorization: {
+          v: 1,
+          sessionId: DEMO_SYSTEM_CARDS_SESSION_ID,
+          target: { kind: 'plugin', id: 'github' },
+          createdAt: at(6),
+          snapshot: {
+            kind: 'plugin_setup',
+            requestId: 'auth-demo-github',
+            revision: 1,
+            remoteOauth: true,
+            ghost: { id: 'github', name: 'GitHub' },
+            intro: 'Connect GitHub so the review can continue.',
+            steps: [
+              {
+                id: 'account',
+                groupId: 'github',
+                groupMode: 'any_of',
+                title: 'GitHub account',
+                description: 'Sign in with a one-time code.',
+                phase: 'pending',
+                action: { id: 'oauth_connect:github', kind: 'oauth_connect' },
+              },
+              {
+                id: 'token',
+                groupId: 'github',
+                groupMode: 'any_of',
+                title: 'Access token',
+                description: 'Use a personal access token instead.',
+                phase: 'pending',
+                action: {
+                  id: 'inline_form:token',
+                  kind: 'inline_form',
+                  form: {
+                    fields: [
+                      { id: 'token', type: 'secret', label: 'Access token', required: true, maxLength: 256 },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+      createdAt: at(6),
+    },
+    {
       id: 'm-sc-orca-enable',
       clientId: 'm-sc-orca-enable',
       role: 'assistant',

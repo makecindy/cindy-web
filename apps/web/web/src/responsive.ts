@@ -10,6 +10,7 @@ export const MOBILE_BREAKPOINT_PX = 767;
 export const MOBILE_MEDIA_QUERY = `(max-width: ${MOBILE_BREAKPOINT_PX}px)`;
 export const COARSE_TOUCH_MEDIA_QUERY = '(hover: none) and (pointer: coarse)';
 export const MOBILE_KEYBOARD_THRESHOLD_PX = 24;
+export const MOBILE_FOCUSOUT_SYNC_DELAY_MS = 150;
 
 export const SIDEBAR_DEFAULT_WIDTH = 268;
 export const SIDEBAR_MIN_WIDTH = 220;
@@ -240,6 +241,7 @@ export const OLDER_LOAD_THRESHOLD_PX = 480;
 export const TRANSCRIPT_TRIM_MIN_MESSAGES = 200;
 export const TRANSCRIPT_TRIM_KEEP_MESSAGES = 120;
 export const TRANSCRIPT_TRIM_LOAD_HYSTERESIS_PX = 240;
+export const NON_OVERFLOW_TOLERANCE_PX = 2;
 
 export function computeOlderLoadThreshold(clientHeight: number): number {
   const safeHeight = Number.isFinite(clientHeight) && clientHeight > 0 ? clientHeight : 0;
@@ -256,11 +258,42 @@ export function isNearScrollBottom(
   return scrollHeight - scrollTop - clientHeight <= threshold;
 }
 
+export interface ScrollBaseline {
+  scrollTop: number;
+  clientHeight: number;
+  scrollHeight: number;
+}
+
+export function readScrollBaseline(el: ScrollBaseline, scrollTop = el.scrollTop): ScrollBaseline {
+  return { scrollTop, clientHeight: el.clientHeight, scrollHeight: el.scrollHeight };
+}
+
+/**
+ * Returns true when the scroll container changed height since `prev` and `scrollTop` is no lower
+ * than where the browser itself would have clamped it, so the move is layout rather than the user.
+ * The clamp can predate content growth, hence the bound on the previous `scrollHeight` as well.
+ */
+export function isViewportResizeClamp(
+  prev: Partial<ScrollBaseline>,
+  next: ScrollBaseline,
+): boolean {
+  if (!prev.clientHeight || prev.scrollHeight === undefined || next.clientHeight <= 0) return false;
+  if (prev.clientHeight === next.clientHeight) return false;
+  const clampFloor = Math.min(
+    prev.scrollTop ?? 0,
+    Math.max(0, prev.scrollHeight - next.clientHeight),
+    Math.max(0, next.scrollHeight - next.clientHeight),
+  );
+  return next.scrollTop >= clampFloor - 1.5;
+}
+
 /**
  * Updates follow-bottom state on a user scroll event.
  * Disengages immediately when the user scrolls upward away from the bottom (including
  * consecutive <=1px trackpad steps via `upwardTravelPx`) so streaming updates do not snap
  * them back down, while ignoring bottom rubber-band bounce settling back at `maxScrollTop`.
+ * Content growing below an unmoved reader never disengages, nor, with the previous heights
+ * supplied, does a viewport resize (`viewportClamped`).
  */
 export function resolveNextNearBottom(input: {
   prevNearBottom: boolean;
@@ -268,15 +301,42 @@ export function resolveNextNearBottom(input: {
   scrollTop: number;
   clientHeight: number;
   scrollHeight: number;
+  prevClientHeight?: number;
+  prevScrollHeight?: number;
   prevUpwardTravelPx?: number;
   threshold?: number;
-}): { nearBottom: boolean; scrolledUp: boolean; atBottom: boolean; upwardTravelPx: number } {
+}): {
+  nearBottom: boolean;
+  scrolledUp: boolean;
+  atBottom: boolean;
+  upwardTravelPx: number;
+  viewportClamped?: true;
+} {
   const maxScrollTop = Math.max(0, input.scrollHeight - input.clientHeight);
-  if (maxScrollTop <= 0) {
-    return { nearBottom: true, scrolledUp: false, atBottom: true, upwardTravelPx: 0 };
-  }
   const distanceFromBottom = Math.max(0, maxScrollTop - input.scrollTop);
   const atBottom = distanceFromBottom <= 2;
+  if (
+    input.prevNearBottom &&
+    isViewportResizeClamp(
+      {
+        scrollTop: input.prevScrollTop,
+        clientHeight: input.prevClientHeight,
+        scrollHeight: input.prevScrollHeight,
+      },
+      input,
+    )
+  ) {
+    return {
+      nearBottom: true,
+      scrolledUp: false,
+      atBottom,
+      upwardTravelPx: 0,
+      viewportClamped: true,
+    };
+  }
+  if (maxScrollTop <= NON_OVERFLOW_TOLERANCE_PX) {
+    return { nearBottom: true, scrolledUp: false, atBottom: true, upwardTravelPx: 0 };
+  }
   const effectivePrevTop = Math.min(input.prevScrollTop, maxScrollTop);
   const prevUpward = Math.max(0, input.prevUpwardTravelPx ?? 0);
   const upwardStep = input.scrollTop < effectivePrevTop ? effectivePrevTop - input.scrollTop : 0;
@@ -293,16 +353,16 @@ export function resolveNextNearBottom(input: {
   if (scrolledUp) {
     return { nearBottom: false, scrolledUp: true, atBottom: false, upwardTravelPx };
   }
-  const near = isNearScrollBottom(
-    input.scrollTop,
-    input.clientHeight,
-    input.scrollHeight,
-    input.threshold,
-  );
   if (!input.prevNearBottom) {
     // Stay detached unless the user explicitly scrolled downward — layout shrinkage or
     // viewport growth clamping `scrollTop` to `maxScrollTop` must not silently re-attach.
     const movedDown = input.scrollTop > input.prevScrollTop + 0.5;
+    const near = isNearScrollBottom(
+      input.scrollTop,
+      input.clientHeight,
+      input.scrollHeight,
+      input.threshold,
+    );
     return {
       nearBottom: (atBottom && movedDown) || (scrolledDown && near),
       scrolledUp: false,
@@ -310,7 +370,7 @@ export function resolveNextNearBottom(input: {
       upwardTravelPx,
     };
   }
-  return { nearBottom: near, scrolledUp: false, atBottom, upwardTravelPx };
+  return { nearBottom: true, scrolledUp: false, atBottom, upwardTravelPx };
 }
 
 /**
@@ -485,6 +545,19 @@ const SHELL_TOP_VAR = '--nara-shell-top';
 const SHELL_HEIGHT_VAR = '--nara-shell-height';
 const MOBILE_KEYBOARD_ATTR = 'data-nara-mobile-keyboard';
 
+function isPinchZoomed(vv: { scale?: number } | null | undefined): boolean {
+  const scale = vv?.scale;
+  return typeof scale === 'number' && Number.isFinite(scale) && scale > 1.01;
+}
+
+function visualViewportHeightLoss(win: Pick<MobileViewportLockWindow, 'innerHeight' | 'visualViewport'>) {
+  const vv = win.visualViewport;
+  if (!vv || !Number.isFinite(win.innerHeight) || win.innerHeight <= 0 || vv.height <= 0) {
+    return 0;
+  }
+  return Math.max(0, Math.round(win.innerHeight) - Math.round(vv.height));
+}
+
 /**
  * Installs mobile viewport locking:
  * - Syncs `--nara-shell-top` / `--nara-shell-height` with `visualViewport` (including touch devices
@@ -512,21 +585,28 @@ export function installMobileViewportLock(
     }
   };
 
-  const isPinchZoomed = () => {
-    const scale = win.visualViewport?.scale;
-    return typeof scale === 'number' && Number.isFinite(scale) && scale > 1.01;
-  };
-
   const resetRootScroll = () => {
-    if (!isCoarseTouch() || isPinchZoomed()) return;
+    if (!isCoarseTouch() || isPinchZoomed(win.visualViewport)) return;
     if (win.scrollX !== 0 || win.scrollY !== 0) {
       win.scrollTo(0, 0);
+    }
+  };
+
+  let rafPending = false;
+  let rafId = 0;
+  let focusOutTimerId: ReturnType<typeof setTimeout> | null = null;
+
+  const clearFocusOutTimer = () => {
+    if (focusOutTimerId !== null) {
+      clearTimeout(focusOutTimerId);
+      focusOutTimerId = null;
     }
   };
 
   const syncViewport = () => {
     const vv = win.visualViewport;
     if (!vv) {
+      clearFocusOutTimer();
       setOrRemoveVar(SHELL_TOP_VAR, null);
       setOrRemoveVar(SHELL_HEIGHT_VAR, null);
       if (root.getAttribute(MOBILE_KEYBOARD_ATTR) !== 'closed') {
@@ -534,23 +614,32 @@ export function installMobileViewportLock(
       }
       return;
     }
+    const hasEditableFocus = isEditableElement(doc.activeElement);
     const metrics = computeMobileViewportMetrics({
       innerHeight: win.innerHeight,
       viewportTop: vv.offsetTop,
       viewportHeight: vv.height,
       viewportScale: vv.scale,
-      hasEditableFocus: isEditableElement(doc.activeElement),
+      hasEditableFocus,
     });
+    const heightLoss = visualViewportHeightLoss(win);
+    if (hasEditableFocus || heightLoss <= MOBILE_KEYBOARD_THRESHOLD_PX) {
+      clearFocusOutTimer();
+    }
     setOrRemoveVar(SHELL_TOP_VAR, metrics.shellTop);
     setOrRemoveVar(SHELL_HEIGHT_VAR, metrics.shellHeight);
-    const nextKb = metrics.keyboardOpen ? 'open' : 'closed';
-    if (root.getAttribute(MOBILE_KEYBOARD_ATTR) !== nextKb) {
+    const holdKeyboardOpen =
+      focusOutTimerId !== null &&
+      !hasEditableFocus &&
+      !isPinchZoomed(win.visualViewport) &&
+      heightLoss > MOBILE_KEYBOARD_THRESHOLD_PX;
+    const nextKb = metrics.keyboardOpen || holdKeyboardOpen ? 'open' : 'closed';
+    const currentKb = root.getAttribute(MOBILE_KEYBOARD_ATTR);
+    if (currentKb !== nextKb) {
       root.setAttribute(MOBILE_KEYBOARD_ATTR, nextKb);
     }
   };
 
-  let rafPending = false;
-  let rafId = 0;
   const scheduleSync = () => {
     if (rafPending) return;
     if (typeof win.requestAnimationFrame === 'function') {
@@ -572,8 +661,29 @@ export function installMobileViewportLock(
     scheduleSync();
   };
 
+  const onFocusOut = () => {
+    // On mobile WebKit, tapping a button outside the focused composer fires `focusout` while the
+    // software keyboard is still on screen and before synthetic `click` completes. Hold the open
+    // safe-area state briefly until `visualViewport` actually grows back or the timer expires so
+    // `--nara-safe-bottom` does not shift the composer upward mid-tap.
+    if (
+      root.getAttribute(MOBILE_KEYBOARD_ATTR) === 'open' &&
+      !isPinchZoomed(win.visualViewport) &&
+      visualViewportHeightLoss(win) > MOBILE_KEYBOARD_THRESHOLD_PX
+    ) {
+      clearFocusOutTimer();
+      focusOutTimerId = setTimeout(() => {
+        focusOutTimerId = null;
+        scheduleSync();
+      }, MOBILE_FOCUSOUT_SYNC_DELAY_MS);
+      return;
+    }
+    scheduleSync();
+  };
+
   const onVisibility = () => {
     if (doc.visibilityState === 'visible') {
+      clearFocusOutTimer();
       onImmediate();
     }
   };
@@ -589,7 +699,7 @@ export function installMobileViewportLock(
   win.addEventListener('pageshow', onVisibility);
   doc.addEventListener('visibilitychange', onVisibility);
   doc.addEventListener('focusin', onImmediate);
-  doc.addEventListener('focusout', scheduleSync);
+  doc.addEventListener('focusout', onFocusOut);
   vv?.addEventListener('resize', onImmediate);
   vv?.addEventListener('scroll', onImmediate);
 
@@ -601,9 +711,10 @@ export function installMobileViewportLock(
     win.removeEventListener('pageshow', onVisibility);
     doc.removeEventListener('visibilitychange', onVisibility);
     doc.removeEventListener('focusin', onImmediate);
-    doc.removeEventListener('focusout', scheduleSync);
+    doc.removeEventListener('focusout', onFocusOut);
     vv?.removeEventListener('resize', onImmediate);
     vv?.removeEventListener('scroll', onImmediate);
+    clearFocusOutTimer();
     if (rafPending && typeof win.cancelAnimationFrame === 'function') {
       win.cancelAnimationFrame(rafId);
     }

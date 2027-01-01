@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Check, ChevronDown, ChevronRight, FileText, HelpCircle, KeyRound } from 'lucide-react';
-import type { AskUserCardClassification } from '@cindy/maker-shared/interaction';
+import type { AskQuestion, AskUserCardClassification } from '@cindy/maker-shared/interaction';
 import {
   inputHandoffRecordHost,
   inputHandoffRecordMessage,
@@ -19,6 +19,14 @@ import {
   type MarkdownMediaContext,
 } from '../MarkdownProse';
 import { shortPlanFilePath } from './helpers';
+import {
+  PastQuestionButton,
+  PastQuestionEditor,
+  PastQuestionStatus,
+  usePastQuestion,
+} from './PastQuestion';
+
+const NO_QUESTIONS: readonly AskQuestion[] = [];
 
 function askStatusKey(status: AskUserCardClassification['kind']): MessageKey {
   switch (status) {
@@ -51,10 +59,16 @@ function planStatusKey(status: TranscriptPlanReviewStatus): MessageKey {
 
 export function TranscriptAskUserCard({
   classification,
+  requestId,
+  persistId,
+  openQuestions = NO_QUESTIONS,
   attachments,
   mediaContext,
 }: {
   classification: AskUserCardClassification;
+  requestId?: string;
+  persistId?: string;
+  openQuestions?: readonly AskQuestion[];
   attachments?: ReactNode;
   mediaContext?: MarkdownMediaContext;
 }) {
@@ -71,6 +85,20 @@ export function TranscriptAskUserCard({
       : 'partial'
     : classification.kind;
   const isAnswered = effectiveKind === 'answered' || effectiveKind === 'partial';
+  const past = usePastQuestion(requestId, persistId, openQuestions);
+
+  if (past.editing && past.host && requestId && persistId) {
+    return (
+      <PastQuestionEditor
+        past={past}
+        threadId={past.host.threadId}
+        requestId={requestId}
+        persistId={persistId}
+        questions={openQuestions}
+        mediaContext={mediaContext}
+      />
+    );
+  }
 
   return (
     <div className="nara-tcard">
@@ -79,9 +107,16 @@ export function TranscriptAskUserCard({
           <HelpCircle size={13} aria-hidden="true" />
           <span>{t('thread.interaction.questionTitle')}</span>
         </span>
-        <span className={`nara-tcard-status ${isAnswered ? 'is-positive' : ''}`}>
-          {t(askStatusKey(effectiveKind))}
-        </span>
+        <div className="nara-tcard-header-right">
+          {past.reply && effectiveKind !== 'answered' ? (
+            <PastQuestionStatus past={past} />
+          ) : (
+            <span className={`nara-tcard-status ${isAnswered ? 'is-positive' : ''}`}>
+              {t(askStatusKey(effectiveKind))}
+            </span>
+          )}
+          <PastQuestionButton past={past} />
+        </div>
       </div>
       <div className="nara-tcard-list">
         {classification.items.map((item, idx) => {
@@ -112,7 +147,7 @@ export function TranscriptAskUserCard({
                     );
                   })}
                 </div>
-              ) : answeredByImageOnly ? null : (
+              ) : answeredByImageOnly || (past.reply && item.status === 'unanswered') ? null : (
                 <div className="nara-tcard-muted">
                   {item.status === 'skipped'
                     ? t('thread.interaction.status.skipped')
@@ -128,6 +163,11 @@ export function TranscriptAskUserCard({
         })}
       </div>
       {attachments}
+      {past.refused && (
+        <div className="nara-tcard-muted" role="alert">
+          {t('thread.interaction.alreadyAnswered')}
+        </div>
+      )}
     </div>
   );
 }

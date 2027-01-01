@@ -6,7 +6,28 @@ import {
   HOST_APP_SDK_PATH,
   pluginAssetType,
 } from '@cindy/maker-shared/mcp-apps';
+import {
+  collectProtectedHtmlSpans,
+  findCloseTagOutsideCdata,
+  getForeignActiveTextSegments,
+  hasForeignChildGaps,
+  insertAtHtmlHeadStart,
+  joinForeignActiveTextSegments,
+  planForeignSegmentPieces,
+  type ForeignSegmentPiece,
+  type ForeignTextEdit,
+} from '../htmlHeadInsert';
+import {
+  decodeHtmlEntities,
+  findHtmlCommentEnd,
+  findHtmlStartTagEnd,
+  findHtmlTagNameEnd,
+  isAsciiLetterCode,
+  safeJsonForScript,
+} from '../htmlPrimitives';
 import type { BrowserViewPackage } from './viewPackage';
+
+export { decodeHtmlEntities };
 
 const PACKAGE_ASSET_PREFIX = '/__cindy/assets/';
 
@@ -109,27 +130,8 @@ function encodePathSegments(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 
-function safeJsonForScript(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029');
-}
-
 function sanitizeInlineStyleText(cssText: string): string {
   return cssText.replace(/<(?=\/style(?:[\t\n\f\r />]|$))/gi, '\\3c ');
-}
-
-function decodeHtmlEntities(value: string): string {
-  return value
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(Number(dec)))
-    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)));
 }
 
 function escapeHtmlAttr(value: string): string {
@@ -453,9 +455,10 @@ function tokenizeJs(source: string): JsToken[] {
 export function rewriteEsModuleSpecifiers(
   source: string,
   resolve: (specifier: string, kind: 'static' | 'dynamic') => string | null,
+  editsOut?: ForeignTextEdit[],
 ): string {
   const tokens = tokenizeJs(source);
-  const edits: Array<{ start: number; end: number; replacement: string }> = [];
+  const edits: ForeignTextEdit[] = [];
 
   const maybeEditString = (token: JsToken | undefined, kind: 'static' | 'dynamic') => {
     if (!token || token.kind !== 'string') return;
@@ -555,6 +558,7 @@ export function rewriteEsModuleSpecifiers(
   let cursor = 0;
   for (const edit of edits) {
     if (edit.start < cursor) continue;
+    if (editsOut) editsOut.push(edit);
     out += source.slice(cursor, edit.start) + edit.replacement;
     cursor = edit.end;
   }
@@ -793,6 +797,7 @@ function rewriteCssText(
   cssFilePath: string,
   ctx: PackageRewriteContext,
   visiting: Set<string>,
+  editsOut?: ForeignTextEdit[],
 ): string {
   const decoder = new TextDecoder('utf-8');
   let out = '';
@@ -877,7 +882,11 @@ function rewriteCssText(
             visiting.add(resolved);
             const nestedCss = rewriteCssText(decoder.decode(nestedBytes), resolved, ctx, visiting);
             visiting.delete(resolved);
-            out += wrapInlinedCssImport(nestedCss, qualifiers);
+            const wrapped = wrapInlinedCssImport(nestedCss, qualifiers);
+            if (editsOut) {
+              editsOut.push({ start: i, end: semi + 1, replacement: wrapped });
+            }
+            out += wrapped;
             i = semi + 1;
             continue;
           }
@@ -925,7 +934,11 @@ function rewriteCssText(
         );
         const dataUrl = resolved ? getAssetDataUrl(ctx, resolved) : null;
         if (dataUrl) {
-          out += `url("${dataUrl}")`;
+          const replacement = `url("${dataUrl}")`;
+          if (editsOut) {
+            editsOut.push({ start: i, end: closePos + 1, replacement });
+          }
+          out += replacement;
           i = closePos + 1;
           continue;
         }
@@ -1005,21 +1018,6 @@ function serializeHtmlTag(tagName: string, attrs: readonly ParsedAttr[], selfClo
   return `<${tagName}${body}${selfClosing ? ' /' : ''}>`;
 }
 
-function findTagClose(html: string, startIndex: number): number {
-  let quote: '"' | "'" | null = null;
-  for (let i = startIndex; i < html.length; i += 1) {
-    const ch = html[i]!;
-    if (quote) {
-      if (ch === quote) quote = null;
-    } else if (ch === '"' || ch === "'") {
-      quote = ch;
-    } else if (ch === '>') {
-      return i;
-    }
-  }
-  return -1;
-}
-
 function rewriteSrcsetValue(srcset: string, entryPath: string, ctx: PackageRewriteContext): string {
   const parts: string[] = [];
   let i = 0;
@@ -1048,28 +1046,6 @@ function rewriteSrcsetValue(srcset: string, entryPath: string, ctx: PackageRewri
     parts.push(descriptor ? `${finalUrl} ${descriptor}` : finalUrl);
   }
   return parts.join(', ');
-}
-
-function insertAtHeadStart(html: string, snippet: string): string {
-  if (!snippet) return html;
-  const offset = html.startsWith('\ufeff') ? 1 : 0;
-  const content = html.slice(offset);
-  const scan = /<!--[\s\S]*?-->|(<head\b[^>]*>)|(<html\b[^>]*>)|(<!doctype\b[^>]*>)/gi;
-  let headOpenEnd = -1;
-  let htmlOpenEnd = -1;
-  let doctypeEnd = -1;
-  let match: RegExpExecArray | null;
-  while ((match = scan.exec(content)) !== null) {
-    if (match[1] && headOpenEnd < 0) {
-      headOpenEnd = match.index + match[0].length;
-      break;
-    }
-    if (match[2] && htmlOpenEnd < 0) htmlOpenEnd = match.index + match[0].length;
-    if (match[3] && doctypeEnd < 0) doctypeEnd = match.index + match[0].length;
-  }
-  const insertAt =
-    headOpenEnd >= 0 ? headOpenEnd : htmlOpenEnd >= 0 ? htmlOpenEnd : doctypeEnd >= 0 ? doctypeEnd : 0;
-  return html.slice(0, offset + insertAt) + snippet + html.slice(offset + insertAt);
 }
 
 function buildPackageFetchShim(
@@ -1223,53 +1199,115 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
   }
 
   const rawHtml = bundle.html;
+  const protectedSpans = collectProtectedHtmlSpans(rawHtml);
   const entryPath = bundle.entry;
   let mergedImportMap = false;
-  let out = '';
-  let i = 0;
-  const len = rawHtml.length;
 
-  while (i < len) {
-    const lt = rawHtml.indexOf('<', i);
-    if (lt < 0) {
-      out += rawHtml.slice(i);
-      break;
+  type RewriteWorkItem =
+    | { kind: 'text'; text: string }
+    | { kind: 'range'; start: number; end: number };
+
+  const outParts: string[] = [];
+  const rewriteStack: RewriteWorkItem[] = [{ kind: 'range', start: 0, end: rawHtml.length }];
+  const pushForeignPieces = (
+    bodyEnd: number,
+    closeEnd: number,
+    rangeEnd: number,
+    pieces: ReadonlyArray<ForeignSegmentPiece>,
+  ) => {
+    if (closeEnd < rangeEnd) {
+      rewriteStack.push({ kind: 'range', start: closeEnd, end: rangeEnd });
     }
-    out += rawHtml.slice(i, lt);
-    i = lt;
+    if (closeEnd > bodyEnd) {
+      rewriteStack.push({ kind: 'text', text: rawHtml.slice(bodyEnd, closeEnd) });
+    }
+    for (let p = pieces.length - 1; p >= 0; p -= 1) {
+      const piece = pieces[p]!;
+      if (piece.kind === 'text') {
+        rewriteStack.push({ kind: 'text', text: piece.text });
+      } else {
+        rewriteStack.push({ kind: 'range', start: piece.start, end: piece.end });
+      }
+    }
+  };
 
-    if (rawHtml.startsWith('<!--', i)) {
-      const end = rawHtml.indexOf('-->', i + 4);
-      const nextPos = end >= 0 ? end + 3 : len;
-      out += rawHtml.slice(i, nextPos);
-      i = nextPos;
+  while (rewriteStack.length > 0) {
+    const task = rewriteStack.pop()!;
+    if (task.kind === 'text') {
+      outParts.push(task.text);
       continue;
     }
+    let i = task.start;
+    const rangeEnd = task.end;
 
-    if (rawHtml.startsWith('<!', i) || rawHtml.startsWith('<?', i) || rawHtml.startsWith('</', i)) {
-      const close = findTagClose(rawHtml, i + 2);
-      const nextPos = close >= 0 ? close + 1 : len;
-      out += rawHtml.slice(i, nextPos);
-      i = nextPos;
-      continue;
-    }
+    while (i < rangeEnd) {
+      const rcdataBodyEnd = protectedSpans?.rcdataBodyEnds.get(i);
+      if (rcdataBodyEnd !== undefined) {
+        const nextPos = Math.min(rangeEnd, rcdataBodyEnd);
+        outParts.push(rawHtml.slice(i, nextPos));
+        i = nextPos;
+        continue;
+      }
+      const lt = rawHtml.indexOf('<', i);
+      if (lt < 0 || lt >= rangeEnd) {
+        outParts.push(rawHtml.slice(i, rangeEnd));
+        break;
+      }
+      if (lt > i) {
+        outParts.push(rawHtml.slice(i, lt));
+      }
+      i = lt;
 
-    const nameMatch = /^<([a-zA-Z][a-zA-Z0-9:-]*)/.exec(rawHtml.slice(i));
-    if (!nameMatch) {
-      out += '<';
-      i += 1;
-      continue;
-    }
+      if (rawHtml.startsWith('<!--', i)) {
+        const nextPos = Math.min(rangeEnd, findHtmlCommentEnd(rawHtml, i));
+        outParts.push(rawHtml.slice(i, nextPos));
+        i = nextPos;
+        continue;
+      }
 
-    const tagName = nameMatch[1]!;
-    const lowerTag = tagName.toLowerCase();
-    const closeIdx = findTagClose(rawHtml, i + nameMatch[0].length);
-    if (closeIdx < 0) {
-      out += rawHtml.slice(i);
-      break;
-    }
+      const foreignCdataEnd = protectedSpans?.cdataEnds.get(i);
+      if (foreignCdataEnd !== undefined) {
+        const nextPos = Math.min(rangeEnd, foreignCdataEnd);
+        outParts.push(rawHtml.slice(i, nextPos));
+        i = nextPos;
+        continue;
+      }
 
-    const attrSlice = rawHtml.slice(i + nameMatch[0].length, closeIdx);
+      if (rawHtml.startsWith('<!', i) || rawHtml.startsWith('<?', i)) {
+        const close = rawHtml.indexOf('>', i + 2);
+        const nextPos = close >= 0 && close < rangeEnd ? close + 1 : rangeEnd;
+        outParts.push(rawHtml.slice(i, nextPos));
+        i = nextPos;
+        continue;
+      }
+
+      if (rawHtml.startsWith('</', i)) {
+        const close =
+          i + 2 < rangeEnd && isAsciiLetterCode(rawHtml.charCodeAt(i + 2))
+            ? findHtmlStartTagEnd(rawHtml, i + 2)
+            : rawHtml.indexOf('>', i + 2);
+        const nextPos = close >= 0 && close < rangeEnd ? close + 1 : rangeEnd;
+        outParts.push(rawHtml.slice(i, nextPos));
+        i = nextPos;
+        continue;
+      }
+
+      const nameEnd = findHtmlTagNameEnd(rawHtml, i + 1);
+      if (nameEnd < 0 || nameEnd > rangeEnd) {
+        outParts.push('<');
+        i += 1;
+        continue;
+      }
+
+      const tagName = rawHtml.slice(i + 1, nameEnd);
+      const lowerTag = tagName.toLowerCase();
+      const closeIdx = findHtmlStartTagEnd(rawHtml, nameEnd);
+      if (closeIdx < 0 || closeIdx >= rangeEnd) {
+        outParts.push(rawHtml.slice(i, rangeEnd));
+        break;
+      }
+
+    const attrSlice = rawHtml.slice(nameEnd, closeIdx);
     const { attrs, selfClosing } = parseHtmlTagAttributes(attrSlice);
 
     if (bundle.stripUnsafeHeadTags) {
@@ -1284,20 +1322,33 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
     }
 
     if (lowerTag === 'script') {
-      const closeTagRe = /<\/script(?:[\t\n\f\r /][^>]*)?>/i;
-      closeTagRe.lastIndex = 0;
       const bodyStart = closeIdx + 1;
-      const tail = rawHtml.slice(bodyStart);
-      const closeMatch = closeTagRe.exec(tail);
-      const bodyEnd = closeMatch ? bodyStart + closeMatch.index : len;
-      const afterScript = closeMatch ? bodyEnd + closeMatch[0].length : len;
-      const body = rawHtml.slice(bodyStart, bodyEnd);
+      const parsedScriptClose = protectedSpans?.scriptCloseRanges.get(bodyStart);
+      const { bodyEnd: rawBodyEnd, afterTag: rawAfterScript } =
+        parsedScriptClose ??
+        findCloseTagOutsideCdata(
+          rawHtml,
+          bodyStart,
+          /<\/script(?=[\t\n\f\r />])/gi,
+          protectedSpans?.cdataRanges,
+        );
+      const bodyEnd = Math.min(rangeEnd, rawBodyEnd);
+      const afterScript = Math.min(rangeEnd, rawAfterScript);
+      if (parsedScriptClose?.foreign && parsedScriptClose.afterTag === bodyStart) {
+        outParts.push(rawHtml.slice(i, afterScript));
+        i = afterScript;
+        continue;
+      }
+      const foreignSegments = getForeignActiveTextSegments(bodyStart, bodyEnd, parsedScriptClose);
+      const foreignHasGaps =
+        foreignSegments !== null && hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments);
 
       const typeAttr = attrs.find((a) => a.lowerName === 'type');
       const normalizedType = (typeAttr?.value ?? '').trim().toLowerCase();
       const srcAttr = attrs.find((a) => a.lowerName === 'src');
 
       if (normalizedType === 'importmap') {
+        const body = rawHtml.slice(bodyStart, bodyEnd);
         try {
           const parsed = JSON.parse(body);
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -1365,12 +1416,12 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
               },
             };
             mergedImportMap = true;
-            out += `${serializeHtmlTag(tagName, attrs, false)}${safeJsonForScript(nextMap)}</script>`;
+            outParts.push(`${serializeHtmlTag(tagName, attrs, false)}${safeJsonForScript(nextMap)}</script>`);
             i = afterScript;
             continue;
           }
         } catch {
-          out += rawHtml.slice(i, afterScript);
+          outParts.push(rawHtml.slice(i, afterScript));
           i = afterScript;
           continue;
         }
@@ -1394,17 +1445,61 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
                 a.lowerName !== 'crossorigin',
             );
             ctx.usesScriptData = true;
-            out += `${serializeHtmlTag(tagName, kept, false)}import ${JSON.stringify(pkgSpec)};</script>`;
+            outParts.push(`${serializeHtmlTag(tagName, kept, false)}import ${JSON.stringify(pkgSpec)};</script>`);
             i = afterScript;
             continue;
           }
-        } else if (body.trim()) {
-          const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) =>
-            resolveModuleSpecifier(entryPath, spec),
-          );
-          out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`;
-          i = afterScript;
-          continue;
+        } else if (bodyEnd > bodyStart) {
+          if (foreignSegments !== null) {
+            const combined = joinForeignActiveTextSegments(foreignSegments);
+            const edits: ForeignTextEdit[] = [];
+            if (combined.trim()) {
+              rewriteEsModuleSpecifiers(
+                combined,
+                (spec) => resolveModuleSpecifier(entryPath, spec),
+                edits,
+              );
+            }
+            if (foreignHasGaps) {
+              const plan = planForeignSegmentPieces(
+                rawHtml,
+                bodyStart,
+                bodyEnd,
+                foreignSegments,
+                edits,
+              );
+              outParts.push(rawHtml.slice(i, closeIdx + 1));
+              pushForeignPieces(bodyEnd, afterScript, rangeEnd, plan.pieces);
+              break;
+            }
+            if (edits.length > 0) {
+              const plan = planForeignSegmentPieces(
+                rawHtml,
+                bodyStart,
+                bodyEnd,
+                foreignSegments,
+                edits,
+              );
+              outParts.push(serializeHtmlTag(tagName, attrs, false));
+              for (const piece of plan.pieces) {
+                if (piece.kind === 'text') outParts.push(piece.text);
+              }
+              outParts.push(rawHtml.slice(bodyEnd, afterScript));
+            } else {
+              outParts.push(rawHtml.slice(i, afterScript));
+            }
+            i = afterScript;
+            continue;
+          }
+          const body = rawHtml.slice(bodyStart, bodyEnd);
+          if (body.trim()) {
+            const rewrittenBody = rewriteEsModuleSpecifiers(body, (spec) =>
+              resolveModuleSpecifier(entryPath, spec),
+            );
+            outParts.push(`${serializeHtmlTag(tagName, attrs, false)}${rewrittenBody}</script>`);
+            i = afterScript;
+            continue;
+          }
         }
       } else if (CLASSIC_SCRIPT_TYPES.has(normalizedType) && srcAttr?.value) {
         const resolved = resolvePackageAssetPath(
@@ -1421,28 +1516,84 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             const kept = attrs
               .filter((a) => a.lowerName !== 'integrity' && a.lowerName !== 'crossorigin')
               .map((a) => (a.lowerName === 'src' ? { ...a, value: dataUrl } : a));
-            out += `${serializeHtmlTag(tagName, kept, false)}${body}</script>`;
+            outParts.push(`${serializeHtmlTag(tagName, kept, false)}${rawHtml.slice(bodyStart, bodyEnd)}</script>`);
             i = afterScript;
             continue;
           }
         }
       }
 
-      out += rawHtml.slice(i, afterScript);
+      if (foreignSegments !== null && foreignHasGaps) {
+        const plan = planForeignSegmentPieces(rawHtml, bodyStart, bodyEnd, foreignSegments, []);
+        outParts.push(rawHtml.slice(i, closeIdx + 1));
+        pushForeignPieces(bodyEnd, afterScript, rangeEnd, plan.pieces);
+        break;
+      }
+      outParts.push(rawHtml.slice(i, afterScript));
       i = afterScript;
       continue;
     }
 
     if (lowerTag === 'style') {
-      const closeTagRe = /<\/style(?:[\t\n\f\r /][^>]*)?>/i;
       const bodyStart = closeIdx + 1;
-      const tail = rawHtml.slice(bodyStart);
-      const closeMatch = closeTagRe.exec(tail);
-      const bodyEnd = closeMatch ? bodyStart + closeMatch.index : len;
-      const afterStyle = closeMatch ? bodyEnd + closeMatch[0].length : len;
-      const body = rawHtml.slice(bodyStart, bodyEnd);
-      const rewrittenCss = sanitizeInlineStyleText(rewriteCssText(body, entryPath, ctx, new Set()));
-      out += `${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`;
+      const parsedStyleClose = protectedSpans?.scriptCloseRanges.get(bodyStart);
+      const { bodyEnd: rawBodyEnd, afterTag: rawAfterStyle } =
+        parsedStyleClose ??
+        findCloseTagOutsideCdata(
+          rawHtml,
+          bodyStart,
+          /<\/style(?=[\t\n\f\r />])/gi,
+          protectedSpans?.cdataRanges,
+        );
+      const bodyEnd = Math.min(rangeEnd, rawBodyEnd);
+      const afterStyle = Math.min(rangeEnd, rawAfterStyle);
+      if (parsedStyleClose?.foreign && parsedStyleClose.afterTag === bodyStart) {
+        outParts.push(rawHtml.slice(i, afterStyle));
+        i = afterStyle;
+        continue;
+      }
+      const foreignSegments = getForeignActiveTextSegments(bodyStart, bodyEnd, parsedStyleClose);
+      if (foreignSegments !== null) {
+        const combined = joinForeignActiveTextSegments(foreignSegments);
+        const edits: ForeignTextEdit[] = [];
+        if (combined.length > 0) {
+          rewriteCssText(combined, entryPath, ctx, new Set(), edits);
+        }
+        const foreignHasGaps = hasForeignChildGaps(bodyStart, bodyEnd, foreignSegments);
+        if (foreignHasGaps) {
+          const plan = planForeignSegmentPieces(
+            rawHtml,
+            bodyStart,
+            bodyEnd,
+            foreignSegments,
+            edits,
+          );
+          outParts.push(rawHtml.slice(i, closeIdx + 1));
+          pushForeignPieces(bodyEnd, afterStyle, rangeEnd, plan.pieces);
+          break;
+        }
+        if (edits.length > 0) {
+          const plan = planForeignSegmentPieces(
+            rawHtml,
+            bodyStart,
+            bodyEnd,
+            foreignSegments,
+            edits,
+          );
+          outParts.push(serializeHtmlTag(tagName, attrs, false));
+          for (const piece of plan.pieces) {
+            if (piece.kind === 'text') outParts.push(piece.text);
+          }
+          outParts.push(rawHtml.slice(bodyEnd, afterStyle));
+        } else {
+          outParts.push(rawHtml.slice(i, afterStyle));
+        }
+      } else {
+        const rewrittenCss = sanitizeInlineStyleText(
+          rewriteCssText(rawHtml.slice(bodyStart, bodyEnd), entryPath, ctx, new Set()),
+        );
+        outParts.push(`${serializeHtmlTag(tagName, attrs, false)}${rewrittenCss}</style>`);
+      }
       i = afterStyle;
       continue;
     }
@@ -1469,7 +1620,7 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
             );
             const media = attrs.find((a) => a.lowerName === 'media')?.value;
             const mediaAttr = media ? ` media="${escapeHtmlAttr(media)}"` : '';
-            out += `<style${mediaAttr}>${rewrittenCss}</style>`;
+            outParts.push(`<style${mediaAttr}>${rewrittenCss}</style>`);
             i = closeIdx + 1;
             continue;
           }
@@ -1491,14 +1642,14 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
               const updated = attrs
                 .filter((a) => a.lowerName !== 'integrity' && a.lowerName !== 'crossorigin')
                 .map((a) => (a.lowerName === 'href' ? { ...a, value: dataUrl } : a));
-              out += serializeHtmlTag(tagName, updated, selfClosing);
+              outParts.push(serializeHtmlTag(tagName, updated, selfClosing));
               i = closeIdx + 1;
               continue;
             }
           }
         }
       }
-      out += rawHtml.slice(i, closeIdx + 1);
+      outParts.push(rawHtml.slice(i, closeIdx + 1));
       i = closeIdx + 1;
       continue;
     }
@@ -1558,13 +1709,18 @@ export function rewriteHtmlBundleToInlineHtml(bundle: HtmlBundleInput): Rewritte
       return attr;
     });
 
-    out += tagModified ? serializeHtmlTag(tagName, updatedAttrs, selfClosing) : rawHtml.slice(i, closeIdx + 1);
+    outParts.push(
+      tagModified ? serializeHtmlTag(tagName, updatedAttrs, selfClosing) : rawHtml.slice(i, closeIdx + 1),
+    );
     i = closeIdx + 1;
+    }
   }
+
+  let out = outParts.join('');
 
   if (Object.keys(packageImports).length > 0 && !mergedImportMap) {
     const importMapTag = `<script type="importmap">${safeJsonForScript({ imports: packageImports })}</script>`;
-    out = insertAtHeadStart(out, importMapTag);
+    out = insertAtHtmlHeadStart(out, importMapTag);
   }
 
   const fetchShimScript =

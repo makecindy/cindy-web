@@ -101,6 +101,40 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
     expect(r6.unhealthyRunners).toEqual([]);
   });
 
+  it('keeps the chat platform a buddy conversation comes from', async () => {
+    const controller: ThreadControllerPort = {
+      listDevices: vi.fn(async () => [makeRunner('dev-1', 'Mac Studio', true)]),
+      ensureLink: vi.fn(async () => undefined),
+      subscribe: vi.fn(async () => undefined),
+      invoke: vi.fn(async (_deviceId, channel) =>
+        channel === 'local-db:sessions:list'
+          ? [
+              {
+                id: 'sess-im',
+                title: 'Launch crew',
+                source: 'bot',
+                companion: { id: 'bot-a', role: 'channel', channel: 'telegram' },
+                updatedAt: 20_000,
+                createdAt: 20_000,
+              },
+              {
+                id: 'sess-wx',
+                title: 'Alex',
+                source: 'bot',
+                imChannel: 'wechat',
+                companion: { id: 'bot-a', role: 'channel' },
+                updatedAt: 10_000,
+                createdAt: 10_000,
+              },
+            ]
+          : [],
+      ),
+    };
+    const agg = new BrowserThreadAggregator(controller, () => 20_000);
+    const { threads } = await agg.syncAll({ status: 'active' });
+    expect(threads.map((thread) => thread.companionChannel)).toEqual(['telegram', 'wechat']);
+  });
+
   it('hydrates Buddy sessions returned by local-db:bots:list via local-db:sessions:get-many', async () => {
     const now = 20_000;
     const runners = [makeRunner('dev-1', 'Mac Studio', true)];
@@ -1583,6 +1617,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       pinnedAt: null,
       snoozedUntil: null,
       tags: [],
+      extraDirs: ['/Users/dev/docs', 'cindy-library:/Users/dev/library'],
       createdAt: 1000,
       updatedAt: 2000,
     };
@@ -1605,6 +1640,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
 
     const agg = new BrowserThreadAggregator(controller);
     await agg.syncAll('active');
+    expect(agg.getCachedThread('dev-1::s1')?.extraDirs).toEqual(['/Users/dev/docs']);
 
     // Start a second syncAll that pauses before returning the stale pre-edit row.
     const inFlightSync = agg.syncAll('active');
@@ -1622,6 +1658,9 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       projectDir: null,
     });
     agg.applySessionTags('dev-1::s1', [newTag]);
+    const extraDirsPush = { sessionId: 's1', patch: { extraDirs: ['/Users/dev/design'] } };
+    expect(agg.applyRemotePush('dev-1', 'local-db:sessions:patched', extraDirsPush)).toBe(true);
+    expect(agg.applyRemotePush('dev-1', 'local-db:sessions:patched', extraDirsPush)).toBe(false);
 
     // Now the earlier syncAll completes with the stale row.
     resolveList([staleRow]);
@@ -1636,6 +1675,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
     expect(after?.workspaceKind).toBe('dialogue');
     expect(after?.projectDir).toBeNull();
     expect(after?.tags).toEqual([newTag]);
+    expect(after?.extraDirs).toEqual(['/Users/dev/design']);
   });
 
   // Basis: Desktop marks automation-generated sessions with `source: 'scheduler'` or a legacy
@@ -1837,8 +1877,10 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       | 'sleep-expired-before-write'
       | 'sleep-expired-before-dispatch'
       | 'sleep-expired-before-session-dispatch'
+      | 'sleep-expired-across-system-suspend'
       | 'sleep-auth-timeout-before-write'
       | 'no-sleep-expired-before-write'
+      | 'no-sleep-expired-across-system-suspend'
       | 'sleep-real-backlog'
       | 'sleep-scheduler-queue-full'
       | 'sleep-wrapped-transport-backpressure' = 'sleep-expired-before-write';
@@ -1868,6 +1910,12 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
             code: 'BACKPRESSURE',
           });
         }
+        if (mode === 'sleep-expired-across-system-suspend') {
+          suspendEpoch += 1;
+          throw Object.assign(new Error('remote invoke expired across system suspend'), {
+            code: 'BACKPRESSURE',
+          });
+        }
         if (mode === 'sleep-auth-timeout-before-write') {
           suspendEpoch += 1;
           throw Object.assign(new Error('relay authentication timed out before socket write'), {
@@ -1876,6 +1924,11 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
         }
         if (mode === 'no-sleep-expired-before-write') {
           throw Object.assign(new Error('request expired before socket write within 12000ms'), {
+            code: 'BACKPRESSURE',
+          });
+        }
+        if (mode === 'no-sleep-expired-across-system-suspend') {
+          throw Object.assign(new Error('remote invoke expired across system suspend'), {
             code: 'BACKPRESSURE',
           });
         }
@@ -1905,6 +1958,7 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
       'sleep-expired-before-write',
       'sleep-expired-before-dispatch',
       'sleep-expired-before-session-dispatch',
+      'sleep-expired-across-system-suspend',
       'sleep-auth-timeout-before-write',
     ] as const) {
       mode = nextMode;
@@ -1916,12 +1970,17 @@ describe('BrowserThreadAggregator per-runner failure backoff', () => {
     }
 
     // 2. Pre-write expiration WITHOUT a suspend epoch advance must still report BACKPRESSURE and back off.
-    mode = 'no-sleep-expired-before-write';
-    const nonSleepRes = await agg.syncAllDetailed({ status: 'active' });
-    expect(nonSleepRes.response.interruptedBySuspend).toBeUndefined();
-    expect(nonSleepRes.response.errors).toHaveLength(1);
-    expect(nonSleepRes.response.errors[0]?.errorCode).toBe('BACKPRESSURE');
-    expect(nonSleepRes.response.unhealthyRunners).toHaveLength(1);
+    for (const nextMode of [
+      'no-sleep-expired-before-write',
+      'no-sleep-expired-across-system-suspend',
+    ] as const) {
+      mode = nextMode;
+      const nonSleepRes = await agg.syncAllDetailed({ status: 'active', force: true });
+      expect(nonSleepRes.response.interruptedBySuspend).toBeUndefined();
+      expect(nonSleepRes.response.errors).toHaveLength(1);
+      expect(nonSleepRes.response.errors[0]?.errorCode).toBe('BACKPRESSURE');
+      expect(nonSleepRes.response.unhealthyRunners).toHaveLength(1);
+    }
 
     // 3. Real send-queue saturation BACKPRESSURE (including wrapped inside an outer transport code)
     // must NEVER be masked even if suspendWakeEpoch advanced.
@@ -5957,6 +6016,7 @@ describe('BrowserThreadAggregator running state and persisted recency ordering',
     expect(initial.buddies[0]).toMatchObject({
       executorId: 'siena',
       pinnedAt: 3000,
+      pinHosts: [{ executorId: 'siena', botId: 'ruk', pinned: true }],
       lastMessagePreview: 'Migrated to siena',
       sessionIds: ['sess-siena', 'sess-siena-dm-topic'],
       migratedMemberKeys: [{ executorId: 'evora', botId: 'ruk' }],

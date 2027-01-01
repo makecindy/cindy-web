@@ -1,6 +1,7 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 'react';
+import { Fragment, memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowDown, RefreshCw } from 'lucide-react';
-import type { UnsentInputMutation } from '@cindy/device-link';
+import { isScopedPeer, type UnsentInputMutation } from '@cindy/device-link';
+import type { BotLearningReceipt } from '@cindy/maker-shared/bot-learning';
 import type { MessageSender } from '@cindy/maker-shared/message-sender';
 import {
   GhostCardRegistryProvider,
@@ -10,11 +11,13 @@ import {
   useGhostCardDisplayRecords,
 } from '../../ghostCards/ghostCardRegistry';
 import { localizeCodedError } from '../../codedError';
+import type { ErrorDiagnosisSource } from '../../errorDiagnosisPrompt';
 import type { ThreadWorkDetailRef, ThreadWorkDetailsResult } from '../../net/runtimeContract';
 import { useI18n } from '../../i18n';
 import type { TurnChangeSetSummary } from '../../net/gitReview';
 import type { MessageSenderHome } from '../../orca';
 import { ATTACHMENT_LOST } from '../../outbox';
+import type { MessagePicks } from '../../messageTools/useMessageShare';
 import type { PendingSend } from '../../pendingSends';
 import { isRelayFoldOpen, relayElementKey, type RelayFoldRow } from '../../relayFold';
 import { RichAnswerHostProvider } from '../../richAnswerHost';
@@ -30,9 +33,11 @@ import type { LightboxImageTarget } from '../ComposerAttachments';
 import { ToolMediaStrip } from '../DesktopMediaViews';
 import { GeneratedFilesCard } from '../GeneratedFilesCard';
 import { MarkdownResizedContext } from '../MarkdownProse';
+import { MemoryEntryDialog } from '../MemoryEntryDialog';
 import { RelayFold } from '../RelayFold';
 import { RouteDeviceNameContext, RouteProviderNameContext } from '../RouteDivider';
 import { OutboxMarker } from '../OutboxMarker';
+import { OutboxGoalTag } from './OutboxGoal';
 import { PendingSendMarker } from './PendingSendMarker';
 import { Spinner } from '../Spinner';
 import { StartedTaskLinks } from '../StartedTaskLinks';
@@ -104,14 +109,35 @@ export interface ThreadTranscriptPaneProps {
   providerGuidance?: string;
   waitingLabel?: string | null;
   onChooseAnotherModelForTailError?: () => void;
-  modelQueue: ReturnType<typeof useThreadModelSwitchQueue>;
-  queueEditor: ReturnType<typeof useQueuedItemEditor>;
+  onDiagnoseError?: (error: ErrorDiagnosisSource) => void;
+  ignoredError?: { rowKey: string; onRetry: () => void };
+  retryingIgnoredError?: boolean;
+  modelQueue: Pick<
+    ReturnType<typeof useThreadModelSwitchQueue>,
+    'switchingModel' | 'switchingPermission' | 'threadRunnerMeta'
+  >;
+  queueEditor: Pick<
+    ReturnType<typeof useQueuedItemEditor>,
+    'unsentActions' | 'handleMutateUnsent' | 'handleEditUnsent'
+  >;
   outbox: OutboxActions;
   offlineReason: string;
   withdrawingEdit: boolean;
-  helpers: ReturnType<typeof useThreadTranscriptHelpers>;
+  helpers: Pick<
+    ReturnType<typeof useThreadTranscriptHelpers>,
+    | 'transcriptActionMeta'
+    | 'handleForkAtMessage'
+    | 'handleDeleteAtMessage'
+    | 'handleMessageLinkCopied'
+    | 'handleOpenFile'
+    | 'handleOpenSettingsLink'
+    | 'handleOpenSender'
+    | 'answerHost'
+    | 'routeDeviceName'
+  >;
   scroll: ReturnType<typeof useThreadScrollPagination>;
   overlay?: ReactNode;
+  picks?: MessagePicks | null;
 }
 
 function FilteredWorkMediaStrip({
@@ -205,7 +231,7 @@ function FilteredTurnFold({
   );
 }
 
-export function ThreadTranscriptPane({
+export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
   activeThread,
   accountScope,
   buddyId,
@@ -252,6 +278,9 @@ export function ThreadTranscriptPane({
   providerGuidance,
   waitingLabel = null,
   onChooseAnotherModelForTailError,
+  onDiagnoseError,
+  ignoredError,
+  retryingIgnoredError,
   modelQueue,
   queueEditor,
   outbox,
@@ -260,6 +289,7 @@ export function ThreadTranscriptPane({
   helpers,
   scroll,
   overlay,
+  picks = null,
 }: ThreadTranscriptPaneProps) {
   const { switchingModel, switchingPermission, threadRunnerMeta } = modelQueue;
   const { executorId } = activeThread;
@@ -335,12 +365,24 @@ export function ThreadTranscriptPane({
       if (entry.acked || tailPendingSends.some((next) => next.clientId === entry.clientId)) continue;
       const rows = scrollRef.current?.querySelectorAll<HTMLElement>('.nara-msg-user-row[data-message-client-id]');
       const row = rows && Array.from(rows).find((node) => node.dataset.messageClientId === entry.clientId);
-      row?.querySelector('.nara-msg-user-bubble')?.animate?.(
-        [{ opacity: 'var(--nara-pending-opacity)' }, { opacity: 1 }],
-        { duration: 280, easing: 'ease-out' },
-      );
+      const parts = row?.querySelectorAll(':scope > :is(.nara-msg-attachments, .nara-msg-user-bubble)');
+      for (const part of parts ?? []) {
+        part.animate?.([{ opacity: 'var(--nara-pending-opacity)' }, { opacity: 1 }], {
+          duration: 280,
+          easing: 'ease-out',
+        });
+      }
     }
   }, [tailPendingSends, scrollRef]);
+  const memoryContext = JSON.stringify([accountScope, activeThread.id]);
+  const [openedMemory, setOpenedMemory] = useState<{ context: string; memory: BotLearningReceipt } | null>(null);
+  const openMemory = useCallback(
+    (memory: BotLearningReceipt) => setOpenedMemory({ context: memoryContext, memory }),
+    [memoryContext],
+  );
+  // Leaving the conversation closes it for good, so it does not come back with the conversation.
+  if (openedMemory && openedMemory.context !== memoryContext) setOpenedMemory(null);
+  const memory = openedMemory?.context === memoryContext ? openedMemory.memory : null;
   const messageOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const lastDisplayRow = displayRows[displayRows.length - 1];
   const tailErrorKey =
@@ -411,6 +453,9 @@ export function ThreadTranscriptPane({
         startedTasks={
           !inFold && item.kind === 'assistant' ? startedTasksByKey.get(item.key) : undefined
         }
+        isBuddyThread={activeThread.isBuddyThread}
+        companionId={activeThread.companionId}
+        onOpenMemory={isScopedPeer(executorId) ? undefined : openMemory}
         canEnableOrcaTeam={canEnableOrcaTeam}
         orcaTeamActive={orcaTeamActive}
         onEnableOrcaTeam={onEnableOrcaTeam}
@@ -421,7 +466,15 @@ export function ThreadTranscriptPane({
             ? onChooseAnotherModelForTailError
             : undefined
         }
+        onDiagnoseError={item.kind === 'error' ? onDiagnoseError : undefined}
+        onRetryError={
+          !inFold && item.kind === 'error' && item.key === ignoredError?.rowKey
+            ? ignoredError.onRetry
+            : undefined
+        }
+        retryingError={retryingIgnoredError}
         switchingModel={item.kind === 'error' ? switchingModel : undefined}
+        picked={Number.isNaN(idx) ? undefined : picks?.picked(item.key)}
       />
     );
   };
@@ -492,19 +545,22 @@ export function ThreadTranscriptPane({
         aria-busy={busy || undefined}
       >
         {failed ? (
-          <OutboxMarker
-            state="failed"
-            reason={
-              failed.held
-                ? t('outbox.held')
-                : failed.reason === ATTACHMENT_LOST
-                  ? t('outbox.attachmentLost')
-                  : localizeCodedError(failed.reason, t, { locale })
-            }
-            onRetry={() => outbox.resend(failed)}
-            onEdit={() => outbox.edit(failed)}
-            onDelete={() => outbox.discard(failed)}
-          />
+          <>
+            <OutboxMarker
+              state="failed"
+              reason={
+                failed.held
+                  ? t('outbox.held')
+                  : failed.reason === ATTACHMENT_LOST
+                    ? t('outbox.attachmentLost')
+                    : localizeCodedError(failed.reason, t, { locale })
+              }
+              onRetry={() => outbox.resend(failed)}
+              onEdit={() => outbox.edit(failed)}
+              onDelete={() => outbox.discard(failed)}
+            />
+            {failed.goal && <OutboxGoalTag goal={failed.goal} />}
+          </>
         ) : (
           <OutboxMarker
             state="failed"
@@ -602,7 +658,11 @@ export function ThreadTranscriptPane({
             <MarkdownResizedContext.Provider value={onReplyResized}>
               <RouteDeviceNameContext.Provider value={routeDeviceName}>
               <RouteProviderNameContext.Provider value={routeProviderName}>
-              <div ref={contentRef} className="nara-thread-column">
+              <div
+                ref={contentRef}
+                className={`nara-thread-column${picks ? ' is-picking' : ''}`}
+                onClickCapture={picks?.onClickCapture}
+              >
                 <TranscriptScrollAnchor
                   onBeforeUpdate={handleBeforeTranscriptCommit}
                   onAfterUpdate={handleAfterTranscriptCommit}
@@ -721,6 +781,23 @@ export function ThreadTranscriptPane({
         </button>
       )}
       {overlay}
+      {memory?.scope && (
+        <MemoryEntryDialog
+          key={memoryContext}
+          deviceId={executorId}
+          deviceName={activeThread.executorName}
+          online={activeThread.executorOnline}
+          target={{
+            filename: memory.key,
+            scope: memory.scope,
+            task: activeThread.workingDir
+              ? { workingDir: activeThread.workingDir, remoteHostId: activeThread.remoteHostId ?? null }
+              : null,
+          }}
+          onToast={onToast}
+          onClose={() => setOpenedMemory(null)}
+        />
+      )}
     </div>
   );
-}
+});

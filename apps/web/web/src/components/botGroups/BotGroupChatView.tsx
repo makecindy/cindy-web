@@ -63,17 +63,28 @@ import {
   type UnifiedBotGroup,
 } from '../../net/botGroups';
 import { RichAnswerHostProvider, type RichAnswerHost } from '../../richAnswerHost';
-import { resolveNextNearBottom } from '../../responsive';
+import {
+  NON_OVERFLOW_TOLERANCE_PX,
+  isViewportResizeClamp,
+  readScrollBaseline,
+  resolveNextNearBottom,
+  type ScrollBaseline,
+} from '../../responsive';
+import { createScrollIntent, onTouchRelease } from '../../scrollIntent';
 import type { ComposerSendMode } from '../../shortcuts';
 import {
   TranscriptScrollAnchor,
-  advanceTranscriptScrollSnapshot,
   capturePinnedElementScrollSnapshot,
   captureTranscriptScrollSnapshot,
-  measureTranscriptAnchorShift,
-  resolveTranscriptAnchorTargetTop,
+  createProgrammaticScrollGuard,
+  detectPendingUpwardScrollDelta,
+  isScrolledInnerBox,
+  restoreTranscriptScrollAnchor,
+  shouldReattachNonOverflowing,
+  shouldReconcileClampedAnchor,
   type TranscriptScrollSnapshot,
 } from '../../transcriptScrollAnchor';
+import type { BotGroupSettingsSection } from '../../router';
 import type { BuddyProfile, RunnerDevice } from '../../types';
 import { useBotGroupChat } from '../../useBotGroupChat';
 import { useDocumentVisible } from '../../useDocumentVisible';
@@ -87,6 +98,8 @@ import { BotGroupLiveStrip } from './BotGroupLiveStrip';
 import { BotGroupMessageRow } from './BotGroupMessageRow';
 import { botGroupNoticeText } from './botGroupNoticeText';
 import { BotGroupPlanFollowUpRow } from './BotGroupPlanCard';
+import { BotGroupSettings } from './BotGroupSettings';
+import { BotGroupRenameTopicDialog } from './BotGroupTopic';
 import {
   dismissBotGroupUnread,
   resolveBotGroupUnreadBoundary,
@@ -100,21 +113,13 @@ const FilePreviewModal = lazyView(
 );
 
 const NEAR_BOTTOM_PX = 72;
+const EMPTY_BASELINE: ScrollBaseline = { scrollTop: 0, clientHeight: 0, scrollHeight: 0 };
 const MARK_READ_DEBOUNCE_MS = 300;
 const AUTO_SCROLL_IDLE_MS = 160;
 const LOCATE_FLASH_MS = 1_400;
 const UNREAD_CONTEXT_PX = 48;
 const BOT_GROUP_ITEM_SELECTOR = '[data-bot-group-msg-id]';
 const BOT_GROUP_KEY_ATTR = 'data-bot-group-msg-id';
-
-function scrolledInnerBox(target: EventTarget | null, scroller: HTMLElement): boolean {
-  let node = target instanceof Element ? target : null;
-  while (node && node !== scroller) {
-    if (node.scrollTop > 0) return true;
-    node = node.parentElement;
-  }
-  return false;
-}
 
 interface UnreadEntry {
   groupId: string;
@@ -153,12 +158,14 @@ type TimelineBlock =
   | { kind: 'joined'; key: string; names: readonly string[]; fallbackMessage?: BotGroupMessageView }
   | { kind: 'message'; key: string; message: BotGroupMessageView; continued: boolean };
 
-function findMessageRow(container: HTMLElement, messageId: string): HTMLElement | null {
-  const escaped =
-    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-      ? CSS.escape(messageId)
-      : messageId.replace(/"/g, '\\"');
-  return container.querySelector<HTMLElement>(`[data-bot-group-msg-id="${escaped}"]`);
+export function findMessageRow(container: HTMLElement, messageId: string): HTMLElement | null {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return container.querySelector<HTMLElement>(`[data-bot-group-msg-id="${CSS.escape(messageId)}"]`);
+  }
+  for (const el of container.querySelectorAll<HTMLElement>(BOT_GROUP_ITEM_SELECTOR)) {
+    if (el.getAttribute(BOT_GROUP_KEY_ATTR) === messageId) return el;
+  }
+  return null;
 }
 
 const WRITTEN_MENTION_RE = /(?:^|[^\w.+-])@(?![\w.-]+\/)\S/;
@@ -197,11 +204,16 @@ export function BotGroupChatView({
   runners,
   sendMode,
   allowMarkRead = true,
+  settingsSection = null,
+  onOpenSettings,
+  onCloseSettings,
+  onEnded,
   isMobile,
   leadingControl,
   onDetailLoaded,
   onReadRecorded,
   selfName,
+  onOpenTask,
   onToast,
 }: {
   authenticated: boolean;
@@ -213,6 +225,11 @@ export function BotGroupChatView({
   runners: readonly RunnerDevice[];
   sendMode: ComposerSendMode;
   allowMarkRead?: boolean;
+  settingsSection?: BotGroupSettingsSection | null;
+  onOpenSettings?: (section: BotGroupSettingsSection) => void;
+  onCloseSettings?: () => void;
+  /** The user has left, ended or hidden the group. */
+  onEnded?: (groupId: string) => void;
   isMobile: boolean;
   leadingControl?: ReactNode;
   onDetailLoaded?: (
@@ -222,6 +239,7 @@ export function BotGroupChatView({
   ) => void;
   onReadRecorded?: (groupId: string, patch: BotGroupLocalReadState) => void;
   selfName?: string;
+  onOpenTask?: (threadId: string) => void;
   onToast?: (message: string, kind: 'info' | 'error') => void;
 }) {
   const { t, locale } = useI18n();
@@ -229,6 +247,7 @@ export function BotGroupChatView({
   const {
     group,
     verified,
+    writable,
     hostReadAt,
     activeDeviceId,
     hostOnline,
@@ -252,6 +271,17 @@ export function BotGroupChatView({
     retryPlan,
     setPlanAutoContinue,
     skipPlanStep,
+    reassignPlanStep,
+    removePlanStep,
+    setTopicLocked,
+    renameTopic,
+    updateSettings,
+    setNotificationMode,
+    addMember,
+    removeMember,
+    endGroup,
+    listJoinRequests,
+    decideJoinRequest,
   } = useBotGroupChat({
     authenticated,
     accountScope,
@@ -264,6 +294,11 @@ export function BotGroupChatView({
   });
 
   const [quoteState, setQuoteState] = useState<{
+    accountScope: string | null;
+    groupId: string;
+    message: BotGroupMessageView;
+  } | null>(null);
+  const [renameTarget, setRenameTarget] = useState<{
     accountScope: string | null;
     groupId: string;
     message: BotGroupMessageView;
@@ -290,10 +325,20 @@ export function BotGroupChatView({
   const groupIdRef = useRef(groupId);
   groupIdRef.current = groupId;
   const isNearBottomRef = useRef(true);
-  const lastScrollTopRef = useRef(0);
+  const scrollBaselineRef = useRef<ScrollBaseline>(EMPTY_BASELINE);
+  const [scrollIntent] = useState(createScrollIntent);
   const upwardScrollTravelRef = useRef(0);
+  const commitTopRef = useRef<number | null>(null);
+  const clampedByCommitRef = useRef(false);
+  const committedGroupKeyRef = useRef(`${accountScope ?? ''}\u0000${groupId}`);
+  const isLiveTailActiveRef = useRef(false);
+  isLiveTailActiveRef.current = Boolean(
+    pendingSends.length > 0 ||
+      group?.round.status === 'running' ||
+      (group?.round.speakers.length ?? 0) > 0,
+  );
   const readAnchorRef = useRef<TranscriptScrollSnapshot | null>(null);
-  const programmaticTargetTopRef = useRef<number | null>(null);
+  const [programmaticScroll] = useState(createProgrammaticScrollGuard);
   const isTouchingRef = useRef(false);
   const touchStartYRef = useRef<number | null>(null);
   const visitRef = useRef<GroupVisit>(newVisit());
@@ -314,16 +359,20 @@ export function BotGroupChatView({
   useLayoutEffect(() => {
     clearAutoScrollTimer();
     setQuoteState(null);
+    setRenameTarget(null);
     setHighlightedId(null);
     setLightboxTarget(null);
     setFilePreviewTarget(null);
     setShowJumpLatest(false);
     setUnreadEntry(null);
     isNearBottomRef.current = true;
-    lastScrollTopRef.current = 0;
+    scrollBaselineRef.current = EMPTY_BASELINE;
     upwardScrollTravelRef.current = 0;
+    commitTopRef.current = null;
+    clampedByCommitRef.current = false;
+    committedGroupKeyRef.current = `${accountScope ?? ''}\u0000${groupId}`;
     readAnchorRef.current = null;
-    programmaticTargetTopRef.current = null;
+    programmaticScroll.clear();
     isTouchingRef.current = false;
     touchStartYRef.current = null;
     visitRef.current = newVisit();
@@ -331,10 +380,11 @@ export function BotGroupChatView({
     tailScrollRef.current = false;
     return () => {
       clearAutoScrollTimer();
+      programmaticScroll.clear();
       if (markReadTimerRef.current !== null) clearTimeout(markReadTimerRef.current);
       markReadTimerRef.current = null;
     };
-  }, [accountScope, groupId, clearAutoScrollTimer]);
+  }, [accountScope, groupId, clearAutoScrollTimer, programmaticScroll]);
 
   const listReadAt = unifiedGroup?.item.display.lastReadAt;
   const listReadAtRef = useRef(listReadAt);
@@ -364,7 +414,14 @@ export function BotGroupChatView({
     };
   }, []);
 
+  /** A finger resting on the transcript, or typing inside it, holds it still without detaching. */
+  const isPaused = useCallback(
+    (): boolean => isTouchingRef.current || scrollIntent.isEditing(),
+    [scrollIntent],
+  );
+
   const syncNearBottomRef = useRef<() => void>(() => undefined);
+  const scrollToBottomRef = useRef<(instant: boolean) => void>(() => undefined);
 
   const finishAutoScroll = useCallback(() => {
     clearAutoScrollTimer();
@@ -376,12 +433,18 @@ export function BotGroupChatView({
     const top = el.scrollTop;
     visit.autoScroll = null;
     visit.placedTop = top;
+    const stoppedByReader = scrollIntent.isUserScroll() && !scrollIntent.isEditing();
+    if (maxTop - top > 1 && isNearBottomRef.current && !stoppedByReader) {
+      // Focus and viewport changes can cut a smooth scroll short; the reader still wants the end.
+      if (!isPaused()) scrollToBottomRef.current(true);
+      return;
+    }
     if (Math.abs(top - target) > 1) {
       visit.moved = true;
       visit.holdId = null;
     }
     syncNearBottomRef.current();
-  }, [clearAutoScrollTimer]);
+  }, [clearAutoScrollTimer, isPaused, scrollIntent]);
 
   const scheduleAutoScrollSettle = useCallback(() => {
     clearAutoScrollTimer();
@@ -397,16 +460,14 @@ export function BotGroupChatView({
     [],
   );
 
-  const applyProgrammaticTop = useCallback((el: HTMLElement, nextTop: number) => {
-    const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
-    const clamped = Math.max(0, Math.min(nextTop, maxTop));
-    if (Math.abs(clamped - el.scrollTop) >= 0.5) {
-      el.scrollTop = clamped;
-      programmaticTargetTopRef.current = el.scrollTop;
-    }
-    lastScrollTopRef.current = el.scrollTop;
-    visitRef.current.placedTop = el.scrollTop;
-  }, []);
+  const applyProgrammaticTop = useCallback(
+    (el: HTMLElement, nextTop: number) => {
+      const applied = programmaticScroll.apply(el, nextTop, scrollBaselineRef.current.scrollTop);
+      scrollBaselineRef.current = readScrollBaseline(el, applied);
+      visitRef.current.placedTop = applied;
+    },
+    [programmaticScroll],
+  );
 
   const detachFromBottom = useCallback(
     (el: HTMLElement, upwardDelta = 0) => {
@@ -420,52 +481,20 @@ export function BotGroupChatView({
         upwardScrollTravelRef.current = Math.max(upwardScrollTravelRef.current, upwardDelta);
       }
       readAnchorRef.current = captureLiveAnchor(el);
-      setShowJumpLatest(el.scrollHeight - el.clientHeight > 2);
+      setShowJumpLatest(el.scrollHeight - el.clientHeight > NON_OVERFLOW_TOLERANCE_PX);
     },
     [captureLiveAnchor, clearAutoScrollTimer],
   );
 
   const restoreAnchor = useCallback(
     (el: HTMLElement, snapshot: TranscriptScrollSnapshot) => {
-      const measured = measureTranscriptAnchorShift(el, snapshot, BOT_GROUP_KEY_ATTR, 'none');
-      if (measured === null) {
-        readAnchorRef.current = captureLiveAnchor(el);
-      } else if (Math.abs(measured.shift) >= 0.5) {
-        const { baseScrollTop, targetTop } = resolveTranscriptAnchorTargetTop(
-          el,
-          snapshot,
-          measured.shift,
-        );
-        applyProgrammaticTop(el, Math.round(targetTop));
-        const actualDelta = el.scrollTop - baseScrollTop;
-        if (Math.abs(actualDelta - measured.shift) > 1.5) {
-          readAnchorRef.current = captureLiveAnchor(el);
-        } else {
-          advanceTranscriptScrollSnapshot(
-            el,
-            snapshot,
-            BOT_GROUP_KEY_ATTR,
-            actualDelta,
-            el.scrollTop,
-            measured.matched,
-          );
-          readAnchorRef.current = snapshot;
-        }
-      } else {
-        advanceTranscriptScrollSnapshot(
-          el,
-          snapshot,
-          BOT_GROUP_KEY_ATTR,
-          0,
-          el.scrollTop,
-          measured.matched,
-        );
-        if (readAnchorRef.current === null) {
-          readAnchorRef.current = snapshot;
-        }
-      }
+      readAnchorRef.current = restoreTranscriptScrollAnchor(el, snapshot, {
+        itemSelector: BOT_GROUP_ITEM_SELECTOR,
+        keyAttr: BOT_GROUP_KEY_ATTR,
+        applyScrollTop: (nextTop) => applyProgrammaticTop(el, nextTop),
+      });
     },
-    [applyProgrammaticTop, captureLiveAnchor],
+    [applyProgrammaticTop],
   );
 
   const reportReadRef = useRef<() => void>(() => undefined);
@@ -477,7 +506,8 @@ export function BotGroupChatView({
       const reduced =
         typeof window !== 'undefined' &&
         window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      const smooth = !instant && !reduced;
+      const smooth = !instant && !reduced && !scrollIntent.isLayoutShift();
+      const prevLastScrollTop = scrollBaselineRef.current.scrollTop;
       const fromTop = el.scrollTop;
       el.scrollTo({
         top: el.scrollHeight,
@@ -490,15 +520,15 @@ export function BotGroupChatView({
       if (smooth && Math.abs(el.scrollTop - targetTop) > 1) {
         visit.autoScroll = { target: targetTop, last: fromTop };
         visit.placedTop = fromTop;
-        programmaticTargetTopRef.current = null;
-        lastScrollTopRef.current = fromTop;
+        programmaticScroll.clear();
+        scrollBaselineRef.current = readScrollBaseline(el, fromTop);
         scheduleAutoScrollSettle();
       } else {
         clearAutoScrollTimer();
         visit.autoScroll = null;
         visit.placedTop = el.scrollTop;
-        programmaticTargetTopRef.current = el.scrollTop;
-        lastScrollTopRef.current = el.scrollTop;
+        programmaticScroll.noteScroll(el.scrollTop, fromTop, prevLastScrollTop);
+        scrollBaselineRef.current = readScrollBaseline(el);
       }
       isNearBottomRef.current = true;
       upwardScrollTravelRef.current = 0;
@@ -509,7 +539,21 @@ export function BotGroupChatView({
         reportReadRef.current();
       }
     },
-    [clearAutoScrollTimer, scheduleAutoScrollSettle],
+    [clearAutoScrollTimer, programmaticScroll, scheduleAutoScrollSettle, scrollIntent],
+  );
+  scrollToBottomRef.current = scrollToBottom;
+
+  /** Undoes a move the browser made on its own while the transcript follows its end. */
+  const holdBottomThroughShift = useCallback(
+    (el: HTMLElement): boolean => {
+      const visit = visitRef.current;
+      if (!isNearBottomRef.current || visit.holdId !== null || isPaused()) return false;
+      if (!scrollIntent.isLayoutShift()) return false;
+      if (visit.autoScroll && el.scrollTop >= visit.autoScroll.last - 0.5) return false;
+      if (el.scrollHeight - el.clientHeight - el.scrollTop > 1) scrollToBottom(true);
+      return true;
+    },
+    [isPaused, scrollIntent, scrollToBottom],
   );
 
   const readNearBottom = useCallback(
@@ -533,14 +577,16 @@ export function BotGroupChatView({
     const target =
       divider?.dataset.unreadBefore === visit.holdId ? divider : findMessageRow(el, visit.holdId);
     if (target) {
-      el.scrollTop +=
-        target.getBoundingClientRect().top - el.getBoundingClientRect().top - UNREAD_CONTEXT_PX;
-      visit.placedTop = el.scrollTop;
-      programmaticTargetTopRef.current = el.scrollTop;
-      lastScrollTopRef.current = el.scrollTop;
+      applyProgrammaticTop(
+        el,
+        el.scrollTop +
+          target.getBoundingClientRect().top -
+          el.getBoundingClientRect().top -
+          UNREAD_CONTEXT_PX,
+      );
     }
     readNearBottom(el);
-  }, [clearAutoScrollTimer, readNearBottom]);
+  }, [applyProgrammaticTop, clearAutoScrollTimer, readNearBottom]);
 
   const visibleMessages = useMemo(
     () => (group ? group.messages.filter((m) => !m.threadRootId) : []),
@@ -574,7 +620,7 @@ export function BotGroupChatView({
         if (
           visitRef.current === visit &&
           visit.holdId === null &&
-          (force || (isNearBottomRef.current && !isTouchingRef.current))
+          (force || (isNearBottomRef.current && !isPaused()))
         ) {
           scrollToBottom(instant);
         }
@@ -614,8 +660,13 @@ export function BotGroupChatView({
       lastTailKeyRef.current = latestTailKey;
       if (sent || (isNearBottomRef.current && (visit.holdId === null || visit.read))) {
         visit.holdId = null;
-        tailScrollRef.current = true;
-        scrollToEnd(false, sent);
+        if (scrollIntent.isLayoutShift() && (sent || !isPaused())) {
+          // Right after a send, do not paint a frame with the new message below the fold.
+          scrollToBottom(true);
+        } else {
+          tailScrollRef.current = true;
+          scrollToEnd(false, sent);
+        }
       } else {
         setShowJumpLatest(true);
       }
@@ -629,10 +680,12 @@ export function BotGroupChatView({
   }, [
     activeEntry,
     group,
+    isPaused,
     landingId,
     latestTailKey,
     pendingSends,
     placeAtUnread,
+    scrollIntent,
     scrollToBottom,
     visibleMessages,
   ]);
@@ -678,18 +731,24 @@ export function BotGroupChatView({
     (e: ReactWheelEvent<HTMLDivElement>) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey) return;
       const el = scrollRef.current;
-      if (!el || !(e.target instanceof Node) || !el.contains(e.target) || scrolledInnerBox(e.target, el)) {
+      if (
+        !el ||
+        !(e.target instanceof Node) ||
+        !el.contains(e.target) ||
+        isScrolledInnerBox(e.target, el)
+      ) {
         return;
       }
-      if (e.deltaY < 0 && el.scrollHeight - el.clientHeight > 2 && el.scrollTop > 1) {
+      if (e.deltaY < 0 && el.scrollHeight - el.clientHeight > NON_OVERFLOW_TOLERANCE_PX && el.scrollTop > 1) {
         detachFromBottom(el, Math.abs(e.deltaY));
         return;
       }
       if (
         e.deltaY > 0 &&
         !isNearBottomRef.current &&
-        el.scrollHeight - el.scrollTop - el.clientHeight <= 2
+        el.scrollHeight - el.scrollTop - el.clientHeight <= NON_OVERFLOW_TOLERANCE_PX
       ) {
+        scrollBaselineRef.current = readScrollBaseline(el);
         isNearBottomRef.current = true;
         upwardScrollTravelRef.current = 0;
         readAnchorRef.current = null;
@@ -747,6 +806,26 @@ export function BotGroupChatView({
     [detachFromBottom],
   );
 
+  /** Catches up with what arrived while the transcript was paused. */
+  const resumeFollowing = useCallback(() => {
+    const el = scrollRef.current;
+    if (
+      el &&
+      !isPaused() &&
+      isNearBottomRef.current &&
+      visitRef.current.holdId === null &&
+      el.scrollHeight - el.scrollTop - el.clientHeight > 2
+    ) {
+      scrollToBottom(true);
+    }
+  }, [isPaused, scrollToBottom]);
+
+  const handleTouchEnd = useCallback(() => {
+    isTouchingRef.current = false;
+    touchStartYRef.current = null;
+    resumeFollowing();
+  }, [resumeFollowing]);
+
   const handleTouchStart = useCallback((e: ReactTouchEvent<HTMLDivElement>) => {
     const el = scrollRef.current;
     if (!el || e.touches.length !== 1 || !(e.target instanceof Node) || !el.contains(e.target)) {
@@ -754,10 +833,11 @@ export function BotGroupChatView({
       return;
     }
     isTouchingRef.current = true;
-    touchStartYRef.current = scrolledInnerBox(e.target, el)
+    onTouchRelease(e.target, handleTouchEnd);
+    touchStartYRef.current = isScrolledInnerBox(e.target, el)
       ? null
       : (e.touches[0]?.clientY ?? null);
-  }, []);
+  }, [handleTouchEnd]);
 
   const handleTouchMove = useCallback(
     (e: ReactTouchEvent<HTMLDivElement>) => {
@@ -773,15 +853,16 @@ export function BotGroupChatView({
         return;
       }
       const currentY = e.touches[0]?.clientY;
-      if (currentY === undefined || scrolledInnerBox(e.target, el)) return;
+      if (currentY === undefined || isScrolledInnerBox(e.target, el)) return;
       const dy = currentY - startY;
-      if (dy > 2 && el.scrollHeight - el.clientHeight > 2 && el.scrollTop > 1) {
+      if (dy > 2 && el.scrollHeight - el.clientHeight > NON_OVERFLOW_TOLERANCE_PX && el.scrollTop > 1) {
         detachFromBottom(el, dy);
       } else if (
         dy < -4 &&
         !isNearBottomRef.current &&
-        el.scrollHeight - el.scrollTop - el.clientHeight <= 2
+        el.scrollHeight - el.scrollTop - el.clientHeight <= NON_OVERFLOW_TOLERANCE_PX
       ) {
+        scrollBaselineRef.current = readScrollBaseline(el);
         isNearBottomRef.current = true;
         upwardScrollTravelRef.current = 0;
         readAnchorRef.current = null;
@@ -793,26 +874,47 @@ export function BotGroupChatView({
     [detachFromBottom, queueRead],
   );
 
-  const handleTouchEnd = useCallback(() => {
-    isTouchingRef.current = false;
-    touchStartYRef.current = null;
-    const el = scrollRef.current;
-    if (
-      el &&
-      isNearBottomRef.current &&
-      visitRef.current.holdId === null &&
-      el.scrollHeight - el.scrollTop - el.clientHeight > 2
-    ) {
-      scrollToBottom(true);
-    }
-  }, [scrollToBottom]);
-
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
     const visit = visitRef.current;
     const top = el.scrollTop;
     const maxTop = Math.max(0, el.scrollHeight - el.clientHeight);
+    const baseline = scrollBaselineRef.current;
+    if (baseline.clientHeight > 0 && baseline.clientHeight !== el.clientHeight) {
+      scrollIntent.noteLayoutShift();
+    }
+    if (
+      visit.holdId !== null &&
+      top <= baseline.scrollTop + 1 &&
+      isViewportResizeClamp(baseline, el)
+    ) {
+      placeAtUnread();
+      if (isNearBottomRef.current) queueRead();
+      return;
+    }
+    const pinned = holdBottomThroughShift(el);
+    if (
+      pinned ||
+      (isNearBottomRef.current && visit.holdId === null && isViewportResizeClamp(baseline, el))
+    ) {
+      upwardScrollTravelRef.current = 0;
+      if (!pinned && maxTop - top > 1.5) {
+        if (!isPaused()) {
+          scrollToBottom(true);
+          return;
+        }
+        if (visit.autoScroll) {
+          visit.autoScroll = { target: maxTop, last: top };
+          scheduleAutoScrollSettle();
+        }
+      }
+      visit.placedTop = el.scrollTop;
+      scrollBaselineRef.current = readScrollBaseline(el);
+      setShowJumpLatest(false);
+      reportReadRef.current();
+      return;
+    }
     if (visit.autoScroll) {
       const target = Math.min(visit.autoScroll.target, maxTop);
       const { last } = visit.autoScroll;
@@ -820,7 +922,7 @@ export function BotGroupChatView({
         clearAutoScrollTimer();
         visit.autoScroll = null;
         visit.placedTop = top;
-        lastScrollTopRef.current = top;
+        scrollBaselineRef.current = readScrollBaseline(el, top);
       } else if (
         target >= last
           ? top >= last - 0.5 && top <= target + 1
@@ -828,7 +930,7 @@ export function BotGroupChatView({
       ) {
         visit.autoScroll.last = top;
         visit.placedTop = top;
-        lastScrollTopRef.current = top;
+        scrollBaselineRef.current = readScrollBaseline(el, top);
         scheduleAutoScrollSettle();
         if (el.scrollHeight - top - el.clientHeight <= NEAR_BOTTOM_PX) {
           syncNearBottom();
@@ -839,21 +941,16 @@ export function BotGroupChatView({
         visit.autoScroll = null;
       }
     }
-    if (
-      programmaticTargetTopRef.current !== null &&
-      Math.abs(top - programmaticTargetTopRef.current) < 0.5
-    ) {
-      programmaticTargetTopRef.current = null;
-      lastScrollTopRef.current = top;
+    if (programmaticScroll.consume(top)) {
+      scrollBaselineRef.current = readScrollBaseline(el, top);
       if (isNearBottomRef.current) {
         if (visit.holdId !== null) queueRead();
         else reportReadRef.current();
       }
       return;
     }
-    programmaticTargetTopRef.current = null;
-    const prevScrollTop = lastScrollTopRef.current;
-    lastScrollTopRef.current = top;
+    const prevScrollTop = baseline.scrollTop;
+    scrollBaselineRef.current = readScrollBaseline(el, top);
     const expectedTop = Math.min(visit.placedTop, maxTop);
     if (Math.abs(top - expectedTop) > 1) {
       visit.moved = true;
@@ -865,10 +962,7 @@ export function BotGroupChatView({
     if (
       !isNearBottomRef.current &&
       visit.holdId === null &&
-      existingAnchor !== null &&
-      maxTop > 2 &&
-      existingAnchor.prevScrollTop > maxTop &&
-      Math.abs(top - maxTop) < 1
+      shouldReconcileClampedAnchor(el, existingAnchor, prevScrollTop)
     ) {
       // Layout shrank while detached and the browser clamped `scrollTop` before `ResizeObserver`
       // fired. Reconcile against the pre-shrink anchor instead of overwriting `readAnchorRef`.
@@ -882,6 +976,8 @@ export function BotGroupChatView({
       scrollTop: top,
       clientHeight: el.clientHeight,
       scrollHeight: el.scrollHeight,
+      prevClientHeight: baseline.clientHeight,
+      prevScrollHeight: baseline.scrollHeight,
       prevUpwardTravelPx: upwardScrollTravelRef.current,
       threshold: NEAR_BOTTOM_PX,
     });
@@ -896,25 +992,87 @@ export function BotGroupChatView({
   }, [
     captureLiveAnchor,
     clearAutoScrollTimer,
+    holdBottomThroughShift,
+    isPaused,
+    placeAtUnread,
+    programmaticScroll,
     queueRead,
     restoreAnchor,
     scheduleAutoScrollSettle,
+    scrollIntent,
+    scrollToBottom,
     syncNearBottom,
   ]);
 
   const handleBeforeGroupCommit = useCallback((): TranscriptScrollSnapshot | null => {
+    commitTopRef.current = null;
+    const currentGroupKey = `${accountScopeRef.current ?? ''}\u0000${groupIdRef.current}`;
+    if (committedGroupKeyRef.current !== currentGroupKey) return null;
     const el = scrollRef.current;
-    if (!el || isNearBottomRef.current || visitRef.current.holdId !== null) return null;
+    if (!el || visitRef.current.holdId !== null) return null;
+    if (isNearBottomRef.current) {
+      const { scrollTop, ...prevHeights } = scrollBaselineRef.current;
+      const upwardDelta = scrollIntent.isLayoutShift()
+        ? 0
+        : detectPendingUpwardScrollDelta(el, scrollTop, prevHeights);
+      if (upwardDelta === 0) {
+        commitTopRef.current = el.scrollTop;
+      } else {
+        clampedByCommitRef.current = false;
+      }
+      return null;
+    }
     return readAnchorRef.current ?? captureLiveAnchor(el);
-  }, [captureLiveAnchor]);
+  }, [captureLiveAnchor, scrollIntent]);
 
   const handleAfterGroupCommit = useCallback(
     (snapshot: TranscriptScrollSnapshot | null) => {
+      const beforeTop = commitTopRef.current;
+      commitTopRef.current = null;
+      const currentGroupKey = `${accountScopeRef.current ?? ''}\u0000${groupIdRef.current}`;
+      if (committedGroupKeyRef.current !== currentGroupKey) {
+        committedGroupKeyRef.current = currentGroupKey;
+        clampedByCommitRef.current = false;
+        return;
+      }
       const el = scrollRef.current;
-      if (!snapshot || !el || isNearBottomRef.current || visitRef.current.holdId !== null) return;
+      if (!el || visitRef.current.holdId !== null) return;
+      if (isNearBottomRef.current) {
+        if (beforeTop !== null && el.scrollTop < beforeTop) {
+          // The commit shortened the transcript and the browser clamped `scrollTop`. Record it, or
+          // a commit that grows it back makes the clamp look like the reader scrolling up.
+          clampedByCommitRef.current = true;
+          scrollBaselineRef.current = readScrollBaseline(el);
+          visitRef.current.placedTop = el.scrollTop;
+        } else if (
+          beforeTop !== null &&
+          clampedByCommitRef.current &&
+          !isPaused() &&
+          el.scrollHeight - el.clientHeight - el.scrollTop > 1
+        ) {
+          clampedByCommitRef.current = false;
+          scrollToBottom(true);
+        }
+        return;
+      }
+      if (!snapshot) return;
       restoreAnchor(el, snapshot);
+      if (shouldReattachNonOverflowing(el, readAnchorRef.current)) {
+        scrollBaselineRef.current = readScrollBaseline(el);
+        isNearBottomRef.current = true;
+        upwardScrollTravelRef.current = 0;
+        readAnchorRef.current = null;
+        setShowJumpLatest(false);
+        reportReadRef.current();
+      }
     },
-    [restoreAnchor],
+    [isPaused, restoreAnchor, scrollToBottom],
+  );
+
+  useEffect(
+    () =>
+      scrollRef.current ? scrollIntent.attach(scrollRef.current, resumeFollowing) : undefined,
+    [accountScope, groupId, resumeFollowing, scrollIntent],
   );
 
   useEffect(() => {
@@ -941,6 +1099,7 @@ export function BotGroupChatView({
       height = next;
       viewportWidth = nextVW;
       viewportHeight = nextVH;
+      clampedByCommitRef.current = false;
       const smooth = tailScrollRef.current;
       tailScrollRef.current = false;
       const held = visitRef.current.holdId !== null;
@@ -948,26 +1107,47 @@ export function BotGroupChatView({
         placeAtUnread();
         return;
       }
-      if (!scrollEl) return;
+      if (!scrollEl || scrollEl.clientHeight <= 0) return;
+      if (viewportChanged) {
+        scrollIntent.noteLayoutShift();
+        if (isNearBottomRef.current) scrollIntent.keepEditedInView();
+      }
+      if (holdBottomThroughShift(scrollEl)) {
+        scrollBaselineRef.current = readScrollBaseline(scrollEl);
+        return;
+      }
       if (isNearBottomRef.current) {
         const maxTop = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-        const effectivePrevTop = Math.min(lastScrollTopRef.current, maxTop);
-        if (
-          maxTop > 0 &&
-          scrollEl.scrollTop < effectivePrevTop - 1.5 &&
-          maxTop - scrollEl.scrollTop > 1.5
-        ) {
-          detachFromBottom(scrollEl, effectivePrevTop - scrollEl.scrollTop);
+        const { scrollTop, ...prevHeights } = scrollBaselineRef.current;
+        const upwardDelta = scrollIntent.isLayoutShift()
+          ? 0
+          : detectPendingUpwardScrollDelta(scrollEl, scrollTop, prevHeights);
+        if (upwardDelta > 0) {
+          detachFromBottom(scrollEl, upwardDelta);
           return;
         }
-        if ((grew || viewportChanged) && !isTouchingRef.current) {
+        const openedByReader =
+          grew &&
+          !viewportChanged &&
+          !smooth &&
+          !isLiveTailActiveRef.current &&
+          visitRef.current.autoScroll === null &&
+          !isTouchingRef.current &&
+          scrollIntent.mayHaveOpened() &&
+          maxTop - scrollEl.scrollTop > 120;
+        if (openedByReader) {
+          detachFromBottom(scrollEl);
+          return;
+        }
+        if ((grew || viewportChanged) && !isPaused()) {
           scrollToBottom(!smooth);
         } else if (shrunk) {
           if (visitRef.current.placedTop > maxTop) {
             visitRef.current.placedTop = maxTop;
           }
-          lastScrollTopRef.current = scrollEl.scrollTop;
-          syncNearBottomRef.current();
+          scrollBaselineRef.current = readScrollBaseline(scrollEl);
+          if (!isPaused() && maxTop - scrollEl.scrollTop > 1) scrollToBottom(true);
+          else reportReadRef.current();
         }
         return;
       }
@@ -975,8 +1155,10 @@ export function BotGroupChatView({
         restoreAnchor(scrollEl, readAnchorRef.current);
       }
       const maxTop = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
-      if (maxTop <= 2) {
+      if (shouldReattachNonOverflowing(scrollEl, readAnchorRef.current)) {
+        scrollBaselineRef.current = readScrollBaseline(scrollEl);
         isNearBottomRef.current = true;
+        upwardScrollTravelRef.current = 0;
         readAnchorRef.current = null;
         setShowJumpLatest(false);
         reportReadRef.current();
@@ -984,13 +1166,23 @@ export function BotGroupChatView({
         if (visitRef.current.placedTop > maxTop) {
           visitRef.current.placedTop = maxTop;
         }
-        setShowJumpLatest(true);
+        setShowJumpLatest(maxTop > NON_OVERFLOW_TOLERANCE_PX);
       }
     });
     observer.observe(column);
     if (scrollEl) observer.observe(scrollEl);
     return () => observer.disconnect();
-  }, [accountScope, detachFromBottom, groupId, placeAtUnread, restoreAnchor, scrollToBottom]);
+  }, [
+    accountScope,
+    detachFromBottom,
+    groupId,
+    holdBottomThroughShift,
+    isPaused,
+    placeAtUnread,
+    restoreAnchor,
+    scrollIntent,
+    scrollToBottom,
+  ]);
 
   const selfMember = useMemo(
     () => group?.members.find((m) => m.isSelf === true) ?? null,
@@ -1007,14 +1199,14 @@ export function BotGroupChatView({
         : true,
     [group, selfMember],
   );
-  const canExecute = Boolean(
+  const canWrite = Boolean(
     group &&
-      hostOnline &&
       !group.archived &&
       !group.dissolvedAt &&
       group.supportsGroupExecution !== false &&
       canPostTopic,
   );
+  const canExecute = canWrite && hostOnline;
 
   const mentionLabels = useMemo(() => {
     if (!group) return [];
@@ -1065,9 +1257,12 @@ export function BotGroupChatView({
       visit.holdId = null;
       visit.dismissed = dismissBotGroupUnread(visibleMessages);
       setUnreadEntry((prev) => prev && { ...prev, boundary: null });
+      isTouchingRef.current = false;
+      scrollIntent.noteSend();
+      scrollToBottom(true);
       return true;
     },
-    [sendMessage, visibleMessages],
+    [scrollIntent, scrollToBottom, sendMessage, visibleMessages],
   );
 
   const handleRichAnswerSend = useCallback(
@@ -1116,6 +1311,7 @@ export function BotGroupChatView({
       const target = findMessageRow(container, messageId);
       if (!target) return;
       clearAutoScrollTimer();
+      scrollIntent.noteUserScroll();
       visitRef.current.settled = true;
       visitRef.current.holdId = null;
       visitRef.current.autoScroll = null;
@@ -1124,7 +1320,7 @@ export function BotGroupChatView({
       if (flashTimerRef.current !== null) clearTimeout(flashTimerRef.current);
       flashTimerRef.current = setTimeout(() => setHighlightedId(null), LOCATE_FLASH_MS);
     },
-    [clearAutoScrollTimer],
+    [clearAutoScrollTimer, scrollIntent],
   );
 
   const readSelectionQuotes = useCallback(
@@ -1314,6 +1510,7 @@ export function BotGroupChatView({
         isMobile={isMobile}
         leadingControl={leadingControl}
         onMentionMember={handleMentionMember}
+        onOpenSettings={onOpenSettings && (() => onOpenSettings('general'))}
       />
 
       <div className="nara-thread-body-wrap">
@@ -1428,6 +1625,12 @@ export function BotGroupChatView({
                         setQuoteState({ accountScope, groupId, message: msg });
                         composerRef.current?.focus();
                       }}
+                      onCopyFailed={() => onToast?.(t('ghostCard.copyFailed'), 'error')}
+                      onLockTopic={(messageId, locked) => void setTopicLocked(messageId, locked)}
+                      onRenameTopic={(msg) =>
+                        setRenameTarget({ accountScope, groupId, message: msg })
+                      }
+                      onOpenTask={onOpenTask}
                       onJumpToMessage={handleJumpToMessage}
                       onMentionAuthor={handleMentionMember}
                       onContinueRound={() => void continueRound()}
@@ -1439,6 +1642,10 @@ export function BotGroupChatView({
                       onSkipPlanStep={(planId, pos, executionId) =>
                         void skipPlanStep(planId, pos, executionId)
                       }
+                      onReassignPlanStep={(planId, pos, botId) =>
+                        void reassignPlanStep(planId, pos, botId)
+                      }
+                      onRemovePlanStep={(planId, pos) => void removePlanStep(planId, pos)}
                       onOpenLightbox={setLightboxTarget}
                       onOpenFile={setFilePreviewTarget}
                     />
@@ -1476,6 +1683,7 @@ export function BotGroupChatView({
             className="nara-bg-jump-pill"
             onClick={() => {
               visitRef.current.settled = true;
+              scrollIntent.clearUserScroll();
               scrollToBottom(false);
             }}
             aria-label={t('botGroup.timeline.jumpLatest')}
@@ -1533,7 +1741,64 @@ export function BotGroupChatView({
         onCopied={handleSelectionCopied}
       />
 
-      <ImageLightbox target={lightboxTarget} onClose={() => setLightboxTarget(null)} />
+      {renameTarget?.accountScope === accountScope && renameTarget.groupId === groupId && (
+        <BotGroupRenameTopicDialog
+          message={
+            group?.messages.find((item) => item.id === renameTarget.message.id) ??
+            renameTarget.message
+          }
+          errorKey={actionErrorKey}
+          onRename={(title) => renameTopic(renameTarget.message.id, title)}
+          onClose={() => {
+            clearActionError();
+            setRenameTarget(null);
+          }}
+        />
+      )}
+
+      {settingsSection && onCloseSettings && (
+        <BotGroupSettings
+          key={`${accountScope ?? ''}:${groupId}`}
+          group={group}
+          section={settingsSection}
+          buddies={buddies}
+          executorId={activeDeviceId}
+          fallbackName={fallbackTitle}
+          writable={writable}
+          hostOnline={hostOnline}
+          loading={loading}
+          busy={busyAction !== null}
+          loadErrorKey={errorKey}
+          actionErrorKey={actionErrorKey}
+          onUpdate={updateSettings}
+          onNotificationMode={setNotificationMode}
+          onAddMember={addMember}
+          onRemoveMember={removeMember}
+          onEnd={async (ending, input) => {
+            const ended = await endGroup(ending, input);
+            if (ended) onEnded?.(groupId);
+            return ended;
+          }}
+          listJoinRequests={listJoinRequests}
+          onDecideJoinRequest={decideJoinRequest}
+          onSection={(section) => onOpenSettings?.(section)}
+          onClose={onCloseSettings}
+        />
+      )}
+
+      <ImageLightbox
+        target={lightboxTarget}
+        onClose={() => setLightboxTarget(null)}
+        onAnnotated={
+          canWrite && group?.supportsAttachments === true
+            ? (file) => {
+                if (!composerRef.current?.hasRoomFor(1)) return false;
+                composerRef.current.addFiles(groupId, [file]);
+                return true;
+              }
+            : undefined
+        }
+      />
       {filePreviewTarget && activeDeviceId && (
         <FilePreviewModal
           target={filePreviewTarget}

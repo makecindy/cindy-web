@@ -7,7 +7,7 @@ export function makeThreadKey(executorId: string, sessionId: string): string {
 
 export function parseThreadKey(threadKey: string): { executorId: string; sessionId: string } | null {
   const idx = threadKey.indexOf('::');
-  if (idx <= 0 || idx === threadKey.length - 2) return null;
+  if (idx <= 0 || idx + 2 >= threadKey.length) return null;
   return {
     executorId: threadKey.slice(0, idx),
     sessionId: threadKey.slice(idx + 2),

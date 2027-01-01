@@ -1,3 +1,4 @@
+import { shot } from './demoAttachments';
 import {
   DEMO_DRAWIO_XML,
   buildDemoGlbBytes,
@@ -434,6 +435,14 @@ const DEMO_BINARY_BUILDERS: Readonly<Record<string, () => DemoBinaryFile>> = {
   }),
 };
 
+function demoPicture(fileName: string): DemoBinaryFile {
+  const svg = shot(960, 600, false, ['#7c6cf0', '#4cc38a', '#e2a336'][fileName.length % 3]!);
+  return {
+    bytes: new TextEncoder().encode(decodeURIComponent(svg.slice(svg.indexOf(',') + 1))),
+    mimeType: 'image/svg+xml',
+  };
+}
+
 export function demoFileBinary(url: string): DemoBinaryFile | null {
   if (!url.startsWith('xdt-file://') && !url.startsWith('xdt-audio://')) return null;
   try {
@@ -441,7 +450,7 @@ export function demoFileBinary(url: string): DemoBinaryFile | null {
     const fileName = path.split('/').pop() ?? '';
     const cached = binaryCache.get(fileName);
     if (cached) return cached;
-    const build = DEMO_BINARY_BUILDERS[fileName];
+    const build = DEMO_BINARY_BUILDERS[fileName] ?? (fileName.endsWith('.png') ? () => demoPicture(fileName) : undefined);
     if (!build) return null;
     const built = build();
     binaryCache.set(fileName, built);

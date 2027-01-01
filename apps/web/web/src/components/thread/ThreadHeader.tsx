@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   SquarePen,
   X,
+  type LucideIcon,
 } from 'lucide-react';
 import type { AgentNetPromptMode } from '../../agentNetPrompt';
 import { formatThreadDisplayTitle, useI18n } from '../../i18n';
@@ -39,6 +40,8 @@ import { Spinner } from '../Spinner';
 import { ThreadCrystal } from '../ThreadCrystal';
 import { ThreadSchedulePopover } from '../ThreadSchedulePopover';
 import type { WorkspaceTools } from '../workspace/WorkspacePanels';
+import { BuddyTopicMenu } from './BuddyTopicMenu';
+import type { BuddyTopics } from './useBuddyTopics';
 import { HeaderMoreMenu, type HeaderMenuItem } from './HeaderMoreMenu';
 import { useCompactHeader } from './useCompactHeader';
 import { FeatureTabIcon } from './FeatureTabIcon';
@@ -54,8 +57,20 @@ type TrayLabelKey =
   | 'threadBar.device'
   | 'threadBar.find'
   | 'threadBar.prompts'
+  | 'threadBar.assign'
+  | 'threadBar.idle'
   | 'threadBar.archive'
   | 'threadBar.restore';
+
+/** An action on the task itself, listed ahead of its archive action. */
+export interface ThreadHeaderTaskAction {
+  id: string;
+  Icon: LucideIcon;
+  label: string;
+  trayLabel: TrayLabelKey;
+  disabled?: boolean;
+  onSelect: () => void;
+}
 
 export interface ThreadHeaderProps {
   isMobile: boolean;
@@ -70,6 +85,8 @@ export interface ThreadHeaderProps {
   headerTitle?: string;
   leadingControl?: ReactNode;
   headerExtraAction?: ReactNode;
+  topics?: BuddyTopics;
+  taskActions?: readonly ThreadHeaderTaskAction[];
   rightSidebarButton?: {
     open: boolean;
     controlsId: string;
@@ -129,6 +146,8 @@ export const ThreadHeader = memo(function ThreadHeader({
   headerTitle,
   leadingControl,
   headerExtraAction,
+  topics,
+  taskActions = [],
   rightSidebarButton,
   prEntries,
   onOpenPr,
@@ -437,6 +456,7 @@ export const ThreadHeader = memo(function ThreadHeader({
             </div>
 
             <div className="nara-mobile-topbar-right">
+              {topics && <BuddyTopicMenu key={activeThread.id} topics={topics} executorId={activeThread.executorId} compact />}
               <SubagentsIndicator
                 threadId={activeThread.id}
                 online={activeThread.executorOnline}
@@ -545,6 +565,20 @@ export const ThreadHeader = memo(function ThreadHeader({
               />
               {trayLabel('threadBar.device')}
             </span>
+            {taskActions.map(({ id, Icon, label, trayLabel: short, disabled, onSelect }) => (
+              <button
+                key={id}
+                type="button"
+                className="nara-icon-btn nara-mobile-icon-btn"
+                disabled={disabled}
+                onClick={onSelect}
+                title={label}
+                aria-label={label}
+              >
+                <Icon size={17} />
+                {trayLabel(short)}
+              </button>
+            ))}
             <button
               type="button"
               className="nara-icon-btn nara-mobile-icon-btn"
@@ -614,13 +648,23 @@ export const ThreadHeader = memo(function ThreadHeader({
       onSelect: () => openTab('remote-desktop'),
     });
   }
+  taskActions.forEach(({ id, Icon, label, disabled, onSelect }, index) =>
+    menuItems.push({
+      id,
+      icon: <Icon size={14} />,
+      label,
+      disabled,
+      separated: index === 0,
+      onSelect,
+    }),
+  );
   menuItems.push({
     id: 'archive',
     icon:
       activeThread.status === 'archived' ? <ArchiveRestore size={14} /> : <Archive size={14} />,
     label: archiveLabel,
     disabled: archiveDisabled,
-    separated: true,
+    separated: taskActions.length === 0,
     onSelect: () => void onArchiveToggle(),
   });
 
@@ -692,6 +736,7 @@ export const ThreadHeader = memo(function ThreadHeader({
         />
         {!compactHeader && renderWorkspaceAction('changes', false)}
         {!compactHeader && !projectBadgeLabel && renderWorkspaceAction('files', false)}
+        {topics && <BuddyTopicMenu key={activeThread.id} topics={topics} executorId={activeThread.executorId} />}
         {headerExtraAction}
         <HeaderMoreMenu items={menuItems} />
         {renderRightSidebarToggle(false)}

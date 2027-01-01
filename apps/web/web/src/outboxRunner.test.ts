@@ -6,7 +6,9 @@ import type { NaraSerializedAttachment } from './attachments';
 import {
   ATTACHMENT_LOST,
   listOutbox,
+  moveOutbox,
   putOutboxEntry,
+  removeOutboxEntries,
   requeueOutboxEntry,
   stageLocalAttachment,
   type OutboxEntry,
@@ -23,6 +25,14 @@ import {
   withdrawOutboxEntry,
   type OutboxRoute,
 } from './outboxRunner';
+import {
+  GLOBAL_INVALIDATION_KEY,
+  beginAccountStoreSignOut,
+  bumpInvalidationGeneration,
+  endAccountStoreSignOut,
+  invalidateAccountStores,
+  invalidateAllAccountStores,
+} from './scopedStorage';
 
 let seq = 0;
 let SCOPE = '';
@@ -373,5 +383,674 @@ describe('outbox runner', () => {
     view.disconnect();
     await flush();
     expect(sent).toEqual(['a']);
+  });
+
+  it('cancels a scheduled retry timer once resumeOutbox delivers the message', async () => {
+    let failOnce = true;
+    const send = vi.fn(async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw noAnswer();
+      }
+    });
+    put(waiting('a'));
+    connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    resumeOutbox(SCOPE);
+    await flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('cancels a scheduled retry timer when the last route disconnects', async () => {
+    const send = vi.fn(async () => {
+      throw linkDown();
+    });
+    put(waiting('a'));
+    const view = connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    view.disconnect();
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('cancels a scheduled retry timer when kickOutbox finds the outbox already empty', async () => {
+    const send = vi.fn(async () => {
+      throw noAnswer();
+    });
+    put(waiting('a'));
+    connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    // Simulate cross-tab deletion directly from localStorage so onOutboxEntriesRemoved does not run.
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key && key.includes(encodeURIComponent(SCOPE))) localStorage.removeItem(key);
+    }
+    expect(vi.getTimerCount()).toBe(1);
+    kickOutbox(SCOPE, THREAD);
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('cancels orphaned retry timers when the fallback route is cleared', async () => {
+    const send = vi.fn(async () => {
+      throw linkDown();
+    });
+    const clearFallback = setFallbackOutboxRoute((scope, id) =>
+      scope === SCOPE && id === THREAD
+        ? {
+            ready: () => true,
+            send,
+          }
+        : null,
+    );
+    cleanups.push(clearFallback);
+    put(waiting('a'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    clearFallback();
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('preserves a scheduled retry timer when kickOutbox runs while the route is temporarily unready', async () => {
+    let ready = true;
+    let failOnce = true;
+    const send = vi.fn(async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw linkDown();
+      }
+    });
+    put(waiting('a'));
+    connect({ ready: () => ready, send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    ready = false;
+    kickOutbox(SCOPE, THREAD);
+    expect(vi.getTimerCount()).toBe(1);
+
+    ready = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('preserves a scheduled retry timer across a temporary pause when unpaused while unready', async () => {
+    let ready = true;
+    let failOnce = true;
+    const send = vi.fn(async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw linkDown();
+      }
+    });
+    put(waiting('a'));
+    connect({ ready: () => ready, send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    const unpause = pauseOutbox(SCOPE, THREAD);
+    ready = false;
+    unpause();
+    expect(vi.getTimerCount()).toBe(1);
+
+    ready = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('cancels retry timers and clears backoff on removeOutboxEntries even while paused without kickOutbox', async () => {
+    const send = vi.fn(async () => {
+      throw noAnswer();
+    });
+    put(waiting('a'));
+    connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Advance through the second failure so backoff escalates beyond 1_000ms (to 2_000ms).
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+
+    const unpause = pauseOutbox(SCOPE, THREAD);
+    removeOutboxEntries(SCOPE, THREAD, new Set(['a']));
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+
+    // Re-adding the same clientId must start from a clean 1_000ms backoff (not 5_000ms).
+    put(waiting('a'));
+    unpause();
+    await flush();
+    expect(send).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it('cancels retry timers and clears backoff on account store invalidation without affecting other accounts', async () => {
+    const scopeOther = `host:runner-other-${seq}`;
+    const sendA = vi.fn(async () => {
+      throw linkDown();
+    });
+    const sendB = vi.fn(async () => {
+      throw linkDown();
+    });
+    put(waiting('a'));
+    putOutboxEntry(scopeOther, THREAD, waiting('b'));
+    connect({ send: sendA });
+    cleanups.push(registerOutboxRoute(scopeOther, THREAD, { ready: () => true, send: sendB }));
+    await flush();
+    expect(sendA).toHaveBeenCalledTimes(1);
+    expect(sendB).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(2);
+
+    // Stale-only invalidation must not cancel live retry timers.
+    invalidateAccountStores(SCOPE, { onlyIfStale: true });
+    expect(vi.getTimerCount()).toBe(2);
+
+    // Signing out SCOPE cancels only SCOPE's retry timer and leaves scopeOther retrying.
+    invalidateAccountStores(SCOPE);
+    expect(vi.getTimerCount()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sendA).toHaveBeenCalledTimes(1);
+    expect(sendB).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Global invalidation cancels all remaining account timers.
+    invalidateAllAccountStores();
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('does not arm a trailing retry timer after reaching the unanswered attempt limit', async () => {
+    const send = vi.fn(async () => {
+      throw noAnswer();
+    });
+    put(waiting('a'), waiting('b'));
+    connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    // Exact retry schedule for attempts 2..5: 1s + 2s + 5s + 15s = 23s.
+    for (const delay of [1_000, 2_000, 5_000, 15_000]) {
+      await vi.advanceTimersByTimeAsync(delay);
+    }
+    expect(send).toHaveBeenCalledTimes(5);
+    expect(states()).toEqual(['a:failed', 'b:failed']);
+    expect(vi.getTimerCount()).toBe(0);
+
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('scopes resumeOutbox backoff resets and idle timer cleanup to the requested account', async () => {
+    const scopeOther = `host:runner-other-resume-${seq}`;
+    let failOther = true;
+    const sendA = vi.fn(async () => {
+      throw noAnswer();
+    });
+    const sendB = vi.fn(async () => {
+      if (failOther) {
+        failOther = false;
+        throw linkDown();
+      }
+    });
+    put(waiting('a'));
+    putOutboxEntry(scopeOther, THREAD, waiting('b'));
+    connect({ send: sendA });
+    cleanups.push(registerOutboxRoute(scopeOther, THREAD, { ready: () => true, send: sendB }));
+    await flush();
+    expect(sendA).toHaveBeenCalledTimes(1);
+    expect(sendB).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(2);
+
+    // Simulate cross-tab removal of SCOPE's entry directly from localStorage.
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key && key.includes(encodeURIComponent(SCOPE))) localStorage.removeItem(key);
+    }
+
+    // Resuming SCOPE cancels SCOPE's idle timer without accelerating scopeOther's 1_000ms backoff.
+    resumeOutbox(SCOPE);
+    await flush();
+    expect(vi.getTimerCount()).toBe(1);
+    expect(sendB).toHaveBeenCalledTimes(1);
+
+    // Kicking scopeOther before its 1_000ms backoff elapses must still wait.
+    kickOutbox(scopeOther, THREAD);
+    await flush();
+    expect(sendB).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sendB).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not re-arm retries or emit too-late warnings when an entry is cleared mid-withdrawal', async () => {
+    const late = vi.fn();
+    cleanups.push(onTooLateWithdrawal(late));
+
+    // Case 1: route.withdraw rejects with a link error after sign-out wiped the entry.
+    let rejectWithdraw!: (err: unknown) => void;
+    put(waiting('w-err', { uncertain: true }));
+    withdrawOutboxEntry(SCOPE, THREAD, 'w-err');
+    const view1 = connect({
+      withdraw: () => new Promise((_res, rej) => (rejectWithdraw = rej)),
+    });
+    await flush();
+    invalidateAccountStores(SCOPE);
+    rejectWithdraw(linkDown());
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(late).not.toHaveBeenCalled();
+    view1.disconnect();
+
+    // Case 2: route.withdraw resolves false after sign-out wiped the entry.
+    let resolveWithdraw!: (removed: boolean) => void;
+    put(waiting('w-late', { uncertain: true }));
+    withdrawOutboxEntry(SCOPE, THREAD, 'w-late');
+    connect({
+      withdraw: () => new Promise((res) => (resolveWithdraw = res)),
+    });
+    await flush();
+    invalidateAccountStores(SCOPE);
+    resolveWithdraw(false);
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(late).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending retry timer when readFilesToRestore fails the last waiting entry', async () => {
+    const lost = {
+      id: 'l',
+      name: 'a.txt',
+      originalName: 'a.txt',
+      ext: 'txt',
+      mimeType: 'text/plain',
+      category: 'text' as const,
+      path: 'nara-local:gone',
+      sha256: '',
+      size: 1,
+    };
+    put(waiting('a', { attachments: [lost] }));
+    // Arm a retry timer via an initial link failure before the user attempts to restore files.
+    const upload = vi.spyOn(api, 'uploadAttachment').mockRejectedValue(linkDown());
+    const localFile = stageLocalAttachment(SCOPE, new File(['x'], 'b.txt', { type: 'text/plain' }));
+    put(waiting('b', { attachments: [localFile] }));
+    // Remove 'a' first so 'b' triggers a scheduled link retry, then put 'a' back and remove 'b'.
+    removeOutboxEntries(SCOPE, THREAD, new Set(['a']));
+    connect();
+    await flush();
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Replace with the missing-attachment waiting entry under the same conversation while timer is armed.
+    put(waiting('a', { attachments: [lost] }));
+    removeOutboxEntries(SCOPE, THREAD, new Set(['b']));
+    expect(vi.getTimerCount()).toBe(1);
+
+    const entry = listOutbox(SCOPE, THREAD)[0]!;
+    expect(await readFilesToRestore(SCOPE, THREAD, entry)).toBeNull();
+    expect(states()).toEqual(['a:failed']);
+    expect(vi.getTimerCount()).toBe(0);
+    upload.mockRestore();
+  });
+
+  it('continues draining a pending withdrawal behind a waiting entry that hits UNANSWERED_LIMIT', async () => {
+    const send = vi.fn(async () => {
+      throw noAnswer();
+    });
+    const withdraw = vi.fn(async (_entry: OutboxEntry) => true);
+    put(waiting('a'), waiting('w', { state: 'withdrawn', uncertain: true }));
+    connect({ send, withdraw });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    for (const delay of [1_000, 2_000, 5_000, 15_000]) {
+      await vi.advanceTimersByTimeAsync(delay);
+    }
+    expect(send).toHaveBeenCalledTimes(5);
+    expect(withdraw).toHaveBeenCalledTimes(1);
+    expect(withdraw.mock.calls[0]![0].clientId).toBe('w');
+    expect(states()).toEqual(['a:failed']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('clears stale retry timers and attempts during onlyIfStale invalidation while keeping current-generation retries', async () => {
+    const threadFresh = 'dev-1::s-2';
+    const sendStale = vi.fn(async () => {
+      throw linkDown();
+    });
+    const sendFresh = vi.fn(async () => {
+      throw linkDown();
+    });
+    put(waiting('stale-entry'));
+    connect({ send: sendStale });
+    await flush();
+    expect(sendStale).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Another tab invalidates SCOPE by bumping its generation, then a new entry is queued at the new generation.
+    bumpInvalidationGeneration(SCOPE);
+    putOutboxEntry(SCOPE, threadFresh, waiting('fresh-entry'));
+    cleanups.push(
+      registerOutboxRoute(SCOPE, threadFresh, { ready: () => true, send: sendFresh }),
+    );
+    await flush();
+    expect(sendFresh).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(2);
+
+    // Stale-only invalidation clears only the gen-0 retry and keeps the gen-1 retry active.
+    invalidateAccountStores(SCOPE, { onlyIfStale: true });
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sendStale).toHaveBeenCalledTimes(1);
+    expect(sendFresh).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Global generation bump + stale-only global invalidation clears the remaining stale retry too.
+    bumpInvalidationGeneration(GLOBAL_INVALIDATION_KEY);
+    invalidateAllAccountStores({ onlyIfStale: true });
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(keySpy).not.toHaveBeenCalled();
+  });
+
+  it('discards stale-generation backoff when the same clientId is re-added in a new generation', async () => {
+    let failCount = 2;
+    const send = vi.fn(async (_entry: OutboxEntry) => {
+      if (failCount > 0) {
+        failCount -= 1;
+        throw linkDown();
+      }
+    });
+    put(waiting('reused'));
+    connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Another tab invalidates SCOPE, then the user re-queues the same clientId before stale-only sweep runs.
+    bumpInvalidationGeneration(SCOPE);
+    put(waiting('reused'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Stale-only invalidation must keep the new-generation retry timer intact and deliver at 1_000ms.
+    invalidateAccountStores(SCOPE, { onlyIfStale: true });
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not arm an orphaned retry timer when the fallback route is cleared mid-send, and resumes backoff on reconnect', async () => {
+    let rejectSend!: (error: unknown) => void;
+    const clearFallback = setFallbackOutboxRoute((scope, id) =>
+      scope === SCOPE && id === THREAD
+        ? {
+            ready: () => true,
+            send: () => new Promise<void>((_res, rej) => (rejectSend = rej)),
+          }
+        : null,
+    );
+    cleanups.push(clearFallback);
+
+    put(waiting('a'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    clearFallback();
+
+    rejectSend(linkDown());
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(keySpy).not.toHaveBeenCalled();
+    keySpy.mockRestore();
+
+    // Reconnecting after 400ms must preserve the remaining 600ms of the recorded 1_000ms backoff.
+    const { sent } = connect();
+    await flush();
+    expect(sent).toEqual([]);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(599);
+    expect(sent).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sent).toEqual(['a']);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not arm an orphaned retry timer when the fallback route is cleared mid-withdrawal', async () => {
+    let rejectWithdraw!: (error: unknown) => void;
+    const clearFallback = setFallbackOutboxRoute((scope, id) =>
+      scope === SCOPE && id === THREAD
+        ? {
+            ready: () => true,
+            send: async () => undefined,
+            withdraw: () => new Promise<boolean>((_res, rej) => (rejectWithdraw = rej)),
+          }
+        : null,
+    );
+    cleanups.push(clearFallback);
+
+    put(waiting('w', { uncertain: true }));
+    withdrawOutboxEntry(SCOPE, THREAD, 'w');
+    await flush();
+    clearFallback();
+
+    rejectWithdraw(linkDown());
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(keySpy).not.toHaveBeenCalled();
+    keySpy.mockRestore();
+
+    // Once a route reconnects after backoff has elapsed, the pending withdrawal settles immediately.
+    const withdraw = vi.fn(async () => true);
+    connect({ withdraw });
+    await flush();
+    expect(withdraw).toHaveBeenCalledTimes(1);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('cancels a scheduled retry timer when the last direct route disconnects while paused, without extra storage scans', async () => {
+    let fail = true;
+    const send = vi.fn(async () => {
+      if (fail) throw linkDown();
+    });
+    put(waiting('a'));
+    const view = connect({ send });
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+
+    const unpause = pauseOutbox(SCOPE, THREAD);
+    cleanups.push(unpause);
+
+    localStorage.setItem('unrelated', '1');
+    const keySpy = vi.spyOn(localStorage, 'key');
+
+    // While a route is still connected, kicking while paused preserves the timer and skips localStorage scans.
+    kickOutbox(SCOPE, THREAD);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(keySpy).not.toHaveBeenCalled();
+
+    // Disconnecting the last route while paused cancels the timer immediately without scanning localStorage.
+    view.disconnect();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(keySpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(400);
+    expect(keySpy).not.toHaveBeenCalled();
+
+    // Reconnecting while still paused keeps the outbox paused with no storage scan, then unpausing resumes remaining backoff.
+    fail = false;
+    connect({ send });
+    expect(keySpy).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    keySpy.mockRestore();
+
+    unpause();
+    await flush();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(599);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(states()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('continues draining a trailing withdrawn entry after asksBeforeRetry holds waiting entries behind an uncertain failure', async () => {
+    const withdraw = vi.fn(async (_entry: OutboxEntry) => true);
+    const send = vi.fn(async () => undefined);
+    put(
+      waiting('a', { state: 'failed', uncertain: true }),
+      waiting('b'),
+      waiting('w', { state: 'withdrawn', uncertain: true }),
+    );
+    connect({ asksBeforeRetry: () => true, send, withdraw });
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(withdraw).toHaveBeenCalledTimes(1);
+    expect(withdraw.mock.calls[0]![0].clientId).toBe('w');
+    expect(listOutbox(SCOPE, THREAD)).toMatchObject([
+      { clientId: 'a', state: 'failed', uncertain: true },
+      { clientId: 'b', state: 'failed', held: true },
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops draining without looping when asksBeforeRetry cannot persist held state during sign-out', async () => {
+    const withdraw = vi.fn(async () => true);
+    const send = vi.fn(async () => undefined);
+    put(
+      waiting('a', { state: 'failed', uncertain: true }),
+      waiting('b'),
+      waiting('w', { state: 'withdrawn', uncertain: true }),
+    );
+    beginAccountStoreSignOut(SCOPE);
+    cleanups.push(() => endAccountStoreSignOut(SCOPE));
+    connect({ asksBeforeRetry: () => true, send, withdraw });
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(withdraw).not.toHaveBeenCalled();
+    expect(states()).toEqual(['a:failed', 'b:waiting', 'w:withdrawn']);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('clears source retry timers and backoff when moveOutbox migrates entries without disturbing target retries', async () => {
+    const targetThread = 'dev-1::s-target';
+    const sendFrom = vi.fn(async () => {
+      throw linkDown();
+    });
+    let failTarget = true;
+    const sendTo = vi.fn(async () => {
+      if (failTarget) {
+        failTarget = false;
+        throw linkDown();
+      }
+    });
+
+    // Escalate backoff on source thread (1st fail -> 1_000ms, 2nd fail -> 2_000ms).
+    put(waiting('a'));
+    connect({ send: sendFrom });
+    await flush();
+    expect(sendFrom).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sendFrom).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+
+    // Arm a retry timer on the target thread as well.
+    putOutboxEntry(SCOPE, targetThread, waiting('t'));
+    cleanups.push(
+      registerOutboxRoute(SCOPE, targetThread, { ready: () => true, send: sendTo }),
+    );
+    await flush();
+    expect(sendTo).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(2);
+
+    // Moving 'a' out of THREAD cancels THREAD's idle timer while keeping targetThread's timer intact.
+    moveOutbox(SCOPE, THREAD, targetThread, 'first');
+    expect(vi.getTimerCount()).toBe(1);
+    expect(listOutbox(SCOPE, THREAD)).toEqual([]);
+    expect(listOutbox(SCOPE, targetThread).map((entry) => entry.clientId)).toEqual(['a', 't']);
+
+    // Re-adding 'a' to THREAD must start from a fresh 1_000ms backoff (not the previous 5_000ms).
+    put(waiting('a'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    expect(sendFrom).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(2);
+
+    // Moving a second entry while 'a' (the except entry) stays waiting must keep THREAD's timer armed.
+    put(waiting('b'));
+    moveOutbox(SCOPE, THREAD, targetThread, 'a');
+    expect(vi.getTimerCount()).toBe(2);
+    expect(listOutbox(SCOPE, THREAD).map((entry) => entry.clientId)).toEqual(['a']);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sendFrom).toHaveBeenCalledTimes(4);
+    expect(sendTo).toHaveBeenCalledTimes(4);
+    expect(listOutbox(SCOPE, targetThread)).toEqual([]);
   });
 });

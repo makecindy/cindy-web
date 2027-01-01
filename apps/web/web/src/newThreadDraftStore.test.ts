@@ -15,7 +15,7 @@ import {
   type DraftsR2Bucket,
   type DraftsR2Object,
 } from '../../worker/index';
-import type { NaraSerializedAttachment } from './attachments';
+import { annotationOfFile, markFileAnnotated, type NaraSerializedAttachment } from './attachments';
 
 class FakeBroadcastChannel {
   static channels = new Map<string, Set<FakeBroadcastChannel>>();
@@ -301,8 +301,13 @@ describe('NewThreadDraftStore', () => {
     storesToDispose.push(browserA);
 
     const blobId = makeDraftBlobId();
+    const annotation = {
+      annotated: true,
+      annotationRegions: [{ x0: 0.1, y0: 0.2, x1: 0.5, y1: 0.6 }],
+    };
     const rawImageBytes = new Uint8Array([137, 80, 78, 71]);
     const file = new File([rawImageBytes], 'diagram.png', { type: 'image/png' });
+    markFileAnnotated(file, annotation.annotationRegions);
     await browserA.putLocalBlob('global:u1', blobId, file);
     browserA.updateDraft(
       'global:u1',
@@ -363,6 +368,8 @@ describe('NewThreadDraftStore', () => {
     expect(downloadedFile).not.toBeNull();
     expect(downloadedFile!.name).toBe('diagram.png');
     expect(new Uint8Array(await downloadedFile!.arrayBuffer())).toEqual(rawImageBytes);
+    // Uploading it again for another computer still says where the marks are.
+    expect(annotationOfFile(downloadedFile!)).toEqual(annotation);
 
     // Browser B submits the thread -> clears local & cloud draft + deletes R2 blobs
     now += 10_000;

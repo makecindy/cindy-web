@@ -1,0 +1,72 @@
+name: Cache Wrangler CLI
+description: Restore or install the pinned Wrangler CLI without adding it to the workspace lockfile.
+
+outputs:
+  spec:
+    description: Pinned Wrangler package spec from apps/web/package.json.
+    value: ${{ steps.meta.outputs.spec }}
+  bin:
+    description: Absolute path to the cached Wrangler executable.
+    value: ${{ steps.meta.outputs.bin }}
+
+runs:
+  using: composite
+  steps:
+    - id: meta
+      name: Resolve pinned Wrangler version
+      shell: bash
+      run: |
+        spec="$(node -e '
+          const scripts = require("./apps/web/package.json").scripts;
+          const extract = (name) => {
+            const match = String(scripts[name] ?? "").match(/\bwrangler@[0-9A-Za-z._-]+/);
+            if (!match) {
+              throw new Error(`Missing pinned wrangler version in apps/web/package.json scripts.${name}`);
+            }
+            return match[0];
+          };
+          const deploySpec = extract("cf:deploy");
+          const dryRunSpec = extract("cf:dry-run");
+          if (deploySpec !== dryRunSpec) {
+            throw new Error(`Mismatched wrangler versions: cf:deploy=${deploySpec}, cf:dry-run=${dryRunSpec}`);
+          }
+          process.stdout.write(deploySpec);
+        ')"
+        version="${spec#wrangler@}"
+        dir="$HOME/.cache/cindy-wrangler/$spec"
+        bin="$dir/node_modules/.bin/wrangler"
+        {
+          echo "spec=$spec"
+          echo "version=$version"
+          echo "dir=$dir"
+          echo "bin=$bin"
+        } >> "$GITHUB_OUTPUT"
+    - id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.meta.outputs.dir }}
+        key: wrangler-${{ runner.os }}-${{ runner.arch }}-${{ steps.meta.outputs.spec }}
+    - name: Verify or install Wrangler
+      shell: bash
+      env:
+        WRANGLER_SPEC: ${{ steps.meta.outputs.spec }}
+        WRANGLER_VERSION: ${{ steps.meta.outputs.version }}
+        WRANGLER_DIR: ${{ steps.meta.outputs.dir }}
+        WRANGLER_BIN: ${{ steps.meta.outputs.bin }}
+      run: |
+        has_expected_wrangler() {
+          [ -x "$WRANGLER_BIN" ] && node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const pkgPath = path.join(process.env.WRANGLER_DIR, "node_modules", "wrangler", "package.json");
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+            process.exit(pkg.name === "wrangler" && pkg.version === process.env.WRANGLER_VERSION ? 0 : 1);
+          ' 2>/dev/null
+        }
+        if ! has_expected_wrangler; then
+          rm -rf "$WRANGLER_DIR"
+          mkdir -p "$WRANGLER_DIR"
+          npm install --prefix "$WRANGLER_DIR" --no-save --no-audit --no-fund "$WRANGLER_SPEC"
+          has_expected_wrangler
+        fi
+        echo "CINDY_WRANGLER_BIN=$WRANGLER_BIN" >> "$GITHUB_ENV"

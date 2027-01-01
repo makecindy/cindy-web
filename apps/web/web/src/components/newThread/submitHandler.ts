@@ -12,6 +12,8 @@ import type { NewThreadDraftSubmission } from '../../pendingThreadCreation';
 import type { SharedPermissionMode } from '../../permissionMode';
 import type { CreateThreadResult, RunnerDevice } from '../../types';
 import type { ResolvedSlashSendPayload, UseSlashCommandsResult } from '../../useSlashCommands';
+import type { TaskLinksControl } from '../../useTaskLinks';
+import type { GoalDraft } from '../thread/useThreadGoal';
 import type { IdempotentSendController } from '../useIdempotentSend';
 import { writeModelSelectionToStorage, writeSavedExecutorId } from './prefs';
 import type {
@@ -43,6 +45,7 @@ export function createNewThreadSubmitHandler({
   attachments,
   pendingSend,
   slash,
+  taskLinks,
   isRetainedAttachmentExpired,
   launch,
   t,
@@ -69,15 +72,16 @@ export function createNewThreadSubmitHandler({
   attachments: ComposerAttachmentsController;
   pendingSend: IdempotentSendController;
   slash: UseSlashCommandsResult;
+  taskLinks: Pick<TaskLinksControl, 'prepare'>;
   isRetainedAttachmentExpired: RetainedAttachmentExpiryCheck;
-  launch: Pick<ThreadLaunchOptions, 'fields' | 'reset' | 'worktree'>;
+  launch: Pick<ThreadLaunchOptions, 'fields' | 'reset' | 'worktree' | 'busy'>;
   t: TranslateFn;
   refs: NewThreadSharedRefs;
   onClose: () => void;
   onCreated?: (result: CreatedThreadResult) => void;
   onSubmitDraft?: (draft: NewThreadDraftSubmission) => void;
   setters: NewThreadSetters;
-}): () => Promise<void> {
+}): (goal?: GoalDraft) => Promise<void> {
   const { setSubmitting, setError, setParkedProjectDraftCount, setHasExplicitDraftPermission, setPrompt } = setters;
   const clearDraftAfterAcceptedSubmit = (options: {
     restoreStashedOnSuccess: boolean;
@@ -107,6 +111,7 @@ export function createNewThreadSubmitHandler({
       refs.lastPersistedAttachmentsSig = '';
     }
     setHasExplicitDraftPermission(false);
+    refs.lastSubmitAccepted = true;
     refs.prompt = '';
     setPrompt('');
     refs.composerRef.current?.clear();
@@ -130,8 +135,9 @@ export function createNewThreadSubmitHandler({
     onClose();
   };
 
-  return async () => {
-    if (!executorId || submitting || loadingRoster) return;
+  return async (goal) => {
+    refs.lastSubmitAccepted = false;
+    if (!executorId || submitting || loadingRoster || launch.busy) return;
     if (attachments.revalidateExpiredAttachments(isRetainedAttachmentExpired)) {
       return;
     }
@@ -182,12 +188,15 @@ export function createNewThreadSubmitHandler({
     }
     const submittedAccountScope = accountScope;
     const submittedExecutorId = executorId;
-    const rawTrimmedPrompt = prompt.trim();
+    const linked = taskLinks.prepare((goal?.objective ?? prompt).trim());
+    const rawTrimmedPrompt = linked.text;
+    // A goal is only text to the computer; it cannot take another message along.
+    const taskReferences = goal ? undefined : linked.taskReferences;
     if ((launch.worktree || !targetReachable) && !rawTrimmedPrompt && outgoing.length === 0) return;
     setSubmitting(true);
     setError(null);
     const resolvedSend: ResolvedSlashSendPayload =
-      rawTrimmedPrompt && (!targetReachable || defersUploads)
+      rawTrimmedPrompt && (goal || !targetReachable || defersUploads)
         ? { text: rawTrimmedPrompt }
         : rawTrimmedPrompt
       ? await slash.resolveSendPayload(rawTrimmedPrompt, { isNewThread: true })
@@ -250,6 +259,7 @@ export function createNewThreadSubmitHandler({
       fastMode: resolvedModel.item.kind === 'plugin' ? false : resolvedModel.speed,
       permissionMode: effectivePermissionMode,
       ...launch.fields,
+      ...(goal ? { goal: { maxTurns: goal.maxTurns ?? null } } : {}),
     };
     if (onSubmitDraft) {
       const draftFiles = attachments.items
@@ -274,6 +284,7 @@ export function createNewThreadSubmitHandler({
         ...(draftFiles.length > 0 ? { draftFiles } : {}),
         prompt: trimmedPrompt || undefined,
         ...(slashCommandRanges ? { slashCommandRanges } : {}),
+        ...(taskReferences ? { taskReferences } : {}),
         ...(trimmedPrompt || submitted.length > 0 ? { clientId } : {}),
         ...(submitted.length > 0 ? { attachments: submitted } : {}),
       });
@@ -290,7 +301,11 @@ export function createNewThreadSubmitHandler({
           trimmedPrompt,
           'send',
           readyAttachments,
-          { clientId, ...(slashCommandRanges ? { slashCommandRanges } : {}) },
+          {
+            clientId,
+            ...(slashCommandRanges ? { slashCommandRanges } : {}),
+            ...(taskReferences ? { taskReferences } : {}),
+          },
         );
         res = existingCreated;
       } else {
@@ -298,6 +313,7 @@ export function createNewThreadSubmitHandler({
           ...createConfig,
           prompt: trimmedPrompt || undefined,
           ...(slashCommandRanges ? { slashCommandRanges } : {}),
+          ...(taskReferences ? { taskReferences } : {}),
           ...(trimmedPrompt || readyAttachments.length > 0 ? { clientId } : {}),
           ...(readyAttachments.length > 0 ? { attachments: readyAttachments } : {}),
         });

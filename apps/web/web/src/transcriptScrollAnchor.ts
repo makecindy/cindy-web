@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from 'react';
+import { NON_OVERFLOW_TOLERANCE_PX, isViewportResizeClamp, type ScrollBaseline } from './responsive';
 
 const COLLAPSED_FOLD_SELECTOR =
   '.nara-fold-section[data-open="false"], .nara-activity-body[data-open="false"]';
@@ -24,6 +25,11 @@ export interface TranscriptScrollSnapshot {
   fallbackWrappers: TranscriptAnchoredItem[];
   prevScrollHeight: number;
   prevScrollTop: number;
+  /**
+   * Clicked disclosure toggle preserved across non-overflowing frames (opening animations,
+   * transient running-preview swaps, and deferred work-detail fetches) while `aria-expanded="true"`.
+   */
+  pinnedToggle?: HTMLElement;
 }
 
 export interface TranscriptAnchorShiftResult {
@@ -283,12 +289,26 @@ export function capturePinnedElementScrollSnapshot(
   element: HTMLElement,
   itemSelector: string,
   keyAttr: string,
+  options?: { preserveWhileExpanded?: boolean },
 ): TranscriptScrollSnapshot | null {
   const base = captureTranscriptScrollSnapshot(container, itemSelector, keyAttr);
+  const pinnedToggle = options?.preserveWhileExpanded ? element : undefined;
+  const withPin = (snapshot: TranscriptScrollSnapshot | null): TranscriptScrollSnapshot | null => {
+    if (!pinnedToggle) return snapshot;
+    return snapshot
+      ? { ...snapshot, pinnedToggle }
+      : {
+          anchors: [],
+          fallbackWrappers: [],
+          prevScrollHeight: container.scrollHeight,
+          prevScrollTop: container.scrollTop,
+          pinnedToggle,
+        };
+  };
   const containerRect = container.getBoundingClientRect();
-  if (containerRect.height <= 0) return base;
+  if (containerRect.height <= 0) return withPin(base);
   const elRect = element.getBoundingClientRect();
-  if (elRect.height <= 0 && elRect.width <= 0) return base;
+  if (elRect.height <= 0 && elRect.width <= 0) return withPin(base);
   const scrollTop = container.scrollTop;
   const ownerRow = element.closest<HTMLElement>(itemSelector);
   const ownerKey = ownerRow?.getAttribute(keyAttr) ?? '__pinned__';
@@ -300,20 +320,20 @@ export function capturePinnedElementScrollSnapshot(
     subContentTop: scrollTop + (elRect.top - containerRect.top),
   };
   if (!base) {
-    return {
+    return withPin({
       anchors: [pinnedItem],
       fallbackWrappers: [],
       prevScrollHeight: container.scrollHeight,
       prevScrollTop: scrollTop,
-    };
+    });
   }
-  return {
+  return withPin({
     ...base,
     anchors: [pinnedItem, ...base.anchors.filter((item) => item.key !== ownerKey)].slice(
       0,
       MAX_VISIBLE_ANCHORS,
     ),
-  };
+  });
 }
 
 /**
@@ -468,6 +488,255 @@ export function advanceTranscriptScrollSnapshot(
   }
   snapshot.prevScrollTop = nextScrollTop;
   snapshot.prevScrollHeight = container.scrollHeight;
+}
+
+/**
+ * Returns true if `target` sits inside a vertically scrolled descendant of `container`,
+ * so wheel/touch gestures aimed at an inner scrollbox do not detach the outer transcript.
+ */
+export function isScrolledInnerBox(target: EventTarget | null, container: HTMLElement): boolean {
+  let node =
+    target instanceof Element
+      ? target
+      : target instanceof Node
+        ? target.parentElement
+        : null;
+  while (node && node !== container) {
+    if (node.scrollTop > 0) return true;
+    node = node.parentElement;
+  }
+  return false;
+}
+
+/**
+ * Returns true when a laid-out scroll container has no meaningful vertical overflow
+ * (within the 2px coarse-pointer spacer tolerance).
+ */
+export function isTranscriptNonOverflowing(
+  container: Pick<HTMLElement, 'scrollHeight' | 'clientHeight'>,
+): boolean {
+  return (
+    container.clientHeight > 0 &&
+    Math.max(0, container.scrollHeight - container.clientHeight) <= NON_OVERFLOW_TOLERANCE_PX
+  );
+}
+
+export function isPinnedToggleExpanded(
+  container: Pick<HTMLElement, 'contains'>,
+  toggle: HTMLElement | undefined,
+): toggle is HTMLElement {
+  return Boolean(
+    toggle &&
+      toggle.isConnected &&
+      container.contains(toggle) &&
+      toggle.getAttribute('aria-expanded') === 'true',
+  );
+}
+
+/**
+ * Returns true when a detached container now fits without overflow and should re-attach follow-bottom.
+ * Preserves an expanded disclosure toggle (`aria-expanded="true"`) until it collapses or unmounts.
+ */
+export function shouldReattachNonOverflowing(
+  container: Pick<HTMLElement, 'scrollHeight' | 'clientHeight' | 'contains'>,
+  anchor: Pick<TranscriptScrollSnapshot, 'pinnedToggle'> | null,
+): boolean {
+  if (!isTranscriptNonOverflowing(container)) return false;
+  return !isPinnedToggleExpanded(container, anchor?.pinnedToggle);
+}
+
+/**
+ * Detects whether the user has already scrolled upward ahead of an async `scroll` event
+ * (e.g. while a live update or resize observer runs), returning the upward delta in px or `0`.
+ * With the previous heights supplied, a browser clamp from a viewport resize counts as `0`.
+ */
+export function detectPendingUpwardScrollDelta(
+  container: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'>,
+  lastScrollTop: number,
+  prev?: Pick<ScrollBaseline, 'clientHeight' | 'scrollHeight'>,
+): number {
+  if (prev && isViewportResizeClamp({ ...prev, scrollTop: lastScrollTop }, container)) return 0;
+  const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  const effectivePrevTop = Math.min(lastScrollTop, maxTop);
+  if (
+    maxTop > NON_OVERFLOW_TOLERANCE_PX &&
+    container.scrollTop < effectivePrevTop - 1.5 &&
+    maxTop - container.scrollTop > 1.5
+  ) {
+    return effectivePrevTop - container.scrollTop;
+  }
+  return 0;
+}
+
+/**
+ * Returns true when content shrank while detached and the browser clamped `scrollTop` to the
+ * new `maxTop` before `ResizeObserver` ran, so the scroll handler should reconcile against the
+ * pre-shrink anchor rather than overwriting it.
+ */
+export function shouldReconcileClampedAnchor(
+  container: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight' | 'contains'>,
+  anchor: TranscriptScrollSnapshot | null,
+  prevScrollTop?: number,
+): anchor is TranscriptScrollSnapshot {
+  if (anchor === null) return false;
+  if (isTranscriptNonOverflowing(container) && !shouldReattachNonOverflowing(container, anchor)) {
+    return true;
+  }
+  const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+  if (Math.abs(container.scrollTop - maxTop) >= 1) {
+    return false;
+  }
+  const priorTop =
+    prevScrollTop === undefined ? anchor.prevScrollTop : Math.max(anchor.prevScrollTop, prevScrollTop);
+  return maxTop > NON_OVERFLOW_TOLERANCE_PX && priorTop > maxTop;
+}
+
+export interface ProgrammaticScrollGuard {
+  /**
+   * Writes `nextTop` (clamped to `[0, maxTop]`) to `container.scrollTop`, arming next-frame
+   * rAF-expiring suppression only when `scrollTop` moved or diverged from `prevScrollTop`.
+   * Returns the resulting `container.scrollTop`.
+   */
+  apply: (container: HTMLElement, nextTop: number, prevScrollTop: number) => number;
+  /**
+   * Reconciles suppression after an external scroll call (e.g. `container.scrollTo`), arming
+   * next-frame rAF-expiring suppression only when `scrollTop` changed from `fromTop` or diverged
+   * from `prevScrollTop`.
+   */
+  noteScroll: (currentTop: number, fromTop: number, prevScrollTop: number) => void;
+  /**
+   * Checks whether a `scroll` event at `scrollTop` matches the pending programmatic target,
+   * clearing the guard and its rAF either way.
+   */
+  consume: (scrollTop: number) => boolean;
+  /** Clears any pending programmatic target and cancels its expiration rAF. */
+  clear: () => void;
+}
+
+export function createProgrammaticScrollGuard(): ProgrammaticScrollGuard {
+  let targetTop: number | null = null;
+  let clearRafId: number | null = null;
+
+  const cancelRaf = () => {
+    if (clearRafId !== null) {
+      if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(clearRafId);
+      }
+      clearRafId = null;
+    }
+  };
+
+  const clear = () => {
+    cancelRaf();
+    targetTop = null;
+  };
+
+  const arm = (nextTarget: number) => {
+    cancelRaf();
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      targetTop = nextTarget;
+      let fired = false;
+      const rafId = window.requestAnimationFrame(() => {
+        fired = true;
+        clearRafId = null;
+        targetTop = null;
+      });
+      if (!fired) {
+        clearRafId = rafId;
+      }
+    } else {
+      targetTop = null;
+    }
+  };
+
+  const noteScroll = (currentTop: number, fromTop: number, prevScrollTop: number) => {
+    const moved = Math.abs(currentTop - fromTop) >= 0.5;
+    const diverged = Math.abs(currentTop - prevScrollTop) >= 0.5;
+    if (moved || diverged) {
+      arm(currentTop);
+    } else if (targetTop !== null && Math.abs(targetTop - currentTop) >= 0.5) {
+      clear();
+    }
+  };
+
+  const apply = (container: HTMLElement, nextTop: number, prevScrollTop: number): number => {
+    const maxTop = Math.max(0, container.scrollHeight - container.clientHeight);
+    const clamped = Math.max(0, Math.min(nextTop, maxTop));
+    const fromTop = container.scrollTop;
+    if (Math.abs(clamped - fromTop) >= 0.5) {
+      container.scrollTop = clamped;
+    }
+    noteScroll(container.scrollTop, fromTop, prevScrollTop);
+    return container.scrollTop;
+  };
+
+  const consume = (scrollTop: number): boolean => {
+    const matched = targetTop !== null && Math.abs(scrollTop - targetTop) < 0.5;
+    clear();
+    return matched;
+  };
+
+  return { apply, noteScroll, consume, clear };
+}
+
+/**
+ * Restores a detached reader's visual position against `snapshot`, advancing or recapturing the
+ * snapshot cleanly and returning the updated snapshot to retain.
+ */
+export function restoreTranscriptScrollAnchor(
+  container: HTMLElement,
+  snapshot: TranscriptScrollSnapshot,
+  opts: {
+    itemSelector: string;
+    keyAttr: string;
+    fallbackMode?: 'none' | 'prepend';
+    applyScrollTop: (nextTop: number) => void;
+  },
+): TranscriptScrollSnapshot | null {
+  const { itemSelector, keyAttr, fallbackMode = 'none', applyScrollTop } = opts;
+  const recapture = (): TranscriptScrollSnapshot | null => {
+    const toggle = snapshot.pinnedToggle;
+    if (isPinnedToggleExpanded(container, toggle)) {
+      return capturePinnedElementScrollSnapshot(container, toggle, itemSelector, keyAttr, {
+        preserveWhileExpanded: true,
+      });
+    }
+    return captureTranscriptScrollSnapshot(container, itemSelector, keyAttr);
+  };
+  const measured = measureTranscriptAnchorShift(container, snapshot, keyAttr, fallbackMode);
+  if (measured === null) {
+    return recapture();
+  }
+  if (Math.abs(measured.shift) >= 0.5) {
+    const { baseScrollTop, targetTop } = resolveTranscriptAnchorTargetTop(
+      container,
+      snapshot,
+      measured.shift,
+    );
+    applyScrollTop(Math.round(targetTop));
+    const actualDelta = container.scrollTop - baseScrollTop;
+    if (Math.abs(actualDelta - measured.shift) > 1.5) {
+      return recapture();
+    }
+    advanceTranscriptScrollSnapshot(
+      container,
+      snapshot,
+      keyAttr,
+      actualDelta,
+      container.scrollTop,
+      measured.matched,
+    );
+    return snapshot;
+  }
+  advanceTranscriptScrollSnapshot(
+    container,
+    snapshot,
+    keyAttr,
+    0,
+    container.scrollTop,
+    measured.matched,
+  );
+  return snapshot;
 }
 
 export interface TranscriptScrollAnchorProps {

@@ -283,6 +283,23 @@ describe('work fold helpers', () => {
     ]);
   });
 
+  it('measures a continued turn from the hidden prompt that started it', () => {
+    const rows = buildTranscriptRows(
+      buildTranscriptItems([
+        user('u1', 0),
+        say('a', 5),
+        user('c1', 100, { content: '[UI_ACTION_TRIGGER] continue' }),
+        ...tool('t1', 110),
+        say('b', 115),
+        ...tool('t2', 120),
+        say('done', 130),
+      ]),
+      false,
+    );
+    expect(shape(rows).slice(0, 3)).toEqual(['user:u1', 'assistant:a', 'hidden_prompt:c1']);
+    expect(folds(rows)[0]?.startedAtMs).toBe(at(100));
+  });
+
   it('keeps pre-resume work folds settled while an auto-resumed phase is running', () => {
     const base: RawMessage[] = [
       user('u1', 0),

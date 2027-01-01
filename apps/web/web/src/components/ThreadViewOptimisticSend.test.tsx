@@ -4,12 +4,15 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { api } from '../api';
+import type { NaraSerializedAttachment } from '../attachments';
 import { threadDraftSync } from '../draftSync';
 import { listOutbox, putOutboxEntry } from '../outbox';
 import { I18nProvider } from '../i18n';
 import { onTooLateWithdrawal, resumeOutbox } from '../outboxRunner';
 import { SEND_RECEIPT_DELAY_MS } from '../pendingSends';
+import { beginAccountStoreSignOut, endAccountStoreSignOut } from '../scopedStorage';
 import type { RawMessage, StreamingState, ThreadInputProjection, UnifiedThread } from '../types';
+import { dispatchTouchTap, stubTouchButtonRect } from '../../../test/touchTap';
 import { ThreadView } from './ThreadView';
 
 function installJsdomPolyfills(): void {
@@ -153,6 +156,7 @@ describe('ThreadView optimistic send', () => {
     act(() => {
       root.unmount();
     });
+    threadDraftSync.flushPendingPersists();
     container.remove();
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -403,6 +407,9 @@ describe('ThreadView optimistic send', () => {
     renderView({ onSend });
     await flushMicrotasks();
     expect(container.querySelector('.nara-unsent-row')!.textContent).toContain('see photo');
+    const failedBubble = container.querySelector('.nara-unsent-row .nara-msg-user-bubble')!;
+    expect(failedBubble.textContent).toBe('see photo');
+    expect(failedBubble.previousElementSibling!.matches('.nara-msg-attachments')).toBe(true);
     await choose('Resend');
     expect(onSend.mock.calls[0]![2]).toEqual([expect.objectContaining({ path: '/uploads/photo.png' })]);
     expect(sentIds(onSend)).toEqual(['c-photo']);
@@ -863,5 +870,164 @@ describe('ThreadView optimistic send', () => {
     } finally {
       unsub();
     }
+  });
+
+  // Regression: on iOS Safari with the soft keyboard open, tapping Send (.nara-send-circle)
+  // can blur the contenteditable editor and resize visualViewport before synthetic `click` fires,
+  // dropping the first tap so it only dismisses the keyboard.
+  it('sends on the first touch tap even when synthetic click is dropped, blurs the editor, and commits active IME first', async () => {
+    seedDraft('手机上第一次点发送');
+    const onSend = vi.fn(async () => undefined);
+    renderView({ onSend });
+    await flushMicrotasks();
+
+    const editorEl = editor()!;
+    const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+    stubTouchButtonRect(sendBtn);
+    editorEl.focus();
+    expect(document.activeElement).toBe(editorEl);
+
+    let endEv!: Event;
+    await act(async () => {
+      endEv = dispatchTouchTap(sendBtn, { identifier: 1, clientX: 20, clientY: 20 });
+    });
+    await flushMicrotasks();
+
+    expect(endEv.defaultPrevented).toBe(true);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0]![0]).toBe('手机上第一次点发送');
+    expect(editorEl.textContent).toBe('');
+    expect(document.activeElement).not.toBe(editorEl);
+
+    // A trailing synthetic click must not send a second time.
+    await act(async () => {
+      sendBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    });
+    await flushMicrotasks();
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    // Active IME composition with delayed replacement on blur: waits for compositionend and
+    // submits the exact committed Chinese word rather than the intermediate pinyin.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pmEditor = editorEl.editor as unknown as {
+      commands: { insertContent: (v: string) => void; setContent: (v: string) => void };
+      view: { composing: boolean };
+    };
+    const origComposing = Object.getOwnPropertyDescriptor(
+      Object.getPrototypeOf(pmEditor.view),
+      'composing',
+    );
+    let viewComposing = true;
+    Object.defineProperty(pmEditor.view, 'composing', {
+      configurable: true,
+      get: () => viewComposing,
+    });
+    try {
+      editorEl.focus();
+      await act(async () => {
+        editorEl.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
+        pmEditor.commands.insertContent('nihao');
+      });
+      const onBlurCommit = () => {
+        setTimeout(() => {
+          pmEditor.commands.setContent('<p>你好</p>');
+          viewComposing = false;
+          editorEl.dispatchEvent(new CompositionEvent('compositionend', { data: '你好' }));
+        }, 12);
+      };
+      editorEl.addEventListener('blur', onBlurCommit, { once: true });
+
+      await act(async () => {
+        dispatchTouchTap(sendBtn, { identifier: 2, clientX: 20, clientY: 20 });
+      });
+      await act(async () => {
+        vi.advanceTimersByTime(10);
+      });
+      expect(onSend).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        vi.advanceTimersByTime(10);
+      });
+      await flushMicrotasks();
+      expect(onSend).toHaveBeenCalledTimes(2);
+      expect(onSend.mock.calls[1]![0]).toBe('你好');
+    } finally {
+      if (origComposing) {
+        Object.defineProperty(pmEditor.view, 'composing', origComposing);
+      } else {
+        delete (pmEditor.view as { composing?: boolean }).composing;
+      }
+    }
+  });
+
+  it('keeps editor focused on touch send when an attachment-only stashed draft is restored or an attachment-only send is skipped, and blurs once cleared', async () => {
+    const attachment: NaraSerializedAttachment = {
+      id: 'att-1',
+      name: 'spec.pdf',
+      originalName: 'spec.pdf',
+      path: 'xdt-oss-attach://m/spec-1',
+      ext: '.pdf',
+      size: 1024,
+      sha256: 'abc123',
+      category: 'pdf',
+      mimeType: 'application/pdf',
+    };
+    threadDraftSync.updateDraft(
+      SCOPE,
+      THREAD_A,
+      {
+        text: '先发正文',
+        attachments: [],
+        stashedDrafts: [{ id: 'stash-att', text: '', attachments: [attachment], createdAt: T0 }],
+      },
+      { immediatePersist: true },
+    );
+
+    const onSend = vi.fn(async () => undefined);
+    renderView({ onSend });
+    await flushMicrotasks();
+
+    const editorEl = editor()!;
+    const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+    stubTouchButtonRect(sendBtn);
+
+    // 1. Sending the active draft pops and focuses the attachment-only stashed draft: must NOT blur.
+    editorEl.focus();
+    expect(document.activeElement).toBe(editorEl);
+    await act(async () => {
+      dispatchTouchTap(sendBtn, { identifier: 1 });
+    });
+    await flushMicrotasks();
+
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0]![0]).toBe('先发正文');
+    expect(editorEl.textContent).toBe('');
+    expect(container.textContent).toContain('spec.pdf');
+    expect(document.activeElement).toBe(editorEl);
+
+    // 2. When sending the attachment-only draft is rejected/skipped before clearing, keep focus.
+    beginAccountStoreSignOut(SCOPE);
+    try {
+      await act(async () => {
+        dispatchTouchTap(sendBtn, { identifier: 2 });
+      });
+      await flushMicrotasks();
+    } finally {
+      endAccountStoreSignOut(SCOPE);
+    }
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain('spec.pdf');
+    expect(document.activeElement).toBe(editorEl);
+
+    // 3. Once the attachment-only draft actually sends and clears, blur cleanly.
+    await act(async () => {
+      dispatchTouchTap(sendBtn, { identifier: 3 });
+    });
+    await flushMicrotasks();
+
+    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(onSend.mock.calls[1]![0]).toBe('');
+    expect(onSend.mock.calls[1]![2]).toEqual([expect.objectContaining({ path: attachment.path })]);
+    expect(document.activeElement).not.toBe(editorEl);
   });
 });

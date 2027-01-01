@@ -42,6 +42,15 @@ export interface PlanReviewDraft {
   expanded: boolean;
   requestingChanges: boolean;
   feedback: string;
+  edit?: PlanEdit | null;
+}
+
+export interface PlanEdit {
+  text: string;
+  /** The plan this edit started from; null when that was an earlier request. */
+  base: string | null;
+  /** Set once the user has two versions to choose from. */
+  showNew?: boolean;
 }
 
 export interface IssueConfirmDraft {
@@ -270,6 +279,18 @@ function readSubmissionThreadId(key: string): string | null {
 class AskUserDraftCache {
   private entries = new Map<string, AskUserWizardDraft>();
   private sources = new Map<string, { threadId: string; entry: PendingInteractionEntry }>();
+  private listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  private notify(): void {
+    for (const listener of [...this.listeners]) listener();
+  }
 
   private makeKey(threadId: string | undefined, requestId: string): string {
     return makeDraftKey(threadId, requestId);
@@ -308,12 +329,14 @@ class AskUserDraftCache {
       customTexts: cloneNullProtoRecord(draft.customTexts, (s) => s),
       skippedKeys: [...draft.skippedKeys],
     });
+    this.notify();
   }
 
   delete(threadId: string | undefined, requestId: string): void {
     const key = this.makeKey(threadId, requestId);
     this.entries.delete(key);
     this.sources.delete(key);
+    this.notify();
   }
 
   getSource(threadId: string, requestId: string): PendingInteractionEntry | null {
@@ -362,6 +385,7 @@ class AskUserDraftCache {
         this.sources.delete(key);
       }
     }
+    this.notify();
   }
 
   deleteDevice(deviceId: string): void {
@@ -379,11 +403,13 @@ class AskUserDraftCache {
         this.sources.delete(key);
       }
     }
+    this.notify();
   }
 
   clear(): void {
     this.entries.clear();
     this.sources.clear();
+    this.notify();
   }
 }
 
@@ -571,6 +597,13 @@ class DraftCache<T extends object> {
     this.entries.delete(this.makeKey(threadId, requestId));
   }
 
+  requestIds(threadId: string): string[] {
+    return [...this.entries.keys()].flatMap((key) => {
+      const parts = readDraftKey(key);
+      return parts?.[0] === threadId ? [parts[1]] : [];
+    });
+  }
+
   deleteThread(threadId: string): void {
     if (!threadId) return;
     for (const key of [...this.entries.keys()]) {
@@ -592,6 +625,35 @@ class DraftCache<T extends object> {
 }
 
 export const planReviewDraftStore = new DraftCache<PlanReviewDraft>();
+
+/**
+ * The host does not link a revised plan to the one it replaces, so an edit whose request is gone
+ * moves to the next plan in the task, which is shown first.
+ */
+export function restorePlanReviewDraft(
+  threadId: string | undefined,
+  requestId: string,
+  pendingIds: readonly string[] = [],
+): PlanReviewDraft | null {
+  if (!threadId) return null;
+  const own = planReviewDraftStore.get(threadId, requestId);
+  if (own?.edit || !pendingIds.includes(requestId)) return own;
+  for (const id of planReviewDraftStore.requestIds(threadId).reverse()) {
+    const answering = interactionSubmissionStore.get(
+      interactionSubmissionStore.makeKey(threadId, id, 'interaction'),
+    ).submitting;
+    if (answering || pendingIds.includes(id)) continue;
+    const edit = planReviewDraftStore.get(threadId, id)?.edit;
+    if (!edit) continue;
+    planReviewDraftStore.delete(threadId, id);
+    planReviewDraftStore.set(threadId, requestId, {
+      ...(own ?? { expanded: false, requestingChanges: false, feedback: '' }),
+      edit: { text: edit.text, base: null, showNew: true },
+    });
+    break;
+  }
+  return planReviewDraftStore.get(threadId, requestId);
+}
 
 export const issueConfirmDraftStore = new DraftCache<IssueConfirmDraft>();
 

@@ -47,8 +47,12 @@ import {
 import { useBotGroups } from './useBotGroups';
 import type { ThreadViewProps } from './components/thread/types';
 import type { WebPluginAuthIdentity } from './net/pluginOauthClient';
+import { resetBuddyMoves } from './net/buddyHome';
+import { toggleBuddyPin } from './net/buddyPin';
 import { useDismissableLayer } from './components/useDismissableLayer';
 import { deviceRemovedNoticeKey, isAgentNetDegradedIssue } from './controllerIssueDiagnostic';
+import { addToDraft, buildErrorDiagnosisPrompt, type ErrorDiagnosisSource } from './errorDiagnosisPrompt';
+import type { DraftChange } from './pluginCommands';
 import { diagnosticsReporter, type DiagnosticsReporterStatus } from './diagnosticsReporter';
 import {
   ExecutorPresenceContext,
@@ -66,17 +70,21 @@ import {
   ArchivedThreadLookupContext,
   BuddyLookupContext,
   KnownThreadLookupContext,
+  SessionDeviceLookupContext,
 } from './messageLinks';
 import {
   BUILTIN_CINDY_BUDDY_ID,
   LAST_BUDDY_STORAGE_KEY,
   isBuddyMainThread,
   listThreadsForBuddy,
+  makeBuddyKey,
   pickDefaultBuddy,
   removeBuddyMemberFromList,
 } from './net/buddies';
 import { isBuddyPersonalThread } from './net/buddyTasks';
 import { projectSidebarThreadsWithOrca, teamNeedsYou } from './orca';
+import { assignOrcaTask } from './orcaAssignment';
+import { idleOrcaWorker } from './orcaWorkerIdle';
 import { groupConversationId, useOutboxCounts } from './outbox';
 import { isCreationRunning, mergeThreadsWithPendingCreations } from './pendingThreadCreation';
 import { projectDeviceId } from './projects';
@@ -102,6 +110,7 @@ import {
   applyScheduleBindingsToThreads,
   buildThreadScheduleIndex,
   getSchedulesForThread,
+  latestFailedRunForThread,
 } from './schedules';
 import type { ListReadState } from './listReadState';
 import { selectableRunners } from './runnerSelection';
@@ -135,6 +144,7 @@ import { projectPluginPageThread, projectPluginPageThreads } from './pluginPageA
 import { formatPluginAuthScopeKey, syncPluginCleanupContext } from './plugins/pluginCleanupScope';
 import { createUnsentRetryTracker } from './unsentRetryTracker';
 import { useProjectOrders } from './useProjectOrders';
+import { useProjectImports } from './useProjectImports';
 import { useProjects } from './useProjects';
 import { connectProviderUsage, usageAccountScope, usageRunnersOf } from './useProviderUsage';
 import { AccountMenu } from './app/AccountMenu';
@@ -286,6 +296,7 @@ export function App() {
   const [activeBuddyId, setActiveBuddyId] = useState<string | null>(() => {
     const initial = readCurrentRoute();
     if (initial.kind === 'buddy' || initial.kind === 'buddy-settings') return initial.buddyId;
+    if (initial.kind === 'buddy-direct') return makeBuddyKey(initial.deviceId, initial.botId);
     const saved = localStorage.getItem(LAST_BUDDY_STORAGE_KEY);
     return saved && saved.trim() ? saved.trim() : null;
   });
@@ -613,6 +624,7 @@ export function App() {
     notifications.notificationTrackerRef.current.clear();
     notifications.clearActiveAttention();
     if (prevScope !== authScopeKey) {
+      resetBuddyMoves();
       deepLinkThreadRef.current = null;
       setDeepLinkThread(null);
       setDeepLinkUnavailableId(null);
@@ -904,6 +916,12 @@ export function App() {
     },
   );
   const [retryBusy, setRetryBusy] = useState(false);
+  const projectImports = useProjectImports({
+    enabled: workspaceNavSection === 'projects',
+    scope: authScopeKey,
+    runners,
+    catalogs: projectsPage.catalogs,
+  });
   const [newProjectOpen, setNewProjectOpen] = useState(false);
 
   useEffect(() => {
@@ -1221,6 +1239,7 @@ export function App() {
     actions,
     isPendingCreation: (threadId) => Boolean(pendingState.pendingCreationsRef.current[threadId]),
     sidebarThreads: orca.sidebarThreads,
+    syncThreads: (deviceId) => sync.scheduleThreadsSync('project-unarchive', true, [deviceId]),
     t,
     tp,
   });
@@ -1302,6 +1321,7 @@ export function App() {
     readyPluginPageThreadIdRef,
     onStaleReceipt: (executorId) =>
       sync.scheduleThreadsSync('stale-read-receipt', true, [executorId]),
+    schedules,
   });
 
   useDismissableLayer({
@@ -1460,8 +1480,13 @@ export function App() {
   ]);
 
   const openNewThread = useCallback(
-    (executorId: string | null = null, workingDir: string | null = null) => {
+    (
+      executorId: string | null = null,
+      workingDir: string | null = null,
+      prompt: DraftChange | null = null,
+    ) => {
       if (executorId === null && workingDir === null && focusHomeComposer()) return;
+      pendingState.setNewThreadPrompt(() => prompt);
       pendingState.setNewThreadExecutorId(executorId);
       pendingState.setNewThreadWorkingDir(workingDir);
       pendingState.setNewThreadOpen(true);
@@ -1470,18 +1495,29 @@ export function App() {
       focusHomeComposer,
       pendingState.setNewThreadExecutorId,
       pendingState.setNewThreadOpen,
+      pendingState.setNewThreadPrompt,
       pendingState.setNewThreadWorkingDir,
     ],
+  );
+
+  const handleDiagnoseError = useCallback(
+    (executorId: string, sessionId: string, error: ErrorDiagnosisSource) =>
+      openNewThread(executorId, '', (draft) =>
+        addToDraft(draft, buildErrorDiagnosisPrompt(t, executorId, sessionId, error)),
+      ),
+    [openNewThread, t],
   );
 
   const closeNewThread = useCallback(() => {
     pendingState.setNewThreadOpen(false);
     pendingState.setNewThreadExecutorId(null);
     pendingState.setNewThreadWorkingDir(null);
+    pendingState.setNewThreadPrompt(null);
     pendingState.setNewThreadRestoreDraft(null);
   }, [
     pendingState.setNewThreadExecutorId,
     pendingState.setNewThreadOpen,
+    pendingState.setNewThreadPrompt,
     pendingState.setNewThreadRestoreDraft,
     pendingState.setNewThreadWorkingDir,
   ]);
@@ -1523,6 +1559,20 @@ export function App() {
     [prefs.isMobile, prefs.setMobileDrawerOpen, routing.navigate],
   );
 
+  const [pinningBuddyId, setPinningBuddyId] = useState<string | null>(null);
+  const handleToggleBuddyPin = (buddy: BuddyProfile) => {
+    if (pinningBuddyId) return;
+    setPinningBuddyId(buddy.id);
+    void toggleBuddyPin(buddy, {
+      runners: runnersRef.current,
+      accountScope: () => authScopeKeyRef.current,
+      locale,
+      t,
+      showToast: actions.showToast,
+      refresh: (deviceIds) => sync.runThreadsSyncNow('buddy-pin', undefined, undefined, true, deviceIds),
+    }).finally(() => setPinningBuddyId(null));
+  };
+
   const handleBuddyDeleted = useCallback(
     (deletedBuddyId: string, deletedDeviceId: string, deletedBotId: string) => {
       const remaining = removeBuddyMemberFromList(
@@ -1555,6 +1605,17 @@ export function App() {
     },
     [routing.navigate, session.selectBuddy, sync.scheduleThreadsSync],
   );
+
+  const handleBotGroupEnded = (groupId: string) => {
+    // The answer may come after another account has signed in.
+    if (authScopeKeyRef.current !== authScopeKey) return;
+    botGroupsState.forgetGroup(groupId);
+    const shown = routing.backgroundRouteRef.current;
+    if (shown.kind !== 'bot-group' || shown.groupId !== groupId) return;
+    const buddy = pickDefaultBuddy(buddiesRef.current);
+    if (buddy) session.selectBuddy(buddy, { replaceHistory: true });
+    else routing.navigate({ kind: 'threads', statusMode: statusModeRef.current }, true);
+  };
 
   const handleSelectThreadsNav = useCallback(() => {
     prefs.setSidebarOpen(true);
@@ -2068,6 +2129,8 @@ export function App() {
       onSelectThreadsNav={handleSelectThreadsNav}
       onSelectBotGroup={handleSelectBotGroup}
       onOpenBuddySettings={handleOpenBuddySettings}
+      onToggleBuddyPin={handleToggleBuddyPin}
+      pinningBuddyId={pinningBuddyId}
       onOpenNewThread={openNewThread}
       onOpenNewProject={() => setNewProjectOpen(true)}
       onSelectSearchResult={(target) => {
@@ -2159,6 +2222,7 @@ export function App() {
         <BuddyLookupContext.Provider value={buddies}>
         <ViewerAccountContext.Provider value={auth?.user?.id ?? null}>
           <KnownThreadLookupContext.Provider value={actions.lookupKnownThread}>
+          <SessionDeviceLookupContext.Provider value={actions.lookupSessionDevice}>
             <InternalLinkCatalogProvider catalog={internalLinkCatalog}>
               <ExecutorPresenceContext.Provider value={resolvePresence}>
               <OutboxCountsContext.Provider value={outboxCounts}>
@@ -2351,11 +2415,26 @@ export function App() {
                         allowMarkRead={
                           !routing.isOverlayOpen && !(prefs.isMobile && prefs.mobileDrawerOpen)
                         }
+                        settingsSection={
+                          routing.route.kind === 'bot-group-settings' ? routing.route.section : null
+                        }
+                        onOpenSettings={(section) =>
+                          routing.navigate({
+                            kind: 'bot-group-settings',
+                            groupId: activeBotGroupId,
+                            section,
+                          })
+                        }
+                        onCloseSettings={routing.closeOverlayPanel}
+                        onEnded={handleBotGroupEnded}
                         isMobile={prefs.isMobile}
                         leadingControl={sidebarToggleControl}
                         onDetailLoaded={botGroupsState.recordGroupDetail}
                         onReadRecorded={botGroupsState.recordGroupRead}
                         selfName={auth?.user?.displayName}
+                        onOpenTask={(threadId) =>
+                          routing.navigate({ kind: 'threads', statusMode: 'active', threadId })
+                        }
                         onToast={actions.showToast}
                       />
                     ) : workspaceNavSection === 'projects' ? (
@@ -2367,6 +2446,8 @@ export function App() {
                         )}
                         loading={projectsPage.loading}
                         canCreate={projectsPage.canCreate}
+                        imports={projectImports.imports}
+                        onImportActed={projectImports.reload}
                         isMobile={prefs.isMobile}
                         leadingControl={sidebarToggleControl}
                         onShowOverview={() => routing.navigate({ kind: 'projects' })}
@@ -2383,6 +2464,15 @@ export function App() {
                         }}
                         onArchiveFinished={(project) =>
                           void bulk.openProjectArchive({
+                            action: 'archive',
+                            deviceId: project.deviceId,
+                            directory: project.dir,
+                            name: project.name,
+                          })
+                        }
+                        onRestoreArchived={(project) =>
+                          void bulk.openProjectArchive({
+                            action: 'unarchive',
                             deviceId: project.deviceId,
                             directory: project.dir,
                             name: project.name,
@@ -2542,6 +2632,7 @@ export function App() {
                             awaitingTurnStart={snap.awaitingTurnStart}
                             loadingMessages={snap.loadingMessages}
                             historyFresh={snap.freshHistoryThreadId === activeThread.id}
+                            turnTail={snap.inputProjectionRead ? snap.turnTail : null}
                             hasMoreOlder={snap.hasMoreOlder && !visibleHistory.reachedBoundary}
                             loadingOlder={snap.loadingOlder}
                             canLoadOlderRemote={
@@ -2632,6 +2723,7 @@ export function App() {
                             onRetryInputError={commands.handleRetryInputError}
                             onClearInputError={commands.handleClearInputError}
                             onCancelAutoContinue={commands.handleCancelAutoContinue}
+                            onDismissTailNotice={commands.handleDismissTailNotice}
                             onRemoveQueuedInput={commands.handleRemoveQueuedInput}
                             onMoveQueuedInput={commands.handleMoveQueuedInput}
                             onMutateUnsentInput={commands.handleMutateUnsentInput}
@@ -2644,17 +2736,21 @@ export function App() {
                             }}
                             onResolveInteraction={commands.handleResolveInteraction}
                             threadSchedules={activeThreadSchedules}
+                            failedTaskRun={latestFailedRunForThread(schedules, activeThread.id)}
                             onToggleSchedulePause={actions.handleToggleSchedulePause}
                             onRunScheduleNow={actions.handleRunScheduleNow}
                             onDeleteSchedule={actions.handleDeleteSchedule}
                             onOpenAutomation={actions.handleOpenAutomation}
                             onOpenAutomationById={actions.handleOpenAutomationById}
                             onOpenMessageSender={actions.handleOpenMessageSender}
+                            onDiagnoseError={handleDiagnoseError}
                             resolveMessageSenderHome={actions.resolveSenderHome}
                             onScheduleHydrated={actions.handleScheduleHydrated}
                             buddyId={workspaceNavSection === 'buddy' ? (activeBuddy?.id ?? null) : null}
+                            buddyName={workspaceNavSection === 'buddy' ? activeBuddy?.name : undefined}
                             forkingMessageClientId={actions.forkingMessageClientId}
                             onForkMessage={actions.handleOpenForkMessageModal}
+                            onContinueInNewTask={actions.handleContinueInNewTask}
                             onDeleteMessage={actions.handleOpenDeleteMessageModal}
                             onLoadMessageAroundClientId={actions.handleLoadMessageAroundClientId}
                             onPluginPageReady={handlePluginPageReady}
@@ -2698,6 +2794,7 @@ export function App() {
                               )
                             }
                             onOpenMessageSender={actions.handleOpenMessageSender}
+                            onDiagnoseError={handleDiagnoseError}
                             onOpenEditWorker={(worker) =>
                               orca.setOrcaModalMode({
                                 kind: 'edit',
@@ -2708,6 +2805,22 @@ export function App() {
                             onArchiveWorker={(targetLeadId, worker) =>
                               orca.orcaTeam.archiveWorker(targetLeadId, worker.workerId)
                             }
+                            onIdleWorker={async (targetLeadId, worker) => {
+                              const failure = await idleOrcaWorker(targetLeadId, worker.workerId);
+                              return authScopeKey === authScopeKeyRef.current ? failure : null;
+                            }}
+                            onAssignTask={async (target, task) => {
+                              const isCurrent = () => authScopeKey === authScopeKeyRef.current;
+                              const lead =
+                                snap.threadId === target.leadThread.id
+                                  ? snap
+                                  : { messages: [], hasMoreOlder: false };
+                              const failure = await assignOrcaTask(target, task, {
+                                lead,
+                                isCurrent,
+                              });
+                              return isCurrent() ? failure : null;
+                            }}
                             onOpenDeviceStatus={(tab) => routing.navigate({ kind: 'status', tab })}
                             onToast={actions.showToast}
                             readReceiptGateRef={notifications.workerReadReceiptGateRef}
@@ -2778,6 +2891,7 @@ export function App() {
                   sync={sync}
                   auth={auth}
                   authScopeKey={authScopeKey}
+                  threadDraftScope={threadDraftScope}
                   activeThread={activeThread}
                   activeThreadBusyOrError={Boolean(
                     activeThread &&
@@ -2801,6 +2915,7 @@ export function App() {
                   installHintKind={installHintKind}
                   newProjectOpen={newProjectOpen}
                   setNewProjectOpen={setNewProjectOpen}
+                  projectImports={projectImports}
                   projectsPage={projectsPage}
                   selectedProjectId={selectedProjectId}
                   onRejoinDevice={handleRejoinDevice}
@@ -2818,6 +2933,7 @@ export function App() {
                     mounted: homeComposerMounted,
                     focusRequest: homeComposerFocus,
                   }}
+                  onOpenNewThread={openNewThread}
                   onCloseNewThread={closeNewThread}
                   commandPaletteOpen={commandPaletteOpen}
                   paletteActiveThread={paletteActiveThread}
@@ -2892,6 +3008,7 @@ export function App() {
               </OutboxCountsContext.Provider>
               </ExecutorPresenceContext.Provider>
             </InternalLinkCatalogProvider>
+          </SessionDeviceLookupContext.Provider>
           </KnownThreadLookupContext.Provider>
         </ViewerAccountContext.Provider>
         </BuddyLookupContext.Provider>

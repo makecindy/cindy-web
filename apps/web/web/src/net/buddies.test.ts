@@ -202,6 +202,7 @@ describe('buddies', () => {
         canonicalSessionId: 'sess-siena',
         sessionIds: ['sess-siena'],
         pinnedAt: 12000,
+        canPin: true,
         activityAt: 9000,
         lastReplyAt: 4000,
       },
@@ -217,6 +218,7 @@ describe('buddies', () => {
         canonicalSessionId: null,
         sessionIds: [],
         pinnedAt: 1,
+        canPin: true,
         activityAt: 0,
       },
     ]);
@@ -397,6 +399,8 @@ describe('buddies', () => {
         canonicalThreadId: 'dev-a::s-a',
         sessionIds: ['s-a'],
         lastActivityAt: 9000,
+        pinnedAt: 5,
+        pinHosts: [{ executorId: 'dev-a', botId: 'cindy-default', pinned: true }],
       }),
       makeBuddy({
         id: 'dev-b::bot-cindy',
@@ -442,6 +446,7 @@ describe('buddies', () => {
     );
 
     expect(remaining).toHaveLength(1);
+    expect(remaining[0]!.pinHosts).toBeUndefined();
     expect(remaining[0]).toMatchObject({
       id: BUILTIN_CINDY_BUDDY_ID,
       executorId: 'dev-b',

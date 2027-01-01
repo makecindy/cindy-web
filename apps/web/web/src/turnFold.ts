@@ -43,9 +43,11 @@ export type TranscriptRow =
   | { kind: 'item'; item: TranscriptItem; index: number }
   | WorkFoldRow;
 
-/** A steer is typed during a turn and does not start a new one. */
+/** A steer is typed during a turn and does not start a new one. No turn continues across a fork. */
 export function isTurnBoundary(item: TranscriptItem): boolean {
+  if (item.kind === 'fork_origin') return true;
   if (item.kind === 'user') return item.delivery !== 'steer';
+  if (item.kind === 'hidden_prompt') return true;
   return item.kind === 'system_card' && item.isUserTurnBoundary === true;
 }
 
@@ -121,7 +123,8 @@ export function buildTranscriptRows(items: readonly TranscriptItem[], inTurn: bo
     }
 
     const anchorKey = anchor?.key;
-    let boundaryMs = anchor?.kind === 'user' ? anchor.createdAtMs : undefined;
+    let boundaryMs =
+      anchor?.kind === 'user' || anchor?.kind === 'hidden_prompt' ? anchor.createdAtMs : undefined;
     let run: WorkFoldChild[] = [];
     let runOrdinal = 0;
     let foldBeforeAnswer: WorkFoldRow | null = null;

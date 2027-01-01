@@ -15,6 +15,17 @@ export function clearConfirmedSubscriptionsForDevice(runtime: BrowserRuntimeCont
       runtime.confirmedThreadSubscriptions.delete(key);
     }
   }
+  stopSharingThreadReads(runtime, prefix);
+}
+
+/** A read sent over the old link must not answer for the new one, in this tab or another. */
+export function stopSharingThreadReads(runtime: BrowserRuntimeContext, threadPrefix = ''): void {
+  for (const key of [...runtime.inFlightProjectionFetches.keys()]) {
+    if (key.startsWith(threadPrefix)) runtime.inFlightProjectionFetches.delete(key);
+  }
+  for (const key of [...runtime.inFlightThreadMessageReads.keys()]) {
+    if (key.includes(`:${threadPrefix}`)) runtime.inFlightThreadMessageReads.delete(key);
+  }
 }
 
 export function releaseAllLeaderConfigRetainers(runtime: BrowserRuntimeContext): void {
@@ -38,10 +49,11 @@ export function subscribeThreadRemoteDeduped(runtime: BrowserRuntimeContext, thr
   if (existing) return existing;
   const parsed = parseThreadKey(threadId);
   if (!parsed) return Promise.reject(new Error('Invalid thread id'));
+  const sessionTopic = `session:${parsed.sessionId}` as Topic;
   let work: Promise<void> | null = null;
   work = runtime.controller
-    .subscribe(parsed.executorId, ['sessions', `session:${parsed.sessionId}` as Topic], {
-      force: true,
+    .subscribe(parsed.executorId, ['sessions', sessionTopic], {
+      force: opts?.force ? true : [sessionTopic],
     })
     .then(() => {
       if (

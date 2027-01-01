@@ -1,4 +1,4 @@
-import { ArrowUp, Cpu, HardDrive, MemoryStick, Moon } from 'lucide-react';
+import { Cpu, HardDrive, MemoryStick, Moon } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { formatVitalBytes, vitalMeters, type DeviceVitals, type VitalMeter } from '../deviceVitals';
 import { useI18n } from '../i18n';
@@ -83,40 +83,6 @@ export function DeviceActivity({ vitals }: { vitals: DeviceVitals | undefined })
     <span className="nara-vital-note" title={label} aria-label={label}>
       <Moon size={11} aria-hidden="true" />
       <span className="nara-vital-note-text">{span}</span>
-    </span>
-  );
-}
-
-export function DeviceUpdateNote({
-  vitals,
-  appVersion,
-}: {
-  vitals: DeviceVitals | undefined;
-  appVersion: string | null | undefined;
-}) {
-  const { t } = useI18n();
-  const update = vitals?.update;
-  const current = update?.currentVersion ?? appVersion;
-  if (!current) return null;
-  const pending =
-    update && (update.state === 'available' || update.state === 'downloading' || update.state === 'ready')
-      ? update
-      : null;
-  const target = pending?.targetVersion;
-  const label = pending
-    ? t(
-        pending.state === 'ready'
-          ? 'deviceVitals.updateReady'
-          : pending.state === 'downloading'
-            ? 'deviceVitals.updateDownloading'
-            : 'deviceVitals.updateAvailable',
-        { version: target ?? '' },
-      ).trim()
-    : t('deviceVitals.version', { version: current });
-  return (
-    <span className={`nara-device-version nara-device-build${pending ? ' has-update' : ''}`} title={label} aria-label={label}>
-      <span>v{current}</span>
-      {pending && <ArrowUp size={11} aria-hidden="true" />}
     </span>
   );
 }

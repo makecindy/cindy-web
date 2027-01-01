@@ -386,6 +386,7 @@
   padding: 22px 24px 20px;
   border-radius: 20px;
   gap: 12px;
+  overflow-y: auto;
 }
 
 .nara-confirm-dialog-title {
@@ -503,6 +504,30 @@
 
 .nara-confirm-dialog-footer-wrap {
   flex-wrap: wrap;
+}
+
+/* The model menu reaches out of the dialog. */
+.nara-confirm-dialog.nara-fork-choosing {
+  overflow: visible;
+}
+
+.nara-fork-model {
+  position: relative;
+}
+
+.nara-fork-pending {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  font-size: 0.84375rem;
+  line-height: 1.5;
+  color: var(--nara-fg);
+}
+
+.nara-fork-pending > :first-child:not(:last-child) {
+  flex-shrink: 0;
+  margin-top: 4px;
 }
 
 .nara-task-move-waits {

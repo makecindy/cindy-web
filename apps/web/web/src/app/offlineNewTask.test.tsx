@@ -8,12 +8,21 @@ import {
   enqueueCoordinatedModelSwitch,
   flushCoordinatedModelSwitch,
 } from '../components/thread/modelSwitchCoordinator';
-import { leavingLosesOutbox, listOutbox, putOutboxEntry, removeOutboxEntries, type OutboxEntry } from '../outbox';
-import { kickOutbox, withdrawOutboxEntry } from '../outboxRunner';
+import {
+  leavingLosesOutbox,
+  listOutbox,
+  putOutboxEntry,
+  removeOutboxEntries,
+  requeueOutboxEntry,
+  updateOutboxEntry,
+  type OutboxEntry,
+} from '../outbox';
+import { kickOutbox, onTooLateWithdrawal, withdrawOutboxEntry } from '../outboxRunner';
 import { hasUnsavedCreations, readStoredCreations, storeCreationsPatch } from '../pendingCreationStore';
 import type { NewThreadDraftSubmission, PendingThreadCreation } from '../pendingThreadCreation';
 import { ThreadNotificationTracker } from '../pwa';
 import { invalidateAccountStores } from '../scopedStorage';
+import type { GoalLimit, ThreadGoal, ThreadGoalResult } from '../sessionControl';
 import { ThreadSessionStore } from '../threadSessionStore';
 import type { RunnerDevice, UnifiedThread } from '../types';
 import type { AppSharedState } from './types';
@@ -134,6 +143,20 @@ describe('new task without a connection', () => {
     putOutboxEntry(SCOPE, threadId, entry);
     kickOutbox(SCOPE, threadId);
   };
+  const hostGoals = (result: ThreadGoalResult = { supported: true, goal: null }) => {
+    vi.spyOn(api, 'getThreadGoal').mockResolvedValue(result);
+    return {
+      setGoal: vi.spyOn(api, 'setThreadGoal').mockResolvedValue(undefined),
+      nameTask: vi.spyOn(api, 'nameGoalTask').mockResolvedValue(undefined),
+    };
+  };
+  const storeGoal = (goal: GoalLimit) =>
+    act(() => {
+      putOutboxEntry(SCOPE, 'dev-1::s-1', {
+        clientId: 'c-goal', state: 'waiting', createdAt: 1, text: 'first ask', attachments: [],
+        deviceId: 'dev-1', reason: '', uncertain: true, goal,
+      });
+    });
   const mount = () => {
     container = document.createElement('div');
     root = createRoot(container);
@@ -200,6 +223,24 @@ describe('new task without a connection', () => {
     expect(threads.map((thread) => thread.id)).toEqual([threadId]);
   });
 
+  it('sends stored messages with the messages of other tasks they were written with', async () => {
+    const refs = (messageClientId: string) => [{ sessionId: 's-2', messageClientId, deviceId: 'dev-2' }];
+    await render(false);
+    const threadId = await submit({ taskReferences: refs('m-1') });
+    putOutboxEntry(SCOPE, threadId, {
+      clientId: 'c-second', state: 'waiting', createdAt: Date.now(), text: 'then this', attachments: [],
+      deviceId: 'dev-1', reason: '', taskReferences: refs('m-2'),
+    });
+    act(() => root.unmount());
+    mount();
+    await render(false);
+    act(() => state.restoreCreations(AUTH));
+    await render(true);
+    await flush();
+    expect(createThread.mock.calls[0]![0]).toMatchObject({ prompt: 'first ask', taskReferences: refs('m-1') });
+    expect(sendMessage.mock.calls[0]![4]).toMatchObject({ clientId: 'c-second', taskReferences: refs('m-2') });
+  });
+
   it('turns a lost connection during creation into waiting and retries under the same ids', async () => {
     await render(true);
     createThread.mockRejectedValueOnce(
@@ -215,6 +256,139 @@ describe('new task without a connection', () => {
     expect(ids.length).toBeGreaterThan(1);
     expect(new Set(ids.map((id) => id.join())).size).toBe(1);
     expect(state.pendingCreationsById).toEqual({});
+  });
+
+  it('keeps a goal and its limit until the computer is back, then starts it once', async () => {
+    await render(false);
+    const threadId = await submit({ goal: { maxTurns: 25 } });
+    act(() => root.unmount());
+    mount();
+    await render(false);
+    act(() => state.restoreCreations(AUTH));
+    expect(listOutbox(SCOPE, threadId)).toMatchObject([
+      { text: 'first ask', state: 'waiting', goal: { maxTurns: 25 } },
+    ]);
+    const { setGoal } = hostGoals();
+    await render(true);
+    await flush();
+    expect(createThread).toHaveBeenCalledTimes(1);
+    expect(createThread.mock.calls[0]![0]).toMatchObject({ workingDir: '/work/cindy', model: 'gpt-5' });
+    expect(createThread.mock.calls[0]![0]).not.toHaveProperty('prompt');
+    expect(setGoal.mock.calls).toEqual([[threadId, 'first ask', 25]]);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(listOutbox(SCOPE, threadId)).toEqual([]);
+  });
+
+  it('keeps a refused goal and sets it on the same task when it is sent again', async () => {
+    const { setGoal, nameTask } = hostGoals();
+    let createdBeforeGoal: unknown;
+    setGoal.mockImplementationOnce(async (id) => {
+      createdBeforeGoal = readStoredCreations(SCOPE)[id]?.sessionCreated;
+      throw new Error('[PRECONDITION_FAILED] busy');
+    });
+    await render(true);
+    const threadId = await submit({ goal: { maxTurns: 10 } });
+    expect(createdBeforeGoal).toBe(true);
+    const [failed] = listOutbox(SCOPE, threadId);
+    expect(failed).toMatchObject({ text: 'first ask', state: 'failed', goal: { maxTurns: 10 } });
+    expect(state.pendingCreationsById[threadId]).toMatchObject({ sessionCreated: true });
+    expect(nameTask).not.toHaveBeenCalled();
+
+    act(() => {
+      requeueOutboxEntry(SCOPE, threadId, failed!.clientId);
+      kickOutbox(SCOPE, threadId);
+    });
+    await flush();
+    expect(createThread).toHaveBeenCalledTimes(1);
+    expect(setGoal).toHaveBeenLastCalledWith(threadId, 'first ask', 10);
+    expect(nameTask.mock.calls).toEqual([[threadId, 'first ask', 'codex']]);
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(listOutbox(SCOPE, threadId)).toEqual([]);
+  });
+
+  it('asks the task the computer made whether a withdrawn goal arrived', async () => {
+    const { setGoal } = hostGoals();
+    setGoal.mockRejectedValueOnce(new Error('[PRECONDITION_FAILED] busy'));
+    createThread.mockImplementationOnce(async ({ executorId }) => ({
+      threadId: 'dev-1::other', executorId, sessionId: 'other',
+    }));
+    await render(true);
+    const threadId = await submit({ goal: { maxTurns: 10 } });
+    const { clientId } = listOutbox(SCOPE, threadId)[0]!;
+    act(() => void updateOutboxEntry(SCOPE, threadId, clientId, { uncertain: true }));
+    act(() => void withdrawOutboxEntry(SCOPE, threadId, clientId));
+    await flush();
+    expect(api.getThreadGoal).toHaveBeenLastCalledWith('dev-1::other');
+    expect(listOutbox(SCOPE, threadId)).toEqual([]);
+  });
+
+  it('creates no task on a computer without goals', async () => {
+    hostGoals({ supported: false, goal: null });
+    await render(true);
+    const threadId = await submit({ goal: { maxTurns: 10 } });
+    expect(createThread).not.toHaveBeenCalled();
+    expect(listOutbox(SCOPE, threadId)).toMatchObject([{ state: 'failed', reason: 'goal.errOutdated' }]);
+  });
+
+  it('does not start a goal that is withdrawn while its task is created', async () => {
+    const { setGoal } = hostGoals();
+    await render(true);
+    let created!: () => void;
+    createThread.mockImplementationOnce(
+      ({ executorId, sessionId }) =>
+        new Promise((resolve) => {
+          created = () => resolve({ threadId: `dev-1::${sessionId}`, executorId, sessionId: sessionId! });
+        }),
+    );
+    const threadId = await submit({ goal: { maxTurns: 10 } });
+    act(() => void withdrawOutboxEntry(SCOPE, threadId, 'c-first'));
+    await act(async () => created());
+    await flush();
+    expect(setGoal).not.toHaveBeenCalled();
+    expect(listOutbox(SCOPE, threadId)).toEqual([]);
+  });
+
+  it.each([
+    ['too late when the goal had arrived', 'first ask', 1],
+    ['done when the task has another goal', 'other', 0],
+  ])('reports a withdrawal as %s', async (_label, objective, reports) => {
+    hostGoals({ supported: true, goal: { objective, status: 'active', maxTurns: null } as ThreadGoal });
+    const tooLate = vi.fn();
+    const stop = onTooLateWithdrawal(tooLate);
+    await render(false);
+    storeGoal({ maxTurns: null });
+    act(() => void withdrawOutboxEntry(SCOPE, 'dev-1::s-1', 'c-goal'));
+    await render(true);
+    await flush();
+    stop();
+    expect(listOutbox(SCOPE, 'dev-1::s-1')).toEqual([]);
+    expect(tooLate).toHaveBeenCalledTimes(reports);
+  });
+
+  it.each([
+    ['takes a goal the computer already has as sent', 'first ask', undefined, true, []],
+    ['keeps a goal unsent when the task has another one', 'other', undefined, false, []],
+    ['keeps an edited goal unsent when the task has another one', 'other', ['old'], false, []],
+    ['replaces a goal that was edited after it had arrived', 'old', ['old'], true, [{ objective: 'first ask' }]],
+  ])('%s', async (_label, objective, replaces, sent, updates) => {
+    const goal = { objective, status: 'active', maxTurns: null } as ThreadGoal;
+    const { setGoal } = hostGoals({ supported: true, goal });
+    const updateGoal = vi.spyOn(api, 'updateThreadGoal').mockResolvedValue(undefined);
+    await render(true);
+    storeGoal({ maxTurns: null, ...(replaces ? { replaces } : {}) });
+    await flush();
+    expect(listOutbox(SCOPE, 'dev-1::s-1').map((entry) => entry.state)).toEqual(sent ? [] : ['failed']);
+    expect(updateGoal.mock.calls.map(([, patch]) => patch)).toEqual(updates);
+    expect(setGoal).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('opens a waiting goal for editing with its limit', async () => {
+    await render(false);
+    const threadId = await submit({ goal: { maxTurns: 25 } });
+    act(() => actions.handleEditPendingCreation(threadId));
+    expect(state.newThreadRestoreDraft).toMatchObject({ prompt: 'first ask', goal: { maxTurns: 25 } });
+    expect(listOutbox(SCOPE, threadId)).toEqual([]);
   });
 
   it('keeps every task that tabs create at the same time', () => {

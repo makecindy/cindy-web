@@ -15,6 +15,70 @@
   align-items: center;
   gap: 2px;
   border-bottom: 1px solid var(--nara-border);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.nara-rd-bar > button {
+  flex: none;
+}
+
+.nara-rd-menu .nara-ctx-label {
+  white-space: normal;
+}
+
+.nara-rd-menu-note {
+  padding: 0 9px 6px 32px;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.nara-rd-menu-note.is-warn {
+  color: var(--nara-amber);
+}
+
+.nara-rd-menu-note.is-warn svg {
+  margin: 0 4px 0 -16px;
+  vertical-align: -1px;
+}
+
+.nara-rd-idle {
+  padding: 2px 4px 4px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+}
+
+.nara-rd-idle button {
+  min-height: 28px;
+  padding: 0 4px;
+  border-radius: 6px;
+  color: var(--nara-fg-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.nara-rd-idle button:hover,
+.nara-rd-idle button:focus-visible {
+  background: var(--nara-hover);
+  outline: none;
+}
+
+.nara-rd-idle button[aria-checked='true'] {
+  background: var(--nara-hover);
+  color: var(--nara-fg);
+  font-weight: 500;
+}
+
+@media (pointer: coarse) {
+  .nara-rd-menu .nara-ctx-item,
+  .nara-rd-idle button {
+    min-height: 40px;
+  }
 }
 
 .nara-rd-bar-space {
@@ -22,6 +86,9 @@
 }
 
 .nara-rd-link {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -344,6 +411,61 @@
 
 .nara-rd-notice .nara-icon-btn {
   flex-shrink: 0;
+}
+
+.nara-rd-permissions {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.nara-rd-permissions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.nara-rd-permissions li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nara-rd-permissions li svg {
+  flex-shrink: 0;
+  color: var(--nara-amber);
+}
+
+.nara-rd-permissions li svg.lucide-check {
+  color: var(--nara-green);
+}
+
+.nara-rd-permission-state {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--nara-fg-muted);
+  font-size: 0.75rem;
+}
+
+@media (pointer: coarse) {
+  .nara-rd-permissions .nara-btn-secondary {
+    min-height: 40px;
+  }
+}
+
+.nara-rd-permissions .is-busy {
+  animation: nara-rd-privacy-breathe 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nara-rd-permissions .is-busy {
+    animation: none;
+    opacity: 0.55;
+  }
 }
 
 .nara-rd-window-banner {

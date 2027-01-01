@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PLUGIN_OAUTH_CHANNEL } from '@cindy/device-link';
 import { I18nProvider } from '../i18n';
-import { clearAllInteractionDrafts, issueConfirmDraftStore } from '../interactionQuestionModel';
+import {
+  clearAllInteractionDrafts,
+  inputHandoffDraftStore,
+  issueConfirmDraftStore,
+} from '../interactionQuestionModel';
 import { createDemoPluginOauthHost } from '../dev/demoPluginOauth';
 import type { DemoThreadRecord } from '../dev/demoSeed';
 import { shouldOptimisticallyDropInteraction } from '../threadSessionStore';
@@ -403,13 +407,17 @@ describe('Upgraded interactive remote cards', () => {
       { id: 'email', kind: 'text', label: 'Email', contentType: 'email' },
       { id: 'password', kind: 'text', label: 'Password', contentType: 'password' },
     ];
-    const show = async (overrides: Partial<InteractionRequest> = {}, remount = true) => {
+    const show = async (
+      overrides: Partial<InteractionRequest> = {},
+      remount = true,
+      threadId = 'runner-1::keep',
+    ) => {
       const req = makeHandoffReq({ requestId: 'req-handoff-keep', controls, ...overrides });
       if (remount) await mount(<div />);
       await mount(
         <InteractionCard
           entry={{ request: req }}
-          threadId="runner-1::keep"
+          threadId={threadId}
           executorId="runner-1"
           executorOnline={true}
           authIdentity={TEST_AUTH}
@@ -442,8 +450,144 @@ describe('Upgraded interactive remote cards', () => {
     const first = await show(native('Billing'));
     await act(async () => setInputValue(first[0]!, 'Acme'));
     expect(values(await show(native('Billing')))).toEqual(['Acme', '', '']);
-    await show({ ...native('Billing'), phase: 'cancelled' });
+    // Switching threadId while mounted reloads the target thread's draft instead of leaking the old one.
+    expect(values(await show(native('Billing'), false, 'runner-1::other'))).toEqual(['', '', '']);
+    expect(values(await show(native('Billing'), false, 'runner-1::keep'))).toEqual(['Acme', '', '']);
+    // Terminal phase without terminal: true renders terminal state (no inputs) and clears the draft.
+    await show({ ...native('Billing'), phase: 'cancelled' }, false);
+    expect(container.querySelector('input[type="text"]')).toBeNull();
+    expect(inputHandoffDraftStore.get('runner-1::keep', 'req-handoff-keep')).toBeNull();
     expect(values(await show(native('Billing')))).toEqual(['', '', '']);
+    // terminal: true with a non-terminal phase also clears the draft and renders terminal state.
+    const beforeTerminalFlag = await show(native('Billing'));
+    await act(async () => setInputValue(beforeTerminalFlag[0]!, 'Acme'));
+    expect(inputHandoffDraftStore.get('runner-1::keep', 'req-handoff-keep')).not.toBeNull();
+    await show({ ...native('Billing'), phase: 'ready', terminal: true }, false);
+    expect(container.querySelector('input[type="text"]')).toBeNull();
+    expect(inputHandoffDraftStore.get('runner-1::keep', 'req-handoff-keep')).toBeNull();
+
+    // A phase-only terminal transition arriving while submitFormValues is in flight must not show a stale error.
+    let rejectPendingInvoke: ((err: Error) => void) | null = null;
+    const reqInFlight = makeHandoffReq({
+      requestId: 'req-handoff-inflight',
+      controls,
+      ...native('Billing'),
+    });
+    await mount(<div />);
+    await mount(
+      <InteractionCard
+        entry={{ request: reqInFlight }}
+        threadId="runner-1::keep"
+        executorId="runner-1"
+        executorOnline={true}
+        authIdentity={TEST_AUTH}
+        pluginOauthInvoke={async () =>
+          new Promise((_resolve, reject) => {
+            rejectPendingInvoke = reject;
+          })
+        }
+        onResolve={async () => {}}
+      />,
+    );
+    const inFlightInput = container.querySelector('input[type="text"]') as HTMLInputElement;
+    await act(async () => setInputValue(inFlightInput, 'Acme'));
+    const submitBtn = container.querySelector('button[data-handoff-submit]') as HTMLButtonElement;
+    await act(async () => submitBtn.click());
+    await mount(
+      <InteractionCard
+        entry={{ request: { ...reqInFlight, revision: 2, phase: 'succeeded' } }}
+        threadId="runner-1::keep"
+        executorId="runner-1"
+        executorOnline={true}
+        authIdentity={TEST_AUTH}
+        pluginOauthInvoke={async () => undefined}
+        onResolve={async () => {}}
+      />,
+    );
+    await act(async () => {
+      rejectPendingInvoke?.(new Error('aborted after terminal'));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+
+    // If a picture step supersedes an in-flight form submission, picture controls must not stay stuck disabled.
+    const picSupersedeReq = makeHandoffReq({
+      requestId: 'req-handoff-supersede',
+      revision: 1,
+      picture: true,
+      holder: { deviceId: TEST_AUTH.deviceId, name: 'Cindy Web', platform: 'desktop' },
+      controls: [{ id: '__picture_text', kind: 'text', label: 'Field', contentType: 'text' }],
+    });
+    const picSupersedeDemo = makeDemoHostFor(picSupersedeReq, 'runner-supersede-1');
+    await mount(<div />);
+    await mount(
+      <InteractionCard
+        entry={{ request: picSupersedeReq }}
+        threadId="runner-supersede-1::keep"
+        executorId="runner-supersede-1"
+        executorOnline={true}
+        authIdentity={TEST_AUTH}
+        pluginOauthInvoke={picSupersedeDemo.invoke}
+        onResolve={async () => {}}
+      />,
+    );
+    const openFirstPic = [...container.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Show this step'),
+    ) as HTMLButtonElement;
+    await act(async () => openFirstPic.click());
+    await waitFor(() => container.querySelector('img.nara-icard-picture-img') !== null);
+    // Move to a form step on the same request and start an in-flight submission that hangs.
+    let rejectHangingForm: ((err: Error) => void) | null = null;
+    await mount(
+      <InteractionCard
+        entry={{
+          request: makeHandoffReq({
+            requestId: 'req-handoff-supersede',
+            revision: 2,
+            picture: undefined,
+            controls,
+            ...native('Billing'),
+          }),
+        }}
+        threadId="runner-supersede-1::keep"
+        executorId="runner-supersede-1"
+        executorOnline={true}
+        authIdentity={TEST_AUTH}
+        pluginOauthInvoke={async () =>
+          new Promise((_resolve, reject) => {
+            rejectHangingForm = reject;
+          })
+        }
+        onResolve={async () => {}}
+      />,
+    );
+    const supersedeSubmit = container.querySelector('button[data-handoff-submit]') as HTMLButtonElement;
+    await act(async () => supersedeSubmit.click());
+    // Host advances to a new picture step before the form submission settles.
+    const picRev3 = { ...picSupersedeReq, revision: 3 };
+    picSupersedeDemo.rec.pendingInteractions = [{ request: picRev3 }];
+    await mount(
+      <InteractionCard
+        entry={{ request: picRev3 }}
+        threadId="runner-supersede-1::keep"
+        executorId="runner-supersede-1"
+        executorOnline={true}
+        authIdentity={TEST_AUTH}
+        pluginOauthInvoke={picSupersedeDemo.invoke}
+        onResolve={async () => {}}
+      />,
+    );
+    await waitFor(() => container.querySelector('img.nara-icard-picture-img') !== null);
+    expect(
+      (container.querySelector('button.nara-icard-picture-btn') as HTMLButtonElement).disabled,
+    ).toBe(false);
+    await act(async () => {
+      rejectHangingForm?.(new Error('superseded'));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    picSupersedeDemo.host.dispose();
+
     const again = await show(native('Billing'));
     await act(async () => setInputValue(again[0]!, 'Acme'));
     expect(values(await show(native('Shipping')))).toEqual(['', '', '']);

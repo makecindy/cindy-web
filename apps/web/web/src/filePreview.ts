@@ -14,6 +14,7 @@ import {
   resolveDesktopMediaTarget,
   type DesktopMediaContext,
 } from './desktopMedia';
+import { safeJsonForScript } from './htmlPrimitives';
 import { parseMediaExceedsMaxBytesError } from './net/browserMedia';
 import type { NaraRoute } from './router';
 import { getThreadTabsState, type ThreadFeatureTab, type ThreadTabsMap } from './threadTabs';
@@ -326,7 +327,7 @@ function escapeHtmlAttr(value: string): string {
 function buildHtmlPreviewBridgeScript(bridgeToken?: string): string {
   // Post to `parent.parent` (the Nara host window above the outer CSP navigation-fence frame).
   const keyBridge = bridgeToken
-    ? `var T=${JSON.stringify(bridgeToken)},H=(window.parent&&window.parent.parent)||window.parent,S='a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';window.addEventListener('keydown',function(e){if(e.key==='Escape'&&!e.defaultPrevented){H.postMessage({__naraHtmlPreview:T,key:'Escape'},'*');return;}if(e.key!=='Tab'||e.defaultPrevented)return;var list=Array.prototype.slice.call(document.querySelectorAll(S)).filter(function(el){return el.offsetParent!==null||el===document.activeElement;});var active=document.activeElement;if(list.length===0){e.preventDefault();H.postMessage({__naraHtmlPreview:T,key:'Tab',shiftKey:e.shiftKey},'*');return;}if(e.shiftKey&&(active===list[0]||active===document.body||active===document.documentElement)){e.preventDefault();H.postMessage({__naraHtmlPreview:T,key:'Tab',shiftKey:true},'*');}else if(!e.shiftKey&&active===list[list.length-1]){e.preventDefault();H.postMessage({__naraHtmlPreview:T,key:'Tab',shiftKey:false},'*');}});`
+    ? `var T=${safeJsonForScript(bridgeToken)},H=(window.parent&&window.parent.parent)||window.parent,S='a[href],button:not([disabled]),input:not([disabled]):not([type="hidden"]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';window.addEventListener('keydown',function(e){if(e.key==='Escape'&&!e.defaultPrevented){H.postMessage({__naraHtmlPreview:T,key:'Escape'},'*');return;}if(e.key!=='Tab'||e.defaultPrevented)return;var list=Array.prototype.slice.call(document.querySelectorAll(S)).filter(function(el){return el.offsetParent!==null||el===document.activeElement;});var active=document.activeElement;if(list.length===0){e.preventDefault();H.postMessage({__naraHtmlPreview:T,key:'Tab',shiftKey:e.shiftKey},'*');return;}if(e.shiftKey&&(active===list[0]||active===document.body||active===document.documentElement)){e.preventDefault();H.postMessage({__naraHtmlPreview:T,key:'Tab',shiftKey:true},'*');}else if(!e.shiftKey&&active===list[list.length-1]){e.preventDefault();H.postMessage({__naraHtmlPreview:T,key:'Tab',shiftKey:false},'*');}});`
     : '';
   // Intercept `#fragment` link clicks inside srcdoc and update `location.hash` directly so
   // CSS `:target`, `hashchange` listeners, and scrolling all work on `about:srcdoc#...` without

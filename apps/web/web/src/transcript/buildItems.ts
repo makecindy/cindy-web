@@ -1,4 +1,5 @@
 import { withoutGoalVerdict } from './goalVerdict';
+import { mergeBotLearningReceipts, readBotLearningReceipts } from '@cindy/maker-shared/bot-learning';
 import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { answeredAsyncQuestionRequestId } from '@cindy/maker-shared/interaction';
 import { managedToolMediaKind } from '@cindy/maker-shared/payload-summary';
@@ -221,6 +222,11 @@ function flattenPersistedMessages(
           if (batchHead) ev.queuedBatchHeadClientId = batchHead;
         }
         clearPersistedTurnSinceUser(index);
+      } else if (ev.kind === 'hidden_prompt') {
+        if (msgClientId) ev.clientId = msgClientId;
+        const batchHead = readString(meta?.queuedBatchHeadClientId) ?? undefined;
+        if (batchHead) ev.queuedBatchHeadClientId = batchHead;
+        clearPersistedTurnSinceUser(index);
       } else if (ev.kind === 'auto_resume') {
         if (msgClientId) ev.clientId = msgClientId;
         if (!ev.pending) clearPersistedTurnSinceUser(index);
@@ -260,6 +266,10 @@ function flattenPersistedMessages(
     }
     if (lastAssistantEvent && meta?.turnCompleted === true) {
       lastAssistantEvent.turnCompleted = true;
+    }
+    if (lastAssistantEvent && !failedAttempt) {
+      const learned = readBotLearningReceipts(meta?.botLearning);
+      if (learned.length > 0) lastAssistantEvent.learned = learned;
     }
     flat.push(...events);
   });
@@ -438,18 +448,124 @@ function commandMediaOrder(group: PendingActivityGroup, item: TranscriptToolMedi
   return item.toolUseId ? group.steps.findIndex((step) => step.toolUseId === item.toolUseId) : -1;
 }
 
+function hasUsageTokens(usage: TranscriptTurnUsage): boolean {
+  return (
+    usage.totalTokens !== undefined ||
+    usage.inputTokens !== undefined ||
+    usage.outputTokens !== undefined ||
+    usage.cacheReadTokens !== undefined ||
+    usage.cacheCreateTokens !== undefined
+  );
+}
+
+const COST_DETAIL_KEYS = [
+  'additionalCosts',
+  'userTurnConversationAmounts',
+  'userTurnAmounts',
+  'actualAmounts',
+  'estimatedAmounts',
+  'perModelCost',
+] as const;
+
+function mergeCreditedUsage(
+  base: TranscriptTurnUsage | undefined,
+  incoming: TranscriptTurnUsage,
+): TranscriptTurnUsage {
+  if (!base) return incoming;
+
+  const incomingHasMoney = incoming.money !== undefined;
+  const incomingHasTokens = hasUsageTokens(incoming);
+  const baseVideoSettlements = normalizeVideoSettlementDisplays(base.rawDetails?.videoSettlements);
+  const incomingVideoSettlements = normalizeVideoSettlementDisplays(
+    incoming.rawDetails?.videoSettlements,
+  );
+  const videoSettlements = incomingVideoSettlements ?? baseVideoSettlements;
+
+  // Settlement-only incoming usage (no money, no tokens): keep base measurements untouched and
+  // attach only valid videoSettlements so verdict timing fields never corrupt base output rate.
+  if (!incomingHasMoney && !incomingHasTokens) {
+    if (!videoSettlements) return base;
+    return {
+      ...base,
+      rawDetails: {
+        ...(base.rawDetails ?? {}),
+        videoSettlements,
+      },
+    };
+  }
+
+  const moneySource = incomingHasMoney ? incoming : base;
+  const tokenSource = incomingHasTokens ? incoming : base;
+
+  // Compose rawDetails from the authoritative source of each orthogonal domain:
+  // output-rate timing follows tokenSource, cost breakdown follows moneySource,
+  // and videoSettlements carry forward independently.
+  let rawDetails: Record<string, unknown> | undefined;
+  if (moneySource === tokenSource) {
+    if (moneySource.rawDetails) {
+      rawDetails =
+        videoSettlements &&
+        !normalizeVideoSettlementDisplays(moneySource.rawDetails.videoSettlements)
+          ? { ...moneySource.rawDetails, videoSettlements }
+          : moneySource.rawDetails;
+    } else if (videoSettlements) {
+      rawDetails = { videoSettlements };
+    }
+  } else {
+    const composed: Record<string, unknown> = {};
+    if (tokenSource.rawDetails) {
+      for (const [k, v] of Object.entries(tokenSource.rawDetails)) {
+        if ((COST_DETAIL_KEYS as readonly string[]).includes(k) || k === 'videoSettlements') continue;
+        composed[k] = v;
+      }
+    }
+    if (moneySource.money !== undefined && moneySource.rawDetails) {
+      for (const key of COST_DETAIL_KEYS) {
+        if (moneySource.rawDetails[key] !== undefined) {
+          composed[key] = moneySource.rawDetails[key];
+        }
+      }
+    }
+    if (videoSettlements) {
+      composed.videoSettlements = videoSettlements;
+    }
+    rawDetails = Object.keys(composed).length > 0 ? composed : undefined;
+  }
+
+  const aggregated = incoming.aggregated ?? base.aggregated;
+
+  return {
+    ...(moneySource.money !== undefined ? { money: moneySource.money } : {}),
+    ...(moneySource.isEstimate ? { isEstimate: true } : {}),
+    ...(moneySource.isUserTurnTotal ? { isUserTurnTotal: true } : {}),
+    ...(aggregated ? { aggregated: true } : {}),
+    ...(tokenSource.totalTokens !== undefined ? { totalTokens: tokenSource.totalTokens } : {}),
+    ...(tokenSource.inputTokens !== undefined ? { inputTokens: tokenSource.inputTokens } : {}),
+    ...(tokenSource.outputTokens !== undefined ? { outputTokens: tokenSource.outputTokens } : {}),
+    ...(tokenSource.cacheReadTokens !== undefined
+      ? { cacheReadTokens: tokenSource.cacheReadTokens }
+      : {}),
+    ...(tokenSource.cacheCreateTokens !== undefined
+      ? { cacheCreateTokens: tokenSource.cacheCreateTokens }
+      : {}),
+    ...(rawDetails ? { rawDetails } : {}),
+  };
+}
+
 function creditVisibleReply(
   items: TranscriptItem[],
-  ev: Pick<Extract<FlatEvent, { kind: 'assistant' }>, 'usage' | 'turnCompleted'>,
+  ev: Pick<Extract<FlatEvent, { kind: 'assistant' }>, 'usage' | 'turnCompleted' | 'learned'>,
 ): void {
-  if (!ev.usage && !ev.turnCompleted) return;
+  if (!ev.usage && !ev.turnCompleted && !ev.learned) return;
   for (let i = items.length - 1; i >= 0; i -= 1) {
     const item = items[i]!;
     if (item.kind === 'assistant') {
+      if (item.failedAttempt) continue;
       items[i] = {
         ...item,
-        ...(ev.usage ? { usage: { ...item.usage, ...ev.usage } } : {}),
+        ...(ev.usage ? { usage: mergeCreditedUsage(item.usage, ev.usage) } : {}),
         ...(ev.turnCompleted ? { turnCompleted: true } : {}),
+        ...(ev.learned ? { learned: mergeBotLearningReceipts(item.learned ?? [], ev.learned) } : {}),
       };
       return;
     }
@@ -877,6 +993,7 @@ function isToolCallTurnBoundary(ev: FlatEvent): boolean {
     (ev.kind === 'user' && ev.delivery !== 'steer') ||
     (ev.kind === 'system_card' && ev.isUserTurnBoundary === true) ||
     ev.kind === 'answer_reply' ||
+    ev.kind === 'hidden_prompt' ||
     ev.kind === 'auto_resume'
   );
 }
@@ -1008,6 +1125,7 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
         ...(ev.fallbackRoute ? { fallbackRoute: ev.fallbackRoute } : {}),
         ...(ev.hookSource ? { hookSource: ev.hookSource } : {}),
         ...(ev.ghostDirective ? { ghostDirective: ev.ghostDirective } : {}),
+        ...(ev.replyQuote ? { replyQuote: ev.replyQuote } : {}),
       });
       break;
     case 'assistant': {
@@ -1019,7 +1137,7 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
       }
       const text = withoutGoalVerdict(ev.text, ev.isLive);
       if (!text.trim()) {
-        creditVisibleReply(state.items, ev);
+        if (!ev.failedAttempt) creditVisibleReply(state.items, ev);
         break;
       }
       state.items.push({
@@ -1033,6 +1151,7 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
         ...(ev.usage ? { usage: ev.usage } : {}),
         ...(ev.turnCompleted ? { turnCompleted: true } : {}),
         ...(ev.failedAttempt ? { failedAttempt: true } : {}),
+        ...(ev.learned ? { learned: ev.learned } : {}),
       });
       break;
     }
@@ -1073,11 +1192,21 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
       handleRouteDividerEvent(state, ev);
       break;
     case 'answer_reply':
+    case 'hidden_prompt':
       flushPendingToolResults(state);
       flushGroup(state, { settle: true });
       flushPendingTurnEndCards(state);
       state.turnIndex += 1;
       state.lastToolStep = null;
+      if (ev.kind === 'hidden_prompt') {
+        state.items.push({
+          kind: 'hidden_prompt',
+          key: ev.key,
+          ...(ev.clientId ? { clientId: ev.clientId } : {}),
+          ...(ev.timestampMs !== undefined ? { createdAtMs: ev.timestampMs } : {}),
+          ...(ev.queuedBatchHeadClientId ? { queuedBatchHeadClientId: ev.queuedBatchHeadClientId } : {}),
+        });
+      }
       break;
     case 'ask_user':
       closeGroupAtEvent(state, ev, state.inTurn);
@@ -1086,6 +1215,8 @@ function applyFlatEvent(state: ActivityGroupBuilderState, ev: FlatEvent): void {
         kind: 'ask_user',
         key: ev.key,
         ...(ev.requestId ? { requestId: ev.requestId } : {}),
+        ...(ev.persistId ? { persistId: ev.persistId } : {}),
+        ...(ev.openQuestions ? { openQuestions: ev.openQuestions } : {}),
         ...(ev.answerClientId ? { answerClientId: ev.answerClientId } : {}),
         ...(ev.answerText ? { answerText: ev.answerText } : {}),
         ...(ev.images ? { images: ev.images } : {}),
@@ -1200,6 +1331,7 @@ function recordReplyMediaForDetails(items: readonly TranscriptItem[]): boolean {
   for (const item of items) {
     if (
       (item.kind === 'user' && item.delivery !== 'steer') ||
+      item.kind === 'hidden_prompt' ||
       item.kind === 'auto_resume' ||
       (item.kind === 'system_card' && item.isUserTurnBoundary)
     ) {

@@ -1768,6 +1768,33 @@ describe('BrowserNaraRuntime & review regressions', () => {
       rt2.dispose();
     });
 
+    it('reads the list anew after a pin instead of joining what another tab began before it', async () => {
+      const rt = stubAuthedRuntime(createSharedInMemoryIdb(), { userId: 'user-a', region: 'cn' });
+      vi.spyOn(rt.controller, 'listDevices').mockResolvedValue([runner]);
+      vi.spyOn(rt.controller, 'ensureLink').mockResolvedValue({} as never);
+      vi.spyOn(rt.controller, 'subscribe').mockResolvedValue(undefined);
+      const held: Array<(value: unknown[]) => void> = [];
+      let isHeld = false;
+      vi.spyOn(rt.controller, 'invoke').mockImplementation(async (_deviceId, channel) => {
+        if (channel === 'local-db:sessions:list' && isHeld) return new Promise((resolve) => held.push(resolve));
+        return channel === 'maker:remote-resources:invoke' ? { effects: [] } : [];
+      });
+      await rt.bootstrap();
+      isHeld = true;
+      const ctx = rt.state as unknown as {
+        listThreadsForCaller: (...args: unknown[]) => Promise<unknown>;
+      };
+      const only = ['dev-1'];
+      const other = ctx.listThreadsForCaller('active', 80, null, true, 'other-tab', only);
+      await vi.waitFor(() => expect(held).toHaveLength(1));
+      await rt.remoteResourceInvoke('dev-1', { collectionId: 'teammates', actionId: 'pin' } as never);
+      const own = rt.listThreads('active', 80, null, true, only);
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      held.forEach((resolve) => resolve([]));
+      await Promise.all([other, own]);
+      rt.dispose();
+    });
+
     it('deleteRunner is bound to the confirming account, fences in-flight syncs, and leaves nothing to rehydrate', async () => {
       const sharedIdb = createSharedInMemoryIdb();
       const rt1 = stubAuthedRuntime(sharedIdb, { userId: 'user-a', region: 'cn' });
@@ -4437,135 +4464,141 @@ describe('BrowserNaraRuntime & review regressions', () => {
     it('reads a request’s details as one GitHub read per kind and keeps the kinds that answered', async () => {
       const sharedIdb = createSharedInMemoryIdb();
       const rt = stubAuthedRuntime(sharedIdb, { userId: 'user-a', region: 'cn' });
-      await rt.bootstrap();
+      try {
+        await rt.bootstrap();
 
-      const invokeCalls: Array<{ deviceId: string; channel: string; args: unknown[] }> = [];
-      vi.spyOn(rt.controller, 'invoke').mockImplementation(async (deviceId, channel, args = []) => {
-        invokeCalls.push({ deviceId, channel, args });
-        const kind = (args[0] as { args: { kind: string } }).args.kind;
-        if (kind === 'checks') throw new Error('[IPC_ERROR] GITHUB_READ_UNSUPPORTED');
-        return {
+        const invokeCalls: Array<{ deviceId: string; channel: string; args: unknown[] }> = [];
+        vi.spyOn(rt.controller, 'invoke').mockImplementation(async (deviceId, channel, args = []) => {
+          invokeCalls.push({ deviceId, channel, args });
+          const kind = (args[0] as { args: { kind: string } }).args.kind;
+          if (kind === 'checks') throw new Error('[IPC_ERROR] GITHUB_READ_UNSUPPORTED');
+          return {
+            ok: true,
+            kind,
+            // A push since the card's status: of no account to who has reviewed.
+            head_sha: 'newer',
+            items: [{ id: 'r1', state: 'APPROVED', submittedAt: '2026-12-04T10:00:00Z', author: { login: 'mia' } }],
+          };
+        });
+
+        const ref = { provider: 'github' as const, host: 'github.com', owner: 'acme', repo: 'app', prNumber: 7 };
+        expect(await rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'], true, 'abc')).toEqual({
+          checks: null,
+          reviewers: [{ login: 'mia', verdict: 'approved' }],
+        });
+        expect(invokeCalls).toEqual(
+          ['checks', 'reviews'].map((kind) => ({
+            deviceId: 'dev-1',
+            channel: 'git-context:github-read',
+            args: [
+              {
+                method: 'get_pr_details',
+                args: { pr: { repo: 'acme/app', number: 7 }, kind, limit: 100, view: 'panel', freshness: 'refresh' },
+              },
+            ],
+          })),
+        );
+
+        invokeCalls.length = 0;
+        await rt.getPrDetails('dev-1::s1', ref, ['reviews']);
+        expect((invokeCalls[0]!.args[0] as { args: object }).args).toEqual({
+          pr: { repo: 'acme/app', number: 7 },
+          kind: 'reviews',
+          limit: 100,
+          view: 'panel',
+        });
+
+        // More reviews than one answer holds: the rest is asked for by cursor, and a later verdict
+        // on the second page is the one that counts.
+        invokeCalls.length = 0;
+        vi.mocked(rt.controller.invoke).mockImplementation(async (deviceId, channel, args = []) => {
+          invokeCalls.push({ deviceId, channel, args });
+          const review = (id: string, state: string, at: string) => ({ id, state, submittedAt: at, author: { login: 'mia' } });
+          return (args[0] as { args: { after?: string } }).args.after
+            ? { ok: true, items: [review('r2', 'CHANGES_REQUESTED', '2026-12-04T11:00:00Z')], has_more: false, next_cursor: 'c2' }
+            : { ok: true, items: [review('r1', 'APPROVED', '2026-12-04T10:00:00Z')], has_more: true, next_cursor: 'c1' };
+        });
+        expect(await rt.getPrDetails('dev-1::s1', ref, ['reviews'], true)).toEqual({
+          checks: null,
+          reviewers: [{ login: 'mia', verdict: 'changesRequested' }],
+        });
+        expect(invokeCalls.map((call) => (call.args[0] as { args: object }).args)).toEqual([
+          { pr: { repo: 'acme/app', number: 7 }, kind: 'reviews', limit: 100, view: 'panel', freshness: 'refresh' },
+          { pr: { repo: 'acme/app', number: 7 }, kind: 'reviews', limit: 100, view: 'panel', after: 'c1' },
+        ]);
+
+        // Checks the computer read of a newer commit than the card shows are not this commit's.
+        vi.mocked(rt.controller.invoke).mockResolvedValue({
           ok: true,
-          kind,
-          // A push since the card's status: of no account to who has reviewed.
           head_sha: 'newer',
-          items: [{ id: 'r1', state: 'APPROVED', submittedAt: '2026-12-04T10:00:00Z', author: { login: 'mia' } }],
-        };
-      });
+          items: [{ __typename: 'CheckRun', id: 'c1', name: 'unit', status: 'COMPLETED', conclusion: 'SUCCESS' }],
+        });
+        expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'abc')).checks).toBeNull();
+        expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'newer')).checks).toHaveLength(1);
 
-      const ref = { provider: 'github' as const, host: 'github.com', owner: 'acme', repo: 'app', prNumber: 7 };
-      expect(await rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'], true, 'abc')).toEqual({
-        checks: null,
-        reviewers: [{ login: 'mia', verdict: 'approved' }],
-      });
-      expect(invokeCalls).toEqual(
-        ['checks', 'reviews'].map((kind) => ({
-          deviceId: 'dev-1',
-          channel: 'git-context:github-read',
-          args: [
-            {
-              method: 'get_pr_details',
-              args: { pr: { repo: 'acme/app', number: 7 }, kind, limit: 100, view: 'panel', freshness: 'refresh' },
-            },
-          ],
-        })),
-      );
+        const attempt = (databaseId: number, suiteId: number, conclusion: string) => ({
+          __typename: 'CheckRun',
+          id: `run-${databaseId}`,
+          databaseId,
+          name: 'unit',
+          status: 'COMPLETED',
+          conclusion,
+          checkSuite: {
+            databaseId: suiteId,
+            app: { slug: 'github-actions' },
+            workflowRun: { event: 'pull_request', workflow: { databaseId: 9, name: 'CI' } },
+          },
+        });
+        vi.mocked(rt.controller.invoke).mockResolvedValue({
+          ok: true,
+          head_sha: 'abc',
+          items: [attempt(1, 10, 'FAILURE'), attempt(2, 11, 'SUCCESS')],
+        });
+        expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'abc')).checks).toEqual([
+          expect.objectContaining({ id: 'run-2', name: 'CI / unit', state: 'passed' }),
+        ]);
 
-      invokeCalls.length = 0;
-      await rt.getPrDetails('dev-1::s1', ref, ['reviews']);
-      expect((invokeCalls[0]!.args[0] as { args: object }).args).toEqual({
-        pr: { repo: 'acme/app', number: 7 },
-        kind: 'reviews',
-        limit: 100,
-        view: 'panel',
-      });
+        invokeCalls.length = 0;
+        vi.mocked(rt.controller.invoke).mockImplementation(async (deviceId, channel, args = []) => {
+          invokeCalls.push({ deviceId, channel, args });
+          return { ok: true, items: [] };
+        });
+        expect(
+          await rt.getPrDetails('dev-1::s1', { ...ref, provider: 'gitlab', host: 'gitlab.com' }, ['checks', 'reviews']),
+        ).toEqual({ checks: null, reviewers: null });
+        expect(invokeCalls).toEqual([]);
 
-      // More reviews than one answer holds: the rest is asked for by cursor, and a later verdict
-      // on the second page is the one that counts.
-      invokeCalls.length = 0;
-      vi.mocked(rt.controller.invoke).mockImplementation(async (deviceId, channel, args = []) => {
-        invokeCalls.push({ deviceId, channel, args });
-        const review = (id: string, state: string, at: string) => ({ id, state, submittedAt: at, author: { login: 'mia' } });
-        return (args[0] as { args: { after?: string } }).args.after
-          ? { ok: true, items: [review('r2', 'CHANGES_REQUESTED', '2026-12-04T11:00:00Z')], has_more: false, next_cursor: 'c2' }
-          : { ok: true, items: [review('r1', 'APPROVED', '2026-12-04T10:00:00Z')], has_more: true, next_cursor: 'c1' };
-      });
-      expect(await rt.getPrDetails('dev-1::s1', ref, ['reviews'], true)).toEqual({
-        checks: null,
-        reviewers: [{ login: 'mia', verdict: 'changesRequested' }],
-      });
-      expect(invokeCalls.map((call) => (call.args[0] as { args: object }).args)).toEqual([
-        { pr: { repo: 'acme/app', number: 7 }, kind: 'reviews', limit: 100, view: 'panel', freshness: 'refresh' },
-        { pr: { repo: 'acme/app', number: 7 }, kind: 'reviews', limit: 100, view: 'panel', after: 'c1' },
-      ]);
+        vi.mocked(rt.controller.invoke).mockRejectedValue(
+          new Error('[IPC_ERROR] GITHUB_READ_UNSUPPORTED: update the target computer to use GitHub queries'),
+        );
+        await expect(rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'])).resolves.toEqual({
+          checks: null,
+          reviewers: null,
+        });
 
-      // Checks the computer read of a newer commit than the card shows are not this commit's.
-      vi.mocked(rt.controller.invoke).mockResolvedValue({
-        ok: true,
-        head_sha: 'newer',
-        items: [{ __typename: 'CheckRun', id: 'c1', name: 'unit', status: 'COMPLETED', conclusion: 'SUCCESS' }],
-      });
-      expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'abc')).checks).toBeNull();
-      expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'newer')).checks).toHaveLength(1);
-
-      const attempt = (databaseId: number, suiteId: number, conclusion: string) => ({
-        __typename: 'CheckRun',
-        id: `run-${databaseId}`,
-        databaseId,
-        name: 'unit',
-        status: 'COMPLETED',
-        conclusion,
-        checkSuite: { databaseId: suiteId, app: { slug: 'github-actions' }, workflowRun: { workflow: { databaseId: 9, name: 'CI' } } },
-      });
-      vi.mocked(rt.controller.invoke).mockResolvedValue({
-        ok: true,
-        head_sha: 'abc',
-        items: [attempt(1, 10, 'FAILURE'), attempt(2, 11, 'SUCCESS')],
-      });
-      expect((await rt.getPrDetails('dev-1::s1', ref, ['checks'], false, 'abc')).checks).toEqual([
-        expect.objectContaining({ id: 'run-2', name: 'CI / unit', state: 'passed' }),
-      ]);
-
-      invokeCalls.length = 0;
-      vi.mocked(rt.controller.invoke).mockImplementation(async (deviceId, channel, args = []) => {
-        invokeCalls.push({ deviceId, channel, args });
-        return { ok: true, items: [] };
-      });
-      expect(
-        await rt.getPrDetails('dev-1::s1', { ...ref, provider: 'gitlab', host: 'gitlab.com' }, ['checks', 'reviews']),
-      ).toEqual({ checks: null, reviewers: null });
-      expect(invokeCalls).toEqual([]);
-
-      vi.mocked(rt.controller.invoke).mockRejectedValue(
-        new Error('[IPC_ERROR] GITHUB_READ_UNSUPPORTED: update the target computer to use GitHub queries'),
-      );
-      await expect(rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'])).resolves.toEqual({
-        checks: null,
-        reviewers: null,
-      });
-
-      vi.mocked(rt.controller.invoke).mockRejectedValue({
-        code: 'CHANNEL_NOT_ALLOWED',
-        message: "channel 'git-context:github-read' not allowed remotely",
-      });
-      await expect(rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'])).rejects.toMatchObject({
-        code: 'CHANNEL_NOT_ALLOWED',
-      });
-      const emitCtrlEvent = (rt.controller.state as unknown as { emit: (ev: unknown) => void }).emit.bind(rt.controller);
-      emitCtrlEvent({
-        type: 'link-accept',
-        data: { deviceId: 'dev-1', appVersion: '0.2.0', allowlistHash: 'h-next', capabilities: [] },
-      });
-      vi.mocked(rt.controller.invoke).mockResolvedValue({
-        ok: true,
-        items: [{ id: 'r2', state: 'APPROVED', submittedAt: '2026-12-04T12:00:00Z', author: { login: 'mia' } }],
-      });
-      await expect(rt.getPrDetails('dev-1::s1', ref, ['reviews'])).resolves.toEqual({
-        checks: null,
-        reviewers: [{ login: 'mia', verdict: 'approved' }],
-      });
-
-      rt.dispose();
+        vi.mocked(rt.controller.invoke).mockRejectedValue({
+          code: 'CHANNEL_NOT_ALLOWED',
+          message: "channel 'git-context:github-read' not allowed remotely",
+        });
+        await expect(rt.getPrDetails('dev-1::s1', ref, ['checks', 'reviews'])).rejects.toMatchObject({
+          code: 'CHANNEL_NOT_ALLOWED',
+        });
+        const emitCtrlEvent = (rt.controller.state as unknown as { emit: (ev: unknown) => void }).emit.bind(rt.controller);
+        emitCtrlEvent({
+          type: 'link-accept',
+          data: { deviceId: 'dev-1', appVersion: '0.2.0', allowlistHash: 'h-next', capabilities: [] },
+        });
+        vi.mocked(rt.controller.invoke).mockResolvedValue({
+          ok: true,
+          items: [{ id: 'r2', state: 'APPROVED', submittedAt: '2026-12-04T12:00:00Z', author: { login: 'mia' } }],
+        });
+        await expect(rt.getPrDetails('dev-1::s1', ref, ['reviews'])).resolves.toEqual({
+          checks: null,
+          reviewers: [{ login: 'mia', verdict: 'approved' }],
+        });
+      } finally {
+        rt.dispose();
+      }
     });
 
     // Basis: protocol-compatibility. Desktop's `maker:create-session` opens `workingDir` exactly as
@@ -4694,6 +4727,7 @@ describe('BrowserNaraRuntime & review regressions', () => {
         aliases: [{ projectKey: 'local:/Users/dev/app', alias: 'App' }],
         icons: { 'local:/Users/dev/app': 'symbol:Rocket' },
         mutedProjects: ['local:/Users/dev/app'],
+        directories: { 'local:/Users/dev/app': [{ path: '/Users/dev/docs', access: 'execute' }] },
         ownerStamp: { dataOwnerId: 'owner-1', ownerGeneration: 3 },
       };
       const calls: Array<{ channel: string; args: unknown[] }> = [];
@@ -4731,6 +4765,8 @@ describe('BrowserNaraRuntime & review regressions', () => {
             return { kind: 'dir', resolvedPath: '/Users/dev/new app' };
           case 'sidebar-settings:get-project-icon-image':
             return 'data:image/png;base64,AAAA';
+          case 'sidebar-settings:get-project-auto-icon':
+            return { image: 'data:image/webp;base64,AAAA', source: 'logo.png', kind: 'local', candidate: false };
           default:
             return null;
         }
@@ -4752,6 +4788,10 @@ describe('BrowserNaraRuntime & review regressions', () => {
         mutedProjects: ['local:/Users/dev/app'],
       });
 
+      // Parsing leaves out access it does not know; the page has to see that it is there.
+      expect(catalog.settings?.directories).toEqual({});
+      expect(catalog.rawSettings).toEqual({ directories: snapshot.directories, icons: snapshot.icons });
+
       expect(await rt.listRunnerDirectory('dev-1', '~')).toEqual({
         path: '/Users/dev',
         parent: '/Users',
@@ -4770,6 +4810,8 @@ describe('BrowserNaraRuntime & review regressions', () => {
       ).toEqual({ dir: '/Users/dev/new app' });
       await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', muted: false });
       await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', name: '' });
+      await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', icon: 'symbol:Rocket:blue' });
+      await rt.saveRunnerProject('dev-1', { dir: '/Users/dev/app', icon: null });
       expect(sent('sidebar-settings:set-project-info')).toEqual([
         [
           {
@@ -4801,6 +4843,16 @@ describe('BrowserNaraRuntime & review regressions', () => {
             ownerGeneration: 3,
           },
         ],
+        ...['symbol:Rocket:blue', null].map((icon) => [
+          {
+            projectKey: 'local:/Users/dev/app',
+            field: 'profile',
+            value: { icon },
+            create: false,
+            dataOwnerId: 'owner-1',
+            ownerGeneration: 3,
+          },
+        ]),
       ]);
 
       // Removing only takes the directory off the list, as Desktop does for another device's
@@ -4814,6 +4866,10 @@ describe('BrowserNaraRuntime & review regressions', () => {
 
       expect(await rt.getRunnerProjectIconImage('dev-1', '/Users/dev/app')).toBe('data:image/png;base64,AAAA');
       expect(sent('sidebar-settings:get-project-icon-image')).toEqual([[{ projectKey: 'local:/Users/dev/app' }]]);
+      expect(await rt.getRunnerProjectAutoIcon('dev-1', '/Users/dev/app')).toMatchObject({ source: 'logo.png' });
+      expect(sent('sidebar-settings:get-project-auto-icon')).toEqual([
+        [{ projectKey: 'local:/Users/dev/app', format: 'webp', maxSize: 96 }],
+      ]);
 
       // A device that predates project settings still lists its directories; it just cannot
       // be told to change one.
@@ -9829,6 +9885,61 @@ describe('Orca Worker project capability re-read', () => {
       expect(stillArchived.threads.map((t) => t.id)).toEqual(['dev-1::s-race']);
     } finally {
       unsub();
+      runtime.dispose();
+    }
+  });
+
+  it('reads a task again after the link is lost, instead of joining the old reads', async () => {
+    const runtime = new BrowserNaraRuntime();
+    try {
+      vi.spyOn(runtime.tabLeader, 'getState').mockReturnValue('leader');
+      const answers: Array<(raw: unknown) => void> = [];
+      const histories: Array<(raw: unknown) => void> = [];
+      vi.spyOn(runtime.controller, 'ensureLink').mockResolvedValue({} as never);
+      vi.spyOn(runtime.controller, 'subscribe').mockResolvedValue(undefined);
+      vi.spyOn(runtime.controller, 'invoke').mockImplementation(async (_deviceId, channel) => {
+        if (channel === 'maker:input:get-projection') {
+          return new Promise((resolve) => answers.push(resolve));
+        }
+        if (channel === 'local-db:messages:list') {
+          return new Promise((resolve) => histories.push(resolve));
+        }
+        return null;
+      });
+      const emit = (runtime.controller.state as unknown as { emit: (ev: unknown) => void }).emit.bind(
+        runtime.controller,
+      );
+      const first = runtime.getThreadInputProjection('dev-1::s-1');
+      const joined = runtime.getThreadInputProjection('dev-1::s-1');
+      const readHistory = (tab: string) => runtime.state.getThreadMessagesForCaller('dev-1::s-1', 80, tab);
+      const reads = [readHistory('tab-1'), readHistory('tab-2')];
+      await vi.waitFor(() => expect([answers.length, histories.length]).toEqual([1, 1]));
+
+      emit({ type: 'link-closed', data: { deviceId: 'dev-1' } });
+      const second = runtime.getThreadInputProjection('dev-1::s-1');
+      reads.push(readHistory('tab-3'));
+      await vi.waitFor(() => expect([answers.length, histories.length]).toEqual([2, 2]));
+      for (const answer of histories) answer([]);
+      await Promise.allSettled(reads);
+
+      const idle = { pendingQueue: [], queuePaused: false, error: null, errorRetryText: null };
+      answers[1]!({ ...idle, queuePaused: true });
+      expect((await second)?.queuePaused).toBe(true);
+      answers[0]!(idle);
+      expect(await Promise.all([first, joined])).toEqual([null, null]);
+      expect(runtime.liveThreads.getSnapshot('dev-1::s-1')?.inputProjection?.queuePaused).toBe(true);
+
+      // An older computer sends no sequence: a message queued during the read is newer than its answer.
+      const late = runtime.getThreadInputProjection('dev-1::s-1');
+      await vi.waitFor(() => expect(answers).toHaveLength(3));
+      runtime.liveThreads.applyInputProjection('dev-1::s-1', {
+        ...idle,
+        pendingQueue: [{ clientId: 'q1', text: 'next' }],
+      } as never);
+      answers[2]!(idle);
+      expect((await late)?.pendingQueue).toHaveLength(1);
+      expect(runtime.liveThreads.getSnapshot('dev-1::s-1')?.inputProjection?.pendingQueue).toHaveLength(1);
+    } finally {
       runtime.dispose();
     }
   });

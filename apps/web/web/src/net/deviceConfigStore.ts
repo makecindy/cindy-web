@@ -1,4 +1,6 @@
+import type { ModelFavoriteMutation } from '@cindy/device-link';
 import {
+  applyModelFavorite,
   fetchProviderList,
   loadPrimaryMeta,
   refreshAgents,
@@ -222,6 +224,10 @@ export class DeviceConfigSyncStore {
 
   refreshFavorites(deviceId: string, mode: 'join' | 'trailing' = 'join'): Promise<void> {
     return refreshFavorites(this.ctx, deviceId, mode);
+  }
+
+  applyModelFavorite(deviceId: string, mutation: ModelFavoriteMutation): Promise<void> {
+    return applyModelFavorite(this.ctx, deviceId, mutation);
   }
 
   refreshPlugins(

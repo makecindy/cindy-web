@@ -1,4 +1,8 @@
-import type { NaraAttachmentCategory, NaraSerializedAttachment } from './attachments';
+import {
+  annotationFields,
+  type NaraAttachmentCategory,
+  type NaraSerializedAttachment,
+} from './attachments';
 import { openBroadcastChannel } from './browserUtils';
 import { isRecord } from './record';
 import { getDefaultLocalStorage, readStorageItem } from './scopedStorage';
@@ -87,6 +91,7 @@ export function sanitizeSerializedAttachment(
       typeof obj.originalName === 'string' && obj.originalName ? obj.originalName : obj.name,
     ...(typeof obj.url === 'string' && obj.url ? { url: obj.url } : {}),
     ...(obj.pathOrigin === 'desktop-host' ? { pathOrigin: 'desktop-host' as const } : {}),
+    ...annotationFields(obj),
   };
 }
 

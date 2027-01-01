@@ -1,14 +1,25 @@
 import type { AuthRegion, ProviderConfig } from '@cindy/auth-client';
 import {
+  COMPANION_CLOUD_CAPS_CHANNEL,
+  COMPANION_CLOUD_HAND_OVER_CHANNEL,
+  COMPANION_CLOUD_TARGETS_CHANNEL,
+  COMPANION_CLOUD_VERSION,
   DEVICE_LINK_CAPABILITY_HISTORY_VIEW_V1,
   DEVICE_REMOTE_SETTINGS_CHANNEL,
+  MODEL_FAVORITES_APPLY,
+  MODEL_FAVORITES_CHANGED,
   MODEL_FAVORITES_GET,
   ORCA_EXECUTION_DEVICES_CHANNEL,
+  ORCA_WORKER_PERMISSION_PREFERENCE,
+  ORCA_WORKER_ROLES_APPLY,
+  ORCA_WORKER_ROLES_GET,
   PLUGIN_COLLECTION,
   PLUGIN_OAUTH_CHANNEL,
   PR_REFS_CHANGED_CHANNEL,
+  PROVIDER_GROUP_REMOTE_CHANNEL,
   PR_STATUS_CHANGED_CHANNEL,
   PROVIDER_SHARE_RECEIVED_CATALOGS_CHANNEL,
+  DL_REMOTE_TERMINAL_CHANNEL,
   REMOTE_DESKTOP_CHANNEL,
   REMOTE_RESOURCE_CHANGED_CHANNEL,
   REMOTE_RESOURCE_GET_CHANNEL,
@@ -19,13 +30,19 @@ import {
   SESSION_SYNC_CHANNEL,
   SHARED_TASK_HOST_CHANNEL,
   TASK_MIGRATION_CHANNEL,
+  parseModelFavoriteMutation,
+  sameModelFavorite,
   type RemoteActionInvokeRequest,
   type RemoteCollectionListRequest,
+  type RemoteDesktopPermissions,
   type RemoteDesktopRequest,
+  type RemoteModelFavorite,
   type RemoteResourceGetRequest,
+  type RemoteTerminalRequest,
   type SharedTaskHostCommand,
   type Topic,
   type UnsentInputMutation,
+  type DesktopInput,
 } from '@cindy/device-link';
 import {
   TASK_TAG_PRESETS,
@@ -34,11 +51,14 @@ import {
   type PrIdentity,
   type PrStatusResult,
   type SessionPrRef,
+  type SessionPrRefAction,
   type TaskTag,
   type TaskTagRequest,
 } from '@cindy/maker-shared';
 import { readExpectedTailRecoveryId } from '@cindy/maker-shared/agent-input-projection';
 import { projectSlashCommandsInText } from '@cindy/maker-shared/composer-palette';
+import { isSyntheticTriggerContent } from '@cindy/maker-shared/synthetic-trigger';
+import { isAskUserDecisionCancelled } from '@cindy/maker-shared/interaction';
 import {
   MCP_APPS_INVOKE,
   MCP_APP_VIEW_PACKAGE_CAPABILITY,
@@ -50,7 +70,17 @@ import {
 } from '@cindy/maker-shared/orca-team';
 import {
   PROJECT_ALIASES_GET_CHANNEL,
+  PROJECT_AUTO_ICON_CHANNEL,
+  PROJECT_ICON_IMAGE_CHANNEL,
+  PROJECT_IMPORTS_CANCEL_CHANNEL,
+  PROJECT_IMPORTS_CHANGED_CHANNEL,
+  PROJECT_IMPORTS_DISMISS_CHANNEL,
+  PROJECT_IMPORTS_LIST_CHANNEL,
   PROJECT_SETTINGS_SET_CHANNEL,
+  isProjectImageDraft,
+  projectCreationFolderName,
+  validProjectIcon,
+  type ProjectDirectory,
 } from '@cindy/maker-shared/project-alias-sync';
 import { SIDEBAR_GET_PROJECT_ORDER_CHANNEL } from '@cindy/maker-shared/project-order-sync';
 import { RICH_ANSWER_CALL_CHANNEL, type RichCallRequest } from '@cindy/maker-shared/rich-answer';
@@ -65,6 +95,7 @@ import {
 } from '../attachments';
 import { HISTORY_VIEW_VERSION, type HistoryWorkReference } from '../historyView';
 import { deviceManageErrorCode, type DeviceManageCommand } from '../mcpSettings';
+import { parseMessageTimestamp } from '../messageOrder';
 import { normalizeAgentKindToHarness } from '../modelPickerPure';
 import { attachDeviceListSnapshotMeta } from '../net/browserController';
 import { sentMediaPreviewCache, sha256BlobHex } from '../net/browserMedia';
@@ -100,6 +131,7 @@ import { TabConnectionLeader } from '../net/tabLeader';
 import type { NaraOrcaTeamWorker } from '../orca';
 import { ORCA_WORKER_PROJECT_CONTEXT_CHANNEL } from '../orcaWorkerProject';
 import { REGION_PUBLIC_ENDPOINTS } from '../regionEndpoints';
+import { markErrorDismissed } from '../tailNotice';
 import { compareThreadsByRecency } from '../threadFilters';
 import { makeThreadKey } from '../threadKey';
 import { getPrPushSeq } from '../threadPrStatusCache';
@@ -126,8 +158,11 @@ import { getCurrentBuildVersion, getCurrentRuntimeVersion } from '../versionUpda
 import type { ConversationSearchRequest } from '@cindy/maker-shared/conversation-search';
 import { searchDemoConversations } from './demoConversationSearch';
 import { DEMO_CLARA_AVATAR_URL, createDemoBuddySettings } from './demoBuddySettings';
+import { readDemoBuddyDirect } from './demoBuddyDirect';
+import { createDemoBuddyTopics } from './demoBuddyTopics';
 import { createDemoBotGroups } from './demoBotGroups';
 import { BOT_GROUP_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/botGroupChat';
+import { MAKER_MEMORY_REMOTE_COLLECTION_ID } from '@cindy/maker-shared/maker-memory-remote';
 import {
   demoFileBinary,
   demoFileMimeType,
@@ -138,14 +173,22 @@ import {
 import { DEMO_GHOST_CARDS_SESSION_ID, createDemoGhostCardController } from './demoGhostCards';
 import { demoWorkspaceFileText, invokeDemoFileBrowser, invokeDemoGitReview } from './demoWorkspace';
 import { seedDemoOutbox } from './demoOutbox';
+import type { ForkRequest } from '@cindy/maker-shared/fork-request';
+import { settleDemoRestoredQuestions } from './demoRestoredQuestions';
 import { failDemoSendOnce } from './demoSendFailure';
+import { createDemoForkRequests } from './demoFork';
+import { createDemoOrcaWorkerPrefs } from './demoOrcaWorkerPrefs';
 import { createDemoMcpManagement } from './demoMcpManagement';
 import { createDemoMcpAppsHost } from './demoMcpApps';
+import { createDemoDesktopVideo } from './demoDesktopVideo';
 import { createDemoPluginsHost } from './demoPlugins';
 import { createDemoPluginOauthHost } from './demoPluginOauth';
-import { DEMO_USAGE_PROVIDERS, createDemoUsageInvoke } from './demoProviderUsage';
-import { buildDemoProviders } from './demoProviders';
+import { DEMO_USAGE_PROVIDERS, createDemoCodexResets, createDemoUsageInvoke } from './demoProviderUsage';
+import { DEMO_MODEL_PRICES, buildDemoProviders } from './demoProviders';
+import { demoAutomaticProjectIcon } from './demoProjectIcons';
+import { overlapsDirectory } from '../projects';
 import { applyDemoQueueMove, applyDemoTailRecovery, applyDemoUnsentMutation } from './demoQueue';
+import { finishDemoTurns, suggestDemoInput } from './demoInputSuggestions';
 import { removeDemoQueuedInput, setDemoQueueEditLock } from './demoQueueEdit';
 import { buildDemoSchedules } from './demoSchedules';
 import { DEMO_SCHEDULE_CHANNELS, createDemoScheduleEditing } from './demoScheduleEditing';
@@ -158,6 +201,7 @@ import {
   buildDemoTurnChangeSet,
   createDemoSessionResources,
 } from './demoSystemCards';
+import { createDemoTerminals } from './demoTerminal';
 import {
   DEMO_PR_LIVE_SESSION_ID,
   allDemoPrRefs,
@@ -165,8 +209,11 @@ import {
   demoPrGithubRead,
   demoPrRefs,
   demoPrStatuses,
+  demoUnconfirmedPrRefs,
   isDemoPrSession,
 } from './demoPrStates';
+import { createDemoPrLinks } from './demoPrLinks';
+import { createDemoProjectImports, type DemoCloneRequest } from './demoProjectImports';
 import { DEMO_COMMAND_IMAGES_SESSION_ID, demoCommandImage } from './demoCommandImages';
 import { createDemoAgents, DEMO_AGENTS_THREAD_ID, DEMO_WORKFLOW_TASK_ID } from './demoAgents';
 import {
@@ -177,6 +224,10 @@ import {
   demoPrDetailAnswer,
   demoThreadPrEntries,
 } from './demoWorkFold';
+import { createDemoProviderShares } from './demoProviderShares';
+import { createDemoSessionImports } from './demoSessionImports';
+import { createDemoMakerMemory } from './demoMakerMemory';
+import { SESSION_IMPORT_COLLECTION } from '../sessionImportContract';
 
 export { parseDemoScenario, type DemoScenario };
 
@@ -185,6 +236,7 @@ export type DemoNaraRuntime = NaraRuntime & {
   emit(event: NaraRuntimeEvent): void;
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
+  revokeDesktopPermissions(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
 };
 
@@ -194,6 +246,8 @@ interface DemoDeviceProjects {
   aliases: Map<string, string>;
   icons: Map<string, string>;
   muted: Set<string>;
+  /** The directories each project gives its tasks besides its own. */
+  access: Map<string, ProjectDirectory[]>;
 }
 
 const DEMO_USER_ID = 'demo-user-01';
@@ -213,6 +267,9 @@ const CONTROLLER_EVENT_TYPES: ReadonlySet<NaraRuntimeEvent['type']> = new Set([
 const USAGE_CHANNELS: ReadonlySet<string> = new Set([
   'maker:subscription-accounts',
   'maker:usage:xai-subscription',
+  'maker:usage:codex-rate-limits',
+  'maker:usage:codex-rate-limit-reset',
+  'maker:usage:codex-reset-auto-use',
   'maker:usage:kimi-coding',
   'maker:usage:zhipu-coding-plan',
   USAGE_OVERVIEW_CHANNEL,
@@ -224,11 +281,17 @@ const DEMO_AGENTS = [
   { id: 'pi', name: 'Pi' },
 ];
 
-const DEMO_FAVORITES = [
+const DEMO_FAVORITES: RemoteModelFavorite[] = [
   { uid: 'demo-fav-opus', providerId: 'anthropic', modelId: 'claude-opus-5-5', agent: 'cc', effort: 'medium' },
   { uid: 'demo-fav-astra', providerId: 'openai', modelId: 'gpt-6.2-astra', agent: 'codex', effort: 'high', fast: true },
 ];
 
+/** The automations in Cindy's project, worded as her computer does. */
+const DEMO_BUDDY_CADENCE: Readonly<Record<string, string>> = {
+  'sch-morning-pr': 'Mon, Wed, Fri at 09:00',
+  'sch-weekly-deps': 'Monday at 10:30',
+  'sch-standup-digest': 'Daily at 09:00',
+};
 const DEMO_DISPLAYS = [
   { id: 'demo-1', name: 'Built-in Display', width: 1440, height: 900 },
   { id: 'demo-2', name: 'Studio Display', width: 1920, height: 1080 },
@@ -267,6 +330,7 @@ function serializeSessionRow(rec: DemoThreadRecord): Record<string, unknown> {
   const isoUpdated = new Date(thread.updatedAt).toISOString();
   return {
     ...thread,
+    ...rec.turn,
     id: thread.sessionId,
     createdAt: new Date(thread.createdAt).toISOString(),
     updatedAt: isoUpdated,
@@ -275,15 +339,23 @@ function serializeSessionRow(rec: DemoThreadRecord): Record<string, unknown> {
     agentDeviceId: thread.agentDeviceId ?? null,
     effort: thread.effort ?? null,
     fastMode: thread.fastMode ?? false,
+    extraDirs: thread.extraDirs ?? [],
     ...(thread.companionId
       ? {
           companion: {
             id: thread.companionId,
             ...(thread.companionRole ? { role: thread.companionRole } : {}),
+            ...(thread.companionChannel ? { channel: thread.companionChannel } : {}),
           },
         }
       : {}),
     _count: { messages: rec.messages.length },
+    ...(thread.forkOrigin
+      ? {
+          parentSessionId: thread.forkOrigin.sessionId,
+          forkedAtMessageId: thread.forkOrigin.messageClientId,
+        }
+      : {}),
     ...(thread.sideChatCreatedAt !== undefined
       ? { sideChatCreatedAt: new Date(thread.sideChatCreatedAt).toISOString() }
       : {}),
@@ -760,6 +832,7 @@ function createDemoController(
   buddiesForSnapshot(now: number): BuddyProfile[];
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
+  revokeDesktopPermissions(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
   dispose(): void;
 } {
@@ -823,8 +896,38 @@ function createDemoController(
     pendingWindowHint: { id: string; serial: number; expiresAt: number } | null;
     inputs: number;
   } | null = null;
+  const strippedForks = new Map<string, string>();
+  const answerDemoFork = createDemoForkRequests();
+  const orcaWorkerPrefs = createDemoOrcaWorkerPrefs((code, message) =>
+    demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }));
   let nextSeq = 1;
 
+  const favoritesByDevice = new Map<string, RemoteModelFavorite[]>();
+  const favoritesOf = (deviceId: string) => favoritesByDevice.get(deviceId) ?? DEMO_FAVORITES;
+  let favoriteSeq = 1;
+  const applyFavorite = (deviceId: string, raw: unknown): RemoteModelFavorite[] => {
+    const mutation = parseModelFavoriteMutation(raw);
+    let next = favoritesOf(deviceId);
+    if (mutation.kind === 'add') {
+      const uid = `demo-fav-${favoriteSeq++}`;
+      if (!next.some((favorite) => sameModelFavorite({ ...favorite, uid }, { ...mutation.item, uid }))) {
+        next = [...next, { ...mutation.item, uid }];
+      }
+    } else {
+      if (!next.some((favorite) => sameModelFavorite(favorite, mutation.expected))) {
+        throw demoError('[IPC_ERROR] [PRECONDITION_FAILED] Favorites were not confirmed; refresh before retrying', {
+          code: 'IPC_ERROR',
+        });
+      }
+      next = next.flatMap((favorite) => {
+        if (favorite.uid !== mutation.expected.uid) return [favorite];
+        return mutation.kind === 'update' ? [{ ...mutation.item, uid: favorite.uid }] : [];
+      });
+    }
+    favoritesByDevice.set(deviceId, next);
+    pushRemote(deviceId, MODEL_FAVORITES_CHANGED, {});
+    return next;
+  };
   const projectsOf = (deviceId: string): DemoDeviceProjects => {
     let state = projectsByDevice.get(deviceId);
     if (!state) {
@@ -861,26 +964,59 @@ function createDemoController(
               : [],
         ),
         muted: new Set(),
+        access: new Map(
+          deviceId === 'runner-studio'
+            ? [
+                [
+                  '/workspace/cindy',
+                  [
+                    { path: '/workspace/design-system', access: 'read' },
+                    { path: '/workspace/notes', access: 'write' },
+                  ],
+                ],
+              ]
+            : [],
+        ),
       };
       projectsByDevice.set(deviceId, state);
     }
     return state;
   };
 
+  const demoProjectImages = new Map<string, string>();
   const aliasesPayload = (deviceId: string, createdProjectKey?: string) => {
     const state = projectsOf(deviceId);
     return {
       platform: deviceId === 'runner-linux' ? 'linux' : 'darwin',
       settingsSupported: true,
-      settingsVersion: 10,
+      // One device is too old to clone a repository in the background.
+      settingsVersion: deviceId === 'runner-linux' ? 11 : 12,
       creationRoot: '/workspace',
       ownerStamp: { dataOwnerId: DEMO_USER_ID, ownerGeneration: 1 },
       aliases: [...state.aliases].map(([dir, alias]) => ({ projectKey: `local:${dir}`, alias })),
       icons: Object.fromEntries([...state.icons].map(([dir, icon]) => [`local:${dir}`, icon])),
       mutedProjects: [...state.muted].map((dir) => `local:${dir}`),
+      directories: Object.fromEntries([...state.access].map(([dir, list]) => [`local:${dir}`, list])),
       ...(createdProjectKey ? { createdProjectKey } : {}),
     };
   };
+
+  const projectImports = createDemoProjectImports({
+    push: (deviceId, jobs) => pushRemote(deviceId, PROJECT_IMPORTS_CHANGED_CHANNEL, { jobs }),
+    reserve: (deviceId, path) => {
+      const { folders } = projectsOf(deviceId);
+      return !folders.has(path) && Boolean(folders.add(path));
+    },
+    release: (deviceId, path) => projectsOf(deviceId).folders.delete(path),
+    register: (deviceId, path, name) => {
+      const state = projectsOf(deviceId);
+      state.directories.unshift({ path, lastUsedAt: Date.now() });
+      if (basenameOf(path) !== name) state.aliases.set(path, name);
+      pushRemote(deviceId, 'local-db:project-aliases:changed', {});
+    },
+    refuse: (code, message) => demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+    loseAnswer: () => demoError('Request timed out', { code: 'INVOKE_TIMEOUT', inFlight: true }),
+  });
 
   const tagsOf = (executorId: string): TaskTag[] => {
     let list = tagsByRunner.get(executorId);
@@ -961,6 +1097,48 @@ function createDemoController(
     pushRemote('runner-studio', PR_STATUS_CHANGED_CHANNEL, status),
   );
 
+  const terminals = createDemoTerminals(
+    (data) => emit({ type: 'remote-terminal', data }),
+    (code, message) =>
+      demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+  );
+  const codexResets = createDemoCodexResets();
+  const sessionImports = createDemoSessionImports({
+    taskOn: (deviceId) =>
+      [...records.values()].find(({ thread }) => thread.executorId === deviceId)?.thread.sessionId ?? null,
+    refuse: (code, message) => demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+  });
+  const makerMemory = createDemoMakerMemory((code, message) =>
+    demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+  );
+  const providerShares = createDemoProviderShares({
+    outdated: (deviceId) => scenario === 'legacy' || deviceId === 'runner-linux',
+    refuse: (code, message) => demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true }),
+    loseAnswer: () => demoError('Request timed out', { code: 'INVOKE_TIMEOUT', inFlight: true }),
+  });
+  const prLinks = createDemoPrLinks((code, message) =>
+    demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR' }),
+  );
+  const demoLinkedPrs = (deviceId: string, sessionId: string): SessionPrRef[] => {
+    const now = Date.now();
+    if (deviceId === 'runner-studio' && isDemoPrSession(sessionId)) return demoPrRefs(sessionId, now);
+    if (deviceId === 'runner-studio' && sessionId === DEMO_GHOST_CARDS_SESSION_ID) {
+      return [
+        {
+          id: `${DEMO_GHOST_CARDS_SESSION_ID}-pr-482`,
+          sessionId: DEMO_GHOST_CARDS_SESSION_ID,
+          owner: 'makecindy',
+          repo: 'cindy',
+          prNumber: 482,
+          url: 'https://github.com/makecindy/cindy/pull/482',
+          firstSeenAt: now - 2 * HOUR,
+          lastSeenAt: now - 5 * 60_000,
+        },
+      ];
+    }
+    return demoThreadPrEntries(sessionId, 0, now).map((entry) => entry.ref);
+  };
+
   const pluginOauthHost = createDemoPluginOauthHost({
     records,
     peerDeviceId: 'demo-web-device-01',
@@ -969,6 +1147,9 @@ function createDemoController(
     pushRemote,
   });
 
+  const buddyTopics = createDemoBuddyTopics(records, Date.now(), (code, message) =>
+    demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR' }),
+  );
   const buddySettings = createDemoBuddySettings(
     scenario,
     Date.now(),
@@ -1074,6 +1255,40 @@ function createDemoController(
         pendingInteractions: [],
         messages: ready ? [message] : [],
       });
+    },
+    (fromDeviceId, toDeviceId, botId) => {
+      const executorName =
+        runners.find((runner) => runner.deviceId === toDeviceId)?.name ?? toDeviceId;
+      for (const [threadKey, rec] of [...records.entries()]) {
+        if (rec.thread.executorId !== fromDeviceId || rec.thread.companionId !== botId) continue;
+        const id = makeThreadKey(toDeviceId, rec.thread.sessionId);
+        records.delete(threadKey);
+        records.set(id, {
+          ...rec,
+          thread: { ...rec.thread, id, executorId: toDeviceId, executorName },
+        });
+      }
+    },
+    {
+      list: (deviceId, botId) =>
+        botId !== 'bot-cindy'
+          ? []
+          : schedules.flatMap((s) => {
+              const cadence = DEMO_BUDDY_CADENCE[s.scheduleId];
+              if (!cadence || s.executorId !== deviceId) return [];
+              const active = s.status === 'active';
+              const detail = active ? cadence : `${cadence} · Paused`;
+              // One is always in the middle of a run, to try the question before it is stopped.
+              const running = active && s.scheduleId === 'sch-morning-pr';
+              return [{ id: s.scheduleId, name: s.name, detail, active, running }];
+            }),
+      setActive: (deviceId, id, active) => {
+        schedules = schedules.map((s) =>
+          s.id === makeThreadKey(deviceId, id)
+            ? { ...s, status: active ? 'active' : 'paused', running: false, nextFireAt: active ? Date.now() + 2 * HOUR : null }
+            : s,
+        );
+      },
     },
   );
   const demoSessionResources = createDemoSessionResources((deviceId, collectionId, ref) => {
@@ -1248,19 +1463,35 @@ function createDemoController(
     return true;
   };
 
-  const handleEnqueue = (deviceId: string, sessionId: string, queued: QueuedMessagePayload, mode: 'enqueue' | 'steer') => {
+  const orcaAssignmentClaims = new Set<string>();
+  const orcaTurnEnds = new Map<string, () => void>();
+
+  const pushRestoredQuestions = (deviceId: string, rec: DemoThreadRecord, clientId?: string) => {
+    const projection = settleDemoRestoredQuestions(rec.inputProjection, rec.messages, clientId);
+    if (projection) {
+      pushRemote(deviceId, 'maker:input:projection', { ...projection, sessionId: rec.thread.sessionId });
+    }
+  };
+
+  const handleEnqueue = (
+    deviceId: string,
+    sessionId: string,
+    queued: QueuedMessagePayload,
+    mode: 'enqueue' | 'steer',
+    agentMeta?: RawMessage['agentMeta'],
+  ) => {
     const threadId = makeThreadKey(deviceId, sessionId);
     const rec = records.get(threadId);
     if (!rec) return null;
     const now = Date.now();
     const text = queued.text ?? '';
     const files = queued.files ?? [];
-    failDemoSendOnce(queued.clientId, text);
+    if (!queued.clientId.startsWith('demo-assignment-')) failDemoSendOnce(queued.clientId, text);
     if (freshSessions.delete(threadId)) {
       const displayPrompt =
         text && queued.chatMessage.slashCommandRanges?.length
-          ? projectSlashCommandsInText(text, queued.chatMessage.slashCommandRanges)
-          : text;
+          ? projectSlashCommandsInText(queued.chatMessage.content, queued.chatMessage.slashCommandRanges)
+          : queued.chatMessage.content;
       const fallbackTitle = displayPrompt || files[0]?.name || 'New demo thread';
       rec.thread.title = fallbackTitle.slice(0, 64);
       rec.thread.preview = fallbackTitle.slice(0, 140);
@@ -1289,10 +1520,15 @@ function createDemoController(
       role: 'user',
       content: queued.persistedContent,
       createdAt: now,
+      ...(agentMeta ? { agentMeta } : {}),
     };
     rec.messages.push(userMsg);
     const restoredFromArchive = restoreArchivedDemoThreadOnSend(rec);
-    rec.thread.preview = (text || files.map((file) => file.name).join(', ')).slice(0, 140);
+    const synthetic = isSyntheticTriggerContent(text);
+    if (!synthetic) {
+      rec.thread.preview = (queued.chatMessage.content || files.map((file) => file.name).join(', ')).slice(0, 140);
+    }
+    if (rec.turn) rec.turn = { ...rec.turn, activeTurnStartedAt: now };
     rec.thread.updatedAt = now;
     rec.thread.running = true;
     rec.thread.unreadAttention = false;
@@ -1333,6 +1569,7 @@ function createDemoController(
     pushRemote(deviceId, 'local-db:messages:created', { sessionId, message: userMsg });
     pushRemote(deviceId, 'local-db:sessions:activity', { sessionId, phase: 'running' });
 
+    pushRestoredQuestions(deviceId, rec, queued.clientId);
     clearThreadTimers(threadId);
     if (sessionId === DEMO_WORK_FOLD_SESSION_ID || sessionId === DEMO_WORK_DETAILS_SESSION_ID) {
       playWorkScript(threadId, rec);
@@ -1340,7 +1577,12 @@ function createDemoController(
     }
     const persistId = `demo-reply-${nextSeq++}`;
     const replyChunks = [
-      `已收到你的消息（mode: \`${mode}\`）：\n\n> ${text}\n\n`,
+      synthetic
+        ? '已从中断处继续。\n\n'
+        : `已收到你的消息（mode: \`${mode}\`）：\n\n> ${queued.chatMessage.content}\n\n`,
+      ...(queued.trustedSessionReferenceContexts ?? []).map(
+        ({ title, messages }) => `随消息附带「${title ?? ''}」中的一条消息：${messages[0]?.content.slice(0, 80)}\n\n`,
+      ),
       '这是 **Demo 预览模式** 下的模拟流式回复，用来快速验证消息排版、滚动跟随与停止按钮状态。',
     ];
     activeTimers.set(threadId, [
@@ -1373,15 +1615,22 @@ function createDemoController(
         rec.thread.running = false;
         rec.thread.updatedAt = completedAt;
         rec.inTurn = false;
+        rec.turn = {
+          activeTurnStartedAt: now,
+          interruptedTurnStartedAt: null,
+          ...rec.turn,
+          lastTurnEndedAt: completedAt,
+        };
         buddySettings.recordReply(deviceId, sessionId, completedAt);
         const isoCompleted = new Date(completedAt).toISOString();
         pushRemote(deviceId, 'local-db:sessions:patched', {
           sessionId,
-          patch: { lastActivityAt: isoCompleted, updatedAt: isoCompleted },
+          patch: { lastActivityAt: isoCompleted, updatedAt: isoCompleted, ...rec.turn },
         });
         pushRemote(deviceId, 'local-db:messages:created', { sessionId, message: finalMsg });
         pushRemote(deviceId, 'local-db:sessions:activity', { sessionId, phase: 'completed' });
         pushRemote(deviceId, 'maker:event', { sessionId, persistId, event: { type: 'done', data: {} } });
+        orcaTurnEnds.get(threadId)?.();
       }, 1050),
     ]);
     return null;
@@ -1402,6 +1651,7 @@ function createDemoController(
       workingDir?: string;
       projectPath?: string;
       workerDialogue?: true;
+      workerPermissionMode?: 'auto' | 'bypassPermissions';
     },
     replaceExisting: boolean,
   ) => {
@@ -1454,6 +1704,11 @@ function createDemoController(
         providerId: options.providerId ?? leadRec.thread.providerId ?? null,
         effort: worker.effort,
         fastMode: options.fast ?? false,
+        permissionMode: orcaWorkerPrefs.created(
+          leadRec.thread.executorId,
+          options.workerPermissionMode,
+          leadRec.thread.permissionMode,
+        ),
         source: 'orca',
         orcaRole: isRemote ? null : 'worker',
         orcaLeadSessionId: isRemote ? null : leadRec.thread.sessionId,
@@ -1519,9 +1774,51 @@ function createDemoController(
     return { id: displayId, serial };
   };
 
+  let demoViewersStopped = false;
+  const desktopFrame = (): string | null => {
+    if (!desktop) return null;
+    const { display, inputs, activeWindowDisplayId } = desktop;
+    const windowOn = DEMO_DISPLAYS.find((d) => d.id === activeWindowDisplayId)?.name;
+    return renderDemoFrame(display, inputs, windowOn) ?? null;
+  };
+  const desktopInput = (events: readonly DesktopInput[]) => {
+    if (!desktop) return;
+    desktop.inputs += events.length;
+    if (events.some((event) => event.kind !== 'move' && event.kind !== 'release')) desktop.pendingWindowHint = null;
+  };
+  const desktopVideo = createDemoDesktopVideo(desktopFrame, desktopInput);
+
+  let desktopPermissions: { guideAt: number | null } | null = null;
+  const revokeDesktopPermissions = () => {
+    desktopPermissions = { guideAt: null };
+    desktop = null;
+  };
+  /** Someone at the computer follows the guide, one permission after the other. */
+  const readDesktopPermissions = (): RemoteDesktopPermissions => {
+    if (!desktopPermissions) return { screenRecording: 'granted', accessibility: 'granted' };
+    const since = desktopPermissions.guideAt === null ? 0 : Date.now() - desktopPermissions.guideAt;
+    return {
+      screenRecording: since > 4000 ? 'granted' : 'missing',
+      accessibility: since > 8000 ? 'granted' : 'missing',
+    };
+  };
+
   const handleRemoteDesktop = async (deviceId: string, request: RemoteDesktopRequest): Promise<unknown> => {
     if (request.op === 'privacyScreen') await new Promise((resolve) => setTimeout(resolve, 1200));
     switch (request.op) {
+      case 'sessions':
+        return {
+          sessions:
+            deviceId === 'runner-studio' && !demoViewersStopped
+              ? [{ peerDeviceId: 'phone-1', displayIds: ['1'], controlling: true, kind: 'desktop' }]
+              : [],
+        };
+      case 'forceStop':
+        demoViewersStopped = true;
+        return { stopped: 1, ...(request.lockScreen ? { locked: true } : {}) };
+      case 'lockScreen':
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return { locked: true };
       case 'capabilities':
         return {
           version: 1,
@@ -1533,12 +1830,26 @@ function createDemoController(
           lockOnExit: true,
           idleLock: true,
           privacyScreen: true,
+          hostMute: true,
           handoffWindow: true,
           windowDisplay: true,
+          videoSettings: true,
+          systemAudio: true,
           platform: runners.find((runner) => runner.deviceId === deviceId)?.platform ?? 'darwin',
           displays: DEMO_DISPLAYS,
+          permissions: readDesktopPermissions(),
         };
+      case 'permissions':
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        if (request.action === 'guide' && desktopPermissions) desktopPermissions.guideAt ??= Date.now();
+        return readDesktopPermissions();
       case 'start': {
+        if (readDesktopPermissions().screenRecording !== 'granted') {
+          throw demoError('DESKTOP_SCREEN_PERMISSION_REQUIRED', { code: 'IPC_ERROR' });
+        }
+        if (readDesktopPermissions().accessibility !== 'granted') {
+          throw demoError('DESKTOP_ACCESSIBILITY_REQUIRED', { code: 'IPC_ERROR' });
+        }
         const display = DEMO_DISPLAYS.find((d) => d.id === request.displayId) ?? DEMO_DISPLAYS[0]!;
         desktop = {
           lease: `demo-${Date.now()}`,
@@ -1603,25 +1914,20 @@ function createDemoController(
       case 'control':
         return { controlling: true };
       case 'input':
-        if (desktop) {
-          desktop.inputs += request.events.length;
-          if (request.events.some((event) => event.kind !== 'move' && event.kind !== 'release')) {
-            desktop.pendingWindowHint = null;
-          }
-        }
+        desktopInput(request.events);
         return { ok: true };
-      case 'frame': {
-        const activeWindowDisplay = desktop
-          ? DEMO_DISPLAYS.find((d) => d.id === desktop!.activeWindowDisplayId)?.name
-          : undefined;
-        return { jpeg: desktop ? renderDemoFrame(desktop.display, desktop.inputs, activeWindowDisplay) : null };
-      }
+      case 'frame':
+        return { jpeg: desktopFrame() };
+      case 'offer':
+        return desktopVideo.answer(request.sdp, request.settings ?? { fps: 30, quality: 'auto', audio: false });
       case 'stop':
+        desktopVideo.stop();
         desktop = null;
         return { ok: true };
       case 'viewerHidden':
         return { hidden: request.hidden };
       case 'privacyScreen':
+      case 'hostMute':
         return { enabled: request.enabled };
       default:
         throw demoError('[IPC_ERROR] DESKTOP_VIDEO_UNAVAILABLE', { code: 'IPC_ERROR' });
@@ -1712,6 +2018,23 @@ function createDemoController(
     empty: scenario === 'empty',
     recordOf: (deviceId, sessionId) =>
       typeof sessionId === 'string' ? records.get(makeThreadKey(deviceId, sessionId)) : undefined,
+    startGoal: (deviceId, sessionId, objective) => {
+      const threadId = makeThreadKey(deviceId, sessionId);
+      failDemoSendOnce(`goal:${sessionId}:${objective}`, objective);
+      const rec = records.get(threadId);
+      if (rec && freshSessions.delete(threadId)) rec.thread.title = objective.slice(0, 64);
+      handleEnqueue(
+        deviceId,
+        sessionId,
+        {
+          clientId: `goal-${nextSeq++}`,
+          persistedContent: objective,
+          chatMessage: { content: objective },
+        } as QueuedMessagePayload,
+        'enqueue',
+        { goalObjective: { updated: false } },
+      );
+    },
     push: pushRemote,
   });
 
@@ -1763,10 +2086,12 @@ function createDemoController(
         if (channel === USAGE_OVERVIEW_CHANNEL) return null;
         throw demoError(`[CHANNEL_NOT_ALLOWED] ${channel}`, { code: 'CHANNEL_NOT_ALLOWED' });
       }
-      return createDemoUsageInvoke(Date.now())(deviceId, channel, args);
+      return createDemoUsageInvoke(Date.now(), codexResets)(deviceId, channel, args);
     }
 
     switch (channel) {
+      case PROVIDER_GROUP_REMOTE_CHANNEL:
+        return providerShares(deviceId, args);
       case 'local-db:sessions:list': {
         const limit = typeof args[0] === 'number' ? args[0] : 80;
         const status = args[1] === 'archived' ? 'archived' : 'active';
@@ -1810,6 +2135,14 @@ function createDemoController(
             hasPendingInteraction: rec.pendingInteractions.length > 0,
             pendingInteractionCount: rec.pendingInteractions.length,
           }));
+      case 'maker:predict-prompt':
+        if (scenario === 'legacy') {
+          throw demoError(`[CHANNEL_NOT_ALLOWED] ${channel}`, { code: 'CHANNEL_NOT_ALLOWED' });
+        }
+        return suggestDemoInput(
+          recOf((args[0] as { sessionId?: unknown } | undefined)?.sessionId),
+          args[0] as { completionRevision?: number } | undefined,
+        );
       case 'local-db:sessions:get': {
         const rec = recOf(args[0]);
         return rec ? serializeSessionRow(rec) : null;
@@ -1905,8 +2238,40 @@ function createDemoController(
         const rec = recOf(args[0]);
         return rec?.usage?.claudeRoute ?? null;
       }
+      case COMPANION_CLOUD_CAPS_CHANNEL:
+        return { companionCloud: scenario === 'legacy' ? 1 : COMPANION_CLOUD_VERSION };
+      case COMPANION_CLOUD_TARGETS_CHANNEL:
+        return buddySettings.listHomeTargets(deviceId, runners);
+      case COMPANION_CLOUD_HAND_OVER_CHANNEL:
+        return buddySettings.handOver(
+          deviceId,
+          String(args[0]),
+          String(args[1]),
+          (args[2] as { whenBusy?: unknown } | undefined)?.whenBusy,
+        );
+      case 'maker:bot-direct-message-thread:get':
+        return readDemoBuddyDirect(args[0], args[1]);
+      case 'local-db:bots:get': {
+        const bot = buddySettings.listRawBots(deviceId).find(({ id }) => id === args[0]);
+        if (!bot) throw demoError('[IPC_ERROR] [NOT_FOUND] Bot not found', { code: 'IPC_ERROR' });
+        return { ...bot, ...buddyTopics.profile(deviceId, String(bot.id)) };
+      }
+      case 'local-db:bots:dm-thread:list':
+        return buddyTopics.list(deviceId, args[0]);
+      case 'local-db:bots:dm-thread:ensure':
+        return buddyTopics.ensure(deviceId, args[0]);
       case 'local-db:bots:list':
         return buddySettings.listRawBots(deviceId);
+      case 'maker:input:session-reference-capability':
+        if (deviceId === 'runner-office') {
+          throw demoError(`[CHANNEL_NOT_ALLOWED] ${channel}`, { code: 'IPC_ERROR' });
+        }
+        return { supported: true, version: 1 };
+      case 'ghosts:composer-list': {
+        const plugins = demoPluginsHost.listForComposer(deviceId);
+        if (!plugins) throw demoError(`[CHANNEL_NOT_ALLOWED] ${channel}`, { code: 'CHANNEL_NOT_ALLOWED' });
+        return plugins;
+      }
       case REMOTE_RESOURCE_MANIFEST_CHANNEL: {
         const buddyManifest = buddySettings.handleManifest(deviceId);
         return {
@@ -1938,6 +2303,7 @@ function createDemoController(
       }
       case REMOTE_RESOURCE_GET_CHANNEL: {
         const req = args[0] as RemoteResourceGetRequest;
+        if (req?.ref?.collectionId === SESSION_IMPORT_COLLECTION) return sessionImports.get(deviceId, req);
         if (req?.ref?.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID) {
           return demoBotGroups.handleGet(deviceId, req);
         }
@@ -1950,6 +2316,8 @@ function createDemoController(
       }
       case REMOTE_RESOURCE_INVOKE_CHANNEL: {
         const req = args[0] as RemoteActionInvokeRequest;
+        if (req?.collectionId === SESSION_IMPORT_COLLECTION) return sessionImports.invoke(deviceId, req);
+        if (req?.collectionId === MAKER_MEMORY_REMOTE_COLLECTION_ID) return makerMemory(deviceId, req);
         if (
           req?.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID ||
           req?.resourceRef?.collectionId === BOT_GROUP_REMOTE_COLLECTION_ID
@@ -1971,7 +2339,9 @@ function createDemoController(
         const cardRes = ghostCards.handleInvoke(deviceId, req);
         if (cardRes !== undefined) return cardRes;
         return (
-          demoSessionResources.invoke(deviceId, req) ?? buddySettings.handleInvoke(deviceId, req)
+          demoSessionResources.invoke(deviceId, req) ??
+          buddyTopics.read(deviceId, req) ??
+          buddySettings.handleInvoke(deviceId, req)
         );
       }
       case 'git-review:remote-op': {
@@ -2130,7 +2500,9 @@ function createDemoController(
         if (!rec) return [];
         const idx = rec.messages.findIndex((m) => m.clientId === targetId || m.id === targetId);
         if (idx < 0) return [];
-        return formatDemoMessages(rec).slice(Math.max(0, idx - radius), Math.min(rec.messages.length, idx + radius + 1));
+        return formatDemoMessages(rec)
+          .slice(Math.max(0, idx - radius), Math.min(rec.messages.length, idx + radius + 1))
+          .map((row) => ({ ...row, sessionId: rec.thread.sessionId }));
       }
       case 'local-db:messages:work-details': {
         const rec = recOf(args[0]);
@@ -2150,7 +2522,7 @@ function createDemoController(
       case 'maker:session-in-turn':
         return Boolean(recOf(args[0])?.inTurn);
       case 'maker:input:get-projection':
-        return recOf(args[0])?.inputProjection ?? null;
+        return recOf(args[0])?.inputProjection ?? { pendingQueue: [], queuePaused: false };
       case 'maker:input:enqueue':
         return handleEnqueue(deviceId, String(args[0] ?? ''), args[1] as QueuedMessagePayload, 'enqueue');
       case 'maker:input:steer': {
@@ -2259,6 +2631,34 @@ function createDemoController(
         const { editLockId } = (args[3] ?? {}) as { editLockId?: string };
         return { ...rec.inputProjection, ...(editLockId ? { editLockId } : {}) };
       }
+      case 'local-db:messages:dismiss-error': {
+        const rec = recOf(args[0]);
+        const row = rec?.messages.find((m) => m.clientId === args[1] && m.role === 'error');
+        const messages = rec && row && markErrorDismissed(rec.messages, String(args[1]));
+        if (!rec || !row) throw demoError('error message not found', { code: 'NOT_FOUND' });
+        if (messages) rec.messages = messages;
+        const message = rec.messages.find((m) => m.clientId === args[1]);
+        pushRemote(deviceId, 'local-db:messages:created', { sessionId: rec.thread.sessionId, message });
+        return message;
+      }
+      case 'agent-island:completion-action': {
+        const rec = recOf(args[0]);
+        if (!rec || rec.inputProjection?.restoredQuestionBatch !== args[2]) return false;
+        pushRestoredQuestions(deviceId, rec);
+        return true;
+      }
+      case 'local-db:sessions:ack-interrupted': {
+        const rec = recOf(args[0]);
+        if (!rec) throw demoError('session not found', { code: 'NOT_FOUND' });
+        if (rec.turn) {
+          rec.turn = { ...rec.turn, lastTurnEndedAt: Date.now() };
+          pushRemote(deviceId, 'local-db:sessions:patched', {
+            sessionId: rec.thread.sessionId,
+            patch: { lastTurnEndedAt: rec.turn.lastTurnEndedAt },
+          });
+        }
+        return { ok: true };
+      }
       case 'maker:input:retry-last-error':
       case 'maker:input:clear-error': {
         const expectedTailRecoveryId = readExpectedTailRecoveryId(args[1]);
@@ -2289,18 +2689,41 @@ function createDemoController(
       }
       case 'maker:input:resume':
       case 'maker:input:cancel-usage-limit-wait':
-      case 'sidebar-settings:get-project-icon-image':
       case 'maker:refresh-plugin-engines':
         return null;
+      case 'maker:fork-strip-encrypted':
       case 'maker:fork': {
         const first = args[0];
         if (first && typeof first === 'object' && (first as { action?: unknown }).action === 'capabilities') {
-          return { forkRequestVersion: 0 };
+          // The office computer runs an older Cindy.
+          if (deviceId === 'runner-office')
+            throw demoError('[IPC_ERROR] [INVALID_PARAMS] sourceSessionId required', { code: 'IPC_ERROR', deviceAnswered: true });
+          return { forkRequestVersion: 1, historyHandoff: true };
+        }
+        if (first && typeof first === 'object') {
+          const request = first as ForkRequest;
+          const { sourceSessionId, messageClientId: from, target } = request;
+          const before = recOf(sourceSessionId)?.messages ?? [];
+          const asked = before.slice(0, before.findIndex((m) => m.clientId === from) + 1).findLast((m) => m.role === 'user');
+          return answerDemoFork(request, String(asked?.content ?? ''), async () => {
+            const made = (await dispatch(deviceId, channel, [sourceSessionId, from])) as { id: string; title: string };
+            const rec = recOf(made.id);
+            if (rec && target) {
+              const { agentKind, model, providerId } = target;
+              rec.thread = { ...rec.thread, agentKind, model, providerId };
+            }
+            return made;
+          });
         }
         const sessionId = String(first ?? '');
         const messageClientId = typeof args[1] === 'string' ? args[1] : undefined;
         const rec = recOf(sessionId);
         if (!rec) throw demoError('Source session not found', { code: 'NOT_FOUND' });
+        const stripped = channel === 'maker:fork-strip-encrypted';
+        const sourceState = `${rec.thread.id}\u0000${rec.messages.at(-1)?.id}`;
+        const made = stripped ? strippedForks.get(sourceState) : undefined;
+        // Like a real computer, which returns the task it made before while the source has not moved on.
+        if (made && recOf(made)) return { id: made };
         let sliceEnd = rec.messages.length;
         if (messageClientId) {
           const idx = rec.messages.findIndex((m) => m.clientId === messageClientId || m.id === messageClientId);
@@ -2312,10 +2735,12 @@ function createDemoController(
             sliceEnd = nextUser >= 0 ? nextUser : rec.messages.length;
           }
         }
-        const now = Date.now();
+        const now = Math.max(Date.now(), (parseMessageTimestamp(rec.messages[sliceEnd - 1]?.createdAt) ?? 0) + 1);
         const newSessionId = `demo-fork-${now}-${nextSeq++}`;
         const newThreadId = makeThreadKey(deviceId, newSessionId);
+        const forkedAt = messageClientId ?? rec.messages[sliceEnd - 1]?.clientId ?? rec.messages[sliceEnd - 1]?.id;
         const title = rec.thread.title.startsWith('[Fork') ? rec.thread.title : `[Fork] ${rec.thread.title}`;
+        if (stripped) strippedForks.set(sourceState, newSessionId);
         records.set(newThreadId, {
           thread: {
             ...rec.thread,
@@ -2329,6 +2754,9 @@ function createDemoController(
             needsYou: false,
             waitingOn: 'none',
             pendingInteractionCount: 0,
+            forkOrigin: forkedAt && !stripped
+              ? { sessionId, messageClientId: forkedAt, createdAt: now }
+              : undefined,
             createdAt: now,
             updatedAt: now,
           },
@@ -2430,12 +2858,16 @@ function createDemoController(
           if (!rec.thread.needsYou && rec.thread.waitingOn === 'user') rec.thread.waitingOn = 'none';
           rec.thread.updatedAt = Date.now();
           if (entry.request?.delivery === 'async') {
-            settleAskRow(rec, entry.persistId, { status: 'answered', answers: decision?.answers ?? {} });
+            settleAskRow(rec, entry.persistId, {
+              status: decision && isAskUserDecisionCancelled(decision) ? 'cancelled' : 'answered',
+              answers: decision?.answers ?? {},
+              ...(decision?.skippedKeys ? { skippedKeys: decision.skippedKeys } : {}),
+            });
           }
           pushRemote(deviceId, 'maker:interaction-dismissed', { sessionId: rec.thread.sessionId, requestId });
           return { ok: true, accepted: true };
         }
-        return { ok: true, accepted: false };
+        return { ok: true, accepted: pluginOauthHost.cancelAuthorization(deviceId, requestId, decision) };
       }
       case 'notification:clear-session-attention': {
         const rec = recOf(args[0]);
@@ -2497,6 +2929,15 @@ function createDemoController(
         rec.thread = { ...rec.thread, permissionMode };
         pushRemote(deviceId, 'local-db:sessions:patched', { sessionId: rec.thread.sessionId, patch: { permissionMode } });
         return undefined;
+      }
+      case 'maker:set-extra-dirs': {
+        const rec = recOf(args[0]);
+        if (!rec) throw demoError('[IPC_ERROR] [NOT_FOUND] Session does not exist', { code: 'IPC_ERROR' });
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const extraDirs = args[1] as string[];
+        rec.thread = { ...rec.thread, extraDirs };
+        pushRemote(deviceId, 'local-db:sessions:patched', { sessionId: rec.thread.sessionId, patch: { extraDirs } });
+        return extraDirs;
       }
       case 'maker:set-effort': {
         const rec = recOf(args[0]);
@@ -2565,14 +3006,44 @@ function createDemoController(
         state.icons.delete(dir);
         return { ok: true };
       }
-      case PROJECT_ALIASES_GET_CHANNEL:
-        return aliasesPayload(deviceId);
+      case PROJECT_ALIASES_GET_CHANNEL: {
+        const previewName = (args[0] as { previewName?: string } | undefined)?.previewName;
+        if (previewName === undefined) return aliasesPayload(deviceId);
+        const { folders } = projectsOf(deviceId);
+        const requestedPath = `/workspace/${projectCreationFolderName(previewName)}`;
+        let availablePath = requestedPath;
+        for (let suffix = 2; folders.has(availablePath); suffix += 1) availablePath = `${requestedPath}-${suffix}`;
+        const existingKind = folders.has(requestedPath) ? 'directory' : null;
+        return { ...aliasesPayload(deviceId), folderAvailability: { requestedPath, availablePath, existingKind } };
+      }
+      case PROJECT_IMPORTS_LIST_CHANNEL:
+        return projectImports.list(deviceId);
+      case PROJECT_IMPORTS_CANCEL_CHANNEL:
+        return projectImports.cancel(deviceId, (args[0] as { importId: string }).importId);
+      case PROJECT_IMPORTS_DISMISS_CHANNEL:
+        return projectImports.dismiss(deviceId, (args[0] as { importId: string }).importId);
+      case PROJECT_AUTO_ICON_CHANNEL:
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        return demoAutomaticProjectIcon(String((args[0] as { projectKey?: string }).projectKey));
+      case PROJECT_ICON_IMAGE_CHANNEL: {
+        const dir = String((args[0] as { projectKey?: string }).projectKey).replace(/^local:/, '');
+        return demoProjectImages.get(projectsOf(deviceId).icons.get(dir) ?? '') ?? null;
+      }
       case PROJECT_SETTINGS_SET_CHANNEL: {
         const req = (args[0] ?? {}) as {
           projectKey?: string;
-          value?: { name?: string; notificationsMuted?: boolean };
+          value?: {
+            name?: string;
+            notificationsMuted?: boolean;
+            directories?: ProjectDirectory[];
+            icon?: string | null;
+          };
           create?: boolean;
         };
+        if ((args[0] as Partial<DemoCloneRequest>).repositoryUrl) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          return { ...aliasesPayload(deviceId), importJob: projectImports.start(deviceId, args[0] as DemoCloneRequest) };
+        }
         const projectKey = String(req.projectKey ?? '');
         const dir = projectKey.startsWith('local:') ? projectKey.slice(6) : projectKey;
         const state = projectsOf(deviceId);
@@ -2586,6 +3057,30 @@ function createDemoController(
           const name = req.value.name.trim();
           if (name) state.aliases.set(dir, name);
           else state.aliases.delete(dir);
+        }
+        if (req.value?.directories) {
+          const list = req.value.directories;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          const paths = [dir, ...list.map((entry) => entry.path)];
+          if (paths.some((a, i) => paths.some((b, j) => i !== j && overlapsDirectory(a, b, 'linux')))) {
+            throw demoError('[IPC_ERROR] [INVALID_PARAMS] Project directories must not overlap', { code: 'IPC_ERROR' });
+          }
+          state.access.set(dir, list);
+          pushRemote(deviceId, 'local-db:project-aliases:changed', {});
+        }
+        if (req.value?.icon !== undefined) {
+          let { icon } = req.value;
+          if (icon !== null && !validProjectIcon(icon) && !isProjectImageDraft(icon)) {
+            throw demoError('[IPC_ERROR] [INVALID_PARAMS] Invalid project icon', { code: 'IPC_ERROR' });
+          }
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          if (isProjectImageDraft(icon)) {
+            const image = icon;
+            icon = `cindy-media://blobs/${String(demoProjectImages.size).padStart(64, '0')}.png`;
+            demoProjectImages.set(icon, image);
+          }
+          if (icon) state.icons.set(dir, icon);
+          else state.icons.delete(dir);
         }
         if (req.value?.notificationsMuted !== undefined) {
           if (req.value.notificationsMuted) state.muted.add(dir);
@@ -2624,8 +3119,10 @@ function createDemoController(
         projectsOf(deviceId).folders.add(resolved);
         return { ok: true };
       }
-      case 'fs:stat-path':
-        return { resolvedPath: demoAbsolutePath(String((args[0] as { path?: string } | undefined)?.path ?? '')) };
+      case 'fs:stat-path': {
+        const resolvedPath = demoAbsolutePath(String((args[0] as { path?: string } | undefined)?.path ?? ''));
+        return { kind: /\/removed-/.test(resolvedPath) ? 'missing' : 'file', resolvedPath };
+      }
       case 'maker:list-available-agents':
         return DEMO_AGENTS;
       case 'maker:get-capabilities': {
@@ -2651,6 +3148,8 @@ function createDemoController(
       }
       case 'maker:provider:list':
         return { providers: demoProvidersForHost(scenario, deviceId), providerOrder: ['anthropic', 'openai'] };
+      case 'maker:usage:model-pricing':
+        return deviceId === 'runner-studio' ? DEMO_MODEL_PRICES : null;
       case 'maker:provider:models-auto-refresh': {
         if (args[0] !== 'model-selector-open') {
           throw demoError("trigger must be 'model-selector-open' for remote auto-refresh", {
@@ -2660,7 +3159,10 @@ function createDemoController(
         return { ok: true };
       }
       case MODEL_FAVORITES_GET:
-        return DEMO_FAVORITES;
+        return favoritesOf(deviceId);
+      case MODEL_FAVORITES_APPLY:
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        return applyFavorite(deviceId, args[0]);
       case 'maker:list-plugin-engines':
         return demoPluginEnginesForHost(scenario, deviceId);
       case PROVIDER_SHARE_RECEIVED_CATALOGS_CHANNEL:
@@ -2782,7 +3284,7 @@ function createDemoController(
         return { ok: true };
       }
       case 'git-context:pr-refs:list-all': {
-        if (deviceId !== 'runner-studio') return [];
+        if (deviceId !== 'runner-studio') return prLinks.across(deviceId, []);
         const now = Date.now();
         const workFoldKey = makeThreadKey(deviceId, DEMO_WORK_FOLD_SESSION_ID);
         const step = prReads.get(workFoldKey) ?? 0;
@@ -2790,48 +3292,40 @@ function createDemoController(
         const workFoldRefs = demoThreadPrEntries(DEMO_WORK_FOLD_SESSION_ID, step, now).map(
           (entry) => entry.ref,
         );
-        const ghostPrRef: SessionPrRef = {
-          id: `${DEMO_GHOST_CARDS_SESSION_ID}-pr-482`,
-          sessionId: DEMO_GHOST_CARDS_SESSION_ID,
-          owner: 'makecindy',
-          repo: 'cindy',
-          prNumber: 482,
-          url: 'https://github.com/makecindy/cindy/pull/482',
-          firstSeenAt: now - 2 * HOUR,
-          lastSeenAt: now - 5 * 60_000,
-        } as SessionPrRef;
-        return [...workFoldRefs, ghostPrRef, ...allDemoPrRefs(now)];
+        return prLinks.across(deviceId, [
+          ...workFoldRefs,
+          ...demoLinkedPrs(deviceId, DEMO_GHOST_CARDS_SESSION_ID),
+          ...allDemoPrRefs(now),
+        ]);
       }
       case 'git-context:pr-refs:list': {
         const sessionId = String(args[0] ?? '');
-        const now = Date.now();
-        if (deviceId === 'runner-studio' && isDemoPrSession(sessionId)) {
-          return demoPrRefs(sessionId, now);
-        }
-        if (deviceId === 'runner-studio' && sessionId === DEMO_GHOST_CARDS_SESSION_ID) {
-          return [
-            {
-              id: `${DEMO_GHOST_CARDS_SESSION_ID}-pr-482`,
-              sessionId: DEMO_GHOST_CARDS_SESSION_ID,
-              owner: 'makecindy',
-              repo: 'cindy',
-              prNumber: 482,
-              url: 'https://github.com/makecindy/cindy/pull/482',
-              firstSeenAt: now - 2 * HOUR,
-              lastSeenAt: now - 5 * 60_000,
-            } as SessionPrRef,
-          ];
-        }
         const key = makeThreadKey(deviceId, sessionId);
-        const step = prReads.get(key) ?? 0;
-        prReads.set(key, step + 1);
-        return demoThreadPrEntries(sessionId, step, now).map((entry) => entry.ref);
+        prReads.set(key, (prReads.get(key) ?? 0) + 1);
+        return prLinks.active(key, demoLinkedPrs(deviceId, sessionId));
+      }
+      case 'git-context:pr-refs:manage': {
+        if (scenario === 'legacy') {
+          throw demoError(`[CHANNEL_NOT_ALLOWED] channel '${channel}' not allowed remotely`, {
+            code: 'CHANNEL_NOT_ALLOWED',
+          });
+        }
+        const { sessionId, ...request } = args[0] as { sessionId: string } & SessionPrRefAction;
+        return prLinks.manage(
+          makeThreadKey(deviceId, sessionId),
+          [...demoLinkedPrs(deviceId, sessionId), ...demoUnconfirmedPrRefs(sessionId, Date.now())],
+          request,
+          () => pushRemote(deviceId, PR_REFS_CHANGED_CHANNEL, { sessionId }),
+        );
       }
       case 'git-context:pr-status': {
         const req = (args[0] ?? {}) as { sessionId: string; queries: PrIdentity[] };
         if (deviceId === 'runner-studio' && isDemoPrSession(req.sessionId)) {
           if (req.sessionId === DEMO_PR_LIVE_SESSION_ID) prLiveStory.start();
-          return demoPrStatuses(req.sessionId, req.queries, Date.now());
+          return [
+            ...demoPrStatuses(req.sessionId, req.queries, Date.now()),
+            ...prLinks.addedStatuses(makeThreadKey(deviceId, req.sessionId), req.queries),
+          ];
         }
         const baseStatuses: PrStatusResult[] =
           deviceId === 'runner-studio' && req.sessionId === DEMO_GHOST_CARDS_SESSION_ID
@@ -2843,18 +3337,25 @@ function createDemoController(
               )
                 .map((entry) => entry.status)
                 .filter((status): status is NonNullable<typeof status> => Boolean(status));
-        const allStatuses = baseStatuses.map(
-          (status) => prStatusOverrides.get(`${deviceId}\0${prStatusKey(status)}`) ?? status,
-        );
+        const allStatuses = [
+          ...baseStatuses.map(
+            (status) => prStatusOverrides.get(`${deviceId}\0${prStatusKey(status)}`) ?? status,
+          ),
+          ...prLinks.addedStatuses(makeThreadKey(deviceId, req.sessionId), req.queries),
+        ];
         if (!Array.isArray(req.queries) || req.queries.length === 0) return allStatuses;
         const allowed = new Set(req.queries.slice(0, 10).map((q) => prStatusKey(q)));
         return allStatuses.filter((status) => allowed.has(prStatusKey(status)));
       }
       case 'git-context:mr-status': {
         const req = (args[0] ?? {}) as { sessionId?: string; queries?: PrIdentity[] };
-        return deviceId === 'runner-studio' && req.sessionId
-          ? demoPrStatuses(req.sessionId, req.queries, Date.now())
-          : [];
+        if (!req.sessionId) return [];
+        return [
+          ...(deviceId === 'runner-studio'
+            ? demoPrStatuses(req.sessionId, req.queries, Date.now())
+            : []),
+          ...prLinks.addedStatuses(makeThreadKey(deviceId, req.sessionId), req.queries),
+        ];
       }
       case 'git-context:github-read': {
         await new Promise((resolve) => setTimeout(resolve, 700));
@@ -2871,6 +3372,8 @@ function createDemoController(
       }
       case REMOTE_DESKTOP_CHANNEL:
         return handleRemoteDesktop(deviceId, args[0] as RemoteDesktopRequest);
+      case DL_REMOTE_TERMINAL_CHANNEL:
+        return terminals.handle(deviceId, args[0] as RemoteTerminalRequest);
       case MCP_APPS_INVOKE:
         return mcpAppsHost(
           typeof args[0] === 'string' ? args[0] : null,
@@ -3074,6 +3577,12 @@ function createDemoController(
             })),
         };
       }
+      case ORCA_WORKER_ROLES_GET:
+        return orcaWorkerPrefs.roles(deviceId);
+      case ORCA_WORKER_ROLES_APPLY:
+        return orcaWorkerPrefs.applyRoles(deviceId, args[0]);
+      case ORCA_WORKER_PERMISSION_PREFERENCE:
+        return orcaWorkerPrefs.permission(deviceId, args[0] as { kind?: string; confirmedFullAccess?: boolean } | undefined);
       case 'maker:session:enable-orca': {
         const leadSessionId = String(args[0] ?? '');
         const options = args[1] as OrcaEnableTeamOptions;
@@ -3130,6 +3639,78 @@ function createDemoController(
           const nextLabel = label?.trim() || w.label;
           return { ...w, role: nextRole, label: nextLabel, title: orcaWorkerSessionTitle(nextRole, nextLabel ?? nextRole) };
         });
+      }
+      case 'maker:worker:idle': {
+        const { leadSessionId, workerId } = args[0] as { leadSessionId: string; workerId: string };
+        const worker = orcaWorkersByLead
+          .get(makeThreadKey(deviceId, leadSessionId))
+          ?.find((w) => w.workerId === workerId);
+        const refuse = (code: string, message: string) =>
+          demoError(`[IPC_ERROR] [${code}] ${message}`, { code: 'IPC_ERROR', deviceAnswered: true });
+        if (!worker) throw refuse('WORKER_NOT_FOUND', `worker ${workerId} not found`);
+        if (worker.status === 'idle') throw refuse('ALREADY_IDLE', `worker ${workerId} is already idle`);
+        await dispatch(worker.executionDevice?.deviceId ?? deviceId, 'maker:input:stop', [
+          worker.executionDevice?.remoteSessionId ?? worker.sessionId,
+        ]);
+        return updateOrcaWorkers(deviceId, leadSessionId, (w) =>
+          w === worker ? { ...w, status: 'idle' } : w,
+        );
+      }
+      case 'maker:worker:dispatch-ui-assignment': {
+        const [leadSessionId, workerSessionId, task, snapshotBeforeMs] = args as [string, string, string, number];
+        failDemoSendOnce(`demo-assignment-${workerSessionId}-${task}`, task);
+        const claim = JSON.stringify(args.slice(0, 2).concat(snapshotBeforeMs));
+        if (orcaAssignmentClaims.has(claim)) return null;
+        orcaAssignmentClaims.add(claim);
+        const worker = orcaWorkersByLead
+          .get(makeThreadKey(deviceId, leadSessionId))
+          ?.find((w) => w.sessionId === workerSessionId);
+        if (!worker) {
+          throw demoError(`[IPC_ERROR] [NOT_FOUND] worker session ${workerSessionId} not found`, {
+            code: 'IPC_ERROR',
+            deviceAnswered: true,
+          });
+        }
+        const executorId = worker.executionDevice?.deviceId ?? deviceId;
+        const sessionId = worker.executionDevice?.remoteSessionId ?? workerSessionId;
+        const text = worker.executionDevice
+          ? task
+          : `[Orca UI Assignment]\n\nTask:\n${task}\n\nContext handoff:\nLead session id: "${leadSessionId}"\nsnapshot_before_ms: ${snapshotBeforeMs}`;
+        const clientId = `demo-assignment-${nextSeq++}`;
+        const rec = records.get(makeThreadKey(executorId, sessionId));
+        const readQueue = () => (rec?.inputProjection?.pendingQueue ?? []) as { clientId: string; text: string }[];
+        const writeQueue = (pendingQueue: unknown[]) => {
+          if (!rec) return;
+          const queueSnapshot = { host: 'demo', sequence: nextSeq++ };
+          rec.inputProjection = { queuePaused: false, ...rec.inputProjection, pendingQueue, queueSnapshot };
+        };
+        const setStatus = (status: OrcaTeamWorker['status']) =>
+          updateOrcaWorkers(deviceId, leadSessionId, (w) =>
+            w.sessionId === workerSessionId ? { ...w, status } : w,
+          );
+        const start = (input: { clientId: string; text: string }) => {
+          const persistedContent = JSON.stringify({ orcaSource: 'lead', content: input.text });
+          handleEnqueue(
+            executorId,
+            sessionId,
+            { ...input, persistedContent, chatMessage: { content: input.text } } as QueuedMessagePayload,
+            'enqueue',
+          );
+          setStatus('running');
+        };
+        orcaTurnEnds.set(makeThreadKey(executorId, sessionId), () => {
+          const [next, ...rest] = readQueue();
+          if (!next) return void setStatus('done');
+          writeQueue(rest);
+          start(next);
+        });
+        if (rec?.inTurn) {
+          writeQueue([...readQueue(), { clientId, text, origin: { kind: 'orca', senderLabel: 'Lead', displayText: text } }]);
+          pushRemote(executorId, SESSION_SYNC_CHANNEL, { sessionId, resyncRequired: true });
+        } else {
+          start({ clientId, text });
+        }
+        return null;
       }
       case 'maker:worker:archive': {
         const { leadSessionId, workerId } = args[0] as { leadSessionId: string; workerId: string };
@@ -3287,8 +3868,10 @@ function createDemoController(
     projectsOf,
     buddiesForSnapshot: (at: number) => buddySettings.listBuddyProfiles(runners, records, at),
     dispose: () => {
+      desktopVideo.stop();
       demoAgents.dispose();
       pluginOauthHost.dispose();
+      buddySettings.dispose();
       clearAllTimers();
     },
     start: async () => undefined,
@@ -3459,6 +4042,7 @@ function createDemoController(
     loadRemoteDesktopIce: async () => ({ kind: 'stun' }),
     focusDemoWindowDisplay,
     setOnline,
+    revokeDesktopPermissions,
     withdrawQuestion,
   };
 }
@@ -3529,6 +4113,7 @@ function buildSeededCache(
 export function createDemoRuntime(scenario: DemoScenario): DemoNaraRuntime {
   const now = Date.now();
   const seed = buildDemoSeed(scenario, now);
+  finishDemoTurns(seed.records.values());
   const count = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('buddies');
   if(count==='1'){
     for(const [id, record] of seed.records){
@@ -3604,6 +4189,7 @@ export function createDemoRuntime(scenario: DemoScenario): DemoNaraRuntime {
     baseEmit(event);
   };
   demo.setOnline = controller.setOnline;
+  demo.revokeDesktopPermissions = controller.revokeDesktopPermissions;
   demo.withdrawQuestion = controller.withdrawQuestion;
   const followBrowser = () => controller.setOnline(navigator.onLine);
   if (typeof window !== 'undefined' && scenario !== 'offline') {

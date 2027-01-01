@@ -2,11 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AlertCircle,
   CornerDownRight,
-  ExternalLink,
   FileText,
-  ListTodo,
+  Lock,
   Play,
-  Reply,
 } from 'lucide-react';
 import {
   botGroupMessageSummaryText,
@@ -25,7 +23,7 @@ import {
 import { splitBotGroupMentionSegments } from '@cindy/maker-shared/botGroupMentions';
 import { chatGroupHumanDisplayName } from '@cindy/maker-shared/botGroupPresentation';
 import { formatBotMessageGroupTime, formatBotTimelineClock } from '@cindy/maker-shared/botTimeline';
-import type { PendingBotGroupSend } from '../../groupOutbox';
+import { isOptimisticGroupMessage, type PendingBotGroupSend } from '../../groupOutbox';
 import { api } from '../../api';
 import {
   categorizeAttachment,
@@ -44,7 +42,10 @@ import {
   MediaCategoryIcon,
   type LightboxImageTarget,
 } from '../DesktopMediaViews';
+import { useGalleryImage, withMessageGallery } from '../desktopMedia/imageGallery';
+import { BotGroupMessageActions } from './BotGroupMessageActions';
 import { BotGroupPlanCard } from './BotGroupPlanCard';
+import { BotGroupMessageTasks, BotGroupTaskCard } from './BotGroupTaskCard';
 import { BotGroupSelectionQuoteBlock } from './BotGroupSelectionQuotes';
 import { BotGroupThreadPreview, groupAuthor } from './BotGroupThreadPreview';
 import { botGroupNoticeText, isBotGroupRuntimeFailureNotice } from './botGroupNoticeText';
@@ -124,6 +125,7 @@ function GroupImageAttachment({
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(isDirect ? rawUrl : null);
   const [failed, setFailed] = useState(false);
   const leaseRef = useRef<(() => void) | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setFailed(false);
@@ -172,7 +174,19 @@ function GroupImageAttachment({
     };
   }, [rawUrl, isDirect, executorId, hostOnline]);
 
-  if (!resolvedUrl || failed || attachment.state === 'unavailable') {
+  const shown = resolvedUrl && !failed && attachment.state !== 'unavailable';
+  const galleryTarget: LightboxImageTarget | null = shown
+    ? {
+        url: isDirect ? resolvedUrl : rawUrl,
+        previewUrl: resolvedUrl,
+        name: attachment.name,
+        executorId: executorId ?? undefined,
+        executorOnline: hostOnline,
+      }
+    : null;
+  useGalleryImage(buttonRef, galleryTarget);
+
+  if (!shown || !galleryTarget) {
     return (
       <span className="nara-bg-attach-chip">
         <FileText size={13} aria-hidden="true" />
@@ -183,17 +197,10 @@ function GroupImageAttachment({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       className="nara-bg-attach-image-btn"
-      onClick={() =>
-        onOpenLightbox({
-          url: isDirect ? resolvedUrl : rawUrl,
-          previewUrl: resolvedUrl,
-          name: attachment.name,
-          executorId: executorId ?? undefined,
-          executorOnline: hostOnline,
-        })
-      }
+      onClick={() => onOpenLightbox(withMessageGallery(buttonRef.current, galleryTarget))}
       title={attachment.name}
     >
       <img
@@ -443,26 +450,6 @@ function ThreadShareContent({
   );
 }
 
-function taskStateLabel(state: string, t: ReturnType<typeof useI18n>['t']): string {
-  switch (state) {
-    case 'started':
-    case 'running':
-      return t('botGroup.task.state.started');
-    case 'waiting':
-      return t('botGroup.task.state.waiting');
-    case 'completed':
-      return t('botGroup.task.state.completed');
-    case 'failed':
-      return t('botGroup.task.state.failed');
-    case 'cancelled':
-      return t('botGroup.task.state.cancelled');
-    case 'timed-out':
-      return t('botGroup.task.state.timedOut');
-    default:
-      return t('botGroup.task.state.idle');
-  }
-}
-
 export function BotGroupMessageRow({
   group,
   message,
@@ -479,6 +466,10 @@ export function BotGroupMessageRow({
   busyAction,
   highlighted,
   onQuote,
+  onCopyFailed,
+  onLockTopic,
+  onRenameTopic,
+  onOpenTask,
   onJumpToMessage,
   onMentionAuthor,
   onContinueRound,
@@ -486,6 +477,8 @@ export function BotGroupMessageRow({
   onDismissPlan,
   onSetPlanAutoContinue,
   onSkipPlanStep,
+  onReassignPlanStep,
+  onRemovePlanStep,
   onOpenLightbox,
   onOpenFile,
 }: {
@@ -504,6 +497,10 @@ export function BotGroupMessageRow({
   busyAction: string | null;
   highlighted: boolean;
   onQuote: (message: BotGroupMessageView) => void;
+  onCopyFailed: () => void;
+  onLockTopic: (messageId: string, locked: boolean) => void;
+  onRenameTopic: (message: BotGroupMessageView) => void;
+  onOpenTask?: (threadId: string) => void;
   onJumpToMessage: (messageId: string) => void;
   onMentionAuthor: (member: BotGroupMemberView) => void;
   onContinueRound: () => void;
@@ -511,6 +508,8 @@ export function BotGroupMessageRow({
   onDismissPlan: (planId: string) => void;
   onSetPlanAutoContinue: (planId: string, next: boolean) => void;
   onSkipPlanStep: (planId: string, position: number, executionId?: string) => void;
+  onReassignPlanStep: (planId: string, position: number, botId: string) => void;
+  onRemovePlanStep: (planId: string, position: number) => void;
   onOpenLightbox: (target: LightboxImageTarget) => void;
   onOpenFile?: (target: FilePreviewTarget) => void;
 }) {
@@ -596,6 +595,38 @@ export function BotGroupMessageRow({
       : undefined;
   const quotable = canQuote && !failed && isBotGroupMessageQuotable(message);
   const isSelf = message.authorKind === 'user' && message.isSelf !== false;
+  const canManageTopic =
+    hostOnline && busyAction === null && !group.archived && !group.dissolvedAt && !message.deleted;
+  const renderActions = (className?: string) => (
+    <BotGroupMessageActions
+      message={message}
+      className={className}
+      inert={Boolean(pending)}
+      onQuote={quotable ? () => onQuote(message) : undefined}
+      onCopyFailed={onCopyFailed}
+      onLock={
+        canManageTopic && group.supportsTopicLockManagement && message.canLock
+          ? (locked) => onLockTopic(message.id, locked)
+          : undefined
+      }
+      onRename={
+        canManageTopic && group.supportsTopicRenameManagement && message.canRenameTopic
+          ? () => onRenameTopic(message)
+          : undefined
+      }
+    />
+  );
+  const lockedMark = message.locked && (
+    <span
+      className="nara-bg-topic-locked"
+      role="img"
+      aria-label={t('botGroup.topic.locked')}
+      title={t('botGroup.topic.locked')}
+    >
+      <Lock size={11} aria-hidden="true" />
+    </span>
+  );
+  const localQuoteExcerptReady = Boolean(pending) || failed || isOptimisticGroupMessage(message);
 
   const quoteNode =
     resolvedQuote && message.quote ? (
@@ -612,7 +643,7 @@ export function BotGroupMessageRow({
                 ? botGroupQuoteExcerpt(
                     assistantPlainText(botGroupMessageSummaryText(liveBotQuoteSource)),
                   )
-                : message.quote.authorKind === 'bot'
+                : message.quote.authorKind === 'bot' && !localQuoteExcerptReady
                   ? (() => {
                       const raw = resolvedQuote.excerpt || '';
                       const wasClipped = raw.endsWith('…');
@@ -646,6 +677,14 @@ export function BotGroupMessageRow({
       onOpenFile={onOpenFile}
     />
   ) : null;
+  const tasksNode = (
+    <BotGroupMessageTasks
+      groupId={group.id}
+      message={message}
+      executorId={executorId}
+      onOpenTask={onOpenTask}
+    />
+  );
   const threadNode = (
     <BotGroupThreadPreview
       message={message}
@@ -656,6 +695,19 @@ export function BotGroupMessageRow({
   );
 
   if (isSelf) {
+    const attachments =
+      !message.deleted && !shareNode && message.attachments.length > 0 ? (
+        <div className="nara-bg-self-attachments">
+          <GroupMessageAttachments
+            attachments={message.attachments}
+            executorId={executorId}
+            hostOnline={hostOnline}
+            onOpenLightbox={onOpenLightbox}
+            onOpenFile={onOpenFile}
+          />
+        </div>
+      ) : null;
+    const hasBubble = !attachments || Boolean(quoteNode || message.title || message.content.trim());
     return (
       <div
         aria-busy={pending && !pending.acked || undefined}
@@ -664,45 +716,38 @@ export function BotGroupMessageRow({
       >
         <div className="nara-msg-user-row nara-bg-self-row">
           <div className="nara-bg-self-stack">
-            {!continued && <div className="nara-bg-self-meta">{timeLabel}</div>}
+            {!continued && (
+              <div className="nara-bg-self-meta">
+                {renderActions()}
+                {lockedMark}
+                {timeLabel}
+              </div>
+            )}
+            {hasBubble && attachments}
             <div className="nara-bg-self-bubble-wrap">
               {marker}
-              {quotable && (
-                <div className="nara-bg-msg-actions" inert={Boolean(pending)}>
-                  <button
-                    type="button"
-                    className="nara-icon-btn nara-bg-msg-action-btn"
-                    onClick={() => onQuote(message)}
-                    title={t('botGroup.quote.action')}
-                    aria-label={t('botGroup.quote.action')}
-                  >
-                    <Reply size={13} />
-                  </button>
+              {continued && renderActions()}
+              {hasBubble ? (
+                <div className="nara-msg-user-bubble nara-bg-self-bubble">
+                  {quoteNode}
+                  {message.deleted ? (
+                    <span className="nara-bg-deleted-text">{t('botGroup.timeline.deleted')}</span>
+                  ) : (
+                    shareNode ?? <>
+                      {message.title && <h3 className="nara-bg-topic-title">{message.title}</h3>}
+                      <HumanMessageText
+                        content={message.content}
+                        authorName={message.authorName || selfName}
+                        mentionLabels={mentionLabels}
+                      />
+                    </>
+                  )}
                 </div>
+              ) : (
+                attachments
               )}
-              <div className="nara-msg-user-bubble nara-bg-self-bubble">
-                {quoteNode}
-                {message.deleted ? (
-                  <span className="nara-bg-deleted-text">{t('botGroup.timeline.deleted')}</span>
-                ) : (
-                  shareNode ?? <>
-                    {message.title && <h3 className="nara-bg-topic-title">{message.title}</h3>}
-                    <HumanMessageText
-                      content={message.content}
-                      authorName={message.authorName || selfName}
-                      mentionLabels={mentionLabels}
-                    />
-                    <GroupMessageAttachments
-                      attachments={message.attachments}
-                      executorId={executorId}
-                      hostOnline={hostOnline}
-                      onOpenLightbox={onOpenLightbox}
-                      onOpenFile={onOpenFile}
-                    />
-                  </>
-                )}
-              </div>
             </div>
+            {tasksNode}
             {threadNode}
           </div>
         </div>
@@ -775,35 +820,12 @@ export function BotGroupMessageRow({
               <span className="nara-bg-ext-badge">{t('botGroup.external')}</span>
             )}
             <span className="nara-bg-msg-time">{timeLabel}</span>
-            {quotable && (
-              <div className="nara-bg-msg-actions">
-                <button
-                  type="button"
-                  className="nara-icon-btn nara-bg-msg-action-btn"
-                  onClick={() => onQuote(message)}
-                  title={t('botGroup.quote.action')}
-                  aria-label={t('botGroup.quote.action')}
-                >
-                  <Reply size={13} />
-                </button>
-              </div>
-            )}
+            {lockedMark}
+            {renderActions()}
           </div>
         )}
         <div className="nara-bg-other-body-wrap">
-          {continued && quotable && (
-            <div className="nara-bg-msg-actions is-continued-actions">
-              <button
-                type="button"
-                className="nara-icon-btn nara-bg-msg-action-btn"
-                onClick={() => onQuote(message)}
-                title={t('botGroup.quote.action')}
-                aria-label={t('botGroup.quote.action')}
-              >
-                <Reply size={13} />
-              </button>
-            </div>
-          )}
+          {continued && renderActions('is-continued-actions')}
           {quoteNode}
           {message.deleted ? (
             <div className="nara-bg-deleted-text">{t('botGroup.timeline.deleted')}</div>
@@ -819,6 +841,8 @@ export function BotGroupMessageRow({
               onDismiss={onDismissPlan}
               onSetAutoContinue={onSetPlanAutoContinue}
               onSkipStep={onSkipPlanStep}
+              onReassignStep={onReassignPlanStep}
+              onRemoveStep={onRemovePlanStep}
             />
           ) : shareNode ? (
             <div className="nara-bg-other-bubble">{shareNode}</div>
@@ -839,56 +863,13 @@ export function BotGroupMessageRow({
                 </div>
               )}
               {message.task && (
-                <div className="nara-bg-task-card">
-                  <div className="nara-bg-task-head">
-                    <ListTodo size={14} aria-hidden="true" />
-                    <span className="nara-bg-task-title">
-                      {message.task.title || t('botGroup.task.label')}
-                    </span>
-                    <span className={`nara-bg-task-state is-${message.task.state}`}>
-                      {message.task.state === 'started' && (
-                        <span className="nara-bg-live-dot" aria-hidden="true" />
-                      )}
-                      <span>{taskStateLabel(message.task.state, t)}</span>
-                    </span>
-                  </div>
-                  {message.task.summary && (
-                    <div className="nara-bg-task-summary">{message.task.summary}</div>
-                  )}
-                </div>
+                <BotGroupTaskCard
+                  title={message.task.title}
+                  state={message.task.state}
+                  summary={message.task.summary}
+                />
               )}
-              {message.liveTasks && message.liveTasks.length > 0 && (
-                <div className="nara-bg-live-tasks">
-                  {message.liveTasks.map((lt) => (
-                    <div key={lt.taskId} className="nara-bg-task-card">
-                      <div className="nara-bg-task-head">
-                        <ListTodo size={14} aria-hidden="true" />
-                        <span className="nara-bg-task-title">
-                          {lt.title || t('botGroup.task.label')}
-                        </span>
-                        <span className={`nara-bg-task-state is-${lt.state}`}>
-                          {lt.state === 'running' && (
-                            <span className="nara-bg-live-dot" aria-hidden="true" />
-                          )}
-                          <span>{taskStateLabel(lt.state, t)}</span>
-                        </span>
-                      </div>
-                      {lt.summary && <div className="nara-bg-task-summary">{lt.summary}</div>}
-                      {lt.prUrl && (
-                        <a
-                          href={lt.prUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="nara-bg-task-pr"
-                        >
-                          <span>PR</span>
-                          <ExternalLink size={11} />
-                        </a>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
+              {tasksNode}
               <GroupMessageAttachments
                 attachments={message.attachments}
                 executorId={executorId}
@@ -914,6 +895,7 @@ export function BotGroupMessageRow({
               />
             </div>
           )}
+          {message.authorKind !== 'bot' && tasksNode}
           {threadNode}
         </div>
       </div>

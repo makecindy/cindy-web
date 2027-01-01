@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api';
 import { AsyncScope, SingleFlight } from './asyncPrimitives';
+import { readRemotePush } from './net/remoteEvents';
 import { clearProjectImages } from './projectImages';
 import { buildProjects, canCreateProjects, type ProjectSummary } from './projects';
 import type { RunnerDevice, RunnerProjectCatalog, UnifiedThread } from './types';
@@ -65,6 +66,8 @@ export function useProjects({
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const [reads] = useState(() => ({ scope: new AsyncScope(), flights: new SingleFlight<string, void>() }));
+  /** How many changes were made here on each device; a read from before the last one is out of date. */
+  const changesRef = useRef(new Map<string, number>());
   /** Devices whose last read failed, mapped to the pending early retry (null once it has run). */
   const retryRef = useRef(new Map<string, number | null>());
   const now = useMinuteClock();
@@ -86,6 +89,7 @@ export function useProjects({
       void reads.flights.run(
         deviceId,
         async () => {
+          const changes = changesRef.current.get(deviceId);
           try {
             const catalog = await api.getRunnerProjectCatalog(deviceId);
             if (!token.isCurrent()) return;
@@ -93,6 +97,7 @@ export function useProjects({
             if (timer != null) window.clearTimeout(timer);
             retryRef.current.delete(deviceId);
             setFailed((prev) => without(prev, deviceId));
+            if (changesRef.current.get(deviceId) !== changes) return;
             setLoaded((prev) => ({
               scope: startedScope,
               catalogs: new Map(prev.scope === startedScope ? prev.catalogs : []).set(deviceId, catalog),
@@ -124,6 +129,7 @@ export function useProjects({
 
   const reload = useCallback(
     (deviceId: string) => {
+      changesRef.current.set(deviceId, (changesRef.current.get(deviceId) ?? 0) + 1);
       setRefreshing((prev) => (prev.has(deviceId) ? prev : new Set(prev).add(deviceId)));
       read(deviceId, true);
     },
@@ -152,6 +158,12 @@ export function useProjects({
   useEffect(() => {
     if (!enabled) return;
     return api.subscribeEvents((event) => {
+      // Another device's change to a project's directories shows in no `device-config` domain.
+      if (event.type === 'remote-push') {
+        const push = readRemotePush(event.data);
+        if (push?.kind === 'project-aliases-changed') read(push.deviceId, true);
+        return;
+      }
       if (event.type !== 'device-config') return;
       const { deviceId, domains } = event.data;
       if (domains.includes('projectAliases') || domains.includes('workdirs')) read(deviceId, true);

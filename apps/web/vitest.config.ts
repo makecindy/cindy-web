@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
@@ -177,22 +178,33 @@ async function prebundleVendorPackages(): Promise<Array<{ find: RegExp; replacem
   return aliases;
 }
 
-function shouldPrebundleVendor(): boolean {
-  const args = process.argv.slice(2);
-  const watchRequested = args.some(
+function isWatchRequested(args: readonly string[]): boolean {
+  return args.some(
     (arg) =>
       arg === 'watch' ||
       arg === '--watch' ||
       arg === '-w' ||
       ((arg.startsWith('--watch=') || arg.startsWith('-w=')) && !arg.endsWith('=false') && !arg.endsWith('=0')),
   );
-  if (watchRequested) return false;
+}
+
+function shouldPrebundleVendor(): boolean {
+  const args = process.argv.slice(2);
+  if (isWatchRequested(args)) return false;
   if (args.includes('related') || args.some((arg) => arg === '--changed' || arg.startsWith('--changed='))) return false;
   return args.includes('run') || args.includes('--run') || process.env.CI === 'true';
 }
 
+function resolveCiMaxWorkers(): number | undefined {
+  const ci = process.env.CI?.trim().toLowerCase();
+  if (!ci || ci === 'false' || ci === '0') return undefined;
+  if (isWatchRequested(process.argv.slice(2))) return undefined;
+  return os.availableParallelism() === 2 ? 2 : undefined;
+}
+
 export default defineConfig(async () => {
   const vendorAliases = shouldPrebundleVendor() ? await prebundleVendorPackages() : [];
+  const ciMaxWorkers = resolveCiMaxWorkers();
   return {
     resolve: {
       dedupe: ['react', 'react-dom', 'prosemirror-model', 'prosemirror-state', 'prosemirror-view'],
@@ -204,6 +216,7 @@ export default defineConfig(async () => {
     },
     test: {
       setupFiles: ['./vitest.setup.ts'],
+      ...(ciMaxWorkers !== undefined ? { maxWorkers: ciMaxWorkers } : {}),
       server: {
         deps: {
           external: [/\.cindy-vitest-vendor-cache/],

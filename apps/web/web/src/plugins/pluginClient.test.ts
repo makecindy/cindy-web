@@ -17,6 +17,40 @@ import {
 } from './pluginSettingsClient';
 
 describe('pluginClient', () => {
+  it.each([
+    ['the same organization', { namespace: 'acme' }, { namespace: 'acme' }, true],
+    ['another organization', { namespace: 'acme' }, { namespace: 'other' }, false],
+    ['an organization the plugin is not known to come from', {}, { namespace: 'acme' }, false],
+    ['the public market', { namespace: null }, { namespace: null }, true],
+  ])('offers an update from %s: %#', async (_name, installed, item, isOffered) => {
+    const port: PluginApiPort = {
+      remoteResourceGet: vi.fn(async () => null),
+      remoteResourceList: vi.fn(async () => ({
+        collectionId: PLUGIN_COLLECTION,
+        revision: 'r',
+        items: [
+          { ref: { collectionId: PLUGIN_COLLECTION, kind: 'plugin', id: 'notes' }, display: { title: 'Notes' }, links: [], actions: [], revision: 'r' },
+        ],
+      })),
+      remoteResourceInvoke: vi.fn(async () => ({
+        effects: [],
+        result: {
+          version: 1,
+          ghosts: [
+            { instanceKey: 'notes', manifest: { id: 'notes', name: 'Notes', version: '1.0.0' }, enabled: true, approval: { state: 'approved', revision: 'a' }, ...installed },
+          ],
+          market: {
+            items: [
+              { pluginId: 'p', ghostId: 'notes', releaseId: 'rel', version: '1.1.0', sourceType: 'server', installState: 'update-available', ...item },
+            ],
+          },
+        },
+      })),
+    };
+    const { plugins } = await listRunnerPlugins('runner', { port });
+    expect(plugins[0]?.update?.version).toBe(isOffered ? '1.1.0' : undefined);
+  });
+
   it('merges remoteResourceList and management:snapshot, detects headless runners, partial loads, and source conflicts', async () => {
     const conflictPort: PluginApiPort = {
       remoteResourceGet: vi.fn(async () => null),

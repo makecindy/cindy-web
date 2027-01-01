@@ -365,6 +365,94 @@ describe('color palettes and appearance preferences', () => {
     }
   });
 
+  it('sizes content one step above the UI at every text size', () => {
+    const contentScale = tokensOf(':root')['content-scale'] ?? '';
+    const step = Number(/^calc\(var\(--nara-text-scale\) \+ ([\d.]+)\)$/.exec(contentScale)?.[1]);
+    for (const [i, { id, scale }] of TEXT_SIZES.slice(0, -1).entries()) {
+      expect(scale + step, id).toBe(TEXT_SIZES[i + 1]!.scale);
+    }
+    for (const { id } of TEXT_SIZES.filter((size) => size.id !== 'default')) {
+      expect(tokensOf(`:root[data-text-size="${id}"]`), id).not.toHaveProperty('content-scale');
+    }
+  });
+
+  // Basis: text must not change size between the field it is typed into and the message it becomes.
+  it('sizes conversation fields like the messages they become', () => {
+    const sized = {
+      'content-body': [
+        'nara-msg-assistant',
+        'nara-msg-user-bubble',
+        'nara-msg-automation-body',
+        'nara-msg-agent-content',
+        'nara-bg-other-bubble',
+        'nara-bg-bot-text',
+        'nara-bg-plain-text',
+        'rich-answer-expanded-body',
+      ],
+      'content-input': [
+        'nara-composer-textarea',
+        'nara-command-textarea',
+        'nara-msg-editor-input',
+        'nara-bg-textarea',
+        'nara-goal-input',
+        'nara-icard-textarea',
+        'nara-icard-custom-input',
+        'nara-icard-input',
+        'nara-orca-task-textarea',
+        'nara-auto-editor-prompt',
+        'rich-answer-input',
+        'rich-answer-select',
+      ],
+    };
+    const cssFiles = [
+      ...fs
+        .readdirSync(srcDir)
+        .filter((name) => name.endsWith('.css'))
+        .map((name) => path.join(srcDir, name)),
+      ...fs
+        .readdirSync(path.join(srcDir, 'styles'))
+        .filter((name) => name.endsWith('.css'))
+        .map((name) => path.join(srcDir, 'styles', name)),
+    ];
+    const css = cssFiles
+      .map((file) => fs.readFileSync(file, 'utf8'))
+      .join('\n')
+      .replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+    const targetsClass = (selector: string, className: string) => {
+      const subject =
+        selector
+          .trim()
+          .split(/[\s>+~]+/)
+          .pop()
+          ?.replace(/:not\([^)]*\)|::[\w-]+/g, '') ?? '';
+      return new RegExp(`\\.${className}(?![\\w-])`).test(subject);
+    };
+    for (const [token, classNames] of Object.entries(sized)) {
+      for (const className of classNames) {
+        const sizes = rules
+          .filter(([, prelude]) =>
+            prelude!.split(',').some((part) => targetsClass(part, className)),
+          )
+          .flatMap(([, , body]) =>
+            [...body!.matchAll(/(?:^|[;\s])font-size:\s*([^;]+);/g)].map((m) => m[1]!.trim()),
+          )
+          // Finished phases read as a log, smaller than the reply they led to.
+          .filter(
+            (size) =>
+              className !== 'nara-msg-assistant' ||
+              size !== 'calc(0.84375 * var(--nara-content-rem))',
+          );
+        expect(sizes, className).toEqual([`var(--nara-${token})`]);
+      }
+    }
+    const inputs = [...themesCss.matchAll(/(@media[^{]*\{\s*)?:root\s*\{[^}]*--nara-content-input:\s*([^;]+);/g)];
+    expect(inputs.map(([, media, value]) => [media?.replace(/\s*\{\s*$/, ''), value])).toEqual([
+      [undefined, 'var(--nara-content-body)'],
+      ['@media (max-width: 767px), (pointer: coarse)', 'max(16px, var(--nara-content-body))'],
+    ]);
+  });
+
   describe.each(COLOR_PALETTE_IDS)('%s contrast', (id) => {
     it.each(['light', 'dark'] as const)('clears WCAG AA in %s mode', (mode) => {
       const t = paletteTokens(id, mode);

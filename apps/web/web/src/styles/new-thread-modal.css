@@ -90,7 +90,7 @@
   outline: none;
   resize: none;
   background: transparent;
-  font-size: 1.0625rem;
+  font-size: var(--nara-content-input);
   line-height: 1.55;
   min-height: 102px;
   max-height: 260px;

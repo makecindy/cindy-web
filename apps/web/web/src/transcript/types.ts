@@ -1,4 +1,5 @@
-import type { AskUserCardClassification } from '@cindy/maker-shared/interaction';
+import type { BotLearningReceipt } from '@cindy/maker-shared/bot-learning';
+import type { AskQuestion, AskUserCardClassification } from '@cindy/maker-shared/interaction';
 import type { McpAppHistory } from '@cindy/maker-shared/mcp-apps';
 import type { MessageSender } from '@cindy/maker-shared/message-sender';
 import type { InputHandoffEndRecord } from '@cindy/maker-shared/synthetic-trigger';
@@ -10,7 +11,8 @@ import type { PluginNames } from '../pluginCalls';
 import type { FallbackDispatchRoute, RouteDivider } from '../routeDivider';
 import type { SharedAuthor } from '../sharedAuthor';
 import type { TaskMoveDivider } from '../taskMove';
-import type { MessageAutomationOriginInfo } from '../types';
+import type { ChatReplyQuote } from '../replyQuote';
+import type { MessageAutomationOriginInfo, ThreadForkOrigin } from '../types';
 import type { TranscriptSystemCard } from './systemCards';
 import type { TranscriptGhostDirective, TranscriptHookSource } from './userOrigins';
 
@@ -75,6 +77,7 @@ export type TranscriptItem =
       fallbackRoute?: FallbackDispatchRoute;
       hookSource?: TranscriptHookSource;
       ghostDirective?: TranscriptGhostDirective;
+      replyQuote?: ChatReplyQuote;
     }
   | {
       kind: 'assistant';
@@ -88,6 +91,7 @@ export type TranscriptItem =
       carriesToolMedia?: boolean;
       failedAttempt?: boolean;
       turnCompleted?: boolean;
+      learned?: BotLearningReceipt[];
     }
   | {
       kind: 'auto_resume';
@@ -99,6 +103,7 @@ export type TranscriptItem =
     }
   | { kind: 'error'; key: string; text: string; reason?: string }
   | { kind: 'task_move'; key: string; divider: TaskMoveDivider }
+  | { kind: 'fork_origin'; key: string; origin: ThreadForkOrigin }
   | {
       kind: 'route_divider';
       key: string;
@@ -134,6 +139,8 @@ export type TranscriptItem =
       kind: 'ask_user';
       key: string;
       requestId?: string;
+      persistId?: string;
+      openQuestions?: AskQuestion[];
       answerClientId?: string;
       answerText?: string;
       images?: TranscriptUserImage[];
@@ -154,6 +161,14 @@ export type TranscriptItem =
       clientId?: string;
       createdAtMs?: number;
       record: InputHandoffEndRecord;
+    }
+  /** Starts a turn like a user message, but the app wrote it, so it renders nothing. */
+  | {
+      kind: 'hidden_prompt';
+      key: string;
+      clientId?: string;
+      createdAtMs?: number;
+      queuedBatchHeadClientId?: string;
     }
   | {
       kind: 'system_card';
@@ -264,6 +279,7 @@ export type FlatEvent =
       fallbackRoute?: FallbackDispatchRoute;
       hookSource?: TranscriptHookSource;
       ghostDirective?: TranscriptGhostDirective;
+      replyQuote?: ChatReplyQuote;
       timestampMs?: number;
       clock?: TimestampClock;
     }
@@ -277,6 +293,7 @@ export type FlatEvent =
       usage?: TranscriptTurnUsage;
       turnCompleted?: boolean;
       failedAttempt?: boolean;
+      learned?: BotLearningReceipt[];
       timestampMs?: number;
       clock?: TimestampClock;
     }
@@ -319,9 +336,19 @@ export type FlatEvent =
     }
   | { kind: 'answer_reply'; key: string; timestampMs?: number; clock?: TimestampClock }
   | {
+      kind: 'hidden_prompt';
+      key: string;
+      clientId?: string;
+      queuedBatchHeadClientId?: string;
+      timestampMs?: number;
+      clock?: TimestampClock;
+    }
+  | {
       kind: 'ask_user';
       key: string;
       requestId?: string;
+      persistId?: string;
+      openQuestions?: AskQuestion[];
       answerClientId?: string;
       answerText?: string;
       images?: TranscriptUserImage[];

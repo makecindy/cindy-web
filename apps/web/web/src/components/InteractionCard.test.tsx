@@ -253,6 +253,147 @@ describe('InteractionCard and transcript history cards', () => {
     );
   });
 
+  describe('permissions the computer confirms in its own way', () => {
+    const buttonNamed = (label: string) =>
+      [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+    const show = (request: PendingInteractionEntry['request']) => {
+      const onResolve = vi.fn<(requestId: string, decision: unknown) => Promise<void>>(async () => {});
+      renderNode(<InteractionCard entry={{ request }} onResolve={onResolve} />);
+      return onResolve;
+    };
+
+    const avatarRequest = (requestId: string, preview: unknown) => ({
+      kind: 'permission',
+      requestId,
+      toolName: 'cindy.group.avatar',
+      title: 'Change group picture',
+      input: { groupId: 'g1', preview },
+    });
+    const picture = 'data:image/jpeg;base64,AAAA';
+
+    it('approves a group picture only after it has been shown, and says which one was seen', async () => {
+      const onResolve = show(avatarRequest('avatar-1', picture));
+      expect(container.textContent).toContain('Change group picture');
+      expect(container.textContent).not.toContain('AAAA');
+      expect(buttonNamed('Allow')!.disabled).toBe(true);
+      act(() => {
+        container.querySelector('img')!.dispatchEvent(new Event('load'));
+      });
+      await act(async () => buttonNamed('Allow')!.click());
+      expect(onResolve).toHaveBeenCalledWith(
+        'avatar-1',
+        expect.objectContaining({
+          behavior: 'allow',
+          updatedInput: { groupAvatarPreview: 'avatar-1' },
+        }),
+      );
+    });
+
+    it('does not carry a seen picture over to the next request', () => {
+      show(avatarRequest('avatar-1', picture));
+      act(() => {
+        container.querySelector('img')!.dispatchEvent(new Event('load'));
+      });
+      show(avatarRequest('avatar-2', picture));
+      expect(buttonNamed('Allow')!.disabled).toBe(true);
+      act(() => {
+        container.querySelector('img')!.dispatchEvent(new Event('load'));
+      });
+      expect(buttonNamed('Allow')!.disabled).toBe(false);
+      // The same request, revised with another picture.
+      show(avatarRequest('avatar-2', 'data:image/jpeg;base64,BBBB'));
+      expect(buttonNamed('Allow')!.disabled).toBe(true);
+    });
+
+    it('lets a group picture without a preview only be denied', () => {
+      show(avatarRequest('avatar-3', 'https://example.com/a.jpg'));
+      expect(container.querySelector('img')).toBeNull();
+      expect(buttonNamed('Allow')!.disabled).toBe(true);
+      expect(buttonNamed('Deny')!.disabled).toBe(false);
+    });
+
+    it('never offers a broader approval that would skip the picture', () => {
+      show({ ...avatarRequest('avatar-4', picture), suggestions: [{ type: 'addRules', destination: 'session' }] });
+      expect(buttonNamed('Always allow')).toBeUndefined();
+    });
+
+    it('opens the page an MCP server asks for, then reports it done', async () => {
+      const onResolve = show({
+        kind: 'permission',
+        requestId: 'mcp-1',
+        toolName: 'mcp_url',
+        title: 'Linear',
+        input: { url: 'https://linear.app/oauth', serverName: 'Linear' },
+      });
+      expect(container.textContent).toContain('Complete the request from Linear');
+      const link = container.querySelector('a')!;
+      expect(link.href).toBe('https://linear.app/oauth');
+      expect(link.rel).toContain('noopener');
+      await act(async () => buttonNamed('Done')!.click());
+      expect(onResolve).toHaveBeenCalledWith('mcp-1', expect.objectContaining({ behavior: 'allow' }));
+    });
+
+    it('never links an MCP address that is not a web page', () => {
+      for (const url of ['javascript:alert(1)', 'https://', 'https://bad host/', undefined]) {
+        show({ kind: 'permission', requestId: `bad-${url}`, toolName: 'mcp_url', input: { url, serverName: 'Bad' } });
+        expect(container.querySelector('a')).toBeNull();
+        expect(buttonNamed('Done')!.disabled).toBe(true);
+        expect(buttonNamed('Cancel')!.disabled).toBe(false);
+      }
+    });
+
+    it('trusts a shared provider only after a second click', async () => {
+      const update = { type: 'providerShareCredentialTrustShare', destination: 'localSettings' };
+      const trustRequest = (owner: string, command = 'pnpm test') => ({
+        kind: 'permission',
+        requestId: 'trust-1',
+        toolName: 'bash',
+        input: { command },
+        metadata: { hostOwnedConfirmation: 'shared_provider_credential', sharedProviderOwnerName: owner },
+        suggestions: [update],
+      });
+      show(trustRequest('Leo'));
+      await act(async () => buttonNamed('Trust & allow')!.click());
+      // The same request, revised to another command or owner, starts over.
+      show(trustRequest('Leo', 'pnpm build'));
+      expect(buttonNamed('Tap again to trust & allow')).toBeUndefined();
+      await act(async () => buttonNamed('Trust & allow')!.click());
+      const onResolve = show(trustRequest('Mia'));
+      expect(container.textContent).toContain('Trust Mia');
+      await act(async () => buttonNamed('Trust & allow')!.click());
+      expect(onResolve).not.toHaveBeenCalled();
+      await act(async () => buttonNamed('Tap again to trust & allow')!.click());
+      expect(onResolve).toHaveBeenCalledWith(
+        'trust-1',
+        expect.objectContaining({ behavior: 'allow', permissionUpdates: [update] }),
+      );
+    });
+
+    it('offers to always allow a plugin only when the computer suggests it and its source is known', async () => {
+      const update = { type: 'pluginInstallAlwaysAllowForge', destination: 'localSettings' };
+      const install = (requestId: string, origin: string, suggestions: unknown[]) => ({
+        kind: 'permission',
+        requestId,
+        toolName: 'cindy.plugin.install',
+        input: { ghost_id: 'notes', operation: 'install', origin },
+        suggestions,
+      });
+      show(install('forge-1', 'forge', []));
+      expect(buttonNamed('Always allow')).toBeUndefined();
+      for (const origin of ['custom-market', 'market', 'local-file']) {
+        show(install(`other-${origin}`, origin, [update]));
+        expect(buttonNamed('Always allow')).toBeUndefined();
+      }
+      const onResolve = show(install('forge-3', 'forge', [update]));
+      expect(container.textContent).toContain('Always allow installing and updating');
+      await act(async () => buttonNamed('Always allow')!.click());
+      expect(onResolve).toHaveBeenCalledWith(
+        'forge-3',
+        expect.objectContaining({ behavior: 'allow', permissionUpdates: [update] }),
+      );
+    });
+  });
+
   it('renders plugin_setup steps and allows remote cancellation when cancel-only', async () => {
     const onResolve = vi.fn(async () => {});
     const entry: PendingInteractionEntry = {
@@ -1500,5 +1641,180 @@ describe('InteractionCard and transcript history cards', () => {
     });
     expect(updated?.pendingInteractions).toHaveLength(1);
     expect(updated?.pendingInteractions[0]?.request?.revision).toBe(2);
+  });
+
+  describe('editing a plan before approving it', () => {
+    const planEntry = (requestId: string, plan: string): PendingInteractionEntry => ({
+      request: { kind: 'plan_review', requestId, plan },
+    });
+    const button = (label: string) =>
+      [...container.querySelectorAll('button')].find(
+        (b) => b.getAttribute('aria-label') === label || b.textContent === label,
+      );
+    const click = async (label: string) => {
+      await act(async () => {
+        button(label)!.click();
+      });
+    };
+    const type = (text: string) =>
+      act(() => {
+        setNativeInputValue(container.querySelector('textarea')!, text);
+      });
+    const show = (
+      entry: PendingInteractionEntry,
+      onResolve = vi.fn(async () => {}),
+      pendingRequestIds = [entry.request!.requestId],
+    ) => {
+      renderNode(
+        <InteractionCard
+          key={entry.request!.requestId}
+          entry={entry}
+          threadId="t-plan"
+          pendingRequestIds={pendingRequestIds}
+          onResolve={onResolve}
+        />,
+      );
+      return onResolve;
+    };
+
+    it('approves the edited text, keeps it across a failed send and a remount, and drops it once accepted', async () => {
+      const onResolve = vi.fn(async () => {});
+      onResolve.mockRejectedValueOnce(new Error('offline'));
+      const entry = planEntry('p1', '# Plan\nStep 1');
+      show(entry, onResolve);
+      await click('Edit plan');
+      expect(container.querySelector('textarea')?.value).toBe('# Plan\nStep 1');
+      type('# Plan\nStep 1\nStep 2');
+      // Feedback would not carry the edits, so it is not offered next to them.
+      expect(button('Request changes')).toBeUndefined();
+
+      await click('Approve');
+      expect(container.querySelector('[role="alert"]')).not.toBeNull();
+      renderNode(<CollapsedInteractionBar entry={entry} threadId="t-plan" onExpand={() => {}} />);
+      expect(container.querySelector('.nara-icard-mini')?.getAttribute('data-composer-busy')).toBe('true');
+      show(entry, onResolve);
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toContain('Step 2');
+
+      await click('Approve');
+      expect(onResolve.mock.calls).toEqual(
+        Array(2).fill([
+          'p1',
+          { kind: 'plan_review', behavior: 'allow', editedPlan: '# Plan\nStep 1\nStep 2', reason: undefined },
+        ]),
+      );
+      expect(planReviewDraftStore.get('t-plan', 'p1')).toBeNull();
+    });
+
+    it('cannot approve a plan that was emptied, and discarding edits returns to the original', async () => {
+      const onResolve = show(planEntry('p1', 'Original'));
+      await click('Edit plan');
+      type('  ');
+      expect(button('Approve')!.disabled).toBe(true);
+      await click('Discard edits');
+      expect(container.querySelector('textarea')?.value).toBe('Original');
+      await click('Approve');
+      expect(onResolve).toHaveBeenCalledWith('p1', expect.objectContaining({ editedPlan: 'Original' }));
+    });
+
+    it('keeps both versions when the computer revises the plan during an edit', async () => {
+      const onResolve = show(planEntry('p1', 'Original'));
+      await click('Edit plan');
+      type('Mine');
+      show(planEntry('p1', 'Revised'), onResolve);
+      expect(container.querySelector('textarea')?.value).toBe('Mine');
+      expect(container.querySelector('[role="status"]')?.textContent).toBe('Plan updated');
+
+      await click('New version');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Revised');
+      expect(button('Edit plan')).toBeUndefined();
+      await click('Your edit');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Mine');
+      await click('New version');
+      show(planEntry('p1', 'Mine'), onResolve);
+      expect(button('Your edit')).toBeUndefined();
+      expect(button('Request changes')).toBeDefined();
+      show(planEntry('p1', 'Revised'), onResolve);
+      expect(button('Your edit')).toBeUndefined();
+      await click('Approve');
+      expect(onResolve).toHaveBeenCalledWith('p1', expect.objectContaining({ editedPlan: 'Revised' }));
+    });
+
+    it('carries an edit over to the plan that replaced it, showing the new plan first', async () => {
+      show(planEntry('p1', 'Original'));
+      await click('Edit plan');
+      type('Mine');
+      // Another device asked for changes: the request is gone and the agent sends a new one.
+      const onResolve = show(planEntry('p2', 'Original'));
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Original');
+      expect(button('Your edit')).toBeDefined();
+      expect(planReviewDraftStore.get('t-plan', 'p1')).toBeNull();
+
+      await click('Your edit');
+      await click('Approve');
+      expect(onResolve).toHaveBeenCalledWith('p2', expect.objectContaining({ editedPlan: 'Mine' }));
+      show(planEntry('p3', 'Unrelated'));
+      expect(button('Your edit')).toBeUndefined();
+    });
+
+    it('offers the edit once its plan goes away behind an open card, after changes in progress there', async () => {
+      show(planEntry('p1', 'First'));
+      await click('Edit plan');
+      type('Mine');
+      const next = planEntry('p2', 'Second');
+      show(next, undefined, ['p1', 'p2']);
+      expect(button('Your edit')).toBeUndefined();
+      await click('Edit plan');
+      show(next, undefined, ['p2']);
+      expect(button('Your edit')).toBeUndefined();
+      expect(container.querySelector('textarea')?.value).toBe('Second');
+      await click('Done editing');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Second');
+      await click('Your edit');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Mine');
+    });
+
+    it('keeps the computer plan next to the feedback form when that plan changes back', async () => {
+      show(planEntry('p1', 'Original'));
+      await click('Edit plan');
+      type('Mine');
+      show(planEntry('p1', 'Revised'));
+      await click('New version');
+      await click('Request changes');
+      show(planEntry('p1', 'Original'));
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Original');
+      await click('Cancel');
+      expect(container.querySelector('.nara-icard-plan')?.textContent).toBe('Original');
+      expect(button('Your edit')).toBeDefined();
+    });
+
+    it('recovers an edit whose approval failed after a new plan arrived', async () => {
+      let refuse = () => {};
+      const onResolve = vi.fn(() => new Promise<void>((_, reject) => (refuse = () => reject(new Error('refused')))));
+      show(planEntry('p1', 'Original'), onResolve);
+      await click('Edit plan');
+      type('Mine');
+      await click('Approve');
+      show(planEntry('p2', 'Next plan'));
+      expect(button('Your edit')).toBeUndefined();
+      await act(async () => refuse());
+      renderNode(<div />);
+      show(planEntry('p2', 'Next plan'));
+      expect(button('Your edit')).toBeDefined();
+    });
+
+    it('does not carry over an edit whose approval is still on its way', async () => {
+      let accept = () => {};
+      const onResolve = vi.fn(() => new Promise<void>((resolve) => (accept = resolve)));
+      show(planEntry('p1', 'Original'), onResolve);
+      await click('Edit plan');
+      type('Mine');
+      await click('Approve');
+      show(planEntry('p2', 'Next plan'));
+      expect(button('Your edit')).toBeUndefined();
+      await act(async () => accept());
+      expect(planReviewDraftStore.get('t-plan', 'p1')).toBeNull();
+      show(planEntry('p3', 'Later plan'));
+      expect(button('Your edit')).toBeUndefined();
+    });
   });
 });

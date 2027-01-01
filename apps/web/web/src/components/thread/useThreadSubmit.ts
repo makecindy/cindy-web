@@ -6,9 +6,12 @@ import { threadDraftSync } from '../../draftSync';
 import { isAuthoritativeSessionNotFoundError } from '../../net/channelErrors';
 import { putOutboxEntry, stageLocalAttachment, turnsPlanOff, type OutboxEntry } from '../../outbox';
 import { kickOutbox, outboxNotReady, registerOutboxRoute } from '../../outboxRunner';
+import { getDraftQuote } from '../../draftQuote';
 import { createPendingSend } from '../../pendingSends';
 import type { SlashCommandRange } from '../../slashCommands';
+import { startThreadGoalOnce, withdrawThreadGoal } from '../../threadGoalStart';
 import type { UnifiedThread } from '../../types';
+import type { TaskLinksControl } from '../../useTaskLinks';
 import type { useComposerAttachments } from '../ComposerAttachments';
 import type { useIdempotentSend } from '../useIdempotentSend';
 import {
@@ -27,13 +30,18 @@ export interface UseThreadSubmitParams {
   activeThreadIdRef: MutableRefObject<string>;
   accountScopeRef: MutableRefObject<string>;
   mountedRef: MutableRefObject<boolean>;
-  scroll: Pick<ReturnType<typeof useThreadScrollPagination>, 'nearBottomRef' | 'scrollToBottom'>;
+  scroll: Pick<
+    ReturnType<typeof useThreadScrollPagination>,
+    'followSentMessage' | 'scrollToBottom'
+  >;
   modelQueue: ReturnType<typeof useThreadModelSwitchQueue>;
   draftBridge: ReturnType<typeof useThreadDraftBridge>;
-  actionButton: ComposerActionButtonState;
+  actionButton?: ComposerActionButtonState;
+  getActionButton?: () => ComposerActionButtonState;
   attachments: ReturnType<typeof useComposerAttachments>;
   pendingSend: ReturnType<typeof useIdempotentSend>;
   plan: Pick<PlanModeControl, 'takeForSend'>;
+  taskLinks: Pick<TaskLinksControl, 'prepare'>;
   acceptsInput: boolean;
   creationPending: boolean;
   waitingCount: number;
@@ -63,9 +71,11 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     modelQueue,
     draftBridge,
     actionButton,
+    getActionButton,
     attachments,
     pendingSend,
     plan,
+    taskLinks,
     acceptsInput,
     creationPending,
     waitingCount,
@@ -117,6 +127,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         text,
         attachments: entry.attachments,
         slashCommandRanges,
+        replyQuote: entry.replyQuote,
         now: entry.createdAt,
       });
       latest.draftBridge.updatePendingSends(pendingKey, (list) => [
@@ -144,6 +155,8 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         clientId: entry.clientId,
         ...(resolved.slashCommandRanges ? { slashCommandRanges: resolved.slashCommandRanges } : {}),
         ...(entry.planMode !== undefined ? { planMode: entry.planMode } : {}),
+        ...(entry.taskReferences ? { taskReferences: entry.taskReferences } : {}),
+        ...(entry.replyQuote ? { replyQuote: entry.replyQuote } : {}),
       });
       if (turnsPlanOff(latest.outboxScope, targetId, entry)) void api.setThreadPlanMode(targetId, false).catch(() => undefined);
       show(resolved.text, true, resolved.slashCommandRanges);
@@ -171,9 +184,22 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
       ready: () => isCurrent() && canDeliverRef.current(),
       send: async (entry, stillWanted) => {
         if (!isCurrent()) throw outboxNotReady();
+        if (entry.goal) {
+          const { agentKind } = latestRef.current.activeThread;
+          await startThreadGoalOnce(
+            api,
+            threadId,
+            { objective: entry.text, limit: entry.goal, agentKind },
+            () => {
+              if (!isCurrent() || !canDeliverRef.current() || !stillWanted()) throw outboxNotReady();
+            },
+          );
+          return;
+        }
         await deliverRef.current(entry, stillWanted);
       },
       withdraw: async (entry) => {
+        if (entry.goal) return withdrawThreadGoal(api, threadId, entry);
         const withdraw = latestRef.current.onWithdrawQueuedInput;
         if (!withdraw) return false;
         try {
@@ -195,8 +221,11 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
   }, [outboxScope, threadId, waitingCount, canDeliver]);
 
   const handleSubmit = (): void => {
-    if (actionButton.kind !== 'send' || actionButton.disabled) return;
-    const written = draftBridge.draft;
+    const currentActionButton = getActionButton ? getActionButton() : actionButton;
+    if (!currentActionButton || currentActionButton.kind !== 'send' || currentActionButton.disabled) {
+      return;
+    }
+    const written = draftBridge.draftRef.current;
     const text = written.trim();
     const items = attachments.items;
     if (!text && items.length === 0) return;
@@ -219,6 +248,8 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     const outgoing = attachments.outgoing();
     if (!outgoing) return;
     const planMode = plan.takeForSend();
+    const linked = taskLinks.prepare(text);
+    const replyQuote = getDraftQuote(accountScope, threadId);
     const saved = putOutboxEntry(
       outboxScope,
       threadId,
@@ -226,7 +257,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         clientId: pendingSend.acquire(),
         state: 'waiting',
         createdAt: Date.now(),
-        text,
+        text: linked.text,
         attachments: outgoing.map(
           ({ file, uploaded, upload }) =>
             uploaded ?? stageLocalAttachment(outboxScope, file!, upload),
@@ -234,33 +265,21 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
         deviceId: activeThread.executorId,
         reason: '',
         ...(planMode !== undefined ? { planMode } : {}),
+        ...(linked.taskReferences ? { taskReferences: linked.taskReferences } : {}),
+        ...(replyQuote ? { replyQuote } : {}),
       },
       { files: outgoing.flatMap(({ file, uploaded }) => (uploaded ? [{ file, uploaded }] : [])) },
     );
     if (!saved) return;
     pendingSend.clear();
     setSendError(null);
-    scroll.nearBottomRef.current = true;
+    scroll.followSentMessage();
     attachments.releaseUploads();
     draftBridge.restoreTopStashedOrClear(threadId, activeThread.executorId, true, {
       scope: accountScope,
     });
     kickOutbox(outboxScope, threadId);
     scroll.scrollToBottom('auto');
-  };
-
-  const queueText = async ({ clientId, text }: { clientId: string; text: string }) => {
-    const saved = putOutboxEntry(outboxScope, threadId, {
-      clientId,
-      state: 'waiting',
-      createdAt: Date.now(),
-      text,
-      attachments: [],
-      deviceId: activeThread.executorId,
-      reason: '',
-    });
-    if (saved) kickOutbox(outboxScope, threadId);
-    return saved ? ('accepted' as const) : ('cancelled' as const);
   };
 
   const handleAbort = async () => {
@@ -278,5 +297,5 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
     }
   };
 
-  return { handleSubmit, handleAbort, queueText };
+  return { handleSubmit, handleAbort, canDeliverNow: () => canDeliverRef.current() };
 }

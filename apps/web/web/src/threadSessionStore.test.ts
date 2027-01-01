@@ -9,6 +9,7 @@ import {
   HISTORY_WORK_PATCH_CHANNEL,
   HISTORY_WORK_ROLE,
 } from './historyView';
+import { normalizeInputProjection } from './inputProjection';
 import { ReadReceiptGate } from './readReceipt';
 import { decodeRemotePush, markHostTurnPushAccepted } from './net/remoteEvents';
 import { EMPTY_STREAMING, sameStructuredValue } from './streamingReconcile';
@@ -655,6 +656,17 @@ describe('ThreadSessionStore', () => {
     expect(merged.model).toBe('gpt-5.4');
     expect(merged.permissionMode).toBe('plan');
     expect(merged.taskMove).toBeNull();
+  });
+
+  it('learns from a session read where a fork came from, until the original is gone', () => {
+    const revisions = new SessionModelFieldRevisions();
+    const base = makeThread({});
+    const read = { model: 'opus', parentSessionId: 'parent', forkedAtMessageId: 'reply-1', createdAt: '2026-07-01T10:00:00.000Z' };
+    const known = revisions.preparePatch(base.id, read, { freshRead: true })!(base);
+    expect(known.forkOrigin).toMatchObject({ sessionId: 'parent', messageClientId: 'reply-1' });
+    expect(revisions.preparePatch(base.id, { model: 'sonnet' })!(known).forkOrigin).toBe(known.forkOrigin);
+    const orphaned = { ...read, parentSessionId: null };
+    expect(revisions.preparePatch(base.id, orphaned, { freshRead: true })!(known).forkOrigin).toBeUndefined();
   });
 
   it('takes a plugin page phase from fresh reads only, unless a newer patch arrived', () => {
@@ -1393,5 +1405,131 @@ describe('ThreadSessionStore', () => {
 
     expect(sameStructuredValue(cyclicA, cyclicB)).toBe(true);
     expect(sameStructuredValue(cyclicA, cyclicC)).toBe(false);
+  });
+});
+
+describe('how the last turn ended', () => {
+  const session = {
+    status: 'active',
+    title: 'not kept',
+    activeTurnStartedAt: 100,
+    interruptedTurnStartedAt: 100,
+    lastTurnEndedAt: 50,
+  };
+  const patched = (patch: Record<string, unknown>, sessionId = 's-1') => ({
+    deviceId: 'dev-1',
+    channel: 'local-db:sessions:patched',
+    payload: { sessionId, patch },
+  });
+
+  function openStore(): ThreadSessionStore {
+    const store = new ThreadSessionStore();
+    store.setThreadId('dev-1::s-1');
+    return store;
+  }
+
+  it('keeps a change that arrived while the task was being read', () => {
+    const store = openStore();
+    store.beginHistoryLoad('dev-1::s-1');
+    store.applyRemotePush(patched({ lastTurnEndedAt: 200 }), makeCallbacks());
+    store.markFreshHistory('dev-1::s-1', { session, sessionKnown: true });
+    store.endHistoryLoad('dev-1::s-1');
+    expect(store.getSnapshot().turnTail?.session).toEqual({
+      status: 'active',
+      activeTurnStartedAt: 100,
+      interruptedTurnStartedAt: 100,
+      lastTurnEndedAt: 200,
+    });
+
+    store.beginHistoryLoad('dev-1::s-1');
+    store.markFreshHistory('dev-1::s-1', {
+      session: { ...session, lastTurnEndedAt: 300 },
+      sessionKnown: true,
+    });
+    expect(store.getSnapshot().turnTail?.session?.lastTurnEndedAt).toBe(300);
+  });
+
+  it('does not lay an older change over a newer read that overlaps it', () => {
+    const store = openStore();
+    store.beginHistoryLoad('dev-1::s-1');
+    store.applyRemotePush(patched({ interruptedTurnStartedAt: null }), makeCallbacks());
+    store.beginHistoryLoad('dev-1::s-1');
+    store.markFreshHistory('dev-1::s-1', { session });
+    expect(store.getSnapshot().turnTail?.session?.interruptedTurnStartedAt).toBe(100);
+  });
+
+  it('follows later changes and does not carry them to another task', () => {
+    const store = openStore();
+    store.markFreshHistory('dev-1::s-1', { session });
+    store.applyRemotePush(patched({ autoContinuePending: true }), makeCallbacks());
+    expect(store.getSnapshot().turnTail?.session?.autoContinuePending).toBe(true);
+
+    store.setThreadId('dev-1::s-2');
+    store.markFreshHistory('dev-1::s-2', { session });
+    expect(store.getSnapshot().turnTail).toMatchObject({ threadId: 'dev-1::s-2' });
+    expect(store.getSnapshot().turnTail?.session?.autoContinuePending).toBeUndefined();
+  });
+
+  it('does not trust a cached task record or a read without the pending questions', () => {
+    const store = openStore();
+    store.markFreshHistory('dev-1::s-1', { session, sessionKnown: false });
+    expect(store.getSnapshot().turnTail).toEqual({ threadId: 'dev-1::s-1', session: null });
+    store.applyRemotePush(patched({ autoContinuePending: true }), makeCallbacks());
+    expect(store.getSnapshot().turnTail?.session).toEqual({ autoContinuePending: true });
+    store.markFreshHistory('dev-1::s-1', { session, pendingInteractionsKnown: false });
+    expect(store.getSnapshot().turnTail).toBeNull();
+  });
+
+  it('marks a held error as ignored when another device ignores it', () => {
+    const store = openStore();
+    const row = {
+      id: 'e1',
+      clientId: 'e1',
+      role: 'error',
+      content: JSON.stringify({ message: 'failed', reason: 'upstream-server-error' }),
+    };
+    store.setMessages([row]);
+    store.applyRemotePush(
+      {
+        deviceId: 'dev-1',
+        channel: 'local-db:messages:created',
+        payload: {
+          sessionId: 's-1',
+          message: {
+            ...row,
+            content: JSON.stringify({ message: 'failed', reason: 'upstream-server-error', dismissed: true }),
+          },
+        },
+      },
+      makeCallbacks(),
+    );
+    expect(store.getSnapshot().messages).toEqual([
+      { ...row, content: { message: 'failed', reason: 'upstream-server-error', dismissed: true } },
+    ]);
+  });
+});
+
+describe('questions from before the computer restarted', () => {
+  const read = (sequence: number, extra: Record<string, unknown> = {}, host = 'h1') =>
+    normalizeInputProjection({ pendingQueue: [], queueSnapshot: { host, sequence }, ...extra });
+  const named = (ids: unknown[], batch: unknown = 'b-1') => ({
+    restoredQuestionClientIds: ids,
+    restoredQuestionBatch: batch,
+  });
+
+  it('keeps them until the computer names others, none, or is another run of the app', () => {
+    const store = new ThreadSessionStore();
+    store.setThreadId('dev-1::s-1');
+    const apply = (next: ReturnType<typeof read>) => {
+      store.applyInputProjection('dev-1::s-1', next);
+      return store.getSnapshot().inputProjection?.restoredQuestions;
+    };
+    expect(apply(read(1))).toBeUndefined();
+    expect(apply(read(2, named(['q1', 7, '', 'q2'])))).toEqual({ clientIds: ['q1', 'q2'], batch: 'b-1' });
+    expect(apply(read(3))).toEqual({ clientIds: ['q1', 'q2'], batch: 'b-1' });
+    expect(apply(read(4, named(['q2'], 3)))).toEqual({ clientIds: ['q2'] });
+    expect(apply(read(1, {}, 'h2'))).toBeUndefined();
+    expect(apply(read(2, named(['q3']), 'h2'))?.clientIds).toEqual(['q3']);
+    expect(apply(read(3, named([]), 'h2'))?.clientIds).toEqual([]);
   });
 });

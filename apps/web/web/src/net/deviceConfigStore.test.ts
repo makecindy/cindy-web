@@ -17,6 +17,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
+  MODEL_FAVORITES_APPLY,
   MODEL_FAVORITES_CHANGED,
   MODEL_FAVORITES_GET,
   PROVIDER_SHARE_RECEIVED_CATALOGS_CHANNEL,
@@ -44,6 +45,84 @@ function makeRunner(deviceId: string, name: string): RunnerDevice {
 }
 
 describe('DeviceConfigSyncStore', () => {
+  it('adopts the favorites the computer returns over an older read, and re-reads after a refusal without resending', async () => {
+    const opus = { uid: 'fav-1', providerId: 'anthropic', modelId: 'opus', agent: 'cc' as const };
+    const sonnet = { uid: 'fav-2', providerId: 'anthropic', modelId: 'sonnet', agent: 'cc' as const };
+    let saved = [opus];
+    let refuse = false;
+    let holdRead = true;
+    let releaseOldRead!: () => void;
+    let scope = 1;
+    const shown: unknown[] = [];
+    const invoke = vi.fn(async (_deviceId: string, channel: string): Promise<unknown> => {
+      if (channel === MODEL_FAVORITES_GET) {
+        const read = saved;
+        if (holdRead) {
+          holdRead = false;
+          await new Promise<void>((resolve) => {
+            releaseOldRead = resolve;
+          });
+        }
+        return read;
+      }
+      if (channel !== MODEL_FAVORITES_APPLY) return null;
+      if (refuse) throw Object.assign(new Error('refused'), { code: 'PRECONDITION_FAILED' });
+      saved = [...saved, sonnet];
+      return saved;
+    });
+    const store = new DeviceConfigSyncStore({
+      invoke: invoke as never,
+      listRunners: async () => [],
+      getCachedRunners: () => [],
+      getScopeGeneration: () => scope,
+      recordLog: () => undefined,
+      onMetaUpdated: () => undefined,
+      onChanged: () => shown.push(favorites()),
+    });
+    store.retainDevice('dev-1');
+    const settle = async () => {
+      for (let i = 0; i < 12; i += 1) await Promise.resolve();
+    };
+    const favorites = () => store.getSnapshot('dev-1')?.meta.favorites;
+    const applies = () => invoke.mock.calls.filter(([, channel]) => channel === MODEL_FAVORITES_APPLY).length;
+    const add = { kind: 'add' as const, item: { providerId: 'anthropic', modelId: 'sonnet', agent: 'cc' as const } };
+
+    void store.refreshFavorites('dev-1');
+    await store.applyModelFavorite('dev-1', add);
+    expect(favorites()).toEqual([opus, sonnet]);
+    releaseOldRead();
+    await settle();
+    expect(shown).not.toContainEqual([opus]);
+    expect(favorites()).toEqual([opus, sonnet]);
+
+    refuse = true;
+    saved = [sonnet];
+    await expect(store.applyModelFavorite('dev-1', { kind: 'remove', expected: opus })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+    });
+    await settle();
+    expect(favorites()).toEqual([sonnet]);
+    expect(applies()).toBe(2);
+
+    refuse = false;
+    saved = [opus];
+    const interrupted = store.applyModelFavorite('dev-1', add);
+    store.handleLinkClosed('dev-1');
+    saved = [sonnet];
+    shown.length = 0;
+    await interrupted;
+    await settle();
+    expect(shown).not.toContainEqual([opus, sonnet]);
+    expect(favorites()).toEqual([sonnet]);
+
+    saved = [opus];
+    const switched = store.applyModelFavorite('dev-1', add);
+    scope = 2;
+    await switched;
+    await settle();
+    expect(favorites()).toEqual([sonnet]);
+  });
+
   it('coalesces burst push invalidations per (deviceId, domain) and settles primaryLoaded without blocking', async () => {
     let providerCalls = 0;
     let workdirCalls = 0;

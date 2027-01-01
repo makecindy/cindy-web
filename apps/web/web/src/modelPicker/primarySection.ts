@@ -32,14 +32,15 @@ interface FavoriteLookupScope {
   remoteDevice?: { deviceId: string; deviceName: string };
 }
 
-function makeFavoriteItemId(
+export function makeFavoriteItemId(
   favoriteRunnerId: string,
   uid: string,
   agentDeviceId: string | undefined,
   providerId: string,
   modelId: string,
 ): string {
-  return `fav:${favoriteRunnerId}:${agentDeviceId ?? 'local'}:${providerId}:${modelId}:${uid}`;
+  // Without colons in the uid, the text before the last colon is always the route.
+  return `fav:${favoriteRunnerId}:${agentDeviceId ?? 'local'}:${providerId}:${modelId}:${uid.replaceAll(':', '%3A')}`;
 }
 
 function resolveBuiltinFavorite(
@@ -76,6 +77,7 @@ function resolveBuiltinFavorite(
     defaultEffort: reconcileEffortForHarness(fav.effort, activeHarness),
     defaultSpeed: reconcileSpeedForHarness(fav.fast ?? false, activeHarness),
     favoriteUid: fav.uid,
+    favoriteTarget: { providerId: fav.providerId, modelId: fav.modelId },
     ...(scope.remoteDevice
       ? {
           agentDeviceId: scope.remoteDevice.deviceId,
@@ -102,6 +104,7 @@ function resolvePluginFavorite(
     model,
     requestedEffort: fav.effort,
     favoriteUid: fav.uid,
+    favoriteTarget: { providerId: fav.providerId, modelId: fav.modelId },
   });
 }
 

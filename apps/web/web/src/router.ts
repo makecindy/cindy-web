@@ -19,7 +19,15 @@ import type { BuddyProfile } from './types';
 
 export type StatusTab = 'devices' | 'sync' | 'push' | 'logs';
 export type SettingsSection = 'general' | 'appearance' | 'plugins' | 'mcp' | 'shortcuts';
-export type BuddySettingsSection = 'profile' | 'model' | 'memory' | 'permissions' | 'lifecycle';
+export type BuddySettingsSection =
+  | 'profile'
+  | 'model'
+  | 'memory'
+  | 'skills'
+  | 'automations'
+  | 'channels'
+  | 'permissions'
+  | 'lifecycle';
 export type PluginPageRouteSurface = 'mainView' | 'panel' | 'taskView' | 'settings';
 
 export const STATUS_TABS: readonly StatusTab[] = ['devices', 'sync', 'push', 'logs'];
@@ -40,6 +48,9 @@ export const BUDDY_SETTINGS_SECTIONS: readonly BuddySettingsSection[] = [
   'profile',
   'model',
   'memory',
+  'skills',
+  'automations',
+  'channels',
   'permissions',
   'lifecycle',
 ];
@@ -187,7 +198,10 @@ function isValidInternalNaraPathSegments(segments: readonly string[]): boolean {
       (segments.length === 4 &&
         segments[1]!.toLowerCase() === 'plugins' &&
         Boolean(segments[2]) &&
-        Boolean(segments[3]))
+        Boolean(segments[3])) ||
+      ((segments.length === 3 || segments.length === 4) &&
+        segments[1]!.toLowerCase() === 'plugin-market' &&
+        segments.slice(2).every(Boolean))
     );
   }
   if (head === 'plugins' || head === 'plugin') {
@@ -233,10 +247,15 @@ function isValidInternalNaraPathSegments(segments: readonly string[]): boolean {
       return false;
     }
     if (segments[1] === 'groups') {
-      return segments.length === 3 && Boolean(segments[2]);
+      return (
+        Boolean(segments[2]) &&
+        (segments.length === 3 ||
+          (segments.length === 4 && segments[3]!.toLowerCase() === 'settings'))
+      );
     }
     if (segments.length === 3) return true;
     if (segments.length === 6 && segments[3] === 'threads') return true;
+    if (segments.length === 5 && segments[3] === 'direct') return true;
     if (segments[3] === 'settings') {
       return (
         segments.length === 4 ||
@@ -369,6 +388,9 @@ export function resolveInternalNaraLink(
   };
 }
 
+export const BOT_GROUP_SETTINGS_SECTIONS = ['general', 'members', 'requests'] as const;
+export type BotGroupSettingsSection = (typeof BOT_GROUP_SETTINGS_SECTIONS)[number];
+
 export type NaraRoute =
   | { kind: 'root' }
   | { kind: 'auth-callback' }
@@ -388,10 +410,18 @@ export type NaraRoute =
       deviceId?: string;
     }
   | {
+      /** What two buddies of one computer wrote each other, as `botId` sees it. */
+      kind: 'buddy-direct';
+      deviceId: string;
+      botId: string;
+      directId: string;
+    }
+  | {
       kind: 'bot-group';
       groupId: string;
       deviceId?: string;
     }
+  | { kind: 'bot-group-settings'; groupId: string; section: BotGroupSettingsSection }
   | {
       kind: 'threads';
       statusMode: 'active' | 'archived';
@@ -417,7 +447,14 @@ export type NaraRoute =
       surface: PluginPageRouteSurface;
     }
   | { kind: 'status'; tab: StatusTab }
-  | { kind: 'settings'; section: SettingsSection; runnerId?: string; pluginId?: string }
+  | {
+      kind: 'settings';
+      section: SettingsSection;
+      runnerId?: string;
+      pluginId?: string;
+      /** The plugins that the computer offers, where `pluginId` is the id of an entry. */
+      market?: true;
+    }
   | { kind: 'usage' };
 
 export type WorkspaceRoute = Extract<
@@ -426,7 +463,7 @@ export type WorkspaceRoute = Extract<
 >;
 export type OverlayRoute = Extract<
   NaraRoute,
-  { kind: 'status' | 'settings' | 'usage' | 'buddy-settings' }
+  { kind: 'status' | 'settings' | 'usage' | 'buddy-settings' | 'buddy-direct' | 'bot-group-settings' }
 >;
 
 export function isOverlayRoute(route: NaraRoute): route is OverlayRoute {
@@ -434,7 +471,9 @@ export function isOverlayRoute(route: NaraRoute): route is OverlayRoute {
     route.kind === 'status' ||
     route.kind === 'settings' ||
     route.kind === 'usage' ||
-    route.kind === 'buddy-settings'
+    route.kind === 'buddy-settings' ||
+    route.kind === 'buddy-direct' ||
+    route.kind === 'bot-group-settings'
   );
 }
 
@@ -460,9 +499,17 @@ export function resolveBackgroundWorkspaceRoute(
   statusMode: 'active' | 'archived' = 'active',
 ): WorkspaceRoute {
   if (isWorkspaceRoute(route)) return route;
+  if (route.kind === 'bot-group-settings') {
+    return lastWorkspace?.kind === 'bot-group' && lastWorkspace.groupId === route.groupId
+      ? lastWorkspace
+      : { kind: 'bot-group', groupId: route.groupId };
+  }
   if (lastWorkspace) return lastWorkspace;
   if (route.kind === 'buddy-settings') {
     return { kind: 'buddy', buddyId: route.buddyId };
+  }
+  if (route.kind === 'buddy-direct') {
+    return { kind: 'buddy', buddyId: makeBuddyKey(route.deviceId, route.botId) };
   }
   return resolveDefaultHomeRoute(statusMode);
 }
@@ -604,6 +651,10 @@ export function parseNaraUrl(pathname: string, search = ''): NaraRoute {
       return { kind: 'buddy', buddyId: BUILTIN_CINDY_BUDDY_ID };
     }
     if (rest[0] === 'groups' && rest[1]) {
+      if (rest[2]?.toLowerCase() === 'settings') {
+        const section = BOT_GROUP_SETTINGS_SECTIONS.find((id) => id === rest[3]?.toLowerCase());
+        return { kind: 'bot-group-settings', groupId: rest[1], section: section ?? 'general' };
+      }
       return {
         kind: 'bot-group',
         groupId: rest[1],
@@ -620,6 +671,9 @@ export function parseNaraUrl(pathname: string, search = ''): NaraRoute {
           section: isBuddySettingsSection(rawSection) ? rawSection : 'profile',
           ...(deviceId ? { deviceId } : {}),
         };
+      }
+      if (rest[2] === 'direct' && rest[3]) {
+        return { kind: 'buddy-direct', deviceId: rest[0]!, botId: rest[1]!, directId: rest[3] };
       }
       if (rest[2] === 'threads' && rest[3] && rest[4]) {
         return {
@@ -739,6 +793,14 @@ export function parseNaraUrl(pathname: string, search = ''): NaraRoute {
         pluginId: segments[3]!,
       };
     }
+    if (rawSection === 'plugin-market') {
+      return {
+        kind: 'settings',
+        section: 'plugins',
+        ...(segments[2] ? { runnerId: segments[2], market: true as const } : {}),
+        ...(segments[2] && segments[3] ? { pluginId: segments[3] } : {}),
+      };
+    }
     return {
       kind: 'settings',
       section: isSettingsSection(rawSection) ? rawSection : 'general',
@@ -804,8 +866,16 @@ export function formatNaraUrl(route: NaraRoute, currentSearch = ''): string {
       }
       break;
     }
+    case 'buddy-direct':
+      pathname = `/buddies/${encodeSeg(route.deviceId)}/${encodeSeg(route.botId)}/direct/${encodeSeg(route.directId)}`;
+      break;
     case 'bot-group': {
       pathname = `/buddies/groups/${encodeSeg(route.groupId)}`;
+      break;
+    }
+    case 'bot-group-settings': {
+      pathname = `/buddies/groups/${encodeSeg(route.groupId)}/settings`;
+      if (route.section !== 'general') pathname += `/${route.section}`;
       break;
     }
     case 'threads': {
@@ -871,7 +941,9 @@ export function formatNaraUrl(route: NaraRoute, currentSearch = ''): string {
       break;
     case 'settings':
       pathname =
-        route.section === 'plugins' && route.runnerId && route.pluginId
+        route.section === 'plugins' && route.runnerId && route.market
+          ? `/settings/plugin-market/${encodeSeg(route.runnerId)}${route.pluginId ? `/${encodeSeg(route.pluginId)}` : ''}`
+          : route.section === 'plugins' && route.runnerId && route.pluginId
           ? `/settings/plugins/${encodeSeg(route.runnerId)}/${encodeSeg(route.pluginId)}`
           : `/settings/${route.section}`;
       break;
@@ -905,6 +977,17 @@ export function routesEqual(a: NaraRoute, b: NaraRoute): boolean {
         a.buddyId === b.buddyId &&
         a.section === b.section &&
         (a.deviceId ?? null) === (b.deviceId ?? null)
+      );
+    case 'buddy-direct':
+      return (
+        b.kind === 'buddy-direct' &&
+        a.deviceId === b.deviceId &&
+        a.botId === b.botId &&
+        a.directId === b.directId
+      );
+    case 'bot-group-settings':
+      return (
+        b.kind === 'bot-group-settings' && a.groupId === b.groupId && a.section === b.section
       );
     case 'bot-group':
       return (
@@ -947,7 +1030,8 @@ export function routesEqual(a: NaraRoute, b: NaraRoute): boolean {
         b.kind === 'settings' &&
         a.section === b.section &&
         (a.runnerId ?? null) === (b.runnerId ?? null) &&
-        (a.pluginId ?? null) === (b.pluginId ?? null)
+        (a.pluginId ?? null) === (b.pluginId ?? null) &&
+        (a.market ?? false) === (b.market ?? false)
       );
     case 'usage':
       return true;

@@ -3,13 +3,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { findForbiddenContent } from './check.mjs';
+import { findForbiddenContent, findRepoForbiddenContent } from './check.mjs';
+import { resolveDemoUrl } from '../.agents/skills/nara-upstream-port/scripts/demo-browser.mjs';
 import {
   LOCK_FILE, VENDOR_DIR, hashDirectory, isMirroredPackageFile, isVendorEdited, resolvePackageClosure,
 } from './mirror.mjs';
 import { isAllowedLicense } from './notices.mjs';
 import { describeSync } from './sync-message.mjs';
-import { decide } from './sync-status.mjs';
+import { buildCreateIssueArgs, decide } from './sync-status.mjs';
 import { listPatches, renderWorkspaceFile, selectUsedPatches } from './workspace.mjs';
 
 test('follows workspace dependencies through other packages and rejects unknown ones', () => {
@@ -61,6 +62,40 @@ test('blocks private names without tripping on ordinary words', () => {
   }
 });
 
+test('scans both apps/web and .agents for forbidden content without scanning scripts/', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'repo-content-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'apps/web'), { recursive: true });
+    fs.mkdirSync(path.join(dir, '.agents/skills/demo/scripts'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'apps/web/a.css'), "/* Amp's palette */\n");
+    fs.writeFileSync(path.join(dir, '.agents/skills/demo/SKILL.md'), 'Ref: ampcode\n');
+    fs.writeFileSync(path.join(dir, '.agents/skills/demo/scripts/run.mjs'), "// amp-style\n");
+    fs.writeFileSync(path.join(dir, 'scripts/fixture.mjs'), "/* Amp's palette */\n");
+    assert.deepEqual(findRepoForbiddenContent(dir), [
+      'apps/web/a.css:1 another product used as the design reference',
+      '.agents/skills/demo/SKILL.md:1 another product used as the design reference',
+      '.agents/skills/demo/scripts/run.mjs:1 another product used as the design reference',
+    ]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('demo-browser preserves valid demo scenarios and defaults missing or disabled values to 1', () => {
+  const origin = 'http://localhost:5179';
+  for (const scenario of ['empty', 'offline', 'login', 'legacy', '1', 'default', 'EMPTY']) {
+    const url = resolveDemoUrl(`/threads?foo=bar&demo=${scenario}#top`, origin);
+    assert.equal(url.searchParams.get('demo'), scenario);
+    assert.equal(url.searchParams.get('foo'), 'bar');
+    assert.equal(url.hash, '#top');
+  }
+  for (const pathInput of ['/threads', '/threads?demo=', '/threads?demo=0', '/threads?demo=false', '/threads?demo=off', '/threads?demo=OFF', '/threads?demo=%20false%20']) {
+    const url = resolveDemoUrl(pathInput, origin);
+    assert.equal(url.searchParams.get('demo'), '1', pathInput);
+  }
+});
+
 const UPSTREAM = `packages:
   - apps/*
 nodeLinker: hoisted
@@ -108,9 +143,9 @@ test('raises one alert on failure or silence and clears it only on recovery', ()
   const failedBeforeLand = evalDecision({ runResult: 'failure' });
   assert.equal(failedBeforeLand.action, 'open');
   assert.match(failedBeforeLand.body, /main was not changed/);
-  const failedOnDeploy = evalDecision({ runResult: 'failure', landed: true });
-  assert.equal(failedOnDeploy.action, 'open');
-  assert.match(failedOnDeploy.body, /updated main, but deployment failed/);
+  const failedAfterLand = evalDecision({ runResult: 'failure', landed: true });
+  assert.equal(failedAfterLand.action, 'open');
+  assert.match(failedAfterLand.body, /updated main, but a later step failed/);
   assert.equal(evalDecision({ runResult: 'failure', openIssue: '7' }).action, 'none');
   assert.equal(evalDecision({ runResult: 'cancelled' }).action, 'none');
   assert.equal(evalDecision({ runResult: 'cancelled', openIssue: '7' }).action, 'none');
@@ -118,4 +153,17 @@ test('raises one alert on failure or silence and clears it only on recovery', ()
   assert.equal(evalDecision({ runResult: 'success', lastSuccessAt: old, openIssue: '7' }).action, 'close');
   assert.equal(evalDecision({ runResult: 'success', openIssue: null }).action, 'none');
   assert.equal(evalDecision({ lastSuccessAt: old, openIssue: '7' }).action, 'none');
+});
+
+test('passes --assignee only when SYNC_ALERT_ASSIGNEE is non-empty after trimming', () => {
+  assert.deepEqual(
+    buildCreateIssueArgs({ title: 'Alert', assignee: '  octocat  ', body: 'Details' }),
+    ['issue', 'create', '--title', 'Alert', '--assignee', 'octocat', '--body', 'Details'],
+  );
+  for (const assignee of [undefined, '', '   \t\n  ']) {
+    assert.deepEqual(
+      buildCreateIssueArgs({ title: 'Alert', assignee, body: 'Details' }),
+      ['issue', 'create', '--title', 'Alert', '--body', 'Details'],
+    );
+  }
 });

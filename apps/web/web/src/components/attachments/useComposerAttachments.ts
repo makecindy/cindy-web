@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import { threadDraftSync } from '../../draftSync';
-import { MAX_ATTACHMENTS, type NaraSerializedAttachment } from '../../attachments';
+import { MAX_ATTACHMENTS, annotationOfFile, type NaraSerializedAttachment } from '../../attachments';
 import { useI18n } from '../../i18n';
 import {
   MAX_CONCURRENT_UPLOADS,
@@ -123,6 +123,7 @@ export function useComposerAttachments({
         ),
       );
 
+      const annotation = annotationOfFile(currentItem.file);
       const upload = api.uploadAttachment(targetDeviceId, currentItem.file, {
           signal: abortController.signal,
           onProgress: (loaded, total) => {
@@ -136,7 +137,7 @@ export function useComposerAttachments({
               ),
             );
           },
-        });
+        }).then((uploaded) => ({ ...uploaded, ...annotation }));
       controllersRef.current.set(localId, { controller: abortController, releaseSlot, upload });
       void upload
         .then((uploaded) => {
@@ -595,6 +596,8 @@ export function useComposerAttachments({
     [t],
   );
 
+  const hasItems = useCallback(() => itemsRef.current.length > 0, []);
+
   const hasUploading = items.some(
     (item) => item.status === 'queued' || item.status === 'uploading',
   );
@@ -612,6 +615,7 @@ export function useComposerAttachments({
       uploadErrorNoticeRef.current = null;
       setNotice(null);
     },
+    hasItems,
     hasUploading,
     hasFailed,
     sendable,

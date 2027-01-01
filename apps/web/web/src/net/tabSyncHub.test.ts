@@ -227,6 +227,11 @@ describe('Multi-window Leader-Hub sync (BrowserNaraRuntime + TabSyncHub + Thread
 
     // Window A subscribes to s1 and streams tokens BEFORE Window B opens s1
     await rtA.subscribeThread('dev-1::s1');
+    expect(vi.mocked(rtA.controller.subscribe).mock.lastCall).toEqual([
+      'dev-1',
+      ['sessions', 'session:s1'],
+      { force: ['session:s1'] },
+    ]);
     const emitController = (rtA.controller.state as unknown as { emit: (ev: unknown) => void }).emit.bind(
       rtA.controller,
     );

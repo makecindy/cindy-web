@@ -1,3 +1,4 @@
+import { readBotLearningReceipts } from '@cindy/maker-shared/bot-learning';
 import { clipPreviewText } from '@cindy/maker-shared/message-search';
 import { asRecord } from './record';
 import { normalizeAgentTaskTerminalStatus } from '@cindy/maker-shared/agent-task';
@@ -7,6 +8,11 @@ import { readToolProcessMedia } from '@cindy/maker-shared/tool-process-media';
 import type { api } from './api';
 import { stringifyPersistedUserContent, type NaraSerializedAttachment } from './attachments';
 import type { ModelSelectionState } from './modelPicker';
+import { startThreadGoalOnce } from './threadGoalStart';
+import { markErrorDismissed } from './tailNotice';
+import type { ChatReplyQuote } from './replyQuote';
+import { readBotAuthorization } from './transcript/botAuthorization';
+import { parseContent } from './transcript/contentParsing';
 import type { CreateThreadPayload, RawMessage, UnifiedThread } from './types';
 
 export interface PreservedDraftAttachment {
@@ -24,6 +30,7 @@ export interface NewThreadDraftRestore {
   worktree?: CreateThreadPayload['worktree'];
   planMode?: boolean;
   attachments?: readonly PreservedDraftAttachment[];
+  goal?: CreateThreadPayload['goal'];
   keepProtected?: boolean;
   error?: string | null;
 }
@@ -55,19 +62,41 @@ export const isCreationRunning = (
   Boolean(creation.optimisticMessage);
 
 export function withoutFirstMessage(payload: CreateThreadPayload): CreateThreadPayload {
-  const { prompt: _prompt, attachments: _files, slashCommandRanges: _ranges, clientId: _id, ...rest } =
-    payload;
+  const {
+    prompt: _prompt,
+    attachments: _files,
+    slashCommandRanges: _ranges,
+    clientId: _id,
+    taskReferences: _refs,
+    goal: _goal,
+    ...rest
+  } = payload;
   return rest;
 }
 
 export async function resendFirstMessage(
-  client: Pick<typeof api, 'sendMessage' | 'setThreadPlanMode'>,
+  client: Pick<
+    typeof api,
+    | 'sendMessage'
+    | 'setThreadPlanMode'
+    | 'getThreadGoal'
+    | 'setThreadGoal'
+    | 'updateThreadGoal'
+    | 'nameGoalTask'
+  >,
   { threadId, clientId, payload }: Pick<PendingThreadCreation, 'threadId' | 'clientId' | 'payload'>,
+  assertWanted: () => void = () => undefined,
 ): Promise<void> {
+  if (payload.goal) {
+    const { prompt: objective = '', goal: limit, agentKind } = payload;
+    await startThreadGoalOnce(client, threadId, { objective, limit, agentKind }, assertWanted);
+    return;
+  }
   await client.sendMessage(threadId, payload.prompt ?? '', 'send', payload.attachments ?? [], {
     clientId,
     ...(payload.slashCommandRanges ? { slashCommandRanges: payload.slashCommandRanges } : {}),
     ...(payload.planMode ? { planMode: true } : {}),
+    ...(payload.taskReferences ? { taskReferences: payload.taskReferences } : {}),
   });
   if (payload.planMode) await client.setThreadPlanMode(threadId, false).catch(() => undefined);
 }
@@ -153,6 +182,7 @@ export function buildOptimisticUserMessage(input: {
   prompt?: string;
   attachments?: readonly NaraSerializedAttachment[];
   slashCommandRanges?: readonly { start: number; end: number }[];
+  replyQuote?: ChatReplyQuote;
   now?: number;
 }): RawMessage | null {
   const trimmedPrompt = input.prompt?.trim() ?? '';
@@ -162,7 +192,12 @@ export function buildOptimisticUserMessage(input: {
   return {
     clientId: input.clientId,
     role: 'user',
-    content: stringifyPersistedUserContent(trimmedPrompt, attachments, input.slashCommandRanges),
+    content: stringifyPersistedUserContent(
+      trimmedPrompt,
+      attachments,
+      input.slashCommandRanges,
+      input.replyQuote,
+    ),
     createdAt: new Date(now).toISOString(),
   };
 }
@@ -413,6 +448,47 @@ function replaceWithBackgroundTaskEndRow(
   return next;
 }
 
+/** The computer re-sends an account connection request with a higher revision each time it changes. */
+function replaceWithAuthorizationRow(
+  prev: readonly RawMessage[],
+  incoming: RawMessage,
+): RawMessage[] | null {
+  const latest = readBotAuthorization(incoming.agentMeta?.botAuthorization)?.request;
+  if (!incoming.id || !latest) return null;
+  const heldIdx = prev.findIndex((m) => m.id === incoming.id);
+  const held = prev[heldIdx];
+  const known = readBotAuthorization(held?.agentMeta?.botAuthorization)?.request;
+  if (known?.requestId !== latest.requestId || known.revision! >= latest.revision!) return null;
+  const next = [...prev];
+  next[heldIdx] = { ...held, ...incoming };
+  return next;
+}
+
+/** Ignoring a saved error re-sends its row with `dismissed` set. */
+function replaceWithDismissedErrorRow(
+  prev: readonly RawMessage[],
+  incoming: RawMessage,
+): RawMessage[] | null {
+  if (incoming.role !== 'error' || !incoming.clientId) return null;
+  if (asRecord(parseContent(incoming.content))?.dismissed !== true) return null;
+  return markErrorDismissed(prev, incoming.clientId);
+}
+
+/** What a reply saved arrives after the reply, by re-sending its row. The list only grows. */
+function replaceWithLearnedRow(prev: readonly RawMessage[], incoming: RawMessage): RawMessage[] | null {
+  const latest = readBotLearningReceipts(incoming.agentMeta?.botLearning);
+  if (!incoming.id || incoming.role !== 'assistant' || latest.length === 0) return null;
+  const heldIdx = prev.findIndex((m) => m.id === incoming.id);
+  const held = prev[heldIdx];
+  if (held?.role !== 'assistant') return null;
+  const known = readBotLearningReceipts(held.agentMeta?.botLearning);
+  const isOlder = known.some((item) => !latest.some((next) => next.kind === item.kind && next.key === item.key));
+  if (isOlder || samePlainValue(known, latest)) return null;
+  const next = [...prev];
+  next[heldIdx] = { ...held, agentMeta: { ...(held.agentMeta ?? {}), botLearning: latest } };
+  return next;
+}
+
 export function replaceWithSettledRow(prev: readonly RawMessage[], incoming: RawMessage): RawMessage[] | null {
   return (
     replaceWithClosingPlanRow(prev, incoming) ??
@@ -420,14 +496,17 @@ export function replaceWithSettledRow(prev: readonly RawMessage[], incoming: Raw
     replaceWithMcpAppResultRow(prev, incoming) ??
     replaceWithAgentSwitchRow(prev, incoming) ??
     replaceWithToolProcessMediaRow(prev, incoming) ??
-    replaceWithBackgroundTaskEndRow(prev, incoming)
+    replaceWithBackgroundTaskEndRow(prev, incoming) ??
+    replaceWithAuthorizationRow(prev, incoming) ??
+    replaceWithDismissedErrorRow(prev, incoming) ??
+    replaceWithLearnedRow(prev, incoming)
   );
 }
 
 /**
  * Merges a pushed authoritative message into the current transcript, replacing any
  * optimistic placeholder that shares the same `clientId` (optimistic items lack `id`).
- * A row already held is kept as is, except for a plan row's closing version.
+ * A row already held is kept as is, except for the later versions `replaceWithSettledRow` knows.
  */
 export function upsertPushedMessage(
   prev: readonly RawMessage[],

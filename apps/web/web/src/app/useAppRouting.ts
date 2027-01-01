@@ -108,7 +108,11 @@ export function useAppRouting({
 
   const isOverlayOpen = isOverlayRoute(route);
   const navSection: NavSection =
-    route.kind === 'buddy' || route.kind === 'buddy-settings' || route.kind === 'bot-group'
+    route.kind === 'buddy' ||
+    route.kind === 'buddy-settings' ||
+    route.kind === 'buddy-direct' ||
+    route.kind === 'bot-group' ||
+    route.kind === 'bot-group-settings'
       ? 'buddy'
       : route.kind === 'automations'
         ? 'automations'

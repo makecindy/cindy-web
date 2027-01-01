@@ -107,9 +107,16 @@ describe('ThreadView session controls', () => {
       inTurn?: boolean;
       projection?: ThreadInputProjection | null;
       roster?: NaraSlashCommand[];
+      listSlashCommands?: () => Promise<{ commands: NaraSlashCommand[] }>;
+      threadOverride?: Partial<UnifiedThread>;
     } = {},
   ) {
-    vi.spyOn(api, 'listSlashCommands').mockResolvedValue({ commands: opts.roster ?? [] });
+    if (opts.listSlashCommands) {
+      vi.spyOn(api, 'listSlashCommands').mockImplementation(opts.listSlashCommands);
+    } else {
+      vi.spyOn(api, 'listSlashCommands').mockResolvedValue({ commands: opts.roster ?? [] });
+    }
+    const activeThread = opts.threadOverride ? { ...thread, ...opts.threadOverride } : thread;
     await act(async () => {
       root.render(
         <I18nProvider initialLocale="en">
@@ -117,7 +124,7 @@ describe('ThreadView session controls', () => {
             accountScope="user-1"
             featureTabs={[]}
             activeTabId="chat"
-            activeThread={thread}
+            activeThread={activeThread}
             messages={[]}
             streaming={IDLE}
             pendingInteractions={[]}
@@ -234,6 +241,42 @@ describe('ThreadView session controls', () => {
     await type('/clear ');
     await press({ key: 'Enter', metaKey: true });
     expect(onSend.mock.calls[0]?.[0]).toBe('/clear');
+  });
+
+  it('aborts fallback submission if the draft changes while awaiting slash command ownership', async () => {
+    let resolveCommands: ((res: { commands: NaraSlashCommand[] }) => void) | null = null;
+    await render({
+      threadOverride: {
+        workingDir: '/work/cindy-slash-race',
+        projectDir: '/work/cindy-slash-race',
+      },
+      listSlashCommands: () =>
+        new Promise((resolve) => {
+          resolveCommands = resolve;
+        }),
+    });
+
+    await type('/plan');
+    // Click send while listSlashCommands is still pending (so ownsCommand awaits).
+    act(() => {
+      container.querySelector<HTMLButtonElement>('.nara-send-circle')!.click();
+    });
+    expect(resolveCommands).not.toBeNull();
+    // User edits the draft before slash command ownership resolves as runtime-owned (false).
+    await act(async () => {
+      editorElement().editor.commands.clearContent();
+      editorElement().editor.commands.insertContent('edited while waiting');
+    });
+    await act(async () => {
+      resolveCommands!({
+        commands: [{ kind: 'agent-builtin', name: 'plan', description: 'Runtime plan' }],
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Must NOT send the newly typed draft on the stale submission!
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it('marks a planned message for the host', async () => {

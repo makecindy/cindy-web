@@ -284,7 +284,7 @@ export function useThreadTranscriptHelpers({
   t,
   tRef,
 }: UseThreadTranscriptHelpersParams) {
-  const { nearBottomRef, scrollToBottom } = scroll;
+  const { followSentMessage, scrollToBottom } = scroll;
   const {
     inFlightModelSwitchThreadsRef,
     queuedModelSwitchesRef,
@@ -351,7 +351,7 @@ export function useThreadTranscriptHelpers({
   const onOpenFeatureTabRef = useRef(onOpenFeatureTab);
   onOpenFeatureTabRef.current = onOpenFeatureTab;
   const handleOpenFile = useCallback(
-    (target: FilePreviewTarget) => {
+    (target: FilePreviewTarget, images: readonly FilePreviewTarget[] = []) => {
       if (target.kind !== 'image') {
         if (onOpenFeatureTabRef.current) {
           onOpenFeatureTabRef.current(fileTabForTarget(target, Date.now()));
@@ -361,13 +361,14 @@ export function useThreadTranscriptHelpers({
         return;
       }
       const thread = activeThreadRef.current;
-      setLightboxImage({
-        url: target.fetchUrl,
-        name: target.fileName,
+      const image = (file: FilePreviewTarget): LightboxImageTarget => ({
+        url: file.fetchUrl,
+        name: file.fileName,
         executorId: thread.executorId,
         executorOnline: thread.executorOnline,
         isLocalPreview: false,
       });
+      setLightboxImage({ ...image(target), gallery: images.map(image) });
     },
     [setFilePreview, setLightboxImage],
   );
@@ -467,7 +468,7 @@ export function useThreadTranscriptHelpers({
     if (!stillSignedIn()) return false;
     releaseRichAnswerSendId(receiptKey);
     if (mountedRef.current && activeThreadIdRef.current === threadId) {
-      nearBottomRef.current = true;
+      followSentMessage();
       scrollToBottom('auto');
     }
     return true;

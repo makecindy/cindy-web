@@ -699,31 +699,36 @@ draw.io viewer (apps/web/web/src/assets/drawio) 30.0.4
   https://github.com/jgraph/drawio
   LICENSE -> text 52
 
+entities 9.0.0
+  License: BSD-2-Clause
+  https://github.com/fb55/entities#readme
+  LICENSE -> text 53
+
 es-toolkit 1.54.0
   License: MIT
   https://es-toolkit.dev
-  LICENSE -> text 53
-  NOTICE -> text 54
+  LICENSE -> text 54
+  NOTICE -> text 55
 
 escape-string-regexp 5.0.0
   License: MIT
   https://github.com/sindresorhus/escape-string-regexp#readme
-  license -> text 55
+  license -> text 56
 
 estree-util-is-identifier-name 3.0.0
   License: MIT
   https://github.com/syntax-tree/estree-util-is-identifier-name#readme
-  license -> text 56
+  license -> text 57
 
 extend 3.0.2
   License: MIT
   https://github.com/justmoon/node-extend#readme
-  LICENSE -> text 57
+  LICENSE -> text 58
 
 fast-equals 5.4.1
   License: MIT
   https://github.com/planttheidea/fast-equals#readme
-  LICENSE -> text 58
+  LICENSE -> text 59
 
 fastdom 1.0.12
   License: MIT
@@ -732,17 +737,17 @@ fastdom 1.0.12
 get-east-asian-width 1.6.0
   License: MIT
   https://github.com/sindresorhus/get-east-asian-width#readme
-  license -> text 55
+  license -> text 56
 
 hachure-fill 0.5.2
   License: MIT
   https://github.com/pshihn/hachure-fill#readme
-  LICENSE -> text 59
+  LICENSE -> text 60
 
 has-flag 4.0.0
   License: MIT
   https://github.com/sindresorhus/has-flag#readme
-  license -> text 60
+  license -> text 61
 
 hast-util-to-html 9.0.7
   License: MIT
@@ -762,7 +767,7 @@ hast-util-whitespace 3.0.0
 html-url-attributes 3.0.1
   License: MIT
   https://github.com/rehypejs/rehype-minify/tree/main#readme
-  license -> text 61
+  license -> text 62
 
 html-void-elements 3.0.0
   License: MIT
@@ -772,27 +777,27 @@ html-void-elements 3.0.0
 iconv-lite 0.6.3
   License: MIT
   https://github.com/ashtuchkin/iconv-lite
-  LICENSE -> text 62
+  LICENSE -> text 63
 
 immediate 3.0.6
   License: MIT
   https://github.com/calvinmetcalf/immediate#readme
-  LICENSE.txt -> text 63
+  LICENSE.txt -> text 64
 
 import-meta-resolve 4.2.0
   License: MIT
   https://github.com/wooorm/import-meta-resolve#readme
-  license -> text 64
+  license -> text 65
 
 inline-style-parser 0.2.7
   License: MIT
   https://github.com/remarkablemark/inline-style-parser#readme
-  LICENSE -> text 65
+  LICENSE -> text 66
 
 internmap 1.0.1, 2.0.3
   License: ISC
   https://github.com/mbostock/internmap/
-  LICENSE -> text 66
+  LICENSE -> text 67
 
 is-alphabetical 2.0.1
   License: MIT
@@ -817,32 +822,32 @@ is-hexadecimal 2.0.1
 is-plain-obj 4.1.0
   License: MIT
   https://github.com/sindresorhus/is-plain-obj#readme
-  license -> text 55
+  license -> text 56
 
 is-promise 2.2.2
   License: MIT
   https://github.com/then/is-promise#readme
-  LICENSE -> text 67
+  LICENSE -> text 68
 
 katex 0.18.10
   License: MIT
   https://katex.org
-  LICENSE -> text 68
+  LICENSE -> text 69
 
 khroma 2.1.0
   License: MIT
   https://github.com/fabiospampinato/khroma#readme
-  license -> text 69
+  license -> text 70
 
 layout-base 1.0.2, 2.0.1
   License: MIT
   https://github.com/iVis-at-Bilkent/layout-base#readme
-  LICENSE -> text 70
+  LICENSE -> text 71
 
 lie 3.3.0
   License: MIT
   https://github.com/calvinmetcalf/lie#readme
-  license.md -> text 71
+  license.md -> text 72
 
 lit 3.3.3
   License: BSD-3-Clause
@@ -862,17 +867,17 @@ lit-html 3.3.3
 lodash-es 4.18.1
   License: MIT
   https://lodash.com/custom-builds
-  LICENSE -> text 72
+  LICENSE -> text 73
 
 longest-streak 3.1.0
   License: MIT
   https://github.com/wooorm/longest-streak#readme
-  license -> text 73
+  license -> text 74
 
 lucide-react 0.468.0
   License: ISC
   https://lucide.dev
-  LICENSE -> text 74
+  LICENSE -> text 75
 
 markdown-table 3.0.4
   License: MIT
@@ -882,7 +887,7 @@ markdown-table 3.0.4
 marked 16.4.2
   License: MIT
   https://marked.js.org
-  LICENSE.md -> text 75
+  LICENSE.md -> text 76
 
 mdast-util-find-and-replace 3.0.2
   License: MIT
@@ -902,7 +907,7 @@ mdast-util-gfm 3.1.0
 mdast-util-gfm-autolink-literal 2.0.1
   License: MIT
   https://github.com/syntax-tree/mdast-util-gfm-autolink-literal#readme
-  license -> text 56
+  license -> text 57
 
 mdast-util-gfm-footnote 2.1.0
   License: MIT
@@ -912,42 +917,42 @@ mdast-util-gfm-footnote 2.1.0
 mdast-util-gfm-strikethrough 2.0.0
   License: MIT
   https://github.com/syntax-tree/mdast-util-gfm-strikethrough#readme
-  license -> text 56
+  license -> text 57
 
 mdast-util-gfm-table 2.0.0
   License: MIT
   https://github.com/syntax-tree/mdast-util-gfm-table#readme
-  license -> text 56
+  license -> text 57
 
 mdast-util-gfm-task-list-item 2.0.0
   License: MIT
   https://github.com/syntax-tree/mdast-util-gfm-task-list-item#readme
-  license -> text 56
+  license -> text 57
 
 mdast-util-math 3.0.0
   License: MIT
   https://github.com/syntax-tree/mdast-util-math#readme
-  license -> text 56
+  license -> text 57
 
 mdast-util-mdx-expression 2.0.1
   License: MIT
   https://github.com/syntax-tree/mdast-util-mdx-expression#readme
-  license -> text 56
+  license -> text 57
 
 mdast-util-mdx-jsx 3.2.0
   License: MIT
   https://github.com/syntax-tree/mdast-util-mdx-jsx#readme
-  license -> text 56
+  license -> text 57
 
 mdast-util-mdxjs-esm 2.0.1
   License: MIT
   https://github.com/syntax-tree/mdast-util-mdxjs-esm#readme
-  license -> text 56
+  license -> text 57
 
 mdast-util-phrasing 4.1.0
   License: MIT
   https://github.com/syntax-tree/mdast-util-phrasing#readme
-  license -> text 76
+  license -> text 77
 
 mdast-util-to-hast 13.2.1
   License: MIT
@@ -962,7 +967,7 @@ mdast-util-to-markdown 2.1.2
 mdast-util-to-markdown-cjk-friendly 1.0.0
   License: MIT
   https://github.com/tats-u/markdown-cjk-friendly#readme
-  LICENSE -> text 77
+  LICENSE -> text 78
 
 mdast-util-to-string 4.0.0
   License: MIT
@@ -972,7 +977,7 @@ mdast-util-to-string 4.0.0
 mermaid 11.17.2
   License: MIT
   https://github.com/mermaid-js/mermaid#readme
-  LICENSE -> text 78
+  LICENSE -> text 79
 
 micromark 4.0.2
   License: MIT
@@ -987,32 +992,32 @@ micromark-core-commonmark 2.0.3
 micromark-extension-cjk-friendly 2.0.1
   License: MIT
   https://github.com/tats-u/markdown-cjk-friendly#readme
-  LICENSE -> text 79
+  LICENSE -> text 80
 
 micromark-extension-cjk-friendly-util 3.0.1
   License: MIT
   https://github.com/tats-u/markdown-cjk-friendly#readme
-  LICENSE -> text 80
+  LICENSE -> text 81
 
 micromark-extension-gfm 3.0.0
   License: MIT
   https://github.com/micromark/micromark-extension-gfm#readme
-  license -> text 56
+  license -> text 57
 
 micromark-extension-gfm-autolink-literal 2.1.0
   License: MIT
   https://github.com/micromark/micromark-extension-gfm-autolink-literal#readme
-  license -> text 56
+  license -> text 57
 
 micromark-extension-gfm-footnote 2.1.0
   License: MIT
   https://github.com/micromark/micromark-extension-gfm-footnote#readme
-  license -> text 81
+  license -> text 82
 
 micromark-extension-gfm-strikethrough 2.1.0
   License: MIT
   https://github.com/micromark/micromark-extension-gfm-strikethrough#readme
-  license -> text 56
+  license -> text 57
 
 micromark-extension-gfm-table 2.1.1
   License: MIT
@@ -1022,17 +1027,17 @@ micromark-extension-gfm-table 2.1.1
 micromark-extension-gfm-tagfilter 2.0.0
   License: MIT
   https://github.com/micromark/micromark-extension-gfm-tagfilter#readme
-  license -> text 56
+  license -> text 57
 
 micromark-extension-gfm-task-list-item 2.1.0
   License: MIT
   https://github.com/micromark/micromark-extension-gfm-task-list-item#readme
-  license -> text 56
+  license -> text 57
 
 micromark-extension-math 3.1.0
   License: MIT
   https://github.com/micromark/micromark-extension-math#readme
-  license -> text 56
+  license -> text 57
 
 micromark-factory-destination 2.0.1
   License: MIT
@@ -1132,172 +1137,177 @@ micromark-util-types 2.0.2
 ms 2.1.3
   License: MIT
   https://github.com/vercel/ms#readme
-  license.md -> text 82
+  license.md -> text 83
 
 oniguruma-parser 0.12.2
   License: MIT
   https://github.com/slevithan/oniguruma-parser#readme
-  LICENSE -> text 83
+  LICENSE -> text 84
 
 oniguruma-to-es 4.3.6
   License: MIT
   https://github.com/slevithan/oniguruma-to-es#readme
-  LICENSE -> text 84
+  LICENSE -> text 85
 
 orderedmap 2.1.1
   License: MIT
   https://github.com/marijnh/orderedmap#readme
-  LICENSE -> text 85
+  LICENSE -> text 86
 
 package-manager-detector 1.7.0
   License: MIT
   https://github.com/antfu-collective/package-manager-detector#readme
-  LICENSE -> text 86
+  LICENSE -> text 87
 
 pako 2.2.0
   License: (MIT AND Zlib)
   https://github.com/nodeca/pako#readme
-  LICENSE -> text 87
+  LICENSE -> text 88
 
 parse-entities 4.0.2
   License: MIT
   https://github.com/wooorm/parse-entities#readme
-  license -> text 88
+  license -> text 89
+
+parse5 8.1.1
+  License: MIT
+  https://parse5.js.org
+  LICENSE -> text 90
 
 path-data-parser 0.1.0
   License: MIT
   https://github.com/pshihn/path-data-parser#readme
-  LICENSE -> text 89
+  LICENSE -> text 91
 
 pdfjs-dist 6.5.438
   License: Apache-2.0
   https://mozilla.github.io/pdf.js/
-  LICENSE -> text 90
-  cmaps/LICENSE -> text 91
-  iccs/LICENSE -> text 92
-  standard_fonts/LICENSE_FOXIT -> text 93
-  standard_fonts/LICENSE_LIBERATION -> text 94
-  wasm/LICENSE_JBIG2 -> text 95
-  wasm/LICENSE_OPENJPEG -> text 96
-  wasm/LICENSE_PDFJS_JBIG2 -> text 97
-  wasm/LICENSE_PDFJS_OPENJPEG -> text 98
-  wasm/LICENSE_PDFJS_QCMS -> text 99
-  wasm/LICENSE_PDFJS_QUICKJS -> text 100
-  wasm/LICENSE_QCMS -> text 101
-  wasm/LICENSE_QUICKJS -> text 102
+  LICENSE -> text 92
+  cmaps/LICENSE -> text 93
+  iccs/LICENSE -> text 94
+  standard_fonts/LICENSE_FOXIT -> text 95
+  standard_fonts/LICENSE_LIBERATION -> text 96
+  wasm/LICENSE_JBIG2 -> text 97
+  wasm/LICENSE_OPENJPEG -> text 98
+  wasm/LICENSE_PDFJS_JBIG2 -> text 99
+  wasm/LICENSE_PDFJS_OPENJPEG -> text 100
+  wasm/LICENSE_PDFJS_QCMS -> text 101
+  wasm/LICENSE_PDFJS_QUICKJS -> text 102
+  wasm/LICENSE_QCMS -> text 103
+  wasm/LICENSE_QUICKJS -> text 104
 
 points-on-curve 0.2.0
   License: MIT
   https://github.com/pshihn/bezier-points#readme
-  LICENSE -> text 89
+  LICENSE -> text 91
 
 points-on-path 0.2.1
   License: MIT
   https://github.com/pshihn/points-on-path#readme
-  LICENSE -> text 103
+  LICENSE -> text 105
 
 promise-worker-transferable 1.0.4
   License: Apache-2.0
   https://github.com/terikon/promise-worker-transferable#readme
-  LICENSE -> text 104
+  LICENSE -> text 106
 
 property-information 7.2.0
   License: MIT
   https://github.com/wooorm/property-information#readme
-  license -> text 88
+  license -> text 89
 
 prosemirror-changeset 2.4.7
   License: MIT
-  LICENSE -> text 105
+  LICENSE -> text 107
 
 prosemirror-commands 1.7.2
   License: MIT
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-dropcursor 1.8.4
   License: MIT
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-gapcursor 1.4.1
   License: MIT
   https://github.com/prosemirror/prosemirror-gapcursor#readme
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-history 1.5.3
   License: MIT
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-inputrules 1.5.1
   License: MIT
   https://github.com/prosemirror/prosemirror-inputrules#readme
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-keymap 1.2.3
   License: MIT
   https://github.com/prosemirror/prosemirror-keymap#readme
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-model 1.25.13
   License: MIT
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-schema-list 1.5.1
   License: MIT
   https://github.com/prosemirror/prosemirror-schema-list#readme
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-state 1.4.4
   License: MIT
   https://github.com/prosemirror/prosemirror-state#readme
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-tables 1.8.5
   License: MIT
   https://github.com/ProseMirror/prosemirror-tables#readme
-  LICENSE -> text 107
+  LICENSE -> text 109
 
 prosemirror-transform 1.13.0
   License: MIT
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 prosemirror-view 1.42.9
   License: MIT
-  LICENSE -> text 106
+  LICENSE -> text 108
 
 react 19.3.0
   License: MIT
   https://react.dev/
-  LICENSE -> text 108
+  LICENSE -> text 110
 
 react-dom 19.3.0
   License: MIT
   https://react.dev/
-  LICENSE -> text 108
+  LICENSE -> text 110
 
 react-markdown 10.1.0
   License: MIT
   https://github.com/remarkjs/react-markdown#readme
-  license -> text 109
+  license -> text 111
 
 regex 6.1.0
   License: MIT
   https://github.com/slevithan/regex#readme
-  LICENSE -> text 110
+  LICENSE -> text 112
 
 regex-recursion 6.0.2
   License: MIT
   https://github.com/slevithan/regex-recursion#readme
-  LICENSE -> text 110
+  LICENSE -> text 112
 
 regex-utilities 2.3.0
   License: MIT
   https://github.com/slevithan/regex-utilities#readme
-  LICENSE -> text 111
+  LICENSE -> text 113
 
 remark-cjk-friendly 2.3.1
   License: MIT
   https://github.com/tats-u/markdown-cjk-friendly#readme
-  LICENSE -> text 77
+  LICENSE -> text 78
 
 remark-gfm 4.0.1
   License: MIT
@@ -1311,7 +1321,7 @@ remark-math 6.0.0
 remark-parse 11.0.0
   License: MIT
   https://remark.js.org
-  license -> text 112
+  license -> text 114
 
 remark-rehype 11.1.2
   License: MIT
@@ -1321,37 +1331,37 @@ remark-rehype 11.1.2
 remark-stringify 11.0.0
   License: MIT
   https://remark.js.org
-  license -> text 112
+  license -> text 114
 
 robust-predicates 3.0.3
   License: Unlicense
   https://github.com/mourner/robust-predicates#readme
-  LICENSE -> text 113
+  LICENSE -> text 115
 
 rope-sequence 1.3.4
   License: MIT
   https://github.com/marijnh/rope-sequence#readme
-  LICENSE -> text 114
+  LICENSE -> text 116
 
 roughjs 4.6.6
   License: MIT
   https://roughjs.com
-  LICENSE -> text 115
+  LICENSE -> text 117
 
 rw 1.3.3
   License: BSD-3-Clause
   https://github.com/mbostock/rw
-  LICENSE -> text 116
+  LICENSE -> text 118
 
 safer-buffer 2.1.2
   License: MIT
   https://github.com/ChALkeR/safer-buffer#readme
-  LICENSE -> text 117
+  LICENSE -> text 119
 
 scheduler 0.28.0
   License: MIT
   https://react.dev/
-  LICENSE -> text 108
+  LICENSE -> text 110
 
 shiki 4.6.1
   License: MIT
@@ -1370,63 +1380,63 @@ strictdom 1.0.1
 stringify-entities 4.0.4
   License: MIT
   https://github.com/wooorm/stringify-entities#readme
-  license -> text 73
+  license -> text 74
 
 style-to-js 1.1.21
   License: MIT
   https://github.com/remarkablemark/style-to-js#readme
-  LICENSE -> text 118
+  LICENSE -> text 120
 
 style-to-object 1.0.14
   License: MIT
   https://github.com/remarkablemark/style-to-object#readme
-  LICENSE -> text 119
+  LICENSE -> text 121
 
 stylis 4.4.0
   License: MIT
   https://github.com/thysultan/stylis.js
-  LICENSE -> text 120
+  LICENSE -> text 122
 
 supports-color 7.2.0
   License: MIT
   https://github.com/chalk/supports-color#readme
-  license -> text 60
+  license -> text 61
 
 three 0.183.2
   License: MIT
   https://threejs.org/
-  LICENSE -> text 121
-  examples/fonts/LICENSE -> text 122
+  LICENSE -> text 123
+  examples/fonts/LICENSE -> text 124
 
 tinyexec 1.2.4
   License: MIT
   https://github.com/tinylibs/tinyexec#readme
-  LICENSE -> text 123
+  LICENSE -> text 125
 
 trim-lines 3.0.1
   License: MIT
   https://github.com/wooorm/trim-lines#readme
-  license -> text 73
+  license -> text 74
 
 trough 2.2.0
   License: MIT
   https://github.com/wooorm/trough#readme
-  license -> text 124
+  license -> text 126
 
 ts-dedent 2.3.0
   License: MIT
   https://github.com/tamino-martinius/node-ts-dedent#readme
-  LICENSE -> text 125
+  LICENSE -> text 127
 
 unified 11.0.5
   License: MIT
   https://unifiedjs.com
-  license -> text 126
+  license -> text 128
 
 unist-util-is 6.0.1
   License: MIT
   https://github.com/syntax-tree/unist-util-is#readme
-  license -> text 127
+  license -> text 129
 
 unist-util-position 5.0.0
   License: MIT
@@ -1456,17 +1466,17 @@ unist-util-visit-parents 6.0.2
 use-sync-external-store 1.6.0
   License: MIT
   https://github.com/facebook/react#readme
-  LICENSE -> text 108
+  LICENSE -> text 110
 
 uuid 14.0.1
   License: MIT
   https://github.com/uuidjs/uuid#readme
-  LICENSE.md -> text 128
+  LICENSE.md -> text 130
 
 vfile 6.0.3
   License: MIT
   https://github.com/vfile/vfile#readme
-  license -> text 126
+  license -> text 128
 
 vfile-message 4.0.3
   License: MIT
@@ -1476,7 +1486,7 @@ vfile-message 4.0.3
 w3c-keyname 2.2.8
   License: MIT
   https://github.com/marijnh/w3c-keyname#readme
-  LICENSE -> text 85
+  LICENSE -> text 86
 
 zwitch 2.0.4
   License: MIT
@@ -3464,6 +3474,21 @@ Apache License
 ================================================================================
 text 53
 ================================================================================
+Copyright (c) Felix Böhm
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
+
+Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
+
+Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
+
+THIS IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS,
+EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+text 54
+================================================================================
 MIT License
 
 Copyright (c) 2024 Viva Republica, Inc.
@@ -3487,7 +3512,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 54
+text 55
 ================================================================================
 es-toolkit
 
@@ -3530,7 +3555,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 55
+text 56
 ================================================================================
 MIT License
 
@@ -3543,7 +3568,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 56
+text 57
 ================================================================================
 (The MIT License)
 
@@ -3569,7 +3594,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 57
+text 58
 ================================================================================
 The MIT License (MIT)
 
@@ -3595,7 +3620,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 58
+text 59
 ================================================================================
 MIT License
 
@@ -3620,7 +3645,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 59
+text 60
 ================================================================================
 MIT License
 
@@ -3645,7 +3670,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 60
+text 61
 ================================================================================
 MIT License
 
@@ -3658,7 +3683,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 61
+text 62
 ================================================================================
 (The MIT License)
 
@@ -3683,7 +3708,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 62
+text 63
 ================================================================================
 Copyright (c) 2011 Alexander Shtuchkin
 
@@ -3707,7 +3732,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 63
+text 64
 ================================================================================
 Copyright (c) 2012 Barnesandnoble.com, llc, Donavon West, Domenic Denicola, Brian Cavalier
 
@@ -3731,7 +3756,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 64
+text 65
 ================================================================================
 (The MIT License)
 
@@ -3809,7 +3834,7 @@ IN THE SOFTWARE.
 """
 
 ================================================================================
-text 65
+text 66
 ================================================================================
 (The MIT License)
 
@@ -3822,7 +3847,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 66
+text 67
 ================================================================================
 Copyright 2021 Mike Bostock
 
@@ -3839,7 +3864,7 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 
 ================================================================================
-text 67
+text 68
 ================================================================================
 Copyright (c) 2014 Forbes Lindesay
 
@@ -3862,7 +3887,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 68
+text 69
 ================================================================================
 The MIT License (MIT)
 
@@ -3887,7 +3912,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 69
+text 70
 ================================================================================
 The MIT License (MIT)
 
@@ -3912,7 +3937,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 70
+text 71
 ================================================================================
 MIT License
 
@@ -3937,7 +3962,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 71
+text 72
 ================================================================================
 #Copyright (c) 2014-2018 Calvin Metcalf, Jordan Harband
 
@@ -3948,7 +3973,7 @@ The above copyright notice and this permission notice shall be included in all c
 **THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.**
 
 ================================================================================
-text 72
+text 73
 ================================================================================
 Copyright OpenJS Foundation and other contributors <https://openjsf.org/>
 
@@ -3999,7 +4024,7 @@ licenses; we recommend you read them, as their terms may differ from the
 terms above.
 
 ================================================================================
-text 73
+text 74
 ================================================================================
 (The MIT License)
 
@@ -4025,7 +4050,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 74
+text 75
 ================================================================================
 ISC License
 
@@ -4044,7 +4069,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
-text 75
+text 76
 ================================================================================
 # License information
 
@@ -4092,7 +4117,7 @@ Redistribution and use in source and binary forms, with or without modification,
 This software is provided by the copyright holders and contributors “as is” and any express or implied warranties, including, but not limited to, the implied warranties of merchantability and fitness for a particular purpose are disclaimed. In no event shall the copyright owner or contributors be liable for any direct, indirect, incidental, special, exemplary, or consequential damages (including, but not limited to, procurement of substitute goods or services; loss of use, data, or profits; or business interruption) however caused and on any theory of liability, whether in contract, strict liability, or tort (including negligence or otherwise) arising in any way out of the use of this software, even if advised of the possibility of such damage.
 
 ================================================================================
-text 76
+text 77
 ================================================================================
 (The MIT License)
 
@@ -4119,7 +4144,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 77
+text 78
 ================================================================================
 Copyright (c) 2025 Tatsunori Uchino <tats.u@live.jp>
 
@@ -4151,7 +4176,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 78
+text 79
 ================================================================================
 The MIT License (MIT)
 
@@ -4176,7 +4201,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 79
+text 80
 ================================================================================
 Copyright (c) 2025 Tatsunori Uchino <tats.u@live.jp>
 
@@ -4208,7 +4233,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 80
+text 81
 ================================================================================
 Copyright (c) 2025 Tatsunori Uchino <tats.u@live.jp>
 
@@ -4240,7 +4265,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 81
+text 82
 ================================================================================
 (The MIT License)
 
@@ -4266,7 +4291,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 82
+text 83
 ================================================================================
 The MIT License (MIT)
 
@@ -4291,7 +4316,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 83
+text 84
 ================================================================================
 MIT License
 
@@ -4316,7 +4341,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 84
+text 85
 ================================================================================
 MIT License
 
@@ -4341,7 +4366,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 85
+text 86
 ================================================================================
 Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
@@ -4364,7 +4389,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 86
+text 87
 ================================================================================
 MIT License
 
@@ -4389,7 +4414,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 87
+text 88
 ================================================================================
 (The MIT License)
 
@@ -4414,7 +4439,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 88
+text 89
 ================================================================================
 (The MIT License)
 
@@ -4440,7 +4465,30 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 89
+text 90
+================================================================================
+Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+================================================================================
+text 91
 ================================================================================
 MIT License
 
@@ -4465,7 +4513,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 90
+text 92
 ================================================================================
 Apache License
                            Version 2.0, January 2004
@@ -4645,7 +4693,7 @@ Apache License
    END OF TERMS AND CONDITIONS
 
 ================================================================================
-text 91
+text 93
 ================================================================================
 %%Copyright: -----------------------------------------------------------
 %%Copyright: Copyright 1990-2009 Adobe Systems Incorporated.
@@ -4685,7 +4733,7 @@ text 91
 %%Copyright: -----------------------------------------------------------
 
 ================================================================================
-text 92
+text 94
 ================================================================================
 CC0 1.0 Universal
 
@@ -4805,7 +4853,7 @@ For more information, please see
 http://creativecommons.org/publicdomain/zero/1.0/
 
 ================================================================================
-text 93
+text 95
 ================================================================================
 // Copyright 2014 PDFium Authors. All rights reserved.
 //
@@ -4836,7 +4884,7 @@ text 93
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-text 94
+text 96
 ================================================================================
 LICENSE AGREEMENT AND LIMITED PRODUCT WARRANTY
 LIBERATION FONT SOFTWARE
@@ -5203,7 +5251,7 @@ library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
 
 ================================================================================
-text 95
+text 97
 ================================================================================
 // Copyright 2014 The PDFium Authors
 //
@@ -5403,7 +5451,7 @@ text 95
    limitations under the License.
 
 ================================================================================
-text 96
+text 98
 ================================================================================
 /*
  * The copyright in this software is being made available under the 2-clauses 
@@ -5446,7 +5494,7 @@ text 96
  */
 
 ================================================================================
-text 97
+text 99
 ================================================================================
 Copyright 2026 Mozilla Foundation
 
@@ -5463,7 +5511,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-text 98
+text 100
 ================================================================================
 Copyright (c) 2024, Mozilla Foundation
 
@@ -5489,7 +5537,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-text 99
+text 101
 ================================================================================
 MIT License
 
@@ -5512,7 +5560,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 100
+text 102
 ================================================================================
 MIT License
 
@@ -5537,7 +5585,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 101
+text 103
 ================================================================================
 qcms
 Copyright (C) 2009-2024 Mozilla Corporation
@@ -5562,7 +5610,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 102
+text 104
 ================================================================================
 QuickJS Javascript Engine
 
@@ -5588,7 +5636,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 103
+text 105
 ================================================================================
 MIT License
 
@@ -5613,7 +5661,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 104
+text 106
 ================================================================================
 Apache License
                           Version 2.0, January 2004
@@ -5818,7 +5866,7 @@ Apache License
   limitations under the License.
 
 ================================================================================
-text 105
+text 107
 ================================================================================
 Copyright (C) 2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
@@ -5841,7 +5889,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 106
+text 108
 ================================================================================
 Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 
@@ -5864,7 +5912,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 107
+text 109
 ================================================================================
 Copyright (C) 2015-2016 by Marijn Haverbeke <marijnh@gmail.com> and others
 
@@ -5887,7 +5935,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 108
+text 110
 ================================================================================
 MIT License
 
@@ -5912,7 +5960,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 109
+text 111
 ================================================================================
 The MIT License (MIT)
 
@@ -5937,7 +5985,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 110
+text 112
 ================================================================================
 MIT License
 
@@ -5962,7 +6010,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 111
+text 113
 ================================================================================
 MIT License
 
@@ -5987,7 +6035,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 112
+text 114
 ================================================================================
 (The MIT License)
 
@@ -6012,7 +6060,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 113
+text 115
 ================================================================================
 This is free and unencumbered software released into the public domain.
 
@@ -6040,7 +6088,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org>
 
 ================================================================================
-text 114
+text 116
 ================================================================================
 Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin>
 
@@ -6063,7 +6111,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 115
+text 117
 ================================================================================
 MIT License
 
@@ -6088,7 +6136,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 116
+text 118
 ================================================================================
 Copyright (c) 2014-2016, Michael Bostock
 All rights reserved.
@@ -6118,7 +6166,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
 EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-text 117
+text 119
 ================================================================================
 MIT License
 
@@ -6143,7 +6191,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 118
+text 120
 ================================================================================
 The MIT License (MIT)
 
@@ -6169,7 +6217,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 119
+text 121
 ================================================================================
 The MIT License (MIT)
 
@@ -6195,7 +6243,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 120
+text 122
 ================================================================================
 MIT License
 
@@ -6220,7 +6268,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 121
+text 123
 ================================================================================
 The MIT License
 
@@ -6245,7 +6293,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 122
+text 124
 ================================================================================
 Copyright @ 2004 by MAGENTA Ltd. All Rights Reserved.
 
@@ -6262,7 +6310,7 @@ The Font Software may be sold as part of a larger software package but no copy o
 THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL MAGENTA OR PERSONS OR BODIES IN CHARGE OF ADMINISTRATION AND MAINTENANCE OF THE FONT SOFTWARE BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ================================================================================
-text 123
+text 125
 ================================================================================
 MIT License
 
@@ -6287,7 +6335,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 124
+text 126
 ================================================================================
 (The MIT License)
 
@@ -6312,7 +6360,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 125
+text 127
 ================================================================================
 MIT License
 
@@ -6337,7 +6385,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-text 126
+text 128
 ================================================================================
 (The MIT License)
 
@@ -6362,7 +6410,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 ================================================================================
-text 127
+text 129
 ================================================================================
 (The MIT license)
 
@@ -6388,7 +6436,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
-text 128
+text 130
 ================================================================================
 The MIT License (MIT)
 

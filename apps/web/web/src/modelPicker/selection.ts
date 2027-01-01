@@ -30,6 +30,7 @@ import {
 import type { UnifiedThread } from '../types';
 import { reconcileEffortForHarness, reconcileSpeedForHarness } from './items';
 import { listedModelCatalog, unavailableSourceItemIds } from './listedSources';
+import { makeFavoriteItemId } from './primarySection';
 
 export function selectionForItem(item: ModelPickerItem): ModelSelectionState {
   return {
@@ -55,11 +56,27 @@ export function switchSelectionHarness(
   };
 }
 
+/** A favorite that was removed still names its model, so the choice survives on that model's other row. */
+function findSelectedItem(catalog: ModelPickerCatalog, itemId: string): ModelPickerItem | undefined {
+  const exact = catalog.allItems.find((item) => item.id === itemId);
+  const runnerId = catalog.favorites?.deviceId;
+  if (exact || !runnerId) return exact;
+  const route = itemId.slice(0, itemId.lastIndexOf(':') + 1);
+  const onRoute = (item: ModelPickerItem) =>
+    route === makeFavoriteItemId(runnerId, '', item.agentDeviceId, item.providerId, item.modelId);
+  const listed = catalog.otherItems.find(onRoute) ?? catalog.primaryItems.find(onRoute);
+  if (listed) return listed;
+  // Keeps the favorite's id: a hidden model has no row whose id the choice could move to.
+  const hidden = catalog.hiddenItems?.find(onRoute);
+  return hidden && { ...hidden, id: itemId };
+}
+
 export function usesUnavailableSourceCopy(
   selection: ModelSelectionState,
   catalog: ModelPickerCatalog,
 ): boolean {
-  return unavailableSourceItemIds(catalog).has(selection.itemId);
+  const item = findSelectedItem(catalog, selection.itemId);
+  return item !== undefined && unavailableSourceItemIds(catalog).has(item.id);
 }
 
 interface ProductDefaultPolicy {
@@ -233,8 +250,8 @@ export function reconcileModelSelection(
   const allowFallback = opts.allowFallback ?? true;
   if (catalog.allItems.length === 0) return current && !allowFallback ? current : null;
   if (current) {
-    const matched = catalog.allItems.find((item) => item.id === current.itemId && !item.offline);
-    if (matched) {
+    const matched = findSelectedItem(catalog, current.itemId);
+    if (matched && !matched.offline) {
       const exactHarness = matched.harnesses.find((h) => h.id === current.harness);
       if (exactHarness) {
         return {
@@ -277,7 +294,7 @@ export function resolveSelectedModel(
   catalog: ModelPickerCatalog,
 ): ResolvedModelSelection | null {
   if (!selection) return null;
-  const item = catalog.allItems.find((candidate) => candidate.id === selection.itemId);
+  const item = findSelectedItem(catalog, selection.itemId);
   if (!item || item.offline) return null;
   const harness = item.harnesses.find((h) => h.id === selection.harness);
   if (!harness) return null;
@@ -508,6 +525,9 @@ export function filterCatalogForThread(
   const otherItems = catalog.otherItems
     .map(filterItem)
     .filter((item): item is ModelPickerItem => item !== null);
+  const hiddenItems = catalog.hiddenItems
+    ?.map(filterItem)
+    .filter((item): item is ModelPickerItem => item !== null);
 
   return {
     primaryItems,
@@ -519,5 +539,7 @@ export function filterCatalogForThread(
     ...(catalog.aliasSources
       ? { aliasSources: { base: catalog.aliasSources.base, others: [] } }
       : {}),
+    ...(catalog.favorites ? { favorites: catalog.favorites } : {}),
+    ...(hiddenItems?.length ? { hiddenItems } : {}),
   };
 }

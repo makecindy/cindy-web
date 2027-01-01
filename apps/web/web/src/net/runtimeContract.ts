@@ -25,6 +25,7 @@ import type { ThreadModelRoute } from '../modelPickerPure';
 import type { PendingThreadCreation } from '../pendingThreadCreation';
 import type { ThreadPrEntry } from '../prStatus';
 import type { UsageOverview } from '../providerUsage';
+import type { TaskReference } from '../taskLinks';
 import type {
   ListSlashCommandsParams,
   ListSlashCommandsResult,
@@ -36,6 +37,7 @@ import type {
   CreateThreadPayload,
   CreateThreadResult,
   DeleteMessageResult,
+  ForkThreadOptions,
   ForkThreadResult,
   MovedThreadProjectResult,
   OlderThreadMessagesResponse,
@@ -74,22 +76,26 @@ import type {
   ScopePrefsPatch,
 } from './localCache';
 import type { ProviderUsageDeviceRead } from './providerUsageRead';
+import type { RemoteTerminalEvent, WebTerminalRequest } from './remoteTerminal';
+import type { ChatReplyQuote } from '../replyQuote';
 import type { TabLeadershipState } from './tabLeader';
 import type { ThreadHostTurnState, ThreadLiveSnapshot } from './threadLiveState';
 
-export interface BrowserControllerEvent {
-  type:
-    | 'status'
-    | 'issue'
-    | 'presence'
-    | 'devices'
-    | 'remote-push'
-    | 'link-accept'
-    | 'link-closed'
-    | 'log'
-    | 'compat-legacy-online';
-  data: unknown;
-}
+export type BrowserControllerEvent =
+  | { type: 'remote-terminal'; data: RemoteTerminalEvent }
+  | {
+      type:
+        | 'status'
+        | 'issue'
+        | 'presence'
+        | 'devices'
+        | 'remote-push'
+        | 'link-accept'
+        | 'link-closed'
+        | 'log'
+        | 'compat-legacy-online';
+      data: unknown;
+    };
 
 export type NaraRuntimeEvent =
   | { type: 'auth'; data: AuthState }
@@ -216,6 +222,10 @@ export interface SendMessageOptions {
   slashCommandRanges?: readonly SlashCommandRange[];
   uiLanguage?: string | null;
   planMode?: boolean;
+  /** Messages of other tasks to send along; only those the composer named. */
+  taskReferences?: readonly TaskReference[];
+  /** The message of the same buddy chat that this one answers. */
+  replyQuote?: ChatReplyQuote;
 }
 
 export interface QuestionSupplement {
@@ -223,6 +233,9 @@ export interface QuestionSupplement {
   persistId?: string;
   questions: AskQuestion[];
   answers: Record<string, string>;
+  /** Answers a question from the history; refused when it already has an answer. */
+  followUp?: boolean;
+  skippedKeys?: string[];
 }
 
 export interface UploadAttachmentOptions {
@@ -262,6 +275,8 @@ export interface RemoteMediaBlobResult {
 export interface QueuedInputSteerItem {
   clientId: string;
   text: string;
+  pluginDirective?: string;
+  taskReferences?: readonly TaskReference[];
   files?: readonly NaraSerializedAttachment[];
   slashCommandRanges?: readonly SlashCommandRange[];
   uiLanguage?: string | null;
@@ -351,6 +366,11 @@ export type ClearThreadAttentionResult = boolean | 'stale-token' | 'unconfirmed'
 export type MarkThreadUnreadResult =
   | { marked: true; completionToken?: string }
   | { marked: false; unsupported?: true };
+
+export interface ResolveInteractionOptions {
+  /** Reject when the computer answers that it did not accept the decision. */
+  requireAccepted?: boolean;
+}
 
 export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remoteDesktopRequest'> {
   remoteDesktopRequest<T = unknown>(deviceId: string, request: RemoteDesktopRequest): Promise<T>;
@@ -462,7 +482,7 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   deleteThread(threadId: string, opts?: { deleteTarget?: SessionDeleteTarget }): Promise<void>;
   forkThread(
     threadId: string,
-    opts?: { messageClientId?: string; requestId?: string },
+    opts?: ForkThreadOptions,
   ): Promise<ForkThreadResult>;
   deleteMessage(threadId: string, messageClientId: string): Promise<DeleteMessageResult>;
   clearThreadContext(threadId: string): Promise<ThreadInputProjection | null>;
@@ -541,7 +561,12 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   readProviderUsage(deviceId: string, signal?: AbortSignal): Promise<ProviderUsageDeviceRead>;
   readUsageOverview(deviceId: string, signal?: AbortSignal): Promise<UsageOverview | null>;
   listSlashCommands(params: ListSlashCommandsParams): Promise<ListSlashCommandsResult>;
-  resolveInteraction(executorId: string, requestId: string, decision: unknown): Promise<void>;
+  resolveInteraction(
+    executorId: string,
+    requestId: string,
+    decision: unknown,
+    opts?: ResolveInteractionOptions,
+  ): Promise<void>;
   switchThreadModel(
     threadId: string,
     payload: SwitchThreadModelPayload,
@@ -560,6 +585,8 @@ export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remo
   publishPendingCreationsPatch(patch: Record<string, PendingThreadCreation | null>): void;
   onEvent(listener: (event: NaraRuntimeEvent) => void): () => void;
   manageDevice(deviceId: string, command: DeviceManageCommand): Promise<DeviceManageResult>;
+  /** Refused unless the connection to the computer is end-to-end encrypted; `close` always goes. */
+  remoteTerminalRequest(deviceId: string, request: WebTerminalRequest): Promise<unknown>;
   readOrcaWorkerProjectSupport(executorId: string): Promise<OrcaWorkerProjectSupport>;
   enableOrcaTeam(
     leadThreadId: string,

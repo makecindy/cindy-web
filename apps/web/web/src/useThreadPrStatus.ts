@@ -11,16 +11,20 @@ import {
 } from './prReadSupport';
 import { parseThreadKey } from './threadKey';
 import {
+  cacheThreadPrs,
+  followNewerThreadPrLinks,
   clearThreadPrPrewarmBypass,
   clearThreadPrReconnectPending,
   expireThreadPrStatus,
   getPrPushSeq,
+  nextPrReadTurn,
   getThreadPrRefsInvalidationGen,
   hasThreadPrPrewarmBypass,
   isPrStatusFencedByPush,
   notifyThreadPrEntries,
   readLatestDevicePrStatus,
   rearmThreadPrReconnectIfExpired,
+  showLinksWithoutStatuses,
   recordPolledPrStatus,
   subscribeThreadPrEntries,
   subscribeThreadPrRefsInvalidation,
@@ -41,13 +45,11 @@ const CONFIRM_MS = 65_000;
 const RETURN_REREAD_MS = 60_000;
 /** Unanswered first reads are tried again a few times, then left until the next cue. */
 const RETRY_DELAYS_MS = [5_000, 20_000, 60_000] as const;
-const MAX_CACHED_THREADS = 256;
 const EMPTY: ThreadPrEntry[] = [];
-const { entries: cache, inflight } = threadPrCache;
+const { entries: cache, inflight, watchers } = threadPrCache;
 
-// How many mounted, enabled views show each task, and the handle that stops a task's read once
-// none is left or the page is hidden: the calls not yet sent are then never sent.
-const watchers = new Map<string, number>();
+// The handle that stops a task's read once no view shows it or the page is hidden: the calls not yet
+// sent are then never sent.
 const aborters = new Map<string, AbortController>();
 
 function stopReading(threadId: string): void {
@@ -69,6 +71,7 @@ function readThreadPrStatus(threadId: string, routine: boolean): Promise<boolean
       const linkEpoch = prReadLinkEpoch(threadId);
       const startedPushSeq = getPrPushSeq();
       const startedRefsGen = getThreadPrRefsInvalidationGen(threadId);
+      const turn = nextPrReadTurn();
       const bypassPrewarm = hasThreadPrPrewarmBypass(threadId);
       const skippedKeys = skipMerged ? mergedPrKeys(cache.get(threadId)?.entries ?? EMPTY) : [];
       const skippedSet = new Set(skippedKeys);
@@ -111,17 +114,8 @@ function readThreadPrStatus(threadId: string, routine: boolean): Promise<boolean
             clearThreadPrPrewarmBypass(threadId, startedRefsGen);
           }
           clearThreadPrReconnectPending(threadId, startedRefsGen);
-          cache.delete(threadId);
-          cache.set(threadId, { entries, fetchedAt: now, expired: expiredDuringRead });
-          if (cache.size > MAX_CACHED_THREADS) {
-            const oldest = cache.keys().next().value;
-            if (oldest !== undefined) {
-              cache.delete(oldest);
-              if (!watchers.has(oldest)) {
-                notePrStatusUnsupportedResult(oldest, false, prReadLinkEpoch(oldest));
-              }
-            }
-          }
+          cacheThreadPrs(threadId, { entries, fetchedAt: now, expired: expiredDuringRead, turn });
+          followNewerThreadPrLinks(threadId);
           notifyThreadPrEntries(threadId);
           if (deviceId) {
             const previousByKey = new Map(
@@ -151,6 +145,7 @@ function readThreadPrStatus(threadId: string, routine: boolean): Promise<boolean
             if (!arePrReadsUnsupported(threadId, 'status')) {
               rearmThreadPrReconnectIfExpired(threadId);
             }
+            showLinksWithoutStatuses(threadId);
           }
           return false;
         });
