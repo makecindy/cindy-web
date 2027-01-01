@@ -1,7 +1,6 @@
 import {
   appNotRunningTarget,
   formatRemoteError,
-  isPeerAppNotRunningError,
   PEER_APP_UNAVAILABLE_REMOTE_ERROR_MARKERS,
 } from '@cindy/maker-shared/device-link-contract';
 import { stripTransportPrefix } from './codedError';
@@ -31,7 +30,10 @@ export function markClosedApps(
 ): RunnerDevice[] {
   const closed = new Set(
     errors
-      .filter((entry) => isPeerAppNotRunningError({ code: entry.errorCode, message: entry.error }))
+      .filter(
+        (entry) =>
+          appNotRunningTarget({ code: entry.errorCode, message: entry.error }) === 'peer',
+      )
       .map((entry) => entry.executorId),
   );
   return runners.some((runner) => runner.online && closed.has(runner.deviceId))

@@ -69,6 +69,7 @@ it('marks only online computers whose app is closed', () => {
   const runners = [runner('a'), runner('b'), runner('c', false)];
   expect(closedIds(runners, [failure('a'), failure('b', 'timeout'), failure('c')])).toEqual(['a']);
   expect(markClosedApps(runners, [failure('b', 'timeout')])).toBe(runners);
+  expect(closedIds(runners, [failure('a', `[REMOTE_AGENT_UNAVAILABLE] ${CLOSED}`)])).toEqual([]);
 });
 
 it('keeps the mark through an undecided sync and drops it once the computer answers', () => {
