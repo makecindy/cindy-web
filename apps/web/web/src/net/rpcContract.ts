@@ -105,6 +105,14 @@ type CustomWireRpcSchema<TFullSync> = {
     [
       expectedScope: string | null,
       expectedInvalidationSig?: string | null,
+    ],
+    void
+  >;
+  /** `logoutScoped` of an older leader signs out only the account in use, hence the other name. */
+  signOutAccounts: RpcEndpoint<
+    [
+      expectedScope: string | null,
+      expectedInvalidationSig?: string | null,
       opts?: { samePerson?: boolean },
     ],
     void
@@ -280,7 +288,8 @@ export function createSharedNaraRpcHandlers(
       keyof HostEndpointMap | DirectCustomRpcMethod
     >),
     getDiagnosticsAuthContext: ([opts]) => runtime.getCloudAuthContext(opts),
-    logoutScoped: ([, , opts]) => runtime.logout(opts),
+    logoutScoped: () => runtime.logout(),
+    signOutAccounts: ([, , opts]) => runtime.logout(opts),
     listThreads: ([status, limit, executorId, force, onlyRunnerIds]) =>
       runtime.listThreads(status, limit, executorId, force, onlyRunnerIds),
     loadOlderThreadMessages: ([threadId, opts]) =>

@@ -585,7 +585,7 @@ export async function logout(
   let attemptedLeaderTabId: string | null = null;
   const proxyScopedLogout = (captureLeader: boolean) =>
     runtime.runOrProxy(
-      'logoutScoped',
+      'signOutAccounts',
       opts ? [originScope, originInvalidationSig, opts] : [originScope, originInvalidationSig],
       localLogout,
       captureLeader

@@ -5,6 +5,7 @@ import { BrowserAuth } from './browserAuth';
 import { BrowserNaraRuntime } from './browserRuntime';
 import { NaraLocalCache } from './localCache';
 import { TabConnectionLeader } from './tabLeader';
+import type { TabSyncHub } from './tabSyncHub';
 import type { RunnerDevice } from '../types';
 
 type Region = 'cn' | 'global';
@@ -314,6 +315,68 @@ describe('switching between saved accounts', () => {
     const reloaded = await openTab();
     expect(reloaded.getState()).toMatchObject({ region: 'global', user: { id: 'user-a' } });
     expect(auth.listSavedAccounts().map((item) => item.membership.id)).toEqual(['user-b', 'user-c']);
+
+    await auth.switchAccount(target, async () => undefined);
+    expect(auth.getState().user?.id).toBe(target.userId);
+    expect(server.valid.get(savedToken('user-a')!)).toBe('user-a');
+  });
+
+  it('keeps the account in use when its own new token cannot be stored', async () => {
+    const auth = await openTab();
+    fillStorage(SESSION('global'));
+    await auth.refreshAccessToken();
+    await auth.refreshAccessToken();
+    expect(auth.getState().user?.id).toBe('user-a');
+
+    await auth.switchAccount(B, async () => undefined);
+    expect(server.valid.get(savedToken('user-a')!)).toBe('user-a');
+  });
+
+  describe('with a session at the other region from before the saved accounts', () => {
+    const D = account('cn', 'user-d');
+    const keep = (session: object) =>
+      localStorage.setItem(
+        SESSION('cn'),
+        JSON.stringify({
+          version: 1,
+          region: 'cn',
+          deviceId,
+          refreshToken: server.issue('user-d'),
+          ...session,
+        }),
+      );
+
+    it('signs that one out with the others, but not with one person', async () => {
+      keep({ membership: membership('user-d') });
+      const auth = await openTab();
+      expect(auth.signOutSavedAccounts({ samePerson: true })).toEqual([]);
+      expect(stored('cn')?.membership.id).toBe('user-d');
+
+      expect(auth.signOutSavedAccounts()).toEqual([B, C, D]);
+      expect(stored('cn')).toBeNull();
+      await vi.waitFor(() => expect(server.seen).toContain('logout Bearer access-user-d'));
+    });
+
+    it('signs it out even when it does not say whose it is', async () => {
+      keep({});
+      const auth = await openTab();
+      expect(auth.signOutSavedAccounts()).toEqual([B, C]);
+      expect(stored('cn')).toBeNull();
+      await vi.waitFor(() => expect(server.seen).toContain('logout Bearer access-user-d'));
+    });
+
+    it('lists it and can go on as it', async () => {
+      keep({ membership: membership('user-d') });
+      const auth = await openTab();
+      expect(auth.listSavedAccounts().map((item) => item.membership.id)).toEqual([
+        'user-b',
+        'user-c',
+        'user-d',
+      ]);
+      await auth.switchAccount(D, async () => undefined);
+      expect(stored('cn')?.membership.id).toBe('user-d');
+      expect(savedIds().sort()).toEqual(['user-a', 'user-b', 'user-c']);
+    });
   });
 
   it('signs out everybody, or only the memberships of one person', async () => {
@@ -436,6 +499,79 @@ describe('switching with several tabs', () => {
     await leader.logout();
     expect(savedIds()).toEqual([]);
     expect(localStorage.getItem(key('user-b'))).toBeNull();
+  });
+
+  it('removes the local data of a session at the other region too', async () => {
+    localStorage.setItem(
+      SESSION('cn'),
+      JSON.stringify({
+        version: 1,
+        region: 'cn',
+        deviceId,
+        refreshToken: server.issue('user-d'),
+        membership: membership('user-d'),
+      }),
+    );
+    localStorage.setItem('nara_provider_usage_v1:cn:user-d', 'data');
+    const { leader } = await openTwo();
+    const clearScope = vi.spyOn(leader.localCache, 'clearScope');
+    await leader.logout();
+    expect(stored('cn')).toBeNull();
+    expect(localStorage.getItem('nara_provider_usage_v1:cn:user-d')).toBeNull();
+    expect(clearScope).toHaveBeenCalledWith('cn:user-d');
+  });
+
+  it.each([
+    [undefined, []],
+    [{ samePerson: true }, ['user-b', 'user-c']],
+  ])('signs out with %o only once an older tab in charge has handed over', async (opts, left) => {
+    localStorage.setItem(
+      'nara_saved_accounts_v1',
+      JSON.stringify({
+        version: 1,
+        accounts: [
+          ...readSavedAccounts(deviceId),
+          {
+            region: 'global',
+            deviceId,
+            refreshToken: server.issue('user-a-org'),
+            membership: membership('user-a-org', 'person-user-a'),
+          },
+        ],
+      }),
+    );
+    const { leader, follower } = await openTwo();
+    // The older code knows one account and nothing of the saved ones.
+    Object.assign((leader as unknown as { state: { dispatchHubRpc: unknown } }).state, {
+      dispatchHubRpc: async (method: string) => {
+        if (method === 'logoutScoped') return leader.auth.logout();
+        throw Object.assign(new Error(method), { code: 'UNKNOWN_RPC' });
+      },
+    });
+    const handOver = vi.spyOn(follower.tabLeader, 'requestUpgradeHandoff').mockReturnValue(false);
+    await expect(follower.logout(opts)).rejects.toMatchObject({ code: 'LOGOUT_HANDOFF_UNAVAILABLE' });
+    expect(userOf(leader)).toBe('user-a');
+
+    handOver.mockImplementation(() => {
+      leader.tabLeader.dispose();
+      follower.tabLeader.claim();
+      return true;
+    });
+    await follower.logout(opts);
+    expect(userOf(follower)).toBeUndefined();
+    expect(stored('global')).toBeNull();
+    expect(savedIds()).toEqual(left);
+  });
+
+  it('signs out all accounts when an older tab asks for it', async () => {
+    const { leader, follower } = await openTwo();
+    const hub = (follower as unknown as { state: { tabHub: TabSyncHub } }).state.tabHub;
+    await hub.callRpc('logoutScoped', [
+      'global:user-a',
+      leader.localCache.getPersistedInvalidationSignature('global:user-a'),
+    ]);
+    expect(userOf(leader)).toBeUndefined();
+    expect(savedIds()).toEqual([]);
   });
 
   it('asks an older tab in charge to hand over, and says so when it does not', async () => {

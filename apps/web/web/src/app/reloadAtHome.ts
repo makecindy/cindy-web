@@ -1,5 +1,6 @@
-/** Starts the page again at its first view; the demo stays the demo. */
+import { formatNaraUrl, resolveDefaultHomeRoute } from '../router';
+
+/** Starts the page again at home. `/` would open what the account last looked at. */
 export function reloadAtHome(): void {
-  const demo = new URLSearchParams(window.location.search).get('demo');
-  window.location.replace(demo === null ? '/' : `/?demo=${encodeURIComponent(demo)}`);
+  window.location.replace(formatNaraUrl(resolveDefaultHomeRoute(), window.location.search));
 }

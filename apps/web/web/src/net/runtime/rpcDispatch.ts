@@ -34,6 +34,29 @@ export function createHubRpcDispatcher(runtime: BrowserRuntimeContext): (
       ctx?.signal,
     );
 
+  const signOutAccounts = (
+    rawScope: unknown,
+    rawInvalidationSig: unknown,
+    opts?: { samePerson?: boolean },
+  ): Promise<void> => {
+    const expectedScope = typeof rawScope === 'string' && rawScope.trim() ? rawScope.trim() : null;
+    const expectedInvalidationSig =
+      typeof rawInvalidationSig === 'string' ? rawInvalidationSig : null;
+    const currentScope = runtime.activeScope ?? runtime.getCurrentScope();
+    const currentInvalidationSig =
+      runtime.localCache.getPersistedInvalidationSignature(currentScope);
+    if (
+      expectedScope !== currentScope ||
+      (expectedInvalidationSig !== null && expectedInvalidationSig !== currentInvalidationSig)
+    ) {
+      throw createRuntimeError('Account scope changed before RPC dispatch', {
+        code: 'ACCOUNT_SCOPE_CHANGED',
+        uncertainDelivery: false,
+      });
+    }
+    return runtime.logout(opts);
+  };
+
   return createRpcDispatcher<NaraRpcSchema>({
     ...createSharedNaraRpcHandlers(runtime.facade),
     getFullSyncState: async () => {
@@ -55,25 +78,9 @@ export function createHubRpcDispatcher(runtime: BrowserRuntimeContext): (
       };
       return payload;
     },
-    logoutScoped: ([rawScope, rawInvalidationSig, opts]) => {
-      const expectedScope =
-        typeof rawScope === 'string' && rawScope.trim() ? rawScope.trim() : null;
-      const expectedInvalidationSig =
-        typeof rawInvalidationSig === 'string' ? rawInvalidationSig : null;
-      const currentScope = runtime.activeScope ?? runtime.getCurrentScope();
-      const currentInvalidationSig =
-        runtime.localCache.getPersistedInvalidationSignature(currentScope);
-      if (
-        expectedScope !== currentScope ||
-        (expectedInvalidationSig !== null && expectedInvalidationSig !== currentInvalidationSig)
-      ) {
-        throw createRuntimeError('Account scope changed before RPC dispatch', {
-          code: 'ACCOUNT_SCOPE_CHANGED',
-          uncertainDelivery: false,
-        });
-      }
-      return runtime.logout(opts);
-    },
+    logoutScoped: ([scope, invalidationSig]) => signOutAccounts(scope, invalidationSig),
+    signOutAccounts: ([scope, invalidationSig, opts]) =>
+      signOutAccounts(scope, invalidationSig, opts),
     logout: () => {
       if (runtime.tabHub.hasCrossedAccountBoundary()) {
         throw createRuntimeError('Account scope changed before RPC dispatch', {
@@ -285,7 +292,7 @@ export async function handleHubRpc(runtime: BrowserRuntimeContext, method: strin
   if (!isUnscopedAuthRpc && method !== 'listThreads') {
     const currentScope = runtime.activeScope ?? runtime.getCurrentScope();
     const hasMethodExplicitScope =
-      (method === 'logoutScoped' && args.length >= 2) ||
+      ((method === 'logoutScoped' || method === 'signOutAccounts') && args.length >= 2) ||
       (method === 'subscribeThreadForPeer' && args.length >= 2) ||
       (method === 'deleteRunner' && isAccountScopeTarget(args[1])) ||
       (method === 'rejoinDevice' && isAccountScopeTarget(args[0])) ||

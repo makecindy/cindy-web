@@ -160,6 +160,8 @@ export function projectUser(membership: AuthMembership): AuthUser {
   };
 }
 
+const otherRegion = (region: AuthRegion): AuthRegion => (region === 'cn' ? 'global' : 'cn');
+
 function readStoredSession(region: AuthRegion, deviceId: string): StoredBrowserSession | null {
   const raw = localStorage.getItem(STORAGE_SESSION_PREFIX + region);
   if (!raw) return null;
@@ -254,6 +256,10 @@ export class BrowserAuth {
   private restoredAccountId: string | null = null;
   private readonly refreshFlight = new SingleFlight<string, string | null>();
   private sessionGeneration = 0;
+  /** The stored token of the account in use, once the one that replaced it could not be stored. */
+  private usedUpToken: string | null = null;
+  /** The same for a saved account: what should have replaced its token `replaces`. */
+  private unsavedRenewal: { replaces: string | null; entry: SavedAccount } | null = null;
   private pendingLogins = new Map<string, PendingAuthInternal>();
   private listeners = new Set<(state: AuthState) => void>();
 
@@ -478,7 +484,7 @@ export class BrowserAuth {
       return Promise.resolve(null);
     }
     const targetRegion = this.region;
-    const storedSession = readStoredSession(targetRegion, this.deviceId);
+    const storedSession = this.readCurrentSession();
     const latestStored = storedSession?.refreshToken ?? null;
     const adoptedRotatedSession = Boolean(latestStored && latestStored !== this.refreshToken);
     if (latestStored) {
@@ -1092,10 +1098,43 @@ export class BrowserAuth {
     return false;
   }
 
+  /** The stored session of the region in use, with the token that is good now. */
+  private readCurrentSession(): StoredBrowserSession | null {
+    const stored = readStoredSession(this.region, this.deviceId);
+    return stored && stored.refreshToken === this.usedUpToken && this.refreshToken
+      ? { ...stored, refreshToken: this.refreshToken }
+      : stored;
+  }
+
+  private readVault(): SavedAccount[] {
+    const renewal = this.unsavedRenewal;
+    return readSavedAccounts(this.deviceId).map((saved) =>
+      renewal &&
+      renewal.replaces === saved.refreshToken &&
+      renewal.entry.region === saved.region &&
+      renewal.entry.membership.id === saved.membership.id
+        ? renewal.entry
+        : saved,
+    );
+  }
+
+  /** The vault, with the session that this browser may have at the other region since before it. */
+  private readOtherAccounts(): SavedAccount[] {
+    const saved = this.readVault();
+    const region = otherRegion(this.region);
+    const session = readStoredSession(region, this.deviceId);
+    if (!session?.membership) return saved;
+    const { deviceId, refreshToken, membership } = session;
+    const account = { region, userId: membership.id };
+    return saved.some((item) => item.refreshToken && isAccount(item, account))
+      ? saved
+      : putSavedAccount(saved, { region, deviceId, refreshToken, membership });
+  }
+
   /** The other accounts of this browser. */
   listSavedAccounts(): SavedAccount[] {
     const userId = this.membership?.id;
-    return readSavedAccounts(this.deviceId).filter(
+    return this.readOtherAccounts().filter(
       (saved) => !userId || !isAccount(saved, { region: this.region, userId }),
     );
   }
@@ -1129,6 +1168,11 @@ export class BrowserAuth {
     };
     await withAccountLock(async () => {
       assertCurrent();
+      const other = otherRegion(this.region);
+      if (readStoredSession(other, this.deviceId)?.membership) {
+        writeSavedAccounts(this.readOtherAccounts());
+        localStorage.removeItem(STORAGE_SESSION_PREFIX + other);
+      }
       const { accessToken, saved } = await this.refreshSavedAccount(target);
       assertCurrent();
       await beforeChange();
@@ -1136,12 +1180,10 @@ export class BrowserAuth {
       for (let refresh; (refresh = this.refreshFlight.get('refresh')); ) await refresh;
       assertCurrent();
 
-      const regions = ['cn', 'global'] as const;
-      let others = readSavedAccounts(this.deviceId);
-      for (const region of regions) {
-        const session = readStoredSession(region, this.deviceId);
-        if (!session?.membership) continue;
-        const { deviceId, refreshToken, membership } = session;
+      let others = this.readVault();
+      const session = this.readCurrentSession();
+      if (session?.membership) {
+        const { region, deviceId, refreshToken, membership } = session;
         const entry = { region, deviceId, refreshToken, membership };
         if (!isAccount(entry, target)) others = putSavedAccount(others, entry);
       }
@@ -1164,9 +1206,7 @@ export class BrowserAuth {
       this.lastError = null;
       this.restoredAccountId = null;
       this.skipImplicitAutoRestore = false;
-      for (const region of regions) {
-        if (region !== target.region) localStorage.removeItem(STORAGE_SESSION_PREFIX + region);
-      }
+      localStorage.removeItem(STORAGE_SESSION_PREFIX + otherRegion(target.region));
       this.forgetSavedAccounts((item) => isAccount(item, target));
     });
     this.emit();
@@ -1176,10 +1216,15 @@ export class BrowserAuth {
     target: AccountScopeTarget,
   ): Promise<{ accessToken: string; saved: SavedAccount & { refreshToken: string } }> {
     const find = (): SavedAccount | undefined =>
-      readSavedAccounts(this.deviceId).find((saved) => isAccount(saved, target));
+      this.readVault().find((saved) => isAccount(saved, target));
     const put = (entry: SavedAccount): void => {
+      const stored = readSavedAccounts(this.deviceId);
+      const replaced = stored.find((item) => isAccount(item, target));
       // Gone when the browser was signed out meanwhile; it must not come back then.
-      if (find()) writeSavedAccounts(putSavedAccount(readSavedAccounts(this.deviceId), entry));
+      if (!replaced) return;
+      this.unsavedRenewal = { replaces: replaced.refreshToken, entry };
+      writeSavedAccounts(putSavedAccount(stored, entry));
+      this.unsavedRenewal = null;
     };
     const signInAgain = (): Error =>
       Object.assign(new Error('The saved account has to sign in again'), {
@@ -1219,19 +1264,27 @@ export class BrowserAuth {
   }
 
   /**
-   * Signs the saved accounts out, or with `samePerson` only the other memberships of the person in
-   * use. Returns them; ending their sessions at the server goes on in the background.
+   * Signs out every account but the one in use, or with `samePerson` only the other memberships of
+   * that person. Returns them; ending their sessions at the server goes on in the background.
    */
   signOutSavedAccounts(opts?: { samePerson?: boolean }): AccountScopeTarget[] {
     const person = this.membership?.passportId;
-    const signedOut = this.forgetSavedAccounts(
-      (saved) =>
-        !opts?.samePerson ||
-        (person !== undefined &&
-          saved.region === this.region &&
-          saved.membership.passportId === person),
-    );
-    for (const { region, refreshToken } of signedOut) {
+    const matches = (saved: SavedAccount): boolean =>
+      !opts?.samePerson ||
+      (person !== undefined &&
+        saved.region === this.region &&
+        saved.membership.passportId === person);
+    const signedOut = this.readOtherAccounts().filter(matches);
+    const sessions: { region: AuthRegion; refreshToken: string | null }[] = [...signedOut];
+    if (!opts?.samePerson) {
+      const other = otherRegion(this.region);
+      const session = readStoredSession(other, this.deviceId);
+      // One without a membership is no account to show, but it is a session.
+      if (session && !session.membership) sessions.push(session);
+      localStorage.removeItem(STORAGE_SESSION_PREFIX + other);
+    }
+    this.forgetSavedAccounts(matches);
+    for (const { region, refreshToken } of sessions) {
       if (!refreshToken) continue;
       const client = this.buildClient(region);
       void client
@@ -1281,7 +1334,13 @@ export class BrowserAuth {
       localStorage.setItem(STORAGE_REGION, this.region);
     }
     const { deviceId, membership } = this;
-    writeStoredSession(this.region, { deviceId, refreshToken, membership });
+    try {
+      writeStoredSession(this.region, { deviceId, refreshToken, membership });
+      this.usedUpToken = null;
+    } catch (error) {
+      this.usedUpToken = readStoredSession(this.region, deviceId)?.refreshToken ?? null;
+      throw error;
+    }
   }
 
   private clearPersistedSession(): void {
