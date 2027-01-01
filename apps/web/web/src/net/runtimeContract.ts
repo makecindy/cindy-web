@@ -76,6 +76,7 @@ import type { ProviderUsageDeviceRead } from './providerUsageRead';
 import type { RemoteTerminalEvent, WebTerminalRequest } from './remoteTerminal';
 import type { ChatReplyQuote } from '../replyQuote';
 import type { TabLeadershipState } from './tabLeader';
+import type { VoicePushListener } from './runtime/voice';
 import type { ThreadHostTurnState, ThreadLiveSnapshot } from './threadLiveState';
 
 export type BrowserControllerEvent =
@@ -87,6 +88,8 @@ export type BrowserControllerEvent =
         | 'presence'
         | 'devices'
         | 'remote-push'
+        /** A frame of a voice call, for `onVoicePush` only. `onEvent` never tells it. */
+        | 'voice-push'
         | 'link-accept'
         | 'link-closed'
         | 'log'
@@ -371,6 +374,7 @@ export interface ResolveInteractionOptions {
 
 export interface NaraRuntime extends Omit<EndpointClient<HostEndpointMap>, 'remoteDesktopRequest'> {
   remoteDesktopRequest<T = unknown>(deviceId: string, request: RemoteDesktopRequest): Promise<T>;
+  onVoicePush(deviceId: string, callId: string, listener: VoicePushListener): () => void;
   bootstrap(): Promise<AppStateResponse>;
   getStateSnapshot(): AppStateResponse;
   setRegion(region: AuthRegion, opts?: { skipSessionRestore?: boolean }): Promise<AppStateResponse>;

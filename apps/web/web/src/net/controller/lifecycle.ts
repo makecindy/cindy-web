@@ -1,5 +1,6 @@
 import {
   CONTROLLER_CAPABILITY_ORCA_WORKER_ACTIVITY_V1,
+  DL_VOICE_CALL_EVENT_CHANNEL,
   MAKER_EVENT_BATCH_CHANNEL,
   expandMakerEventBatchPayload,
   type PushPayload,
@@ -244,6 +245,10 @@ export function handleInboundPush(
   payload: PushPayload | undefined,
 ): void {
   if (!payload || typeof payload.channel !== 'string') return;
+  if (payload.channel === DL_VOICE_CALL_EVENT_CHANNEL) {
+    ctx.emit({ type: 'voice-push', data: { deviceId, payload: payload.payload } });
+    return;
+  }
   if (payload.channel === MAKER_EVENT_BATCH_CHANNEL) {
     const expanded = expandMakerEventBatchPayload(payload.payload);
     if (expanded) {

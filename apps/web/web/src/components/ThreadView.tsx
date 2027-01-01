@@ -99,6 +99,7 @@ import { useSlashCommands } from '../useSlashCommands';
 import { useTaskLinks } from '../useTaskLinks';
 import { useThreadPrStatus } from '../useThreadPrStatus';
 import { useTurnChangeSets } from '../useTurnChangeSets';
+import { ReadAloudContext, useReadAloud } from '../voice/useReadAloud';
 import { useAutoContinueWait } from './AutoContinueWaitLabel';
 import { AuthorizationCardHostContext } from './BotAuthorizationCard';
 import { PastQuestionContext } from './interactions/PastQuestion';
@@ -439,6 +440,12 @@ export function ThreadView({
     !isPluginPage &&
     !(sessionResources.blocked && activeThread.executorOnline);
   const acceptsInput = activeThread.executorOnline && canCompose;
+  const readAloud = useReadAloud({
+    thread: activeThread,
+    accountScope,
+    enabled: !covered && acceptsInput && !creationPending && !activeThread.remoteHostId,
+    onToast,
+  });
   const resolvedPresence = useExecutorPresence()(
     activeThread.executorId,
     activeThread.executorOnline,
@@ -2612,6 +2619,7 @@ export function ThreadView({
             <AuthorizationCardHostContext.Provider value={authorizationCardHost}>
             <PastQuestionContext.Provider value={pastQuestionHost}>
             <BuddyTopicsContext.Provider value={topicsHost}>
+            <ReadAloudContext.Provider value={readAloud}>
             {messageTools.wrap(<ThreadTranscriptPane
           activeThread={activeThread}
           accountScope={accountScope}
@@ -2672,6 +2680,7 @@ export function ThreadView({
           overlay={transcriptOverlay}
           picks={messageShare.picks}
         />)}
+            </ReadAloudContext.Provider>
             </BuddyTopicsContext.Provider>
             {messageShare.bar}
             </PastQuestionContext.Provider>
