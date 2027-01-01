@@ -106,6 +106,7 @@ export function readPluginSandboxTheme(root?: HTMLElement | null): PluginSandbox
   const fgSecondary = read('--nara-fg-secondary', fallback.fgSecondary);
   const fgMuted = read('--nara-fg-muted', fallback.fgMuted);
   const accent = read('--nara-accent', fallback.accent);
+  const accentText = read('--nara-accent-text', accent);
   const accentSoft = tintCssColor(accent, dark ? 0.16 : 0.1, fallback.accentSoft);
   const green = read('--nara-green', fallback.green);
   const red = read('--nara-red', fallback.red);
@@ -133,17 +134,17 @@ export function readPluginSandboxTheme(root?: HTMLElement | null): PluginSandbox
     text: fg,
     muted: fgMuted,
     bg,
-    accent,
+    accent: accentText,
     'accent-soft': accentSoft,
     'accent-cta-bg': ctaBg,
     'accent-pure-cta-fg': ctaFg,
     'status-success': green,
     'status-warning': amber,
-    'status-bar-accent': accent,
+    'status-bar-accent': accentText,
     'error-fg': red,
     'error-bg': errorBg,
     'error-border': errorBorder,
-    'focus-ring': accent,
+    'focus-ring': accentText,
     'focus-ring-soft': accentSoft,
     'msg-tool-card-bg': elevated,
     'msg-tool-card-border': border,

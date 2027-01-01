@@ -1790,6 +1790,8 @@ const ja: MessageCatalog = {
   'settings.appearance.textSize.xxlarge': '最大',
   'settings.appearance.themeTitle': 'テーマ',
   'settings.appearance.colorBlind': '色覚特性に配慮する',
+  'settings.appearance.palette.saffron.name': 'サフラン',
+  'settings.appearance.palette.saffron.desc': '暖かな金色に、落ち着いた墨の黒',
   'settings.appearance.palette.paper.name': '紙と墨',
   'settings.appearance.palette.paper.desc': 'アイボリーとグラファイト。Cindy アプリと同じ配色',
   'settings.appearance.palette.mono.name': '白黒',

@@ -1790,6 +1790,8 @@ const ko: MessageCatalog = {
   'settings.appearance.textSize.xxlarge': '최대',
   'settings.appearance.themeTitle': '테마',
   'settings.appearance.colorBlind': '색각 이상 배려',
+  'settings.appearance.palette.saffron.name': '사프란',
+  'settings.appearance.palette.saffron.desc': '따뜻한 금빛에 차분한 먹색',
   'settings.appearance.palette.paper.name': '종이와 먹',
   'settings.appearance.palette.paper.desc': '아이보리와 흑연색, Cindy 앱과 같은 배색',
   'settings.appearance.palette.mono.name': '흑백',

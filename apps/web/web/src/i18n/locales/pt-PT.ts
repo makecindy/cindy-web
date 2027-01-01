@@ -1790,6 +1790,8 @@ const ptPT: MessageCatalog = {
   'settings.appearance.textSize.xxlarge': 'Enorme',
   'settings.appearance.themeTitle': 'Tema',
   'settings.appearance.colorBlind': 'Adaptar para daltonismo',
+  'settings.appearance.palette.saffron.name': 'Açafrão',
+  'settings.appearance.palette.saffron.desc': 'Ouro quente sobre tinta serena',
   'settings.appearance.palette.paper.name': 'Papel e tinta',
   'settings.appearance.palette.paper.desc': 'Marfim quente e grafite, como nas apps da Cindy',
   'settings.appearance.palette.mono.name': 'Preto e branco',

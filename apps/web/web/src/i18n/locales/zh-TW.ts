@@ -1787,6 +1787,8 @@ const zhTW: MessageCatalog = {
   'settings.appearance.textSize.xxlarge': '超大',
   'settings.appearance.themeTitle': '主題配色',
   'settings.appearance.colorBlind': '適配色覺辨識輔助',
+  'settings.appearance.palette.saffron.name': '藤黃',
+  'settings.appearance.palette.saffron.desc': '濃郁的暖金，落在沉靜的墨上',
   'settings.appearance.palette.paper.name': '紙墨',
   'settings.appearance.palette.paper.desc': '象牙白與石墨，和 Cindy 用戶端同色',
   'settings.appearance.palette.mono.name': '黑白',

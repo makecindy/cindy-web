@@ -1790,6 +1790,8 @@ const de: MessageCatalog = {
   'settings.appearance.textSize.xxlarge': 'Riesig',
   'settings.appearance.themeTitle': 'Design',
   'settings.appearance.colorBlind': 'Farbsehschwäche berücksichtigen',
+  'settings.appearance.palette.saffron.name': 'Safran',
+  'settings.appearance.palette.saffron.desc': 'Warmes Gold auf ruhigem Schwarz',
   'settings.appearance.palette.paper.name': 'Papier & Tinte',
   'settings.appearance.palette.paper.desc': 'Warmes Elfenbein und Graphit wie in den Cindy-Apps',
   'settings.appearance.palette.mono.name': 'Schwarz-Weiß',

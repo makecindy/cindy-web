@@ -1790,6 +1790,8 @@ const es: MessageCatalog = {
   'settings.appearance.textSize.xxlarge': 'Enorme',
   'settings.appearance.themeTitle': 'Tema',
   'settings.appearance.colorBlind': 'Adaptar para daltonismo',
+  'settings.appearance.palette.saffron.name': 'Azafrán',
+  'settings.appearance.palette.saffron.desc': 'Oro cálido sobre tinta serena',
   'settings.appearance.palette.paper.name': 'Papel y tinta',
   'settings.appearance.palette.paper.desc': 'Marfil cálido y grafito, como en las apps de Cindy',
   'settings.appearance.palette.mono.name': 'Blanco y negro',
