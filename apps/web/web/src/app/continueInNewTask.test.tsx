@@ -191,13 +191,15 @@ describe('continuing an unreadable task in a new one', () => {
       expect(latest.toastNotice?.message).toBe('rewind.attachmentsDropped');
     });
 
-    it('writes nothing after an account change during the upload', async () => {
+    it('writes nothing and removes the upload after an account change during it', async () => {
+      const discard = vi.spyOn(api, 'discardUploadedAttachment').mockResolvedValue(undefined);
       upload().mockImplementation(async () => {
         authSessionGenRef.current = 2;
         return { id: 'x', name: 'shot.png', path: 'up/x' } as NaraSerializedAttachment;
       });
       expect(await forkFrom({ text: 'look', images: [PNG] }, 'look')).toEqual({ text: '', names: [] });
       expect(openThread).not.toHaveBeenCalled();
+      expect(discard).toHaveBeenCalledWith(expect.objectContaining({ path: 'up/x' }));
     });
   });
 });

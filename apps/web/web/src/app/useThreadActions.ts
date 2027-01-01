@@ -23,7 +23,7 @@ import {
   type ArchiveBoundSchedule,
 } from '../archiveBoundSchedules';
 import { updateCachedTagCatalog } from '../components/ThreadContextMenu';
-import { MAX_ATTACHMENTS } from '../attachments';
+import { MAX_ATTACHMENTS, type NaraSerializedAttachment } from '../attachments';
 import { threadDraftSync } from '../draftSync';
 import { readMessageAttachments, type MessageAttachments } from '../messageTools/messageAttachments';
 import { withFileTabLine } from '../filePreview';
@@ -1379,6 +1379,7 @@ export function useThreadActions({
       const startAuthScope = shared.authScopeKeyRef.current;
       const startAuthSessionGen = shared.authSessionGenRef.current;
       if (messageClientId) setForkingMessageClientId(messageClientId);
+      let unclaimed: NaraSerializedAttachment[] = [];
       try {
         const result = await api.forkThread(thread.id, { ...opts, ...(messageClientId ? { messageClientId } : {}) });
         if (
@@ -1394,6 +1395,7 @@ export function useThreadActions({
           inline.map((file) => api.uploadAttachment(result.executorId, file)),
         );
         const uploaded = uploads.flatMap((upload) => (upload.status === 'fulfilled' ? upload.value : []));
+        unclaimed = uploaded;
         if (
           shared.authSessionGenRef.current !== startAuthSessionGen ||
           shared.authScopeKeyRef.current !== startAuthScope
@@ -1408,6 +1410,7 @@ export function useThreadActions({
             { text: draftText, attachments, stashedDrafts: [] },
             { immediatePersist: true },
           );
+          unclaimed = [];
         }
         if (stillWanted()) {
           await handleThreadCreated(result, startAuthScope, startAuthSessionGen, stillWanted);
@@ -1432,6 +1435,7 @@ export function useThreadActions({
           ),
         );
       } finally {
+        for (const file of unclaimed) void api.discardUploadedAttachment(file).catch(() => undefined);
         setForkingMessageClientId((cur) => (cur === messageClientId ? null : cur));
       }
     },

@@ -438,9 +438,8 @@ function collectHiddenRulesFromStyles(doc: Document): StyleHiddenRules {
   for (const styleEl of Array.from(doc.querySelectorAll('style'))) {
     const css = (styleEl.textContent ?? '')
       .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|<!--|-->/g, (token) =>
-        token === '<!--' || token === '-->' ? '' : token,
-      );
+      .replaceAll('<!--', ' ')
+      .replaceAll('-->', ' ');
     collectHiddenSelectorsFromCssBlock(css, rules);
     if (rules.hasOpaqueHiddenRule) break;
   }
