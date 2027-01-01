@@ -8,7 +8,11 @@ import { REMOTE_TERMINAL_MAX_COLS, REMOTE_TERMINAL_MAX_ROWS } from '@cindy/devic
 import { api } from '../api';
 import { isDocumentVisible } from '../browserUtils';
 import { useI18n, type MessageKey } from '../i18n';
-import { keepTerminalSession, takeTerminalSession } from '../remoteTerminal/keptSession';
+import {
+  keepTerminalSession,
+  takeTerminalSession,
+  unkeepTerminalSession,
+} from '../remoteTerminal/keptSession';
 import {
   RemoteTerminalSession,
   type TerminalEnd,
@@ -122,18 +126,13 @@ export function TerminalPane({
     };
     fit();
 
-    let repeating = 0;
     const session = new RemoteTerminalSession({
       deviceId,
       ...(cwdRef.current ? { cwd: cwdRef.current } : {}),
       takeKeptSession: () => takeTerminalSession(place),
       screen: {
         size: () => ({ cols: terminal.cols, rows: terminal.rows }),
-        write: (data, repeated) => {
-          if (!repeated) return terminal.write(data);
-          repeating += 1;
-          terminal.write(data, () => (repeating -= 1));
-        },
+        write: (data) => new Promise((resolve) => terminal.write(data, resolve)),
         reset: (note) => {
           terminal.reset();
           if (note) terminal.write(`\x1b[2m${textRef.current(NOTE_KEYS[note])}\x1b[0m\r\n`);
@@ -153,10 +152,7 @@ export function TerminalPane({
     sessionRef.current = session;
     session.setOnline(onlineRef.current);
 
-    // The emulator answers questions in the output, and an answer given twice would be typed in.
-    const input = terminal.onData((data) => {
-      if (repeating === 0) session.write(data);
-    });
+    const input = terminal.onData((data) => session.write(data));
     const resized = terminal.onResize(() => session.resize());
     const observer = new ResizeObserver(fit);
     observer.observe(slot);
@@ -165,9 +161,8 @@ export function TerminalPane({
     const onLeave = () => {
       if (session.id) keepTerminalSession(place, session.id);
     };
-    // The browser brought this very page back, so its shell is no longer up for another one.
     const onReturn = (event: PageTransitionEvent) => {
-      if (event.persisted) takeTerminalSession(place);
+      if (event.persisted) unkeepTerminalSession();
     };
     window.addEventListener('pagehide', onLeave);
     window.addEventListener('pageshow', onReturn);

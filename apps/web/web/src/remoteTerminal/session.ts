@@ -48,8 +48,8 @@ export type TerminalScreenNote = 'truncated' | 'new-shell';
 
 export interface TerminalScreen {
   size(): { cols: number; rows: number };
-  /** `repeated`: an earlier page has shown it, and has answered what it asked the emulator. */
-  write(data: string, repeated: boolean): void;
+  /** Settles once the emulator has read it, and given its answers to what it asks. */
+  write(data: string): Promise<void>;
   reset(note?: TerminalScreenNote): void;
 }
 
@@ -123,7 +123,10 @@ export class RemoteTerminalSession {
   /** Number of the last output shown, and of the last one known to exist. */
   private shown = 0;
   private known = 0;
-  /** Number of the last output an earlier page may have shown. */
+  /**
+   * Number of the last output an earlier page may have shown. That page has answered what it asked
+   * the emulator, so input is taken only after it, or a second answer would be typed in.
+   */
   private repeatedUntil = 0;
   private exit: RemoteTerminalExitInfo | null = null;
   private used = false;
@@ -310,15 +313,12 @@ export class RemoteTerminalSession {
     }
   }
 
-  private show(chunks: readonly RemoteTerminalOutputChunk[]): void {
+  private async show(chunks: readonly RemoteTerminalOutputChunk[]): Promise<void> {
     const unseen = chunks.filter(({ seq }) => seq > this.shown);
     if (unseen.length === 0) return;
     this.used = true;
-    for (const repeated of [true, false]) {
-      const part = unseen.filter(({ seq }) => seq <= this.repeatedUntil === repeated);
-      if (part.length > 0) this.ports.screen.write(part.map(({ data }) => data).join(''), repeated);
-    }
     this.shown = unseen[unseen.length - 1]!.seq;
+    await this.ports.screen.write(unseen.map(({ data }) => data).join(''));
   }
 
   /** Fetches what follows the last output shown, until nothing is missing. */
@@ -340,7 +340,13 @@ export class RemoteTerminalSession {
         this.ports.screen.reset(reply.truncated ? 'truncated' : undefined);
         this.shown = 0;
       }
-      this.show(reply.chunks);
+      const { repeatedUntil } = this;
+      const repeated = this.show(reply.chunks.filter(({ seq }) => seq <= repeatedUntil));
+      if (before < repeatedUntil) {
+        await repeated;
+        if (attempt !== this.attempt) return;
+      }
+      void this.show(reply.chunks);
       this.shown = Math.max(this.shown, reply.cursor);
       if (reply.exit) this.exit = reply.exit;
       incomplete = (reply.hasMore || this.shown < this.known) && this.shown !== before;
@@ -378,7 +384,7 @@ export class RemoteTerminalSession {
         return;
       case 'data': {
         const chunks = remoteTerminalPushDataChunks(event);
-        if (chunks.length > 0 && chunks[0]!.seq <= this.shown + 1) this.show(chunks);
+        if (chunks.length > 0 && chunks[0]!.seq <= this.shown + 1) void this.show(chunks);
         this.known = Math.max(this.known, event.seq);
         if (this.shown < this.known) this.catchUp();
         return;

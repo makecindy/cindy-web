@@ -4,6 +4,31 @@
  */
 const KEY = 'nara_kept_terminal_v1';
 
+/** The thread tab and its shell, until the tab is shown. */
+let kept: [place: string, sessionId: string] | null = null;
+
+/** Call it once, when the page starts. */
+export function loadKeptTerminal(): void {
+  kept = null;
+  try {
+    const stored: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? 'null');
+    sessionStorage.removeItem(KEY);
+    if (!Array.isArray(stored)) return;
+    const [place, sessionId] = stored as unknown[];
+    if (typeof place === 'string' && typeof sessionId === 'string') kept = [place, sessionId];
+  } catch {
+    // The terminal opens a new shell.
+  }
+}
+
+export function takeTerminalSession(place: string): string | null {
+  if (kept?.[0] !== place) return null;
+  const [, sessionId] = kept;
+  kept = null;
+  return sessionId;
+}
+
+/** For the next page, while this one is being left. */
 export function keepTerminalSession(place: string, sessionId: string): void {
   try {
     sessionStorage.setItem(KEY, JSON.stringify([place, sessionId]));
@@ -12,14 +37,7 @@ export function keepTerminalSession(place: string, sessionId: string): void {
   }
 }
 
-/** `place` is the thread tab, as the next page may show another one. */
-export function takeTerminalSession(place: string): string | null {
-  try {
-    const [keptPlace, sessionId] = JSON.parse(sessionStorage.getItem(KEY) ?? '[]') as unknown[];
-    if (keptPlace !== place || typeof sessionId !== 'string') return null;
-    sessionStorage.removeItem(KEY);
-    return sessionId;
-  } catch {
-    return null;
-  }
+/** The browser brought the page back that had left the shell. */
+export function unkeepTerminalSession(): void {
+  sessionStorage.removeItem(KEY);
 }

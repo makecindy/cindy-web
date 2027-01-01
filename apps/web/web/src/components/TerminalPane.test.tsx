@@ -11,6 +11,7 @@ import {
   type WebTerminalRequest,
 } from '../net/remoteTerminal';
 import type { NaraRuntimeEvent } from '../net/runtimeContract';
+import { loadKeptTerminal } from '../remoteTerminal/keptSession';
 import { TerminalPane } from './TerminalPane';
 import { canOpenTerminal } from './thread/types';
 
@@ -96,6 +97,7 @@ describe('TerminalPane', () => {
     refuse = null;
     printed = [];
     sessionStorage.clear();
+    loadKeptTerminal();
     let sessionId = '';
     let listener: (event: NaraRuntimeEvent) => void = () => undefined;
     emit = (event) =>
@@ -191,6 +193,8 @@ describe('TerminalPane', () => {
     const nextRoot = createRoot(next);
     requests = [];
     printed = ['$ \x1b[c'];
+    loadKeptTerminal();
+    expect(sessionStorage).toHaveLength(0);
     await act(async () => {
       nextRoot.render(<TerminalPane deviceId="dev-1" online cwd="/work/cindy" place="t1:terminal" />);
     });
@@ -214,6 +218,8 @@ describe('TerminalPane', () => {
     await render();
     const opened = requests[0] as { sessionId: string };
     window.dispatchEvent(new Event('pagehide'));
+    loadKeptTerminal();
+    expect(sessionStorage).toHaveLength(0);
     requests = [];
     await render('t2:terminal');
     const other = requests.find(({ op }) => op === 'open') as { sessionId: string };
