@@ -103,6 +103,19 @@ describe('AccountSettings', () => {
     expect(container.textContent).toContain("can't be deleted here right now");
   });
 
+  it('loads again by itself when that failed', async () => {
+    api.getAccountDeletionAvailability.mockRejectedValueOnce(failure('NETWORK_ERROR'));
+    await render();
+    expect(container.querySelector('[role=alert]')).not.toBeNull();
+    expect(container.querySelector('.nara-spin')).not.toBeNull();
+    expect(container.querySelector('button')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(button('Continue')).toBeDefined();
+    expect(container.querySelector('[role=alert]')).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(600_000));
+    expect(api.getAccountDeletionAvailability).toHaveBeenCalledTimes(2);
+  });
+
   it('names what is deleted, the 30 days and the way back before a code is sent', async () => {
     await render();
     await click('Continue');
@@ -168,6 +181,20 @@ describe('AccountSettings', () => {
     await act(() => vi.advanceTimersByTimeAsync(600_000));
     expect(api.settleAccountDeletion).toHaveBeenCalledTimes(3);
     expect(api.confirmAccountDeletion).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports the deletion even when signing out closes the page first', async () => {
+    await openCodeStep();
+    await typeCode('123456');
+    await act(async () => container.querySelector<HTMLInputElement>('[type=checkbox]')!.click());
+    api.confirmAccountDeletion.mockRejectedValue(failure('ACCOUNT_DELETION_UNCLEAR'));
+    await click('Delete account');
+    api.settleAccountDeletion.mockImplementation(async () => {
+      root.render(null);
+      return true;
+    });
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(onDeleted).toHaveBeenCalledTimes(1);
   });
 
   it('lets the user start again once the request turns out not to have arrived', async () => {

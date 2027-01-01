@@ -44,7 +44,7 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
    * answer ends this, never another confirmation.
    */
   const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   const onDeletedRef = useRef(onDeleted);
@@ -62,27 +62,12 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
     }
   }, []);
 
-  const load = useCallback(
-    () =>
-      run(async () => {
-        // A deletion confirmed here earlier may have arrived although its answer did not.
-        if (await api.settleAccountDeletion(account)) {
-          onDeletedRef.current();
-          return;
-        }
-        const next = await api.getAccountDeletionAvailability(account);
-        if (mounted.current) setAvailability(next);
-      }),
-    [account, run],
-  );
-
   useEffect(() => {
     mounted.current = true;
-    void load();
     return () => {
       mounted.current = false;
     };
-  }, [load]);
+  }, []);
 
   const sendCode = () =>
     run(async () => {
@@ -105,36 +90,41 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
       onDeletedRef.current();
     });
 
+  const loaded = availability !== null;
   useEffect(() => {
-    if (!sent) return;
+    if (loaded && !sent) return;
     let active = true;
     let delay = DELETION_CHECK_MS;
     let timer: number | undefined;
     const check = async () => {
       try {
-        const deleted = await api.settleAccountDeletion(account);
-        if (!active) return;
-        if (deleted) {
+        // A deletion confirmed here earlier may have arrived although its answer did not.
+        if (await api.settleAccountDeletion(account)) {
+          // Also when signing out has closed this page meanwhile.
           onDeletedRef.current();
           return;
         }
+        const next = loaded ? null : await api.getAccountDeletionAvailability(account);
+        if (!active) return;
+        if (next) setAvailability(next);
         setSent(false);
         setChallenge(null);
         setError(null);
       } catch (err) {
         if (!active) return;
-        // The request was taken, and only signing out fails: say why.
-        if (deletionTaken(err)) setError(errorCode(err) || 'FAILED');
-        delay = Math.min(delay * 2, DELETION_CHECK_MAX_MS);
+        // While the outcome is unclear the text says so; a failed sign-out has its own reason.
+        if (!loaded || deletionTaken(err)) setError(errorCode(err) || 'FAILED');
         timer = window.setTimeout(() => void check(), delay);
+        delay = Math.min(delay * 2, DELETION_CHECK_MAX_MS);
       }
     };
-    timer = window.setTimeout(() => void check(), delay);
+    if (loaded) timer = window.setTimeout(() => void check(), delay);
+    else void check();
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [account, sent]);
+  }, [account, loaded, sent]);
 
   const verification = availability?.available ? availability.verification : undefined;
   const errorText = error && (
@@ -163,17 +153,7 @@ export function AccountSettings({ auth, onDeleted }: { auth: AuthState; onDelete
               <div className="nara-shortcut-label">{t('accountDeletion.title')}</div>
               {errorText}
             </div>
-            {busy ? (
-              <Spinner />
-            ) : (
-              <button
-                type="button"
-                className="nara-btn-secondary nara-buddy-settings-inline-btn"
-                onClick={() => void load()}
-              >
-                {t('settings.general.languageRetry')}
-              </button>
-            )}
+            <Spinner />
           </div>
         </section>
       )}
