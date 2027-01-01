@@ -766,6 +766,7 @@ const zhTW: MessageCatalog = {
   'richAnswer.playVideo': '播放影片',
   'richAnswer.openVideoSource': '開啟原影片',
   'richAnswer.calculationUnavailable': '此項暫時無法計算。',
+  'richAnswer.viewSource': '查看此區塊原文',
   'richAnswer.incomplete': '部分內容未能顯示。',
   'richAnswer.rejection.line': '第 {line} 行',
   'richAnswer.rejection.invalid': '{field} 無效',

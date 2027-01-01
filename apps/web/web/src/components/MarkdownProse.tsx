@@ -19,6 +19,7 @@ import { getSchema } from '@tiptap/core';
 import type { Node as PMNode, Schema } from '@tiptap/pm/model';
 import { Check, Copy, Image as ImageIcon, Maximize2, Settings } from 'lucide-react';
 import { Spinner } from './Spinner';
+import { stripChatQuoteMarkerLines } from '@cindy/maker-shared/chat-quotes';
 import { splitQuestionReferences } from '@cindy/maker-shared/interaction';
 import { isCarouselFenceLanguage } from '@cindy/maker-shared/markdown-carousel';
 import {
@@ -68,6 +69,7 @@ import {
 import { NARA_LOCAL_FILE_PROP, remarkSpacedFileLinks } from '../remarkSpacedFileLinks';
 import { MAX_SPACED_DESTINATION_CHARS, isLocalFileDestination, matchSpacedFileDestination } from '../spacedFileDestination';
 import { joinBlocksAcrossDisplayMath, normalizeMarkdownMath } from '../markdownMath';
+import { wrapRawMultilineJson } from '../rawJsonMarkdown';
 import { remarkTableLineBreaks } from '../remarkTableLineBreaks';
 import { RAW_NARA_SVG_OPEN_PROP, remarkMarkOpenSvgFences } from '../svgDiagram';
 import { MarkdownCarouselBlock } from './MarkdownCarouselBlock';
@@ -470,7 +472,7 @@ function SourceCodeBody({ className, lang, source }: { className?: string; lang:
   );
 }
 
-function SourceBlock({ className, lang, source }: { className?: string; lang: string; source: string }) {
+export function SourceBlock({ className, lang, source }: { className?: string; lang: string; source: string }) {
   return (
     <CodeFrame lang={lang} source={source}>
       <SourceCodeBody className={className} lang={lang} source={source} />
@@ -1190,7 +1192,7 @@ function InlineCodeRun({ text }: { text: string }) {
 }
 
 export function MarkdownProse({
-  text,
+  text: source,
   streaming = false,
   mediaContext,
   svgPreview = true,
@@ -1220,6 +1222,7 @@ export function MarkdownProse({
     [baseComponents, findImage],
   );
 
+  const text = useMemo(() => wrapRawMultilineJson(source), [source]);
   const splitRef = useRef<MarkdownStreamSplit | null>(null);
   splitRef.current = streaming
     ? advanceMarkdownStreamSplit(splitRef.current, text)
@@ -1710,7 +1713,8 @@ function renderComposerNode(node: PMNode, key: string, acceptLocalLink: LocalLin
   }
 }
 
-export function UserMessageMarkdown({ text }: { text: string }) {
+export function UserMessageMarkdown({ text: source }: { text: string }) {
+  const text = useMemo(() => stripChatQuoteMarkerLines(source.replace(/\r\n?/g, '\n')), [source]);
   const references = useContext(QuestionReferenceContext);
   const acceptLocalLink = useMemo<LocalLinkFilter>(() => {
     if (!references) return null;

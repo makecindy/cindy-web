@@ -766,6 +766,7 @@ const ja: MessageCatalog = {
   'richAnswer.playVideo': '動画を再生',
   'richAnswer.openVideoSource': '元の動画を開く',
   'richAnswer.calculationUnavailable': 'この値を計算できません。',
+  'richAnswer.viewSource': 'このブロックの原文を表示',
   'richAnswer.incomplete': '一部の内容を表示できませんでした。',
   'richAnswer.rejection.line': '{line} 行目',
   'richAnswer.rejection.invalid': '{field} が無効です',

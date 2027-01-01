@@ -1,3 +1,4 @@
+import { stripChatQuoteMarkerLines } from '@cindy/maker-shared/chat-quotes';
 import { clipPreviewText, isOwnQuestion } from '@cindy/maker-shared/message-search';
 import type { RawMessage } from '../types';
 import { isOtherMember } from '../sharedAuthor';
@@ -65,7 +66,7 @@ export function loadedPrompts(
     if (item.kind !== 'user' || !item.clientId) return [];
     if (item.sender || item.automationOrigin || item.hookSource) return [];
     if (isOtherMember(item.sharedAuthor, viewerAccountId)) return [];
-    const preview = oneLine(item.text);
+    const preview = oneLine(stripChatQuoteMarkerLines(item.text));
     if (preview) return [{ clientId: item.clientId, preview }];
     return item.images?.length || item.files?.length
       ? [{ clientId: item.clientId, preview: '', attachmentsOnly: true }]

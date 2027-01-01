@@ -2173,6 +2173,7 @@ const zhCN: MessageCatalog = {
   'richAnswer.playVideo': '播放视频',
   'richAnswer.openVideoSource': '打开原视频',
   'richAnswer.calculationUnavailable': '此项暂时无法计算。',
+  'richAnswer.viewSource': '查看本块原文',
   'richAnswer.incomplete': '部分内容未能显示。',
   'richAnswer.rejection.line': '第 {line} 行',
   'richAnswer.rejection.invalid': '{field} 无效',

@@ -1,3 +1,5 @@
+import { normalizeQueuedInputItems } from './inputProjection';
+import { loadedPrompts } from './threadNav/promptIndex';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { withToolProcessMedia } from '@cindy/maker-shared/tool-process-media';
 import { createElement } from 'react';
@@ -316,10 +318,19 @@ describe('transcriptModel (tool activity grouping)', () => {
     expect(describeToolCall({ id: '1', ...call }).filePath).toBe(filePath);
   });
 
+  it.each(['{"result":42,"ok":true}', '{"id":12345678901234567890,"price":1.00}', '{"text":"hello","lang":"en"}'])(
+    'shows a message that is only JSON as it was written: %s',
+    (content) => {
+      for (const role of ['user', 'assistant'] as const) {
+        expect(buildTranscriptItems([{ id: 'm1', role, content }])).toMatchObject([{ kind: role, text: content }]);
+      }
+    },
+  );
+
   it('preserves unrecognized assistant JSON object replies as fenced JSON instead of dropping them', () => {
     const items = buildTranscriptItems([
       { id: 'u1', role: 'user', content: 'Return JSON' },
-      { id: 'a1', role: 'assistant', content: '{"result":42,"ok":true}' },
+      { id: 'a1', role: 'assistant', content: { result: 42, ok: true } },
     ]);
 
     expect(items).toHaveLength(2);
@@ -386,12 +397,11 @@ describe('transcriptModel (tool activity grouping)', () => {
     expect(items).toHaveLength(2);
     expect(items[0]?.kind).toBe('user');
     if (items[0]?.kind === 'user') {
-      expect(items[0].text).toContain('"query": "status"');
+      expect(items[0].text).toBe('[{"query":"status"}]');
     }
     expect(items[1]?.kind).toBe('assistant');
     if (items[1]?.kind === 'assistant') {
-      expect(items[1].text).toContain('"result": 42');
-      expect(items[1].text).toContain('"result": 43');
+      expect(items[1].text).toBe('[{"result":42},{"result":43}]');
     }
   });
 
@@ -3785,4 +3795,17 @@ describe('transcriptModel (tool activity grouping)', () => {
       }
     });
   });
+});
+
+it('previews a prompt without the marker of its quote, and keeps the marker in its text', () => {
+  const text = '> <!-- cindy-composer-quote -->\r\n> quoted\r\n\r\nwhy?';
+  const items = buildTranscriptItems([{ id: 'q', clientId: 'q', role: 'user', content: { text } } as RawMessage]);
+  expect(items[0]).toMatchObject({ kind: 'user', text });
+  expect(loadedPrompts(items)[0]?.preview).toBe('> quoted why?');
+});
+
+it('reads what a queued file is from its path when its title has no type', () => {
+  const file = (name: string) => normalizeQueuedInputItems([{ clientId: 'q', text: '', files: [{ name, path: '/w/q4.pdf' }] }])[0]!;
+  expect(JSON.stringify(file('Report'))).toContain('"ext":".pdf"');
+  expect(JSON.stringify(file('notes.md'))).toContain('"ext":".md"');
 });

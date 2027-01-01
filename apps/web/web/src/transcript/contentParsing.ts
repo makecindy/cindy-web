@@ -29,6 +29,71 @@ export function parseContent(raw: unknown): unknown {
   return raw;
 }
 
+const USER_CONTENT_KEYS = new Set([
+  'text',
+  'images',
+  'files',
+  'attachments',
+  'ghostAgent',
+  'quotesEncoded',
+  'pastedTextRanges',
+  'slashCommandRanges',
+  'sessionReferences',
+  'agentReferences',
+  'replyQuote',
+]);
+const CONTENT_BLOCK_TYPES = new Set(['text', 'thinking', 'tool_use', 'tool_result', 'image', 'file']);
+
+function isContentBlocks(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  const types = value.map((item) => asRecord(item)?.type);
+  return (
+    types.every((type) => typeof type === 'string') &&
+    types.some((type) => CONTENT_BLOCK_TYPES.has(type as string))
+  );
+}
+
+function isSharedEnvelope(obj: Record<string, unknown>): boolean {
+  if (obj.type === 'thinking' || obj.type === 'tool_use' || obj.type === 'tool_result') return true;
+  if (Object.keys(obj).length !== 2) return false;
+  return obj.type === 'text'
+    ? typeof obj.text === 'string'
+    : (obj.orcaSource === 'lead' || obj.orcaSource === 'worker') && typeof obj.content === 'string';
+}
+
+function isUserEnvelope(obj: Record<string, unknown>): boolean {
+  const keys = Object.keys(obj);
+  if (!keys.every((key) => USER_CONTENT_KEYS.has(key))) return false;
+  if (obj.text !== undefined && typeof obj.text !== 'string') return false;
+  if (obj.ghostAgent !== undefined && typeof asRecord(obj.ghostAgent)?.ghostId !== 'string') return false;
+  return (
+    typeof obj.text === 'string' ||
+    [obj.images, obj.files, obj.attachments].some((list) => Array.isArray(list))
+  );
+}
+
+function isAssistantEnvelope(obj: Record<string, unknown>): boolean {
+  return (
+    asRecord(obj.__cindyMakeCard) !== null ||
+    'mcpApp' in obj ||
+    'mcpAppHistory' in obj ||
+    typeof obj.systemCardType === 'string' ||
+    (typeof obj.toolName === 'string' && 'input' in obj) ||
+    (Object.keys(obj).length === 1 && typeof obj.text === 'string')
+  );
+}
+
+export function parseMessageContent(role: unknown, raw: unknown): unknown {
+  const parsed = parseContent(raw);
+  if (typeof raw !== 'string' || typeof parsed === 'string') return parsed;
+  if (role !== 'user' && role !== 'assistant') return parsed;
+  if (isContentBlocks(parsed)) return parsed;
+  const obj = asRecord(parsed);
+  if (!obj) return raw;
+  const structured = isSharedEnvelope(obj) || (role === 'user' ? isUserEnvelope(obj) : isAssistantEnvelope(obj));
+  return structured ? parsed : raw;
+}
+
 export function readString(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();

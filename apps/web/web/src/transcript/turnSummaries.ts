@@ -14,7 +14,7 @@ import type { RawMessage } from '../types';
 import {
   basenameOf,
   extractToolOutputText,
-  parseContent,
+  parseMessageContent,
   readString,
   resultSaysFailed,
 } from './contentParsing';
@@ -306,7 +306,7 @@ function getExtractedMessageArtifacts(
     if (idx > 0 && isToolResultBoundaryMessage(msg, pairedReplies)) {
       segmentIndex += 1;
     }
-    const parsed = parseContent(msg.content);
+    const parsed = parseMessageContent(msg.role, msg.content);
     const rawCalls = extractMessageToolUses(msg, parsed);
     const calls: ExtractedToolCall[] = rawCalls.map((call) => {
       const callIndex = nextCallIndex;

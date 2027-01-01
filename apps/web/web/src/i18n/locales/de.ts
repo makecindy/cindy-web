@@ -766,6 +766,7 @@ const de: MessageCatalog = {
   'richAnswer.playVideo': 'Video abspielen',
   'richAnswer.openVideoSource': 'Originalvideo öffnen',
   'richAnswer.calculationUnavailable': 'Dieser Wert kann nicht berechnet werden.',
+  'richAnswer.viewSource': 'Quelltext dieses Blocks anzeigen',
   'richAnswer.incomplete': 'Einige Inhalte konnten nicht angezeigt werden.',
   'richAnswer.rejection.line': 'Zeile {line}',
   'richAnswer.rejection.invalid': '{field} ungültig',
