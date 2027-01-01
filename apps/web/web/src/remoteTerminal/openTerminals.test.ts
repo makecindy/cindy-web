@@ -255,8 +255,7 @@ describe('OpenTerminals', () => {
     next.start();
     expect(eventListeners.size).toBe(1);
 
-    // Repeating start() must not leak timers or event listeners.
-    next.onPageHide();
+    // Repeating start() directly must preserve already-loaded shells and not leak timers or listeners.
     next.start();
     expect(eventListeners.size).toBe(1);
     await vi.advanceTimersByTimeAsync(REMOTE_TERMINAL_PING_INTERVAL_MS);

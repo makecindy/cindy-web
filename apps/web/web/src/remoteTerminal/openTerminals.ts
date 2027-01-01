@@ -99,7 +99,9 @@ export class OpenTerminals {
       window.addEventListener('pagehide', this.handlePageHide);
       window.addEventListener('pageshow', this.handlePageShow);
     }
-    this.kept = takePageHandoff(KEY, parseKeptShells);
+    for (const shell of takePageHandoff(KEY, parseKeptShells)) {
+      this.kept = [...this.kept.filter((existing) => !isAt(shell)(existing)), shell];
+    }
     this.syncWatching();
   }
 
