@@ -87,10 +87,17 @@ describe('BuddyReadReports', () => {
       reports.report(before, 200);
       expect(listener).toHaveBeenCalledOnce();
       expect(reports.unreadCount([before])).toBe(0);
-      expect(reports.unreadCount([counted(100, { lastReplyAt: 250, unreadCount: 4 })])).toBe(4);
+      expect(reports.unreadCount([counted(100, { lastReplyAt: 250, unreadCount: 4 })])).toBe(1);
+      expect(reports.unreadCount([counted(200, { lastReplyAt: 250, unreadCount: 1 })])).toBe(1);
+      const more = counted(100, { lastReplyAt: 250, unreadCount: 5 });
+      reports.sync([more], OFFLINE);
+      expect(reports.unreadCount([more])).toBe(2);
+      reports.report(more, 250);
+      expect(reports.unreadCount([more])).toBe(0);
+      expect(reports.unreadCount([counted(100, { lastReplyAt: 300, unreadCount: 6 })])).toBe(1);
       stop();
       reports.clear();
-      expect(listener).toHaveBeenCalledOnce();
+      expect(listener).toHaveBeenCalledTimes(2);
       expect(reports.unreadCount([before])).toBe(3);
     });
 

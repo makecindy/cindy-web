@@ -51,6 +51,8 @@ export class BuddyReadReports {
   private recordedOutages = new Set<string>();
   private readTopics = new Map<string, { base: string; counts: Map<string, number> }>();
   private countedTopics = new Map<string, number>();
+  private marks = new Map<string, BuddyReadMark>();
+  private readReplies = new Map<string, { lastReadAt: number; count: number }>();
   private listeners = new Set<() => void>();
   private version = 0;
 
@@ -81,8 +83,15 @@ export class BuddyReadReports {
       const { replies } = mark;
       if (!replies) continue;
       const readAt = Math.max(mark.lastReadAt, this.position(mark));
-      if (readAt > 0 && replies.lastReplyAt > readAt) total += replies.unreadCount ?? 1;
-      const read = this.readTopics.get(keyOf(mark.executorId, mark.botId));
+      const key = keyOf(mark.executorId, mark.botId);
+      if (readAt > 0 && replies.lastReplyAt > readAt) {
+        const seen = this.readReplies.get(key);
+        total += Math.max(
+          1,
+          (replies.unreadCount ?? 1) - (seen?.lastReadAt === mark.lastReadAt ? seen.count : 0),
+        );
+      }
+      const read = this.readTopics.get(key);
       const readCount =
         read?.base === repliesKey(mark)
           ? [...read.counts.values()].reduce((sum, count) => sum + count, 0)
@@ -90,6 +99,12 @@ export class BuddyReadReports {
       total += Math.max(0, (replies.topicUnreadCount ?? 0) - readCount);
     }
     return total;
+  }
+
+  private noteRead(key: string): void {
+    const mark = this.marks.get(key);
+    if (!mark?.replies || Math.max(mark.lastReadAt, this.position(mark)) < mark.replies.lastReplyAt) return;
+    this.readReplies.set(key, { lastReadAt: mark.lastReadAt, count: mark.replies.unreadCount ?? 0 });
   }
 
   clear(): void {
@@ -100,6 +115,8 @@ export class BuddyReadReports {
     this.recordedOutages = new Set();
     this.readTopics = new Map();
     this.countedTopics = new Map();
+    this.marks = new Map();
+    this.readReplies = new Map();
     this.changed();
   }
 
@@ -111,6 +128,8 @@ export class BuddyReadReports {
       const key = keyOf(mark.executorId, mark.botId);
       const report = this.reports.get(key);
       if (report) report.acked = Math.max(report.acked, mark.lastReadAt);
+      this.marks.set(key, mark);
+      this.noteRead(key);
       const base = repliesKey(mark);
       if (this.readTopics.get(key)?.base !== base) {
         this.readTopics.set(key, { base, counts: new Map() });
@@ -175,6 +194,7 @@ export class BuddyReadReports {
         report.failures = 0;
         report.notBefore = 0;
       }
+      if (!mark.topicSessionId) this.noteRead(key);
       this.changed();
     }
     this.flush(report);

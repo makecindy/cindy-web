@@ -874,6 +874,15 @@ describe('BuddySettingsModal', () => {
     expect(asked()).not.toBeNull();
     expect(onClose).not.toHaveBeenCalled();
     expect(name.value).toBe('Clara Unsaved');
+    answer('Cancel');
+    expect(asked()).toBeNull();
+    await act(async () => undefined);
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(asked()).not.toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
     answer('Discard');
     expect(onClose).toHaveBeenCalledOnce();
   });

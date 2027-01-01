@@ -19,6 +19,7 @@ import {
 import { isAnswerLost } from '../net/uncertainDelivery';
 import { ActionModal } from './ActionModal';
 import { DiscardChangesDialog } from './DiscardChangesDialog';
+import { useBackLayer } from '../app/useBackLayer';
 import { MEMORY_TYPE_LABEL_KEYS } from './memoryTypeLabels';
 import { Spinner } from './Spinner';
 
@@ -179,6 +180,7 @@ export function MemoryEntryDialog({
     if (dirty || unsaved) setLeaving(true);
     else onClose();
   };
+  useBackLayer(Boolean(dirty || unsaved), close, true);
 
   return createPortal(
     <ActionModal

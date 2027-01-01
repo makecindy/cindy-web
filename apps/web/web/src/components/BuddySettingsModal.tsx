@@ -87,6 +87,7 @@ import { BuddySkills } from './BuddySkills';
 import { BuddyVoice } from './VoiceSettings';
 import { ModelPicker } from './ModelPicker';
 import { DiscardChangesDialog } from './DiscardChangesDialog';
+import { useBackLayer } from '../app/useBackLayer';
 import { OverlayPanelModal, type OverlayPanelNavItem } from './OverlayPanelModal';
 
 export interface BuddySettingsModalProps {
@@ -1375,6 +1376,7 @@ export function BuddySettingsModal({
     if (unsavedChanges) setLeaving(() => go);
     else go();
   };
+  useBackLayer(unsavedChanges, () => leave(onClose), true);
   const changeDevice = (next: string) => {
     if (next) leave(() => onDeviceChange(next));
   };
