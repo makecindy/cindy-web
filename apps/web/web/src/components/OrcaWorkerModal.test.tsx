@@ -66,6 +66,8 @@ function setup(
   support: OrcaWorkerProjectSupport | Promise<OrcaWorkerProjectSupport>,
   inherited = { directory: '/work/app', baseRepo: '/work/app', exists: true },
   runners: RunnerDevice[] = RUNNERS,
+  lead: UnifiedThread = LEAD,
+  kind: 'create' | 'start' = 'create',
 ) {
   vi.spyOn(api, 'listOrcaExecutionDevices').mockResolvedValue([
     { deviceId: 'dev-2', name: 'Linux box', platform: 'linux', supported: true, supportsAgentDevice: true },
@@ -92,16 +94,17 @@ function setup(
     };
   });
   const onCreateWorker = vi.fn(async () => undefined);
+  const onStartCollab = vi.fn(async () => undefined);
   const renderRunners = (currentRunners: RunnerDevice[]) => act(() => {
     root.render(
       <I18nProvider>
         <OrcaWorkerModal
-          mode={{ kind: 'create', leadThreadId: 'dev-1::lead' }}
-          leadThread={LEAD}
+          mode={{ kind, leadThreadId: 'dev-1::lead' }}
+          leadThread={lead}
           existingWorkers={[]}
           runners={currentRunners}
           onClose={vi.fn()}
-          onStartCollab={vi.fn(async () => undefined)}
+          onStartCollab={onStartCollab}
           onCreateWorker={onCreateWorker}
           onUpdateWorker={vi.fn(async () => undefined)}
         />
@@ -109,7 +112,7 @@ function setup(
     );
   });
   renderRunners(runners);
-  return { onCreateWorker, context, probe, list, renderRunners };
+  return { onCreateWorker, onStartCollab, context, probe, list, renderRunners };
 }
 
 const q = <T extends Element>(selector: string) => container.querySelector<T>(selector);
@@ -139,6 +142,7 @@ const sentOptions = (mock: ReturnType<typeof vi.fn>) => mock.mock.calls.at(-1)?.
 
 beforeEach(() => {
   vi.spyOn(api, 'getOrcaCollaborationSettings').mockResolvedValue(DEFAULT_ORCA_COLLABORATION_SETTINGS);
+  vi.spyOn(api, 'getOrcaWorkerPermission').mockResolvedValue(null);
   catalogReads.length = 0;
   catalogState.catalog = { allItems: [] };
   container = document.createElement('div');
@@ -161,7 +165,7 @@ describe('OrcaWorkerModal execution device reachability', () => {
     const { onCreateWorker } = setup({ project: false, dialogue: false });
     await flush();
     await selectDevice('dev-2');
-    expect(q<HTMLSelectElement>('.nara-orca-task-toolbar select')?.selectedOptions[0]?.textContent).toContain('team-model · High');
+    expect(q<HTMLSelectElement>('.nara-orca-task-toolbar .nara-orca-select')?.selectedOptions[0]?.textContent).toContain('team-model · High');
     await submit();
     expect(sentOptions(onCreateWorker)).toMatchObject({ agent: 'acp', model: 'team-model', providerId: 'acp-plugin:test:engine', effort: 'high', executionDeviceId: 'dev-2' });
     expect(sentOptions(onCreateWorker)).not.toHaveProperty('agentDeviceId');
@@ -447,7 +451,7 @@ describe('OrcaWorkerModal model choices', () => {
     const { renderRunners, onCreateWorker } = setup({ project: false, dialogue: false });
     await flush();
     await selectDevice('dev-2');
-    const picker = q<HTMLSelectElement>('.nara-orca-task-toolbar select')!;
+    const picker = q<HTMLSelectElement>('.nara-orca-task-toolbar .nara-orca-select')!;
     const key = picker.options[1]!.value;
     act(() => {
       picker.value = key;
@@ -559,5 +563,182 @@ describe('OrcaWorkerModal roles', () => {
     await type(lookalike.inputs[1]!, 'copy');
     await submit();
     expect(lookalike.onUpdateWorker).toHaveBeenLastCalledWith('dev-1::lead', 'w1', { label: 'copy' });
+  });
+});
+
+describe('OrcaWorkerModal permission', () => {
+  const FULL_DEFAULT = {
+    defaultMode: 'bypassPermissions',
+    override: null,
+    canSkipFullAccessConfirmation: true,
+    followsLeadPermissionDefault: true,
+  } as const;
+  const control = () => q<HTMLSelectElement>('.nara-orca-perm-btn select')!;
+  const shown = () => q('.nara-orca-perm-btn')!.querySelector('span')!.textContent;
+  const choose = async (value: string) => {
+    act(() => {
+      control().value = value;
+      control().dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await flush();
+  };
+  const dialogButton = (label: string) =>
+    [...document.querySelectorAll('.nara-confirm-dialog button')].find((button) => button.textContent === label) ?? null;
+  const open = async (preference: Awaited<ReturnType<typeof api.getOrcaWorkerPermission>>, lead = LEAD) => {
+    vi.mocked(api.getOrcaWorkerPermission).mockResolvedValue(preference);
+    const view = setup({ project: false, dialogue: false }, undefined, RUNNERS, lead);
+    await flush();
+    return view;
+  };
+
+  it('names the default permission and tells the computer that the Worker follows it', async () => {
+    const { onCreateWorker } = await open(FULL_DEFAULT);
+    expect(shown()).toBe('Default (Full access)');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ followsWorkerPermissionDefault: true });
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('workerPermissionMode');
+  });
+
+  it('shows a permission that was set by hand and sends it', async () => {
+    const { onCreateWorker } = await open({ ...FULL_DEFAULT, override: 'auto' });
+    expect(shown()).toBe('Auto');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ workerPermissionMode: 'auto' });
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('followsWorkerPermissionDefault');
+  });
+
+  it('follows a Lead with full access whatever was set by hand', async () => {
+    const { onCreateWorker } = await open(
+      { ...FULL_DEFAULT, override: 'auto' },
+      { ...LEAD, permissionMode: 'bypassPermissions' },
+    );
+    expect(shown()).toBe('Default (Full access)');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ followsWorkerPermissionDefault: true });
+  });
+
+  it('leaves the choice to a computer that cannot tell its default', async () => {
+    const { onCreateWorker } = await open(null);
+    expect(shown()).toBe('Default');
+    await submit();
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('workerPermissionMode');
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('followsWorkerPermissionDefault');
+    await choose('auto');
+    expect(control().options[0]!.textContent).toBe('Default');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ workerPermissionMode: 'auto' });
+    await choose('default');
+    expect(shown()).toBe('Default');
+  });
+
+  it('restores a default of full access only after it is confirmed', async () => {
+    const reset = vi.spyOn(api, 'resetOrcaWorkerPermission').mockResolvedValue(FULL_DEFAULT);
+    const { onCreateWorker } = await open({ ...FULL_DEFAULT, override: 'auto' });
+    await choose('default');
+    expect(reset).not.toHaveBeenCalled();
+    await click(dialogButton('Keep current permissions'));
+    expect(reset).not.toHaveBeenCalled();
+    expect(shown()).toBe('Auto');
+
+    vi.mocked(api.getOrcaWorkerPermission).mockResolvedValue(FULL_DEFAULT);
+    await choose('default');
+    await click(dialogButton('Enable Full access'));
+    expect(reset).toHaveBeenCalledExactlyOnceWith('dev-1', true);
+    expect(shown()).toBe('Default (Full access)');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ followsWorkerPermissionDefault: true });
+  });
+
+  it('confirms the full access that comes from the Lead, not from the computer', async () => {
+    const autoDefault = { ...FULL_DEFAULT, defaultMode: 'auto' } as const;
+    const reset = vi.spyOn(api, 'resetOrcaWorkerPermission');
+    await open({ ...autoDefault, override: 'auto' }, { ...LEAD, permissionMode: 'bypassPermissions' });
+    await choose('auto');
+    expect(control().options[0]!.textContent).toBe('Restore default (Full access)');
+    await choose('default');
+    expect(shown()).toBe('Auto');
+    await click(dialogButton('Enable Full access'));
+    expect(shown()).toBe('Default (Full access)');
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it('starts a team without a field that its request does not have', async () => {
+    vi.mocked(api.getOrcaWorkerPermission).mockResolvedValue(FULL_DEFAULT);
+    const { onStartCollab } = setup({ project: false, dialogue: false }, undefined, RUNNERS, LEAD, 'start');
+    await flush();
+    await submit();
+    expect(onStartCollab).toHaveBeenCalledOnce();
+    expect(sentOptions(onStartCollab)).not.toHaveProperty('followsWorkerPermissionDefault');
+    expect(sentOptions(onStartCollab)).not.toHaveProperty('workerPermissionMode');
+  });
+
+  it('does not ask again when full access was already set by hand', async () => {
+    const reset = vi.spyOn(api, 'resetOrcaWorkerPermission').mockResolvedValue(FULL_DEFAULT);
+    await open({ ...FULL_DEFAULT, override: 'bypassPermissions' });
+    await choose('default');
+    expect(document.querySelector('.nara-confirm-dialog')).toBeNull();
+    expect(reset).toHaveBeenCalledExactlyOnceWith('dev-1', false);
+  });
+
+  it('keeps the permission and says why when the computer refuses to restore it', async () => {
+    const reset = vi.spyOn(api, 'resetOrcaWorkerPermission').mockRejectedValue(
+      new Error('[IPC_ERROR] [PRECONDITION_FAILED] worker-prefs-window-unavailable'),
+    );
+    const { onCreateWorker } = await open({ ...FULL_DEFAULT, override: 'auto' });
+    await choose('default');
+    await click(dialogButton('Enable Full access'));
+    expect(q('[role="alert"]')?.textContent).toContain('Open the Cindy main window');
+    expect(shown()).toBe('Auto');
+    reset.mockResolvedValue({ ...FULL_DEFAULT, override: 'auto' });
+    await choose('default');
+    await click(dialogButton('Enable Full access'));
+    expect(q('[role="alert"]')?.textContent).toContain('Reopen the Worker form');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ workerPermissionMode: 'auto' });
+  });
+
+  it('stays open and creates no Worker while the permission is being restored', async () => {
+    vi.spyOn(api, 'resetOrcaWorkerPermission').mockReturnValue(new Promise(() => undefined));
+    const { onCreateWorker } = await open({ ...FULL_DEFAULT, override: 'bypassPermissions' });
+    await choose('default');
+    await submit();
+    expect(onCreateWorker).not.toHaveBeenCalled();
+    expect(q<HTMLButtonElement>('[data-modal-close]')!.disabled).toBe(true);
+  });
+
+  it('waits for the default unless a permission is picked', async () => {
+    vi.mocked(api.getOrcaWorkerPermission).mockReturnValue(new Promise(() => undefined));
+    const { onCreateWorker } = setup({ project: false, dialogue: false });
+    await flush();
+    await submit();
+    expect(onCreateWorker).not.toHaveBeenCalled();
+    await choose('auto');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ workerPermissionMode: 'auto' });
+  });
+
+  it('keeps the permission it knows when the computer goes silent after a refused restore', async () => {
+    vi.spyOn(api, 'resetOrcaWorkerPermission').mockRejectedValue(new Error('No'));
+    const { onCreateWorker } = await open({ ...FULL_DEFAULT, defaultMode: 'auto', override: 'bypassPermissions' });
+    vi.mocked(api.getOrcaWorkerPermission).mockResolvedValue(null);
+    await choose('default');
+    await submit();
+    expect(sentOptions(onCreateWorker)).toMatchObject({ workerPermissionMode: 'bypassPermissions' });
+  });
+
+  it('asks again after the computer was away and sends nothing it said before', async () => {
+    const { onCreateWorker, renderRunners } = await open({ ...FULL_DEFAULT, override: 'bypassPermissions' });
+    renderRunners([{ ...RUNNERS[0]!, online: false }, ...RUNNERS.slice(1)]);
+    await flush();
+    let answer!: (value: null) => void;
+    vi.mocked(api.getOrcaWorkerPermission).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    renderRunners(RUNNERS);
+    await flush();
+    await submit();
+    expect(onCreateWorker).not.toHaveBeenCalled();
+    act(() => answer(null));
+    await flush();
+    await submit();
+    expect(sentOptions(onCreateWorker)).not.toHaveProperty('workerPermissionMode');
   });
 });

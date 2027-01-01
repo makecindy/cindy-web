@@ -197,6 +197,24 @@ describe('demoRuntime', () => {
     await expect(rt.idleOrcaWorker(leadId, 'w-design')).rejects.toThrow('[IPC_ERROR] [ALREADY_IDLE]');
   });
 
+  it('restores the default Worker permission only when full access is confirmed', async () => {
+    const rt = createDemoRuntime('default');
+    await rt.bootstrap();
+    expect((await rt.getOrcaWorkerPermission('runner-studio'))?.override).toBe('auto');
+    await expect(rt.resetOrcaWorkerPermission('runner-studio', false)).rejects.toThrow('[IPC_ERROR] [PERMISSION_DENIED]');
+    expect((await rt.resetOrcaWorkerPermission('runner-studio', true))?.override).toBeNull();
+    expect((await rt.getOrcaWorkerPermission('runner-studio'))?.override).toBeNull();
+    const make = async (label: string, workerPermissionMode?: 'auto') => {
+      const options = { role: 'tester', label, agent: 'codex', workerPermissionMode } as const;
+      const { workerSessionId } = await rt.createOrcaWorker('runner-studio::sess-orca-lead', options);
+      const { threads } = await rt.listThreads('active');
+      return threads.find((thread) => thread.id === `runner-studio::${workerSessionId}`)?.permissionMode;
+    };
+    expect(await make('first')).toBe('bypassPermissions');
+    expect(await make('second', 'auto')).toBe('auto');
+    expect((await rt.getOrcaWorkerPermission('runner-studio'))?.override).toBe('auto');
+  });
+
   it('gives a Worker one task per snapshot, and queues it behind a running turn', async () => {
     const rt = createDemoRuntime('default');
     await rt.bootstrap();
