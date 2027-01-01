@@ -159,6 +159,7 @@ import {
   MAX_KEPT_FILE_TABS,
   NO_KNOWN_DEVICES,
   NO_PENDING_INTERACTIONS,
+  canOpenTerminal,
   featureTabLabel,
   formatTabCallError,
   isDesktopPlatform,
@@ -223,6 +224,12 @@ const RemoteDesktopPane = lazyView(
     };
   },
   { isWanted: (props) => props.recoveryActive ?? props.active },
+);
+
+const TerminalPane = lazyView(
+  () => import('./TerminalPane'),
+  (mod) => mod.TerminalPane,
+  { fallback: <FileTabLoadingFallback /> },
 );
 
 function FileTabLoadingFallback() {
@@ -1840,6 +1847,13 @@ export function ThreadView({
               onToast={onToast}
             />
           </RemoteDesktopPanelBoundary>
+        ) : activeFeatureTab.kind === 'terminal' && canOpenTerminal(activeThread) ? (
+          <TerminalPane
+            key={`${activeThread.id}:${activeFeatureTab.id}`}
+            deviceId={activeThread.executorId}
+            online={activeThread.executorOnline}
+            cwd={activeThread.workingDir}
+          />
         ) : null))
       : null;
 

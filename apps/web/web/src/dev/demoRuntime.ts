@@ -240,6 +240,7 @@ export type DemoNaraRuntime = NaraRuntime & {
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
   revokeDesktopPermissions(): void;
+  loseEncryption(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
 };
 
@@ -822,6 +823,7 @@ function createDemoController(
   focusDemoWindowDisplay(displayId: string): { id: string; serial: number } | null;
   setOnline(online: boolean): void;
   revokeDesktopPermissions(): void;
+  loseEncryption(): void;
   withdrawQuestion(requestId: string, reason: string): boolean;
   dispose(): void;
 } {
@@ -1086,6 +1088,7 @@ function createDemoController(
     pushRemote('runner-studio', PR_STATUS_CHANGED_CHANNEL, status),
   );
 
+  let encrypted = true;
   const terminals = createDemoTerminals(
     (data) => emit({ type: 'remote-terminal', data }),
     (code, message) =>
@@ -3895,7 +3898,7 @@ function createDemoController(
     checkSuspendWake: () => 0,
     notifyForegroundResume: () => undefined,
     hasValidCachedAgentNetCertificate: () => false,
-    isCarrierEndToEndEncrypted: () => true,
+    isCarrierEndToEndEncrypted: () => encrypted,
     isPeerUsingCompatibilityRelay: (deviceId) =>
       runners.find((r) => r.deviceId === deviceId)?.transport === 'device-link',
     peerSupportsCapability: (deviceId, capability) =>
@@ -4041,6 +4044,10 @@ function createDemoController(
     focusDemoWindowDisplay,
     setOnline,
     revokeDesktopPermissions,
+    loseEncryption: () => {
+      encrypted = false;
+      terminals.loseEncryption();
+    },
     withdrawQuestion,
   };
 }
@@ -4188,6 +4195,7 @@ export function createDemoRuntime(scenario: DemoScenario): DemoNaraRuntime {
   };
   demo.setOnline = controller.setOnline;
   demo.revokeDesktopPermissions = controller.revokeDesktopPermissions;
+  demo.loseEncryption = controller.loseEncryption;
   demo.withdrawQuestion = controller.withdrawQuestion;
   const followBrowser = () => controller.setOnline(navigator.onLine);
   if (typeof window !== 'undefined' && scenario !== 'offline') {

@@ -38,6 +38,8 @@
     "@tiptap/extension-text": "^3.30.5",
     "@tiptap/pm": "^3.30.5",
     "@tiptap/react": "^3.30.5",
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
     "katex": "^0.18.2",
     "lucide-react": "^0.468.0",
     "mermaid": "^11.14.0",

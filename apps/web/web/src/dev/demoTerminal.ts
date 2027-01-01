@@ -194,5 +194,13 @@ export function createDemoTerminals(
     }
   };
 
-  return { handle };
+  return {
+    handle,
+    loseEncryption: () => {
+      for (const { deviceId, sessionId } of shells.values()) {
+        emit({ deviceId, sessionId, event: { type: 'encryption-lost' } });
+      }
+      shells.clear();
+    },
+  };
 }

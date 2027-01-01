@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { UnsentInputMutation } from '@cindy/device-link';
+import { isScopedPeer, type UnsentInputMutation } from '@cindy/device-link';
 import type { MessageSender } from '@cindy/maker-shared/message-sender';
 import type { NaraSerializedAttachment } from '../../attachments';
 import type { BackgroundToolWaitStatus } from '../../backgroundToolWait';
@@ -272,6 +272,13 @@ export function isDesktopPlatform(platform: string | undefined): boolean {
   return (
     platform === 'darwin' || platform === 'win32' || platform === 'linux' || platform === 'desktop'
   );
+}
+
+/** Like Cindy Mobile: not in a shared task, and not in one whose folder is on an SSH host. */
+export function canOpenTerminal(
+  thread: Pick<UnifiedThread, 'executorId' | 'remoteHostId'>,
+): boolean {
+  return !isScopedPeer(thread.executorId) && !thread.remoteHostId;
 }
 
 export function isCancelledByStop(err: unknown): boolean {
