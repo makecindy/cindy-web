@@ -316,6 +316,7 @@ const BUDDY_SETTINGS_SECTION_LABEL_KEYS: Readonly<Record<BuddySettingsSection, M
   profile: 'buddy.settings.tab.profile',
   model: 'buddy.settings.tab.model',
   memory: 'buddy.settings.tab.memory',
+  skills: 'buddy.settings.tab.skills',
   permissions: 'buddy.settings.tab.permissions',
   lifecycle: 'buddy.settings.tab.lifecycle',
 };

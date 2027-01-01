@@ -33,6 +33,12 @@ const MAX_AVATAR_BASE64_CHARS = 80_000;
 const AVATAR_SIZE_PX = 128;
 const TEXT_PATCH_FIELDS = ['name', 'description', 'identitySource', 'userContextSource'] as const;
 const MEMORY_TYPES = ['user', 'feedback', 'project', 'reference'] as const;
+const SKILL_OPS = [
+  'capabilities.catalog',
+  'skills.read',
+  'skills.save',
+  'skills.setEnabled',
+] as const;
 const RESOURCE_PRIMITIVES = [
   'status',
   'session-link',
@@ -102,6 +108,7 @@ export interface BuddySettingsCapabilities {
   canEditModel: boolean;
   canEditMemory: boolean;
   canManageMemories: boolean;
+  canManageSkills?: boolean;
   canEditPermissions: boolean;
   canRestart: boolean;
   canResume: boolean;
@@ -156,13 +163,13 @@ function jsonByteLength(value: unknown): number {
   return textEncoder.encode(JSON.stringify(value)).length;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
+export function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
 }
 
-function readString(value: unknown, fallback = ''): string {
+export function readString(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback;
 }
 
@@ -197,7 +204,7 @@ export function minimalClient(locale?: string) {
   };
 }
 
-function fullClient(locale?: string) {
+export function fullClient(locale?: string) {
   return {
     protocolVersion: REMOTE_RESOURCE_PROTOCOL_VERSION,
     primitives: [...RESOURCE_PRIMITIVES],
@@ -205,7 +212,7 @@ function fullClient(locale?: string) {
   };
 }
 
-function defaultTransport(): BuddySettingsTransport {
+export function defaultTransport(): BuddySettingsTransport {
   return api;
 }
 
@@ -370,7 +377,7 @@ function findBlock(resource: RemoteResource | null, id: string): RemoteResourceB
   return resource?.blocks?.find((block) => block.id === id) ?? null;
 }
 
-function findActionForBlock(
+export function findActionForBlock(
   resource: RemoteResource | null,
   blockId: string,
 ): { block: RemoteResourceBlock; action: RemoteActionDescriptor; values: Record<string, unknown> } | null {
@@ -463,7 +470,11 @@ export function isBuddyMemoryUpdateWithinLimit(
   return true;
 }
 
-async function invokeStructured<T>(
+export function fitsStructuredLimit(op: string, args: Record<string, unknown>): boolean {
+  return jsonByteLength(buildStructuredInput(op, args)) <= MAX_INPUT_BYTES;
+}
+
+export async function invokeStructured<T>(
   deviceId: string,
   op: string,
   botId: string | null,
@@ -672,6 +683,7 @@ export async function loadBuddySettings(
               ops.has('memory.read') &&
               ops.has('memory.update') &&
               ops.has('memory.delete'),
+            canManageSkills: SKILL_OPS.every((op) => ops.has(op)),
             canEditPermissions: resourcePerms.editable,
             canRestart: ops.has('lifecycle.run') && profile.status !== 'paused',
             canResume: ops.has('lifecycle.run') && profile.status === 'paused',
