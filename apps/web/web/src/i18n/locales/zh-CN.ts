@@ -1664,6 +1664,8 @@ const zhCN: MessageCatalog = {
   'settings.appearance.textSize.xxlarge': '超大',
   'settings.appearance.themeTitle': '主题配色',
   'settings.appearance.colorBlind': '适配色觉障碍',
+  'settings.appearance.palette.saffron.name': '藤黄',
+  'settings.appearance.palette.saffron.desc': '浓郁的暖金，落在沉静的墨上',
   'settings.appearance.palette.paper.name': '纸墨',
   'settings.appearance.palette.paper.desc': '象牙白与石墨，和 Cindy 客户端同色',
   'settings.appearance.palette.mono.name': '黑白',

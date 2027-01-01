@@ -157,9 +157,9 @@ function oklab([r, g, b]: Rgb): Rgb {
 }
 
 describe('color palettes and appearance preferences', () => {
-  it('defines 6 color palettes and 5 text sizes with complete i18n copy and hex metadata', () => {
+  it('defines 7 color palettes and 5 text sizes with complete i18n copy and hex metadata', () => {
     expect(COLOR_PALETTES.map((p) => p.id)).toEqual([...COLOR_PALETTE_IDS]);
-    expect(COLOR_PALETTES).toHaveLength(6);
+    expect(COLOR_PALETTES).toHaveLength(7);
 
     for (const pal of COLOR_PALETTES) {
       expect(en[pal.nameKey]).toBeTruthy();
@@ -187,13 +187,15 @@ describe('color palettes and appearance preferences', () => {
     }
   });
 
-  it('defaults to Paper & Ink and preserves an explicit selection', () => {
+  it('defaults to Saffron and preserves an explicit selection', () => {
     const storage = makeMemoryStorage();
-    expect(readColorPalette(storage)).toBe('paper');
-    persistColorPalette('wisteria', storage);
-    expect(storage.getItem(PALETTE_STORAGE_KEY)).toBe('wisteria');
-    expect(readColorPalette(storage)).toBe('wisteria');
-    persistColorPalette('paper', storage);
+    expect(readColorPalette(storage)).toBe('saffron');
+    for (const id of ['paper', 'wisteria'] as const) {
+      persistColorPalette(id, storage);
+      expect(storage.getItem(PALETTE_STORAGE_KEY)).toBe(id);
+      expect(readColorPalette(storage)).toBe(id);
+    }
+    persistColorPalette('saffron', storage);
     expect(storage.getItem(PALETTE_STORAGE_KEY)).toBeNull();
   });
 
@@ -214,7 +216,7 @@ describe('color palettes and appearance preferences', () => {
     });
     for (const unknown of ['theme-99', 'constructor', '']) {
       storage.setItem(PALETTE_STORAGE_KEY, unknown);
-      expect(readColorPalette(storage)).toBe('paper');
+      expect(readColorPalette(storage)).toBe('saffron');
     }
   });
 
@@ -358,6 +360,19 @@ describe('color palettes and appearance preferences', () => {
     }
   });
 
+  // Basis: the default palette's blocks also match a bare `:root`, so a token that only they set
+  // shows up in every other palette.
+  it('lets every palette override each color of the default one', () => {
+    for (const dark of ['', '[data-theme="dark"]']) {
+      const block = new RegExp(`^:root${dark.replace(/[[\]]/g, '\\$&')},\\s*:root[^{]*data-palette="${DEFAULT_COLOR_PALETTE}"\\]\\s*\\{([^}]*)\\}`, 'm');
+      const names = [...block.exec(themesCss)![1]!.matchAll(/--nara-([\w-]+):/g)].map(([, name]) => name!);
+      expect(names.length).toBeGreaterThan(20);
+      for (const id of COLOR_PALETTE_IDS) {
+        expect(Object.keys(tokensOf(`:root${dark}[data-palette="${id}"]`)), id).toEqual(expect.arrayContaining(names));
+      }
+    }
+  });
+
   it('keeps text size scales in step with themes.css', () => {
     for (const { id, scale } of TEXT_SIZES) {
       const block = id === 'default' ? ':root' : `:root[data-text-size="${id}"]`;
@@ -472,6 +487,14 @@ describe('color palettes and appearance preferences', () => {
       }
       check('primary button', rgb(t['cta-fg']!), rgb(t['cta-bg']!));
       check('primary button hovered', rgb(t['cta-fg']!), rgb(t['cta-hover']!));
+      if (/^#/.test(t['cta-idle-bg']!)) {
+        for (const fill of ['cta-idle-bg', 'cta-idle-hover']) check(`idle send on ${fill}`, rgb(t['cta-idle-fg']!), rgb(t[fill]!));
+      }
+      for (const name of ['surface', 'background']) {
+        // Large text and lines: 3:1.
+        const ratio = contrast(rgb(t['accent-text']!), rgb(t[name]!));
+        if (ratio < 3) low.push(`accent-text on ${name} ${ratio.toFixed(2)}`);
+      }
       check('secondary', rgb(t['secondary-fg']!), rgb(t['secondary-bg']!));
       for (const status of ['blue', 'green', 'amber', 'red']) {
         check(`text on solid ${status}`, rgb(t['on-status']!), rgb(t[status]!));

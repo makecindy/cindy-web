@@ -1790,6 +1790,8 @@ const fr: MessageCatalog = {
   'settings.appearance.textSize.xxlarge': 'Énorme',
   'settings.appearance.themeTitle': 'Thème',
   'settings.appearance.colorBlind': 'Adapter au daltonisme',
+  'settings.appearance.palette.saffron.name': 'Safran',
+  'settings.appearance.palette.saffron.desc': 'Un or chaud posé sur une encre calme',
   'settings.appearance.palette.paper.name': 'Papier et encre',
   'settings.appearance.palette.paper.desc': 'Ivoire chaud et graphite, comme dans les apps Cindy',
   'settings.appearance.palette.mono.name': 'Noir et blanc',

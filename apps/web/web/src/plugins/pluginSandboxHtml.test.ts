@@ -445,6 +445,14 @@ describe('pluginSandboxHtml & URL guard', () => {
       expect(theme.colors['focus-ring-soft']).toBe('rgba(65, 124, 221, 0.1)');
       expect(theme.colors['accent-cta-bg']).toBe('#1c1917');
       expect(theme.colors['accent-pure-cta-fg']).toBe('#fafaf9');
+
+      // Basis: plugins write links in the accent, and Saffron's yellow is unreadable on a light page.
+      hostEl.style.setProperty('--nara-accent', '#f5b800');
+      hostEl.style.setProperty('--nara-accent-text', '#3a3322');
+      const readable = readPluginSandboxTheme(hostEl);
+      expect(readable.colors.accent).toBe('#3a3322');
+      expect(readable.colors['focus-ring']).toBe('#3a3322');
+      expect(readable.colors['accent-soft']).toBe('rgba(245, 184, 0, 0.1)');
     } finally {
       hostEl.remove();
     }

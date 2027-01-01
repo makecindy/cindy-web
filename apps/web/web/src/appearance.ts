@@ -10,6 +10,7 @@ import type { ThemeMode } from './pwa';
 import { createScopedStore, type StorageReader, type StorageWriter } from './scopedStorage';
 
 export const COLOR_PALETTE_IDS = [
+  'saffron',
   'paper',
   'mono',
   'black-cat',
@@ -20,7 +21,7 @@ export const COLOR_PALETTE_IDS = [
 
 export type ColorPaletteId = (typeof COLOR_PALETTE_IDS)[number];
 
-export const DEFAULT_COLOR_PALETTE: ColorPaletteId = 'paper';
+export const DEFAULT_COLOR_PALETTE: ColorPaletteId = 'saffron';
 
 /**
  * Palette IDs saved by earlier versions, matched to the current palette of the same hue.
@@ -50,6 +51,16 @@ export interface ColorPaletteDefinition {
 }
 
 export const COLOR_PALETTES: readonly ColorPaletteDefinition[] = [
+  {
+    id: 'saffron',
+    nameKey: 'settings.appearance.palette.saffron.name',
+    descKey: 'settings.appearance.palette.saffron.desc',
+    swatch: ['#ffc933', '#1c1a15'],
+    lightShell: '#f3efe6',
+    darkShell: '#0e0d0b',
+    lightSurface: '#fdfbf7',
+    darkSurface: '#171512',
+  },
   {
     id: 'paper',
     nameKey: 'settings.appearance.palette.paper.name',

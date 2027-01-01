@@ -88,6 +88,14 @@
   --nara-user-bubble-purple: var(--nara-purple);
   --nara-user-bubble-ring: var(--nara-ring);
 
+  /* The accent where it has to be readable as text or a thin line, as in plugin pages. */
+  --nara-accent-text: var(--nara-accent);
+
+  /* The send button while there is nothing to send. */
+  --nara-cta-idle-bg: color-mix(in srgb, var(--nara-cta-bg) 48%, var(--nara-subtle));
+  --nara-cta-idle-fg: var(--nara-cta-fg);
+  --nara-cta-idle-hover: color-mix(in srgb, var(--nara-cta-bg) 68%, var(--nara-subtle));
+
   /* Text on a solid status color. */
   --nara-on-status: #ffffff;
 
@@ -231,8 +239,98 @@
   --nara-syn-token-link: var(--nara-blue);
 }
 
-/* ─── Paper & Ink: the ivory surfaces, graphite buttons and blue accent of Cindy desktop and mobile ─── */
+/* ─── Saffron (default): the warm yellow and ink of the Cindy icon ───
+ * Yellow is a fill and never a text color on a light page, so the ring there is ink. */
 :root,
+:root[data-palette="saffron"] {
+  --nara-ink: 46 37 22;
+  --nara-glow: 232 168 0;
+  --nara-shade: 56 42 18;
+
+  --nara-background: #fffefb;
+  --nara-shell: #f3efe6;
+  --nara-surface: #fdfbf7;
+  --nara-elevated: #fffefb;
+  --nara-input-bg: #fffefb;
+  --nara-subtle: #f1ebe0;
+  --nara-selected: rgb(255 196 28 / 0.34);
+  --nara-code-bg: #f7f3eb;
+
+  --nara-fg: #1c1a15;
+  --nara-fg-secondary: #454136;
+  --nara-fg-muted: #5d584a;
+  --nara-fg-placeholder: #6a6455;
+
+  --nara-cta-bg: #ffc933;
+  --nara-cta-fg: #1c1a15;
+  --nara-cta-hover: #f7b90f;
+  --nara-secondary-bg: #2a2720;
+  --nara-secondary-fg: #ffd75e;
+
+  --nara-user-bubble-bg: #ffe08a;
+  --nara-user-bubble-fg: #1f1b10;
+
+  --nara-blue: #1d59b0;
+  --nara-green: #146a34;
+  --nara-amber: #855000;
+  --nara-red: #b3202c;
+  --nara-purple: #7444a6;
+  --nara-accent: #f5b800;
+  --nara-ring: #3a3322;
+}
+
+:root[data-theme="dark"],
+:root[data-theme="dark"][data-palette="saffron"] {
+  --nara-ink: 255 240 216;
+  --nara-glow: 255 201 51;
+  --nara-shade: 0 0 0;
+
+  --nara-background: #211e1a;
+  --nara-shell: #0e0d0b;
+  --nara-surface: #171512;
+  --nara-elevated: #211e1a;
+  --nara-input-bg: #13100d;
+  --nara-subtle: #2a2620;
+  --nara-selected: rgb(255 186 48 / 0.17);
+  --nara-code-bg: #13100d;
+
+  --nara-fg: #e8e4da;
+  --nara-fg-secondary: #c4beb0;
+  --nara-fg-muted: #a9a293;
+  --nara-fg-placeholder: #969080;
+
+  --nara-cta-bg: #ffcc3d;
+  --nara-cta-fg: #1a1710;
+  --nara-cta-hover: #ffdb75;
+  --nara-secondary-bg: #45351a;
+  --nara-secondary-fg: #ffdf94;
+
+  --nara-user-bubble-bg: #4a3719;
+  --nara-user-bubble-fg: #fcf1de;
+
+  --nara-blue: #8ab8f5;
+  --nara-green: #58c682;
+  --nara-amber: #f2a950;
+  --nara-red: #fb8a80;
+  --nara-purple: #c8a6ee;
+  --nara-accent: #ffc933;
+  --nara-ring: #ffd05c;
+}
+
+/* Saffron only: the blocks above are also the fallback, so anything the other palettes do not
+ * set themselves has to stay out of them. Dimmed yellow turns khaki on a dark page, so the idle
+ * send button keeps its yellow in the glyph instead. */
+:root[data-palette="saffron"] {
+  --nara-accent-text: var(--nara-ring);
+}
+
+:root[data-theme="dark"][data-palette="saffron"] {
+  --nara-cta-idle-bg: #3a3022;
+  --nara-cta-idle-fg: #ffcc3d;
+  --nara-cta-idle-hover: #4a3c26;
+}
+
+/* ─── Paper & Ink: the ivory surfaces, graphite buttons and blue accent of Cindy desktop and mobile ─── */
 :root[data-palette="paper"] {
   --nara-ink: 0 0 0;
   --nara-glow: 65 124 221;
@@ -270,7 +368,6 @@
   --nara-ring: #275aaf;
 }
 
-:root[data-theme="dark"],
 :root[data-theme="dark"][data-palette="paper"] {
   --nara-ink: 255 255 255;
   --nara-glow: 107 159 240;

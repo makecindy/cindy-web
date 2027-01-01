@@ -1787,6 +1787,8 @@ const zhHantLzh: MessageCatalog = {
   'settings.appearance.textSize.xxlarge': '極大',
   'settings.appearance.themeTitle': '配色',
   'settings.appearance.colorBlind': '適配色覺辨識輔助',
+  'settings.appearance.palette.saffron.name': '藤黃',
+  'settings.appearance.palette.saffron.desc': '暖金既濃，沉墨相承',
   'settings.appearance.palette.paper.name': '紙墨',
   'settings.appearance.palette.paper.desc': '象牙之素，石墨之沉，與 Cindy 諸端同色',
   'settings.appearance.palette.mono.name': '黑白',

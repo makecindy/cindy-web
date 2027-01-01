@@ -1665,6 +1665,8 @@ export const en = {
   'settings.appearance.textSize.xxlarge': 'Huge',
   'settings.appearance.themeTitle': 'Theme',
   'settings.appearance.colorBlind': 'Accommodate color blindness',
+  'settings.appearance.palette.saffron.name': 'Saffron',
+  'settings.appearance.palette.saffron.desc': 'Warm gold over quiet ink',
   'settings.appearance.palette.paper.name': 'Paper & Ink',
   'settings.appearance.palette.paper.desc': 'Warm ivory and graphite, as in the Cindy apps',
   'settings.appearance.palette.mono.name': 'Black & White',

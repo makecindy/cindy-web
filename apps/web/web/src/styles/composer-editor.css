@@ -287,7 +287,8 @@
 @supports (background: color-mix(in srgb, white 50%, black)) {
   .nara-send-circle.is-empty:not(:disabled) {
     opacity: 1;
-    background: color-mix(in srgb, var(--nara-cta-bg) 48%, var(--nara-subtle));
+    background: var(--nara-cta-idle-bg);
+    color: var(--nara-cta-idle-fg);
   }
 }
 
@@ -331,7 +332,7 @@
   @supports (background: color-mix(in srgb, white 50%, black)) {
     .nara-send-circle.is-empty:hover:not(:disabled) {
       opacity: 1;
-      background: color-mix(in srgb, var(--nara-cta-bg) 68%, var(--nara-subtle));
+      background: var(--nara-cta-idle-hover);
     }
   }
 

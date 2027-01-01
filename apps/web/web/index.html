@@ -12,8 +12,8 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="theme-color" content="#ededea" media="(prefers-color-scheme: light)" data-nara-theme-color="light" />
-    <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)" data-nara-theme-color="dark" />
+    <meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)" data-nara-theme-color="light" />
+    <meta name="theme-color" content="#0e0d0b" media="(prefers-color-scheme: dark)" data-nara-theme-color="dark" />
     <script>
       (function () {
         try {
@@ -58,6 +58,7 @@
             }
           }
           var palettes = {
+            'saffron': { l: '#f3efe6', d: '#0e0d0b', ls: '#fdfbf7', ds: '#171512' },
             'paper': { l: '#ededea', d: '#111111', ls: '#f9f9f6', ds: '#181818' },
             'mono': { l: '#f1f1f1', d: '#000000', ls: '#ffffff', ds: '#000000' },
             'black-cat': { l: '#f0eeee', d: '#0c0b0b', ls: '#ffffff', ds: '#161414' },
@@ -78,7 +79,7 @@
           if (savedPalette && Object.prototype.hasOwnProperty.call(renamedPalettes, savedPalette)) {
             savedPalette = renamedPalettes[savedPalette];
           }
-          var paletteId = savedPalette && Object.prototype.hasOwnProperty.call(palettes, savedPalette) ? savedPalette : 'paper';
+          var paletteId = savedPalette && Object.prototype.hasOwnProperty.call(palettes, savedPalette) ? savedPalette : 'saffron';
           var pal = palettes[paletteId];
           root.setAttribute('data-palette', paletteId);
 
@@ -198,8 +199,8 @@
     <style>
       :root {
         color-scheme: light dark;
-        --boot-shell: #ededea;
-        --boot-surface: #f9f9f6;
+        --boot-shell: #f3efe6;
+        --boot-surface: #fdfbf7;
         --boot-border: rgba(0, 0, 0, 0.06);
         --boot-pill: rgba(0, 0, 0, 0.06);
         --rail-width: 52px;
@@ -210,15 +211,15 @@
       }
       :root[data-theme="dark"] {
         color-scheme: dark;
-        --boot-shell: #111111;
-        --boot-surface: #181818;
+        --boot-shell: #0e0d0b;
+        --boot-surface: #171512;
         --boot-border: rgba(255, 255, 255, 0.07);
         --boot-pill: rgba(255, 255, 255, 0.09);
       }
       @media (prefers-color-scheme: dark) {
         :root:not([data-theme="light"]) {
-          --boot-shell: #111111;
-          --boot-surface: #181818;
+          --boot-shell: #0e0d0b;
+          --boot-surface: #171512;
           --boot-border: rgba(255, 255, 255, 0.07);
           --boot-pill: rgba(255, 255, 255, 0.09);
         }
