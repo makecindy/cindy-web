@@ -222,12 +222,10 @@ export default defineConfig(async () => {
           external: [/\.cindy-vitest-vendor-cache/],
         },
       },
-      poolOptions: {
-        forks: { execArgv: ['--no-experimental-webstorage'] },
-      },
+      execArgv: ['--no-experimental-webstorage'],
       deps: {
         optimizer: {
-          web: {
+          client: {
             enabled: true,
             include: [
               '@tiptap/react',

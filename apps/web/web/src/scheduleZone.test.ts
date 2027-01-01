@@ -87,8 +87,8 @@ describe('automation time zones', () => {
     const beforeDst = Date.UTC(2026, 2, 29, 0, 0);
     const afterDst = Date.UTC(2026, 2, 29, 2, 0);
     expect(foreignZoneNames('Etc/GMT-7', 'en', beforeDst)).toEqual({ zone: 'GMT+7', browser: 'PT' });
-    const dtfSpy = vi.spyOn(Intl, 'DateTimeFormat');
     const formatSpy = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts');
+    const dtfSpy = vi.spyOn(Intl, 'DateTimeFormat');
     try {
       expect(foreignZoneNames('Etc/GMT-7', 'en', beforeDst + 60_000)).toEqual({ zone: 'GMT+7', browser: 'PT' });
       expect(dtfSpy).not.toHaveBeenCalled();

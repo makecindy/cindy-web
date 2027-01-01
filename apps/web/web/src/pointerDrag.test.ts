@@ -16,6 +16,10 @@ function send(type: string, pointerId: number, extra: Record<string, unknown> = 
 }
 
 describe('trackPointerDrag', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it.each([
     ['pointerup', true],
     ['pointercancel', false],

@@ -2622,10 +2622,10 @@ describe('ThreadView scroll stability during updates', () => {
 
     const useSteppedFrames = () => {
       vi.useFakeTimers();
-      vi.mocked(window.requestAnimationFrame).mockImplementation(
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation(
         (cb) => setTimeout(() => cb(16), 16) as unknown as number,
       );
-      vi.mocked(window.cancelAnimationFrame).mockImplementation((id) => clearTimeout(id));
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => clearTimeout(id));
     };
     // Advance fake timers synchronously inside act(): awaiting advanceTimersByTimeAsync inside
     // async act() spans real macrotasks, so a Vitest test timeout can leave React's actScopeDepth

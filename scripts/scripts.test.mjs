@@ -115,8 +115,40 @@ test('keeps install policy and only the patches this lockfile uses', () => {
   assert.deepEqual(used.map(({ spec }) => spec), ['@scope/used@1.0.0', 'anyversion']);
   const rendered = renderWorkspaceFile(UPSTREAM, used);
   assert.match(rendered, /'@scope\/used@1\.0\.0': vendor\/cindy\/dependency-patches\/@scope__used@1\.0\.0\.patch/);
-  assert.match(rendered, /overrides:\n {2}zod: 4\.6\.7/);
+  assert.match(rendered, /overrides:\n {2}zod: 4\.6\.7\n {2}vitest@<4\.1\.12: \^4\.1\.12/);
   assert.doesNotMatch(rendered, /apps\/\*|unused@3/);
+});
+
+test('layers local overrides without duplicating upstream overrides', () => {
+  const noOverrides = 'packages:\n  - apps/*\nnodeLinker: hoisted\n';
+  assert.match(
+    renderWorkspaceFile(noOverrides, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /nodeLinker: hoisted\noverrides:\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
+  const upstreamPinned = 'packages:\n  - apps/*\noverrides:\n  vitest: ^5.0.0\n';
+  const renderedPinned = renderWorkspaceFile(upstreamPinned, [], { 'vitest@<4.1.12': '^4.1.12' });
+  assert.match(renderedPinned, /overrides:\n {2}vitest: \^5\.0\.0\n$/);
+  assert.doesNotMatch(renderedPinned, /vitest@<4\.1\.12/);
+  const vulnerablePin = 'packages:\n  - apps/*\noverrides:\n  vitest: 3.2.4\n';
+  assert.match(
+    renderWorkspaceFile(vulnerablePin, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest: \^4\.1\.12\n$/,
+  );
+  const vulnerableScopedPin = 'packages:\n  - apps/*\noverrides:\n  vitest@<4.1.12: ^3.2.4\n';
+  assert.match(
+    renderWorkspaceFile(vulnerableScopedPin, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
+  const inlineEmpty = 'packages:\n  - apps/*\noverrides: {}\nallowUnusedPatches: true\n';
+  assert.match(
+    renderWorkspaceFile(inlineEmpty, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}vitest@<4\.1\.12: \^4\.1\.12\nallowUnusedPatches: true\n$/,
+  );
+  const inlineCompact = 'packages:\n  - apps/*\noverrides: {"zod":"4.6.7","foo":">=1.0.0"}\n';
+  assert.match(
+    renderWorkspaceFile(inlineCompact, [], { 'vitest@<4.1.12': '^4.1.12' }),
+    /overrides:\n {2}"zod": "4\.6\.7"\n {2}"foo": ">=1\.0\.0"\n {2}vitest@<4\.1\.12: \^4\.1\.12\n$/,
+  );
 });
 
 test('accepts permissive licenses and stops at the rest', () => {
