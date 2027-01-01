@@ -90,13 +90,10 @@ export function BotGroupPluginCard({
   return executorId && found !== 'denied' ? (
     <NaraLink
       className="nara-bg-plugin-card"
-      href={formatNaraUrl({
-        kind: 'settings',
-        section: 'plugins',
-        runnerId: executorId,
-        pluginId,
-        market: true,
-      })}
+      href={formatNaraUrl(
+        { kind: 'settings', section: 'plugins', runnerId: executorId, pluginId, market: true },
+        window.location.search,
+      )}
     >
       {body}
       <ChevronRight size={14} aria-hidden="true" />
