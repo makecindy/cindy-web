@@ -2,7 +2,7 @@
 import type { ReactNode } from 'react';
 import { Monitor, X } from 'lucide-react';
 import { useI18n } from '../i18n';
-import { computerPlace, openTerminals } from '../remoteTerminal/openTerminals';
+import { computerPlace, endComputerTerminal } from '../remoteTerminal/openTerminals';
 import type { RunnerDevice } from '../types';
 import { TerminalPane } from './TerminalPane';
 import { canHaveTerminal } from './thread/types';
@@ -47,7 +47,7 @@ export function DeviceTerminalView({
             title={close}
             aria-label={close}
             onClick={() => {
-              openTerminals.end(({ threadId }) => threadId === place.threadId);
+              endComputerTerminal(deviceId);
               onClosed();
             }}
           >

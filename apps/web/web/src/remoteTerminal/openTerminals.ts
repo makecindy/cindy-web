@@ -180,6 +180,12 @@ export class OpenTerminals {
 
 export const openTerminals = new OpenTerminals();
 
+/** Ends the terminal on a computer's own page. */
+export function endComputerTerminal(deviceId: string): void {
+  const { threadId } = computerPlace(deviceId);
+  openTerminals.end((place) => place.threadId === threadId);
+}
+
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => openTerminals.onPageHide());
   window.addEventListener('pageshow', (event) => openTerminals.onPageShow(event));
