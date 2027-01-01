@@ -75,6 +75,62 @@
   padding-bottom: 8px;
 }
 
+.nara-buddy-waits {
+  width: 100%;
+  min-width: 0;
+  max-width: calc(var(--thread-max-width) + 48px);
+  margin: 0 auto;
+  padding: 0 24px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.nara-buddy-waits.is-open {
+  max-height: min(58vh, 540px);
+  overflow-x: clip;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.nara-buddy-waits .nara-icard-mini-right.is-open svg {
+  transform: rotate(180deg);
+}
+
+.nara-buddy-wait-task {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 4px;
+  border-radius: 6px;
+  font-size: 0.78125rem;
+  color: var(--nara-fg-muted);
+  text-decoration: none;
+}
+
+a.nara-buddy-wait-task:hover {
+  color: var(--nara-fg);
+}
+
+.nara-buddy-wait-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nara-buddy-wait-device {
+  flex-shrink: 0;
+  font-size: 0.6875rem;
+}
+
+.nara-buddy-wait-task svg {
+  flex-shrink: 0;
+}
+
 .nara-icard {
   container-type: inline-size;
   min-width: 0;

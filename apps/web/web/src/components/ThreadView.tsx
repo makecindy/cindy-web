@@ -35,6 +35,7 @@ import { resolvePrAttentionTone } from '../prSignal';
 import { requestPrFocus } from '../prFocus';
 import { derivePrSignal } from '../prStatus';
 import { useQueueMove } from '../queueMove';
+import { isBuddyPersonalThread } from '../net/buddyTasks';
 import { getDraftQuote } from '../draftQuote';
 import { latestEditableQueuedItem, resolveQueuePauseState, withoutHiddenQueueItems } from '../queuePauseState';
 import { splitAtFork } from '../forkOrigin';
@@ -143,6 +144,7 @@ import {
   useTurnPolicyFailedRoute,
 } from './thread/errorModelRecovery';
 import { ComposerReplyQuote } from './ReplyQuote';
+import { BuddyWaitStrip } from './thread/BuddyWaitStrip';
 import { ThreadComposerDock, ThreadInteractionDock } from './thread/ThreadComposerDock';
 import { BuddyTopicRoot } from './BuddyTopics';
 import { BuddyTopicsContext } from './buddyTopicsContext';
@@ -187,6 +189,7 @@ import {
 } from './thread/useThreadModelSwitchQueue';
 import type { SafetyRefusalModelRoute } from '../safetyRefusalModel';
 import { useBuddyTopics, useTopicRowKeys } from './thread/useBuddyTopics';
+import { useSilentTurns } from './thread/useSilentTurns';
 import { useBuddyConversationRead } from './thread/useBuddyConversationRead';
 import {
   useScrollFollowTail,
@@ -1392,9 +1395,37 @@ export function ThreadView({
     () => placeUnsentRows(transcriptRows, unsentRows),
     [transcriptRows, unsentRows],
   );
+  const holdsFiles = useCallback(
+    (key: string) => Boolean(generatedFilesByKey.get(key)?.length || turnChangeSetsByKey.get(key)?.length),
+    [generatedFilesByKey, turnChangeSetsByKey],
+  );
+  const isBuddyMainChat =
+    !embedded &&
+    Boolean(activeThread.companionId) &&
+    isBuddyPersonalThread(activeThread) &&
+    activeThread.companionRole !== 'history' &&
+    activeThread.companionRole !== 'thread' &&
+    !topics.root &&
+    !isScopedPeer(activeThread.executorId);
+  const silentTurns = useSilentTurns({
+    enabled: isBuddyMainChat,
+    threadId: activeThread.id,
+    rows: timelineRows,
+    messages: visibleMessages,
+    topics: topics.byMessage,
+    startedTasks: startedTasksByKey,
+    keepsOut: holdsFiles,
+    visible: isChatTabActive && !covered && !chatHidden,
+    scroll,
+  });
   const displayRows = useMemo(
-    () => foldRelayRounds(timelineRows, inTurn, (key) => startedTasksByKey.has(key)),
-    [timelineRows, inTurn, startedTasksByKey],
+    () =>
+      foldRelayRounds(
+        silentTurns.rows,
+        inTurn,
+        (key) => startedTasksByKey.has(key) || silentTurns.unfolded.has(key),
+      ),
+    [silentTurns.rows, silentTurns.unfolded, inTurn, startedTasksByKey],
   );
   const displayRowsRef = useRef(displayRows);
   displayRowsRef.current = displayRows;
@@ -2370,6 +2401,14 @@ export function ThreadView({
       beforeApply: () => scroll.captureScrollAnchor(activeThread.id, 'prepend'),
     });
   }, [activeThread.id, onLoadOlder, scroll.captureScrollAnchor]);
+  const { onFindActiveChange: unfoldWhileFinding } = silentTurns;
+  const handleFindActiveChange = useCallback(
+    (active: boolean) => {
+      scroll.setFindActive(active);
+      unfoldWhileFinding(active);
+    },
+    [scroll.setFindActive, unfoldWhileFinding],
+  );
   const messageShare = useMessageShare({
     selection: messageSelection,
     shown: chatSurfaceVisible,
@@ -2398,7 +2437,7 @@ export function ThreadView({
         shortcutBindings={shortcutBindings}
         onLoadOlder={handleNavLoadOlder}
         onNavigateHash={deepLink.handleThreadHashNavigate}
-        onFindActiveChange={scroll.setFindActive}
+        onFindActiveChange={handleFindActiveChange}
       />
     ),
     [
@@ -2408,7 +2447,7 @@ export function ThreadView({
       messages,
       scroll.scrollRef,
       scroll.nearBottomRef,
-      scroll.setFindActive,
+      handleFindActiveChange,
       chatSurfaceVisible,
       hasMoreOlder,
       loadingOlder,
@@ -2766,6 +2805,17 @@ export function ThreadView({
               onToast={onToast}
             />
           )}
+
+        {isBuddyMainChat && (
+          <BuddyWaitStrip
+            key={`waits:${activeThread.id}`}
+            activeThread={activeThread}
+            visible={chatSurfaceVisible}
+            ownCardOpen={canCollapseInteractions && !interactionsCollapsed}
+            onCollapseOwnCard={() => setInteractionsCollapsed(true)}
+            onToast={onToast}
+          />
+        )}
 
         <ThreadComposerDock
           activeThread={activeThread}

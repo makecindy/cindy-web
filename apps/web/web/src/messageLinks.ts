@@ -113,6 +113,8 @@ export function parseSessionCardDeepLink(url: string): SessionCardDeepLink | nul
 
 export const ArchivedThreadLookupContext = createContext<(threadId: string) => boolean>(() => false);
 
+export const ActiveThreadsContext = createContext<readonly UnifiedThread[]>([]);
+
 export const KnownThreadLookupContext = createContext<(threadId: string) => UnifiedThread | undefined>(
   () => undefined,
 );

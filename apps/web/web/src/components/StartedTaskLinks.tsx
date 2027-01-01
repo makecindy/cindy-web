@@ -20,16 +20,37 @@ const STATUS_LABEL: Record<LinkedTaskStatus, MessageKey> = {
   idle: 'message.startedTasks.idle',
 };
 
-function StartedTaskLink({ task, executorId }: { task: StartedTask; executorId: string }) {
-  const { t } = useI18n();
+function useLinkedTasks(executorId: string) {
   const isArchived = useContext(ArchivedThreadLookupContext);
   const buddies = useContext(BuddyLookupContext);
   const lookupThread = useContext(KnownThreadLookupContext);
-  const link = startedTaskLink(task);
-  const deviceId = link ? resolveSessionDeepLinkDeviceId(link, executorId, buddies) : null;
-  const threadId = link && deviceId ? makeThreadKey(deviceId, link.sessionId) : null;
-  const thread = threadId ? lookupThread(threadId) : undefined;
-  const status = threadId && isArchived(threadId) ? null : linkedTaskStatus(thread);
+  const resolve = (task: StartedTask) => {
+    const link = startedTaskLink(task);
+    const deviceId = link ? resolveSessionDeepLinkDeviceId(link, executorId, buddies) : null;
+    const threadId = link && deviceId ? makeThreadKey(deviceId, link.sessionId) : null;
+    const thread = threadId ? lookupThread(threadId) : undefined;
+    const status = threadId && isArchived(threadId) ? null : linkedTaskStatus(thread);
+    return { link, thread, status };
+  };
+  return { resolve, isArchived, buddies };
+}
+
+export function StartedTasksAttention({ tasks, executorId }: { tasks: readonly StartedTask[]; executorId: string }) {
+  const { t } = useI18n();
+  const { resolve } = useLinkedTasks(executorId);
+  if (!tasks.some((task) => resolve(task).status === 'needs-you')) return null;
+  const label = t(STATUS_LABEL['needs-you']);
+  return (
+    <span className="nara-started-task-icon needs-you" role="img" aria-label={label} title={label}>
+      <ThreadCrystal running={false} size={13} />
+    </span>
+  );
+}
+
+function StartedTaskLink({ task, executorId }: { task: StartedTask; executorId: string }) {
+  const { t } = useI18n();
+  const { resolve, isArchived, buddies } = useLinkedTasks(executorId);
+  const { link, thread, status } = resolve(task);
   const title = formatThreadDisplayTitle(thread?.title || task.title, t);
   const href = link ? sessionDeepLinkHref(link, executorId, isArchived, undefined, buddies) : null;
   const statusLabel = status ? t(STATUS_LABEL[status]) : undefined;

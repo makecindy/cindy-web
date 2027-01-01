@@ -113,6 +113,7 @@ interface CountedReply {
   key: string;
   at: number;
   foldKey?: string;
+  silent?: boolean;
 }
 
 function mapCountedRepliesToRows(
@@ -124,17 +125,17 @@ function mapCountedRepliesToRows(
     times.set(message.clientId || message.id!, at);
   }
   const replies: CountedReply[] = [];
-  const add = (item: ReplyItem, foldKey?: string) => {
+  const add = (item: ReplyItem, fold?: { key: string; silent: boolean }) => {
     if (item.isLive) return;
     const at = item.clientId
       ? times.get(item.clientId)
       : (times.get(item.key) ?? times.get(item.key.replace(/-\d+$/, '')));
-    if (at !== undefined) replies.push({ key: item.key, at, ...(foldKey ? { foldKey } : {}) });
+    if (at !== undefined) replies.push({ key: item.key, at, ...(fold ? { foldKey: fold.key, silent: fold.silent } : {}) });
   };
   for (const row of rows) {
     for (const entry of row.kind === 'relay' ? row.rounds.flat() : [row]) {
       if (entry.kind === 'item' && entry.item.kind === 'assistant') {
-        add(entry.item, row.kind === 'relay' ? row.key : undefined);
+        add(entry.item, row.kind === 'relay' ? { key: row.key, silent: Boolean(row.silent) } : undefined);
       }
     }
   }
@@ -441,7 +442,9 @@ export function useBuddyConversationRead(view: {
     if (!visit?.settled || visit.threadId !== threadId) return;
     if (newestReply.at <= Math.max(mark.lastReadAt, buddyReadReports.position(mark))) return;
     const replyOnScreen = () => {
-      const node = transcriptNodes(el).get(newestReply.key);
+      const nodes = transcriptNodes(el);
+      const node =
+        nodes.get(newestReply.key) ?? (newestReply.silent ? nodes.get(newestReply.foldKey!) : undefined);
       if (!node) return false;
       const end = node.getBoundingClientRect().bottom;
       const frame = el.getBoundingClientRect();

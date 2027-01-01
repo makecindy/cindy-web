@@ -40,7 +40,7 @@ import { OutboxMarker } from '../OutboxMarker';
 import { OutboxGoalTag } from './OutboxGoal';
 import { PendingSendMarker } from './PendingSendMarker';
 import { Spinner } from '../Spinner';
-import { StartedTaskLinks } from '../StartedTaskLinks';
+import { StartedTaskLinks, StartedTasksAttention } from '../StartedTaskLinks';
 import { TurnChangesCard } from '../TurnChangesCard';
 import { TurnFold, type WorkReveal } from '../TurnFold';
 import {
@@ -706,6 +706,11 @@ export const ThreadTranscriptPane = memo(function ThreadTranscriptPane({
                         expanded={isRelayFoldOpen(row, expandedWorkKeys)}
                         onToggle={onToggleRelayFold}
                         renderRow={renderTimelineRow}
+                        attention={
+                          row.silent && row.silent.tasks.length > 0 ? (
+                            <StartedTasksAttention tasks={row.silent.tasks} executorId={executorId} />
+                          ) : undefined
+                        }
                       />
                     ) : (
                       renderTimelineRow(row)

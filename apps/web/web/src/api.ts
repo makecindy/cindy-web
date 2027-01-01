@@ -180,6 +180,7 @@ const DIRECT_API_KEYS: readonly DirectApiKey[] = Object.keys({
   loadCachedAvatar: 1,
   invalidateCachedAvatar: 1,
   touchCachedAvatar: 1,
+  listPendingInteractions: 1,
   setThreadPlanMode: 1,
   getThreadGoal: 1,
   setThreadGoal: 1,

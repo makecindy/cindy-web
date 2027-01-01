@@ -6,6 +6,7 @@ import {
 } from '@cindy/maker-shared/message-sender';
 import type { TranscriptItem } from './transcriptModel';
 import { headlineOf, isTurnBoundary, type TranscriptRow } from './turnFold';
+import type { StartedTask } from './startedTaskReceipt';
 import type { TimelineRow } from './unsentInputs';
 
 type AgentMessageItem = Extract<TranscriptItem, { kind: 'user' }> & { sender: MessageSender };
@@ -29,6 +30,13 @@ export interface RelayFoldRow {
   rounds: TranscriptRow[][];
   /** How many of the latest turns stay in view while the rest is folded. */
   openTail: number;
+  silent?: SilentTurns;
+}
+
+export interface SilentTurns {
+  preview: string;
+  tasks: StartedTask[];
+  entering: ReadonlySet<string>;
 }
 
 /** What the line over a run's folded turns says. */
@@ -55,7 +63,7 @@ const LINK_DESTINATIONS = /\]\(\s*<?([^)\s>]+)|^\s*\[[^\]\n]+\]:\s*<?(\S+?)>?\s*
 const FILE_DESTINATION = /^(?:file:|cindy-media:|xdt-[a-z]+:|[a-z]:[\\/]|~|\.{0,2}\/(?!\/)|[^:#?\s]+\.[a-z0-9]{1,8}$)/i;
 
 /** Whether the text carries something to look at: a picture, or a link the reader opens as a file. */
-function carriesFiles(text: string): boolean {
+export function carriesFiles(text: string): boolean {
   if (DRAWS_PICTURE.test(text)) return true;
   for (const match of text.matchAll(LINK_DESTINATIONS)) {
     if (FILE_DESTINATION.test(match[1] ?? match[2] ?? '')) return true;
@@ -64,7 +72,7 @@ function carriesFiles(text: string): boolean {
 }
 
 /** A report with nothing in it that needs a look: no failure, no reroute, no picture, no file. */
-function isQuietMessage(item: TranscriptItem): item is AgentMessageItem {
+export function isQuietMessage(item: TranscriptItem): item is AgentMessageItem {
   return (
     isAgentMessage(item) &&
     !item.images?.length &&
@@ -85,7 +93,7 @@ function isQuietReply(item: TranscriptItem): boolean {
   );
 }
 
-function isQuietActivity(item: ActivityItem): boolean {
+export function isQuietActivity(item: ActivityItem): boolean {
   return !item.running && !item.media?.length && !item.steps.some((step) => step.isError);
 }
 
@@ -192,7 +200,7 @@ function relayRow(rounds: TranscriptRow[][], openTail: number): RelayFoldRow {
  * folded yet, so its turns stay where they are when the oldest of them folds away.
  */
 export function foldRelayRounds(
-  rows: readonly TimelineRow[],
+  rows: readonly DisplayRow[],
   inTurn: boolean,
   keepsOut: (key: string) => boolean = () => false,
 ): DisplayRow[] {
@@ -224,10 +232,10 @@ export function foldRelayRounds(
     let end = i + 1;
     while (end < rows.length) {
       const next = rows[end]!;
-      if (next.kind === 'unsent' || (next.kind === 'item' && isTurnBoundary(next.item))) break;
+      if (next.kind === 'unsent' || next.kind === 'relay' || (next.kind === 'item' && isTurnBoundary(next.item))) break;
       end += 1;
     }
-    const round = rows.slice(i, end);
+    const round = rows.slice(i, end) as TimelineRow[];
     const opensQuietly = isQuietMessage(row.item) && !keepsOut(row.item.key);
     let joins: boolean;
     if (inTurn && i === lastTurnStart) {

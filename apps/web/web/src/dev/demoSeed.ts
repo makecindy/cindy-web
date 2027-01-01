@@ -32,6 +32,7 @@ import {
   buildDemoGhostCardsMessages,
 } from './demoGhostCards';
 import { DEMO_RICH_ANSWER } from './demoRichAnswer';
+import { demoSilentTurns } from './demoSilentTurns';
 import {
   DEMO_SYSTEM_CARDS_SESSION_ID,
   buildDemoSystemCardsMessages,
@@ -2803,6 +2804,7 @@ export function buildDemoSeed(scenario: DemoScenario, now: number): {
           createdAt: now - (9.5 - i * 0.15) * HOUR + 60_000,
         },
       ]),
+      ...demoSilentTurns(now - 8.5 * HOUR),
     ],
   });
 
