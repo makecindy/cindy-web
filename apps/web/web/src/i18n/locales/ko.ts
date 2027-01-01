@@ -2609,6 +2609,7 @@ const ko: MessageCatalog = {
   'permission.fullAccess.confirm': '전체 접근 활성화',
   'permission.fullAccess.keep': '현재 권한 유지',
   'orca.toast.dispatchFailed': "Worker가 생성되었지만 초기 작업 전달에 실패했습니다: {reason}",
+  'orca.toast.dispatchUnconfirmed': 'Worker가 생성되었지만 초기 작업이 전달되지 않았을 수 있습니다. 다시 보내기 전에 대화를 확인하세요.',
   'orca.assign.action': '작업 할당',
   'orca.assign.placeholder': '맡길 작업 설명',
   'orca.assign.hint': '완료되면 Lead에 자동 보고됩니다.',

@@ -2609,6 +2609,7 @@ const ptPT: MessageCatalog = {
   'permission.fullAccess.confirm': 'Ativar acesso total',
   'permission.fullAccess.keep': 'Manter permissões atuais',
   'orca.toast.dispatchFailed': "Worker criado, mas não foi possível enviar a tarefa inicial: {reason}",
+  'orca.toast.dispatchUnconfirmed': 'Worker criado, mas a tarefa inicial pode não ter chegado. Verifique a conversa antes de a enviar novamente.',
   'orca.assign.action': 'Atribuir tarefa',
   'orca.assign.placeholder': 'Descreva a tarefa a atribuir',
   'orca.assign.hint': 'Os resultados são reportados automaticamente ao Lead.',

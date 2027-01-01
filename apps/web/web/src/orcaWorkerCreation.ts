@@ -35,28 +35,46 @@ export function orcaWorkerErrorKey(error: unknown): MessageKey | null {
   return known ? `orca.error.${known}` : null;
 }
 
-async function findWorker(
-  leadThreadId: string,
-  matches: (worker: OrcaTeamWorker) => boolean,
-): Promise<OrcaTeamWorker | null> {
-  const deadline = Date.now() + RECOVERY_DEADLINE_MS;
-  for (let attempt = 0; attempt < RECOVERY_ATTEMPTS; attempt += 1) {
-    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, RECOVERY_DELAY_MS));
-    if (Date.now() >= deadline) return null;
-    const workers = await api.listOrcaWorkers(leadThreadId).catch(() => []);
-    const found = workers.find(matches);
-    if (found) return found;
+async function findWorker(leadThreadId: string, label: string): Promise<OrcaTeamWorker | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let expired = false;
+  const expiry = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      expired = true;
+      resolve(null);
+    }, RECOVERY_DEADLINE_MS);
+  });
+  const search = async () => {
+    for (let attempt = 0; attempt < RECOVERY_ATTEMPTS && !expired; attempt += 1) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, RECOVERY_DELAY_MS));
+      const workers = await api.listOrcaWorkers(leadThreadId).catch(() => []);
+      const found = workers.find((worker) => worker.label?.toLowerCase() === label);
+      if (found) return found;
+    }
+    return null;
+  };
+  try {
+    return await Promise.race([search(), expiry]);
+  } finally {
+    clearTimeout(timer);
   }
-  return null;
 }
 
 async function confirmCreation(
   leadThreadId: string,
   error: unknown,
-  matches: (worker: OrcaTeamWorker) => boolean,
+  label: string | undefined,
+  task: string | undefined,
 ): Promise<OrcaTeamMutationResult> {
-  const worker = await findWorker(leadThreadId, matches);
-  if (worker) return { ok: true, workerId: worker.workerId, workerSessionId: worker.sessionId };
+  const worker = label ? await findWorker(leadThreadId, label.toLowerCase()) : null;
+  if (worker) {
+    return {
+      ok: true,
+      workerId: worker.workerId,
+      workerSessionId: worker.sessionId,
+      ...(task?.trim() ? { dispatchUnconfirmed: true } : {}),
+    };
+  }
   throw Object.assign(new Error('[ORCA_CREATE_UNCONFIRMED] Worker creation could not be confirmed'), {
     code: 'ORCA_CREATE_UNCONFIRMED',
     cause: error,
@@ -71,7 +89,7 @@ export async function startOrcaTeam(
     return await api.enableOrcaTeam(leadThreadId, options);
   } catch (error) {
     if (readHostErrorCode(error) !== 'ALREADY_EXISTS' && !isAnswerLost(error)) throw error;
-    return confirmCreation(leadThreadId, error, () => true);
+    return confirmCreation(leadThreadId, error, options.label, options.delegateTask);
   }
 }
 
@@ -82,8 +100,7 @@ export async function createOrcaTeamWorker(
   try {
     return await api.createOrcaWorker(leadThreadId, options);
   } catch (error) {
-    const label = options.label?.toLowerCase();
-    if (!label || !isAnswerLost(error)) throw error;
-    return confirmCreation(leadThreadId, error, (worker) => worker.label?.toLowerCase() === label);
+    if (!isAnswerLost(error)) throw error;
+    return confirmCreation(leadThreadId, error, options.label, options.initialTask);
   }
 }

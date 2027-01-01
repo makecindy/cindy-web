@@ -214,6 +214,8 @@ export function AppModals(props: AppModalsProps) {
                 t('orca.toast.dispatchFailed', { reason: res.dispatchError || '' }).trim(),
                 'error',
               );
+            } else if (res.dispatchUnconfirmed) {
+              showToast(t('orca.toast.dispatchUnconfirmed'), 'error');
             }
             sync.scheduleThreadsSync('orca:enable', true);
           }}
@@ -225,6 +227,8 @@ export function AppModals(props: AppModalsProps) {
                 t('orca.toast.dispatchFailed', { reason: res.dispatchError || '' }).trim(),
                 'error',
               );
+            } else if (res.dispatchUnconfirmed) {
+              showToast(t('orca.toast.dispatchUnconfirmed'), 'error');
             }
             sync.scheduleThreadsSync('orca:worker-create', true);
           }}

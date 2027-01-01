@@ -12,7 +12,7 @@ const refusal = (message: string) =>
   Object.assign(new Error(`[IPC_ERROR] ${message}`), { code: 'IPC_ERROR', deviceAnswered: true });
 const lost = () =>
   Object.assign(new Error('no answer within 120000ms'), { code: 'INVOKE_TIMEOUT', inFlight: true });
-const create = () => createOrcaTeamWorker(LEAD, { role: 'developer', label: 'dev-2', agent: 'codex' });
+const create = () => createOrcaTeamWorker(LEAD, { role: 'developer', label: 'dev-2', agent: 'codex', initialTask: 'Go' });
 const start = () => startOrcaTeam(LEAD, { role: 'developer', label: 'dev', workerAgent: 'codex' });
 
 describe('creating a Worker', () => {
@@ -35,16 +35,35 @@ describe('creating a Worker', () => {
       .mockResolvedValueOnce(team('dev', 'DEV-2'));
     const created = create();
     await vi.advanceTimersByTimeAsync(6_000);
-    await expect(created).resolves.toMatchObject({ ok: true, workerSessionId: 's-DEV-2' });
+    await expect(created).resolves.toEqual({
+      ok: true,
+      workerId: 'w-DEV-2',
+      workerSessionId: 's-DEV-2',
+      dispatchUnconfirmed: true,
+    });
     expect(createWorker).toHaveBeenCalledOnce();
   });
 
-  it('takes any Worker as proof that the team was started', async () => {
-    list.mockResolvedValueOnce(team('other'));
-    await expect(start()).resolves.toMatchObject({ ok: true, workerSessionId: 's-other' });
-    enable.mockRejectedValueOnce(refusal('[ALREADY_EXISTS] team exists'));
-    list.mockResolvedValueOnce(team('other'));
-    await expect(start()).resolves.toMatchObject({ workerSessionId: 's-other' });
+  it.each([
+    ['the answer was lost', lost],
+    ['the team already exists', () => refusal('[ALREADY_EXISTS] team exists')],
+  ])('takes only its own Worker as proof that the team was started when %s', async (_why, error) => {
+    enable.mockRejectedValue(error());
+    list.mockResolvedValueOnce(team('other', 'dev'));
+    await expect(start()).resolves.toEqual({ ok: true, workerId: 'w-dev', workerSessionId: 's-dev' });
+
+    list.mockResolvedValue(team('other'));
+    const started = start().catch((reason: unknown) => reason);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(orcaWorkerErrorKey(await started)).toBe('orca.error.unconfirmed');
+  });
+
+  it('stops waiting for a list that does not come', async () => {
+    list.mockReturnValue(new Promise(() => undefined));
+    const created = create().catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(orcaWorkerErrorKey(await created)).toBe('orca.error.unconfirmed');
+    expect(list).toHaveBeenCalledOnce();
   });
 
   it('claims neither success nor failure when the Worker does not show up', async () => {

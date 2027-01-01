@@ -287,7 +287,14 @@ export function useOrcaTeam({
 
   const updateWorker = useCallback(
     async (targetLeadThreadId: string, workerId: string, patch: OrcaUpdateWorkerOptions) => {
-      await api.updateOrcaWorker(targetLeadThreadId, workerId, patch);
+      try {
+        await api.updateOrcaWorker(targetLeadThreadId, workerId, patch);
+      } catch (error) {
+        if (leadIdRef.current === targetLeadThreadId) {
+          void fetchWorkersCoalesced(targetLeadThreadId, { silent: true });
+        }
+        throw error;
+      }
       if (leadIdRef.current === targetLeadThreadId) {
         await fetchWorkersCoalesced(targetLeadThreadId, { silent: true });
       }

@@ -2608,6 +2608,7 @@ const zhCN: MessageCatalog = {
   'permission.fullAccess.confirm': '开启完全访问',
   'permission.fullAccess.keep': '保留当前权限',
   'orca.toast.dispatchFailed': "Worker 已创建，但初始任务派发失败：{reason}",
+  'orca.toast.dispatchUnconfirmed': 'Worker 已创建，但初始任务可能没有送达。请先查看对话，再决定是否重新发送。',
   'orca.assign.action': '派发任务',
   'orca.assign.placeholder': '描述要交给它的任务',
   'orca.assign.hint': '完成后自动回报给 Lead',

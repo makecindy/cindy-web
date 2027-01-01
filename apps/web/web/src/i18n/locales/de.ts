@@ -2609,6 +2609,7 @@ const de: MessageCatalog = {
   'permission.fullAccess.confirm': 'Vollzugriff aktivieren',
   'permission.fullAccess.keep': 'Aktuelle Berechtigungen beibehalten',
   'orca.toast.dispatchFailed': "Worker erstellt, aber die erste Aufgabe konnte nicht gesendet werden: {reason}",
+  'orca.toast.dispatchUnconfirmed': 'Worker erstellt, aber die erste Aufgabe ist möglicherweise nicht angekommen. Sieh in der Unterhaltung nach, bevor du sie erneut sendest.',
   'orca.assign.action': 'Aufgabe zuweisen',
   'orca.assign.placeholder': 'Aufgabe beschreiben',
   'orca.assign.hint': 'Ergebnisse werden automatisch an den Lead gemeldet.',
