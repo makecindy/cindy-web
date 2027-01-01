@@ -45,6 +45,7 @@ import {
 import { useGalleryImage, withMessageGallery } from '../desktopMedia/imageGallery';
 import { BotGroupMessageActions } from './BotGroupMessageActions';
 import { BotGroupPlanCard } from './BotGroupPlanCard';
+import { BotGroupReadReceipt } from './BotGroupReadReceipt';
 import { BotGroupMessageTasks, BotGroupTaskCard } from './BotGroupTaskCard';
 import { BotGroupSelectionQuoteBlock } from './BotGroupSelectionQuotes';
 import { BotGroupThreadPreview, groupAuthor } from './BotGroupThreadPreview';
@@ -707,6 +708,22 @@ export function BotGroupMessageRow({
           />
         </div>
       ) : null;
+    const receipt = message.readByOthers !== undefined &&
+      message.kind === 'message' &&
+      !pending &&
+      !message.deleted &&
+      !shareNode && (
+        <BotGroupReadReceipt
+          groupId={group.id}
+          message={message}
+          members={group.members}
+          executorId={
+            hostOnline && group.supportsMessageReaders && group.conversationKind !== 'direct'
+              ? executorId
+              : null
+          }
+        />
+      );
     const hasBubble = !attachments || Boolean(quoteNode || message.title || message.content.trim());
     return (
       <div
@@ -727,6 +744,7 @@ export function BotGroupMessageRow({
             <div className="nara-bg-self-bubble-wrap">
               {marker}
               {continued && renderActions()}
+              {receipt}
               {hasBubble ? (
                 <div className="nara-msg-user-bubble nara-bg-self-bubble">
                   {quoteNode}
