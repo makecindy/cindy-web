@@ -605,6 +605,12 @@ export function BotGroupMessageRow({
             candidate.id === message.quote!.messageId && isBotGroupQuoteSource(candidate),
         )
       : undefined;
+  const answeredFor =
+    message.maskAttribution &&
+    t('botGroup.mentions.attribution', {
+      name: message.maskAttribution.companion.name,
+      owner: message.maskAttribution.self.name,
+    });
   const quotable = canQuote && !failed && isBotGroupMessageQuotable(message);
   const isSelf = message.authorKind === 'user' && message.isSelf !== false;
   const canManageTopic =
@@ -748,6 +754,7 @@ export function BotGroupMessageRow({
               <div className="nara-bg-self-meta">
                 {renderActions()}
                 {lockedMark}
+                {answeredFor && <span>{answeredFor}</span>}
                 {timeLabel}
               </div>
             )}
@@ -836,7 +843,7 @@ export function BotGroupMessageRow({
                 if (authorMember && canExecute) onMentionAuthor(authorMember);
               }}
             >
-              {displayName}
+              {answeredFor ?? displayName}
             </button>
             {message.authorKind === 'bot' && hasHumans && (
               <span className="nara-bg-member-badge">
