@@ -6,6 +6,7 @@ import {
   type RemoteVoiceCallSetMutedResult,
   type RemoteVoiceCallStartResult,
 } from '@cindy/device-link';
+import { registerAccountCacheReset } from '../accountCacheReset';
 import { api } from '../api';
 import type { MessageKey } from '../i18n';
 import { base64ToUint8Array, randomUuid, uint8ArrayToBase64 } from '../net/browserCrypto';
@@ -16,7 +17,7 @@ import { stopReplyReading } from './replyReader';
 import { pushedVoiceError, voiceErrorKey } from './voiceErrors';
 import { losesDevice } from './voiceLink';
 import { stopVoicePreview } from './voicePreview';
-import { releaseVoice, voiceReleased } from './voiceRelease';
+import { releasePendingVoice, voiceReleased } from './voiceRelease';
 
 export interface CallAddress {
   threadId: string;
@@ -46,7 +47,7 @@ export interface VoiceCall {
 interface Run {
   threadId: string;
   audio: CallAudio;
-  stop: (problem: MessageKey | null) => void;
+  stop: (problem: MessageKey | null, release?: boolean) => void;
   toggleMute: () => Promise<void>;
   interrupt: () => void;
   finishUtterance: () => void;
@@ -96,6 +97,11 @@ export function endVoiceCall(): void {
   if (current) current.stop(null);
   else if (call) publish(null);
 }
+
+registerAccountCacheReset(() => {
+  if (current) current.stop(null, false);
+  else if (call) publish(null);
+});
 export const toggleCallMute = (): void => void current?.toggleMute();
 export const interruptCall = (): void => current?.interrupt();
 export const finishCallUtterance = (): void => current?.finishUtterance();
@@ -310,7 +316,7 @@ export function startVoiceCall(address: CallAddress): void {
     audio,
     interrupt,
     stay,
-    stop: (problem) => {
+    stop: (problem, release = true) => {
       if (!isCurrent() || !call) return;
       const last = call;
       current = null;
@@ -322,11 +328,9 @@ export function startVoiceCall(address: CallAddress): void {
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibility);
       for (const off of unlisten) off();
-      if (starting) {
+      if (release && starting) {
         const end = () => send({ op: 'end', callId }).catch(() => undefined);
-        const ended = end();
-        // It may have come too early for the computer to have anything to end.
-        releaseVoice(opened ? ended : starting.then(end, () => ended));
+        releasePendingVoice(deviceId, starting, opened, end);
       }
       publish(problem ? { ...last, phase: 'ended', words: null, leavesAt: null, problem } : null);
     },
@@ -384,7 +388,7 @@ export function startVoiceCall(address: CallAddress): void {
       const refused = error instanceof DOMException && error.name === 'NotAllowedError';
       return run.stop(refused ? 'voiceCall.error.permission' : 'voiceCall.error.microphone');
     }
-    await voiceReleased();
+    await voiceReleased(deviceId);
     if (!isCurrent()) return;
     starting = send({ op: 'start', callId, sessionId, locale, ...(botId ? { botId } : {}) });
     try {
