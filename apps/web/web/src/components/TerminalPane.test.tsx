@@ -49,8 +49,13 @@ vi.mock('@xterm/xterm', () => ({
     attachCustomKeyEventHandler(handler: typeof emulator.key) {
       emulator.key = handler;
     }
-    write(data: string) {
+    write(data: string, parsed?: () => void) {
       emulator.shown += data;
+      // As the real one, it parses later and answers a question about its kind.
+      setTimeout(() => {
+        if (data.includes('\x1b[c')) emulator.type('\x1b[?1;2c');
+        parsed?.();
+      });
     }
     reset() {
       emulator.shown = '';
@@ -68,12 +73,15 @@ describe('TerminalPane', () => {
   let container: HTMLDivElement;
   let requests: WebTerminalRequest[];
   let refuse: Error | null;
+  /** What the shell has printed before it is opened. */
+  let printed: string[];
   let emit: (event: RemoteTerminalEvent['event']) => void;
 
-  const render = async () => {
-    await act(async () =>
-      root.render(<TerminalPane deviceId="dev-1" online cwd="/work/cindy" />),
-    );
+  const render = async (place = 't1:terminal') => {
+    await act(async () => {
+      root.render(<TerminalPane deviceId="dev-1" online cwd="/work/cindy" place={place} />);
+    });
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
   };
   const again = () => container.querySelector<HTMLButtonElement>('.nara-terminal-notice button');
 
@@ -86,6 +94,8 @@ describe('TerminalPane', () => {
     Object.assign(emulator, { shown: '', selection: false });
     requests = [];
     refuse = null;
+    printed = [];
+    sessionStorage.clear();
     let sessionId = '';
     let listener: (event: NaraRuntimeEvent) => void = () => undefined;
     emit = (event) =>
@@ -100,6 +110,20 @@ describe('TerminalPane', () => {
     vi.spyOn(api, 'remoteTerminalRequest').mockImplementation(async (_deviceId, request) => {
       requests.push(request);
       if (refuse && request.op !== 'close') throw refuse;
+      if (request.op === 'read') {
+        return {
+          version: 1,
+          sessionId,
+          generation: 'g-1',
+          chunks: printed.map((data, index) => ({ seq: index + 1, data })),
+          cursor: printed.length,
+          hasMore: false,
+          resetRequired: false,
+          truncated: false,
+          droppedBytes: 0,
+          exit: null,
+        };
+      }
       if (request.op !== 'open') return { ok: true };
       sessionId = request.sessionId;
       return {
@@ -112,10 +136,10 @@ describe('TerminalPane', () => {
         cwd: '/work/cindy',
         cols: 80,
         rows: 24,
-        cursor: 0,
+        cursor: printed.length,
         status: 'running',
         exit: null,
-        reattached: false,
+        reattached: printed.length > 0,
       };
     });
     container = document.body.appendChild(document.createElement('div'));
@@ -152,8 +176,48 @@ describe('TerminalPane', () => {
 
   it('keeps the shell when the task moves to another folder', async () => {
     await render();
-    await act(async () => root.render(<TerminalPane deviceId="dev-1" online cwd="/elsewhere" />));
+    await act(async () => root.render(<TerminalPane deviceId="dev-1" online cwd="/elsewhere" place="t1:terminal" />));
     expect(requests.map(({ op }) => op)).toEqual(['open']);
+  });
+
+  it('finds its shell again after a reload, without answering old output again', async () => {
+    await render();
+    const opened = requests[0] as { sessionId: string };
+    expect(sessionStorage).toHaveLength(0);
+    window.dispatchEvent(new Event('pagehide'));
+
+    // The next page; this one never gets to close the shell.
+    const next = document.body.appendChild(document.createElement('div'));
+    const nextRoot = createRoot(next);
+    requests = [];
+    printed = ['$ \x1b[c'];
+    await act(async () => {
+      nextRoot.render(<TerminalPane deviceId="dev-1" online cwd="/work/cindy" place="t1:terminal" />);
+    });
+    window.dispatchEvent(new Event('pageshow'));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    expect(requests[0]).toMatchObject({ op: 'open', sessionId: opened.sessionId });
+    expect(emulator.shown).toContain('$ ');
+    expect(requests.some(({ op }) => op === 'write')).toBe(false);
+    expect(sessionStorage).toHaveLength(0);
+
+    await act(async () => {
+      emit({ type: 'data', seq: 2, chunk: '\x1b[c' });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(requests.at(-1)).toMatchObject({ op: 'write', data: '\x1b[?1;2c' });
+    await act(async () => nextRoot.unmount());
+    next.remove();
+  });
+
+  it('gives the shell of one task to no other task', async () => {
+    await render();
+    const opened = requests[0] as { sessionId: string };
+    window.dispatchEvent(new Event('pagehide'));
+    requests = [];
+    await render('t2:terminal');
+    const other = requests.find(({ op }) => op === 'open') as { sessionId: string };
+    expect(other.sessionId).not.toBe(opened.sessionId);
   });
 
   it('warns when encryption is lost and then tells what to turn on', async () => {

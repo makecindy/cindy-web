@@ -21,13 +21,27 @@ interface DemoShell {
 
 const FILES = ['README.md', 'apps', 'package.json', 'packages', 'scripts'];
 const MAX_KEPT_CHUNKS = 200;
+const KEY = 'nara_demo_shells';
+
+/** The demo computers live in the page, so their shells are handed on when it reloads. */
+function shellsOfLastPage(): Array<[string, DemoShell]> {
+  try {
+    const kept = sessionStorage.getItem(KEY);
+    sessionStorage.removeItem(KEY);
+    return kept ? (JSON.parse(kept) as Array<[string, DemoShell]>) : [];
+  } catch {
+    return [];
+  }
+}
 
 /** A pretend shell with `ls`, `pwd`, `echo`, `colors`, `seq`, `clear` and `exit`. */
 export function createDemoTerminals(
   emit: (data: RemoteTerminalEvent) => void,
   refuse: (code: string, message: string) => Error,
 ) {
-  const shells = new Map<string, DemoShell>();
+  const shells = new Map<string, DemoShell>(shellsOfLastPage());
+  const keepShells = () => sessionStorage.setItem(KEY, JSON.stringify([...shells]));
+  if (typeof window !== 'undefined') window.addEventListener('pagehide', keepShells);
 
   const newest = (shell: DemoShell) => shell.output.at(-1)?.seq ?? 0;
   const push = (shell: DemoShell, event: RemoteTerminalPushEvent) => {
@@ -196,6 +210,9 @@ export function createDemoTerminals(
 
   return {
     handle,
+    dispose: () => {
+      if (typeof window !== 'undefined') window.removeEventListener('pagehide', keepShells);
+    },
     loseEncryption: () => {
       for (const { deviceId, sessionId } of shells.values()) {
         emit({ deviceId, sessionId, event: { type: 'encryption-lost' } });

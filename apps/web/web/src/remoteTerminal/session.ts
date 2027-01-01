@@ -48,13 +48,16 @@ export type TerminalScreenNote = 'truncated' | 'new-shell';
 
 export interface TerminalScreen {
   size(): { cols: number; rows: number };
-  write(data: string): void;
+  /** `repeated`: an earlier page has shown it, and has answered what it asked the emulator. */
+  write(data: string, repeated: boolean): void;
   reset(note?: TerminalScreenNote): void;
 }
 
 export interface TerminalSessionPorts {
   deviceId: string;
   cwd?: string;
+  /** The shell an earlier page left running, if any. */
+  takeKeptSession?(): string | null;
   screen: TerminalScreen;
   request(request: WebTerminalRequest): Promise<unknown>;
   onEvent(listener: (event: RemoteTerminalEvent) => void): () => void;
@@ -115,9 +118,13 @@ export class RemoteTerminalSession {
   private shell: string | null = null;
   private sessionId: string | null = null;
   private generation: string | null = null;
+  /** The shell was running before, in this page or an earlier one. */
+  private returning = false;
   /** Number of the last output shown, and of the last one known to exist. */
   private shown = 0;
   private known = 0;
+  /** Number of the last output an earlier page may have shown. */
+  private repeatedUntil = 0;
   private exit: RemoteTerminalExitInfo | null = null;
   private used = false;
   /** Pushes that overtook the answer to `open`. */
@@ -139,11 +146,19 @@ export class RemoteTerminalSession {
     this.pingTimer = setInterval(() => void this.ping(), REMOTE_TERMINAL_PING_INTERVAL_MS);
   }
 
+  get id(): string | null {
+    return this.sessionId;
+  }
+
   /** Opens a shell, or returns to the one that is still running. */
   async connect(): Promise<void> {
     const attempt = this.nextAttempt();
+    if (!this.sessionId) {
+      this.sessionId = this.ports.takeKeptSession?.() ?? null;
+      this.returning = this.sessionId !== null;
+    }
     const sessionId = (this.sessionId ??= randomUuid());
-    this.setState({ phase: this.generation ? 'reconnecting' : 'connecting' });
+    this.setState({ phase: this.returning ? 'reconnecting' : 'connecting' });
     try {
       const { cwd, screen } = this.ports;
       const reply = await this.ports.request({
@@ -158,9 +173,8 @@ export class RemoteTerminalSession {
         return;
       }
       const opened = readable(parseRemoteTerminalOpenReply(reply));
-      if (this.used && opened.generation !== this.generation) {
-        screen.reset(this.generation ? 'new-shell' : undefined);
-      }
+      if (this.returning && !opened.reattached) screen.reset('new-shell');
+      else if (this.used && opened.generation !== this.generation) screen.reset();
       await this.adopt(opened, attempt);
       if (attempt === this.attempt) this.retries = 0;
     } catch (error) {
@@ -254,6 +268,7 @@ export class RemoteTerminalSession {
     this.nextAttempt();
     this.sessionId = null;
     this.generation = null;
+    this.returning = false;
   }
 
   private setState(state: TerminalState): void {
@@ -272,8 +287,10 @@ export class RemoteTerminalSession {
       this.shown = 0;
       this.known = 0;
       this.exit = null;
+      this.repeatedUntil = opened.reattached ? opened.cursor : 0;
     }
     this.generation = opened.generation;
+    this.returning = true;
     this.known = Math.max(this.known, opened.cursor);
     if (opened.status === 'exited') this.exit = opened.exit ?? UNKNOWN_EXIT;
     this.shell = opened.shellDisplayName;
@@ -297,7 +314,10 @@ export class RemoteTerminalSession {
     const unseen = chunks.filter(({ seq }) => seq > this.shown);
     if (unseen.length === 0) return;
     this.used = true;
-    this.ports.screen.write(unseen.map(({ data }) => data).join(''));
+    for (const repeated of [true, false]) {
+      const part = unseen.filter(({ seq }) => seq <= this.repeatedUntil === repeated);
+      if (part.length > 0) this.ports.screen.write(part.map(({ data }) => data).join(''), repeated);
+    }
     this.shown = unseen[unseen.length - 1]!.seq;
   }
 
@@ -396,19 +416,19 @@ export class RemoteTerminalSession {
   }
 
   private fail(error: unknown, attempt: number): void {
-    const { sessionId, generation } = this;
+    const { sessionId, returning } = this;
     if (attempt !== this.attempt || !sessionId) return;
     const failure = failureOf(error);
     if (this.state.phase === 'running' && failure === 'gone') {
       void this.connect();
       return;
     }
-    if (generation && failure === 'offline') {
+    if (returning && failure === 'offline') {
       this.waitToReconnect();
       return;
     }
     this.close(sessionId);
-    if (generation && failure === 'encryption') {
+    if (this.generation && failure === 'encryption') {
       this.end('encryption-lost');
       return;
     }

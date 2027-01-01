@@ -1853,6 +1853,7 @@ export function ThreadView({
             deviceId={activeThread.executorId}
             online={activeThread.executorOnline}
             cwd={activeThread.workingDir}
+            place={`${activeThread.id}:${activeFeatureTab.id}`}
           />
         ) : null))
       : null;

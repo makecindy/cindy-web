@@ -19,11 +19,11 @@ const refusal = (code: string) =>
 const noAnswer = () => Object.assign(new Error('timeout'), { code: 'INVOKE_TIMEOUT' });
 
 /** A computer with one shell, which keeps its last output as Cindy Desktop does. */
-function setup() {
+function setup(kept: string | null = null) {
   const requests: RemoteTerminalRequest[] = [];
   const states: TerminalState[] = [];
   let listener: (event: RemoteTerminalEvent) => void = () => undefined;
-  let sessionId = '';
+  let sessionId = kept ?? '';
   const host = {
     shell: 0,
     output: [] as string[],
@@ -67,6 +67,7 @@ function setup() {
     host.exit = null;
   };
   let shown = '';
+  let repeated = '';
   const answerTo = (request: RemoteTerminalRequest): unknown => {
     switch (request.op) {
       case 'open': {
@@ -109,7 +110,10 @@ function setup() {
     cwd: '/work',
     screen: {
       size: () => ({ cols: 80, rows: 24 }),
-      write: (data) => (shown += data),
+      write: (data, again) => {
+        shown += data;
+        if (again) repeated += data;
+      },
       reset: (note) => (shown = note ? `<${note}>` : ''),
     },
     request: async (request) => {
@@ -125,6 +129,7 @@ function setup() {
     },
     onState: (state) => states.push(state),
     isVisible: () => true,
+    takeKeptSession: () => kept,
   });
   return {
     session,
@@ -132,6 +137,8 @@ function setup() {
     requests,
     states,
     shown: () => shown,
+    /** What the emulator must not answer. */
+    repeated: () => repeated,
     state: () => states.at(-1),
     sent: (op: RemoteTerminalRequest['op']) => requests.filter((request) => request.op === op),
     /** The computer no longer knows the shell, as after its idle limit. */
@@ -312,6 +319,51 @@ describe('remote terminal session', () => {
     await settle();
     expect(terminal.state()).toEqual({ phase: 'exited', exit: { code: 3, signal: null } });
     expect(terminal.shown()).toBe('bye');
+  });
+
+  describe('after a reload', () => {
+    beforeEach(() => {
+      terminal.session.dispose();
+      terminal = setup('kept-session-1');
+      terminal.host.shell = 1;
+    });
+
+    it('returns to the shell and marks what was on screen before', async () => {
+      const { session, host } = terminal;
+      host.print('before ', true);
+      const connecting = session.connect();
+      expect(terminal.state()).toEqual({ phase: 'reconnecting' });
+      await connecting;
+      host.print('after');
+      expect(terminal.sent('open')).toMatchObject([{ sessionId: 'kept-session-1' }]);
+      expect(terminal.state()).toEqual({ phase: 'running' });
+      expect(terminal.shown()).toBe('before after');
+      expect(terminal.repeated()).toBe('before ');
+    });
+
+    it('says that a new shell was started when the old one is gone', async () => {
+      terminal.forget();
+      await terminal.session.connect();
+      terminal.host.print('$ ');
+      expect(terminal.shown()).toBe('<new-shell>$ ');
+      expect(terminal.repeated()).toBe('');
+    });
+
+    it('waits for a computer that does not answer yet', async () => {
+      const { session, host } = terminal;
+      host.before = () => {
+        throw noAnswer();
+      };
+      await session.connect();
+      expect(terminal.state()).toEqual({ phase: 'reconnecting' });
+      host.before = null;
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(terminal.state()).toEqual({ phase: 'running' });
+      expect(terminal.sent('open')).toMatchObject([
+        { sessionId: 'kept-session-1' },
+        { sessionId: 'kept-session-1' },
+      ]);
+    });
   });
 
   it('starts over when the computer has closed the shell in the meantime', async () => {

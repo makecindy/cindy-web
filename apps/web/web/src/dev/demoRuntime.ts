@@ -3871,6 +3871,7 @@ function createDemoController(
     dispose: () => {
       desktopVideo.stop();
       demoAgents.dispose();
+      terminals.dispose();
       pluginOauthHost.dispose();
       buddySettings.dispose();
       clearAllTimers();
