@@ -260,7 +260,7 @@ export function buildDemoSchedules(
       workingDir: '/workspace/cindy',
       projectName: 'cindy',
       agentKind: 'claude-code',
-      model: 'claude-opus-5-5',
+      model: 'claude-opus-5-6',
       executionMode: 'agent',
       silentWhenIdle: true,
       hasWebhook: false,

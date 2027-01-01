@@ -51,8 +51,8 @@ export function buildDemoProviders(deviceId: string): unknown[] {
       models: {
         'claude-code': [
           {
-            id: 'claude-opus-5-5',
-            name: 'Opus 5.5',
+            id: 'claude-opus-5-6',
+            name: 'Opus 5.6',
             description: 'Feature work, best at front-end',
             group: 'anthropic',
             efforts: ['low', 'medium', 'high', 'max'],
@@ -73,8 +73,8 @@ export function buildDemoProviders(deviceId: string): unknown[] {
         ],
         codex: [
           {
-            id: 'claude-opus-5-5',
-            name: 'Opus 5.5',
+            id: 'claude-opus-5-6',
+            name: 'Opus 5.6',
             description: 'Feature work, best at front-end',
             group: 'anthropic',
             efforts: ['low', 'medium', 'high'],
@@ -85,8 +85,8 @@ export function buildDemoProviders(deviceId: string): unknown[] {
         ],
         pi: [
           {
-            id: 'claude-opus-5-5',
-            name: 'Opus 5.5',
+            id: 'claude-opus-5-6',
+            name: 'Opus 5.6',
             group: 'anthropic',
             efforts: ['low', 'medium', 'high'],
             defaultEffort: 'medium',

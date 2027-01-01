@@ -78,7 +78,7 @@ const DEMO_BUDDY_PROJECTS = [
 
 const DEFAULT_MODEL_ROUTE: CompanionModelRoute = {
   harness: 'claude',
-  model: 'claude-opus-5-5',
+  model: 'claude-opus-5-6',
   providerId: 'anthropic',
   effort: 'medium',
   fastMode: false,

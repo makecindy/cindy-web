@@ -33,7 +33,7 @@ export function createDemoOrcaWorkerPrefs(refuse: (code: string, message: string
           model: {
             agent: 'claude-code',
             agentDeviceId: null,
-            model: 'claude-opus-5-5',
+            model: 'claude-opus-5-6',
             effort: 'high',
             fast: false,
             providerId: 'anthropic',
