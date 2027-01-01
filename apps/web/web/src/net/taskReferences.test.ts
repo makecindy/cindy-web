@@ -123,14 +123,17 @@ describe('messages of other tasks sent along', () => {
       'm-lead': JSON.stringify({ orcaSource: 'worker', content: 'From a worker' }),
       'm-tools': JSON.stringify(blocks.slice(0, 2)),
       'm-thinking': JSON.stringify(blocks[0]),
+      'm-mixed': JSON.stringify([blocks[0], { text: 'Untyped answer' }]),
     };
     let role = 'assistant';
     replies[AROUND] = (_device, args) => row(args, { role, content: contents[String(args[1])] });
     await send(Object.keys(contents).map((id) => ref(id)));
+    expect(JSON.stringify(queued().trustedSessionReferenceContexts)).not.toContain('private thoughts');
     expect(queued().trustedSessionReferenceContexts!.map(({ messages }) => messages[0]!.content)).toEqual([
       'The answer',
       'The answer',
       'From a worker',
+      expect.stringContaining('Untyped answer'),
     ]);
     role = 'user';
     await send([ref('m-tools'), ref('m-blocks')]);

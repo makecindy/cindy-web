@@ -767,6 +767,7 @@ const ptBR: MessageCatalog = {
   'richAnswer.playVideo': 'Reproduzir vídeo',
   'richAnswer.openVideoSource': 'Abrir vídeo original',
   'richAnswer.calculationUnavailable': 'Não foi possível calcular este valor.',
+  'richAnswer.viewSource': 'Ver código deste bloco',
   'richAnswer.incomplete': 'Parte do conteúdo não pôde ser exibida.',
   'richAnswer.rejection.line': 'Linha {line}',
   'richAnswer.rejection.invalid': '{field} inválido',

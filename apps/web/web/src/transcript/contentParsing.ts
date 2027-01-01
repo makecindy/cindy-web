@@ -29,6 +29,71 @@ export function parseContent(raw: unknown): unknown {
   return raw;
 }
 
+const USER_CONTENT_KEYS = new Set([
+  'text',
+  'images',
+  'files',
+  'attachments',
+  'ghostAgent',
+  'quotesEncoded',
+  'pastedTextRanges',
+  'slashCommandRanges',
+  'sessionReferences',
+  'agentReferences',
+  'replyQuote',
+]);
+const PROCESS_BLOCK_TYPES = new Set<unknown>(['thinking', 'tool_use', 'tool_result']);
+const CONTENT_BLOCK_TYPES = new Set<unknown>([...PROCESS_BLOCK_TYPES, 'text', 'image', 'file']);
+
+function isContentBlocks(value: unknown): boolean {
+  if (!Array.isArray(value)) return false;
+  const types = value.filter((item) => typeof item !== 'string').map((item) => asRecord(item)?.type);
+  return (
+    types.some((type) => PROCESS_BLOCK_TYPES.has(type)) ||
+    (types.every((type) => typeof type === 'string') && types.some((type) => CONTENT_BLOCK_TYPES.has(type)))
+  );
+}
+
+function isSharedEnvelope(obj: Record<string, unknown>): boolean {
+  if (PROCESS_BLOCK_TYPES.has(obj.type)) return true;
+  if (Object.keys(obj).length !== 2) return false;
+  return obj.type === 'text'
+    ? typeof obj.text === 'string'
+    : (obj.orcaSource === 'lead' || obj.orcaSource === 'worker') && typeof obj.content === 'string';
+}
+
+function isUserEnvelope(obj: Record<string, unknown>): boolean {
+  const hasAttachments = [obj.images, obj.files, obj.attachments].some((list) => Array.isArray(list));
+  const isKnown = (key: string) =>
+    USER_CONTENT_KEYS.has(key) || (key === 'content' && hasAttachments && typeof obj.content === 'string');
+  if (!Object.keys(obj).every(isKnown)) return false;
+  if (obj.text !== undefined && typeof obj.text !== 'string') return false;
+  if (obj.ghostAgent !== undefined && typeof asRecord(obj.ghostAgent)?.ghostId !== 'string') return false;
+  return typeof obj.text === 'string' || hasAttachments;
+}
+
+function isAssistantEnvelope(obj: Record<string, unknown>): boolean {
+  return (
+    asRecord(obj.__cindyMakeCard) !== null ||
+    'mcpApp' in obj ||
+    'mcpAppHistory' in obj ||
+    typeof obj.systemCardType === 'string' ||
+    (typeof obj.toolName === 'string' && 'input' in obj) ||
+    (Object.keys(obj).length === 1 && typeof obj.text === 'string')
+  );
+}
+
+export function parseMessageContent(role: unknown, raw: unknown): unknown {
+  const parsed = parseContent(raw);
+  if (typeof raw !== 'string' || typeof parsed === 'string') return parsed;
+  if (role !== 'user' && role !== 'assistant') return parsed;
+  if (isContentBlocks(parsed)) return parsed;
+  const obj = asRecord(parsed);
+  if (!obj) return raw;
+  const structured = isSharedEnvelope(obj) || (role === 'user' ? isUserEnvelope(obj) : isAssistantEnvelope(obj));
+  return structured ? parsed : raw;
+}
+
 export function readString(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();

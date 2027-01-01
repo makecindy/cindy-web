@@ -2185,6 +2185,7 @@ export const en = {
   'richAnswer.playVideo': 'Play video',
   'richAnswer.openVideoSource': 'Open original video',
   'richAnswer.calculationUnavailable': 'Unable to calculate this value.',
+  'richAnswer.viewSource': 'View block source',
   'richAnswer.incomplete': 'Some content could not be displayed.',
   'richAnswer.rejection.line': 'Line {line}',
   'richAnswer.rejection.invalid': 'Invalid {field}',

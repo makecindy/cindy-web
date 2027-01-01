@@ -1,7 +1,7 @@
 import { isSharedTaskPeer } from '@cindy/device-link';
 import { parseMessageTimestamp, unwrapMessages } from '../messageOrder';
 import { MAX_TASK_REFERENCES, type TaskReference } from '../taskLinks';
-import { parseContent } from '../transcript/contentParsing';
+import { parseContent, parseMessageContent } from '../transcript/contentParsing';
 import { flattenMessage } from '../transcript/flatten';
 import type { RawMessage } from '../types';
 import {
@@ -80,7 +80,7 @@ function textBlocks(content: unknown): unknown {
 /** What the conversation shows of the message: no thinking, tool output or text the app wrote itself. */
 function toMessage(row: Record<string, unknown>): TaskReferenceMessage | null {
   if (row.role !== 'user' && row.role !== 'assistant') return null;
-  const shown = textBlocks(parseContent(row.content));
+  const shown = textBlocks(parseMessageContent(row.role, row.content));
   if (shown === null) return null;
   const content = flattenMessage({ ...row, content: shown } as unknown as RawMessage, 0)
     .flatMap((event) => (event.kind === 'user' || event.kind === 'assistant' ? [event.text] : []))

@@ -62,6 +62,7 @@ export const SHELL_RUNTIME_MODULE_EXPORTS = {
     'richAnswerMemory',
     'richAnswerStillSignedIn',
     'richAnswerSubmissions',
+    'watchRichAnswerMemory',
   ],
   modelNameCache: [
     'clearScopedModelNameCache',

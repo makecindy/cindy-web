@@ -1,5 +1,5 @@
 import { asRecord } from './record';
-import { parseContent, readString } from './transcript/contentParsing';
+import { parseMessageContent, readString } from './transcript/contentParsing';
 import type { LiveStreamingEntry, LiveStreamingTool } from './transcriptModel';
 import type { RawMessage } from './types';
 
@@ -423,7 +423,7 @@ export interface ReconcileStreamingWithMessagesOptions {
 }
 
 function extractAssistantComparableTexts(msg: RawMessage): string[] {
-  const parsed = parseContent(msg.content);
+  const parsed = parseMessageContent(msg.role, msg.content);
   if (typeof parsed === 'string') {
     const trimmed = parsed.trim();
     return trimmed ? [trimmed] : [];

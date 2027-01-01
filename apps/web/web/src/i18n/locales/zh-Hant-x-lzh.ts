@@ -767,6 +767,7 @@ const zhHantLzh: MessageCatalog = {
   'richAnswer.playVideo': '播影',
   'richAnswer.openVideoSource': '啟原影',
   'richAnswer.calculationUnavailable': '此項暫不可計。',
+  'richAnswer.viewSource': '覽此段原文',
   'richAnswer.incomplete': '部分內容，未能示之。',
   'richAnswer.rejection.line': '第 {line} 行',
   'richAnswer.rejection.invalid': '{field} 有誤',

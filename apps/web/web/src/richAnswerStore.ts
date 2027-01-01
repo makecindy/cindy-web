@@ -131,6 +131,7 @@ function createRichAnswerStoreState(): RichAnswerStoreState {
     async write(serialized) {
       writeViewState(serialized);
     },
+    readSync: readViewState,
     writeSync: writeViewState,
   });
   state.submissions = new RichSubmissionController(state.memory);
@@ -140,6 +141,30 @@ function createRichAnswerStoreState(): RichAnswerStoreState {
 }
 
 const storeState = getOrCreateShellSingleton('richAnswerStore', createRichAnswerStoreState);
+
+let watchers = 0;
+const saveViewState = (): void => storeState.memory.flushSync();
+const followOtherTabs = (event: StorageEvent): void => {
+  if (event.storageArea && event.storageArea !== getDefaultLocalStorage()) return;
+  if (event.key === null || event.key === VIEW_STATE_STORAGE_KEY) void storeState.memory.reload();
+};
+
+export function watchRichAnswerMemory(): () => void {
+  if (watchers === 0) {
+    window.addEventListener('pagehide', saveViewState);
+    window.addEventListener('storage', followOtherTabs);
+    void storeState.memory.reload();
+  }
+  watchers += 1;
+  return () => {
+    watchers -= 1;
+    if (watchers === 0) {
+      window.removeEventListener('pagehide', saveViewState);
+      window.removeEventListener('storage', followOtherTabs);
+    }
+    void storeState.memory.flush();
+  };
+}
 
 /** Entries the viewer typed or picked. They stay in this browser and never enter model context. */
 export const richAnswerMemory = storeState.memory;

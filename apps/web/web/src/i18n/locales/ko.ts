@@ -767,6 +767,7 @@ const ko: MessageCatalog = {
   'richAnswer.playVideo': '동영상 재생',
   'richAnswer.openVideoSource': '원본 동영상 열기',
   'richAnswer.calculationUnavailable': '이 값을 계산할 수 없습니다.',
+  'richAnswer.viewSource': '이 블록의 원문 보기',
   'richAnswer.incomplete': '일부 내용을 표시하지 못했습니다.',
   'richAnswer.rejection.line': '{line}행',
   'richAnswer.rejection.invalid': '잘못된 {field}',

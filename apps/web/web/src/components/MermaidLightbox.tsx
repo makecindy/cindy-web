@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Check, Code2, Copy, Download, Eye, Maximize, Minus, Plus, X } from 'lucide-react';
 import { downloadResolvedUrl } from '../desktopMedia';
 import { useI18n, type MessageKey } from '../i18n';
-import { inlineFlowchartColors, mermaidNaturalWidth, useDarkTheme } from '../mermaidDiagram';
+import { DRAWN_SURFACE_ATTR, inlineFlowchartColors, mermaidNaturalWidth, useDarkTheme } from '../mermaidDiagram';
 import { useModalFocusScope } from './useModalFocusScope';
 
 type Backdrop = 'light' | 'dark';
@@ -74,6 +74,22 @@ function scopeMermaidSvgIds(svg: string, suffix: string): string {
   return svg.split(rootId).join(`${rootId}-${suffix}`);
 }
 
+function addDrawnSurface(svg: SVGSVGElement): void {
+  const drawn = svg.getAttribute(DRAWN_SURFACE_ATTR);
+  svg.removeAttribute(DRAWN_SURFACE_ATTR);
+  if (drawn !== 'light' && drawn !== 'dark') return;
+  if (svg.style.background || svg.style.backgroundColor || svg.style.backgroundImage) return;
+  const [x, y, width, height] = (svg.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/);
+  if (!(Number(width) > 0 && Number(height) > 0)) return;
+  const tokens = BACKDROP_TOKENS[drawn];
+  const surface = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  for (const [name, value] of Object.entries({ x, y, width, height, fill: tokens['--nara-elevated'] })) {
+    surface.setAttribute(name, value!);
+  }
+  svg.prepend(surface);
+  svg.style.color = tokens['--nara-fg']!;
+}
+
 function serializeStandaloneSvg(
   svgMarkup: string,
   liveContainer: HTMLElement | null,
@@ -92,6 +108,7 @@ function serializeStandaloneSvg(
     if (parsedSvg) svgEl = parsedSvg.cloneNode(true) as SVGSVGElement;
   }
   if (!svgEl || typeof XMLSerializer === 'undefined') return svgMarkup;
+  addDrawnSurface(svgEl);
   inlineFlowchartColors(svgEl, liveSvg, fallbackTokens);
   if (!svgEl.style.fontFamily || svgEl.style.fontFamily === 'inherit') {
     const embeddedRootFont = svgEl
