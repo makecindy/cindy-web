@@ -276,6 +276,13 @@ export interface OrcaExecutionDeviceOption {
 export interface OrcaWorkerProjectSupport {
   project: boolean;
   dialogue: boolean;
+  modelGroup?: boolean;
+}
+
+/** Several sources of a model under one name. The computer picks one when work starts. */
+export interface ModelGroupOption {
+  id: string;
+  name: string;
 }
 
 export interface OrcaWorkerProjectInfo {
