@@ -167,6 +167,28 @@ describe('BuddyWaitStrip', () => {
     expect(onToast).not.toHaveBeenCalled();
   });
 
+  it('keeps a lost answer locked after the chat was left until the computer tells', async () => {
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    resolve.mockRejectedValue(new Error('timed out'));
+    list.mockRejectedValue(new Error('offline'));
+    await click(button('Allow'));
+    act(() => root.unmount());
+    root = createRoot(container);
+    await wait(30_000);
+    const answers: (() => void)[] = [];
+    list.mockImplementation(() => new Promise((done) => answers.push(() => done([permission('first')]))));
+    await render([make('dev-1', 'a')]);
+    await act(async () => answers.pop()!());
+    await openStrip();
+    expect(button('Allow')?.disabled ?? true).toBe(true);
+    await wait(16_000);
+    await act(async () => answers.forEach((done) => done()));
+    await wait(0);
+    expect(button('Allow').disabled).toBe(false);
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
   it('says only that a request is over when the answer was lost and it is gone', async () => {
     await render([make('dev-1', 'a')]);
     await openStrip();

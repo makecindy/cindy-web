@@ -1,3 +1,4 @@
+import { awaitsAnswer } from './interruptedQuestion';
 import { isWebActionableInteraction, unwrapInteractionRequest } from './interactionQuestionModel';
 import { hasBlockingPendingInteraction } from './threadMarkRead';
 import type { BuddyDispatchedTaskItem } from './net/buddyTasks';
@@ -32,6 +33,9 @@ export interface BuddyWaits {
   count: number;
 }
 
+const waitsForAnswer = (thread: UnifiedThread): boolean =>
+  hasBlockingPendingInteraction(thread) || awaitsAnswer(thread);
+
 export function buddyWaitSources(
   tasks: readonly BuddyDispatchedTaskItem[],
   topics: readonly UnifiedThread[],
@@ -40,13 +44,13 @@ export function buddyWaitSources(
   for (const { thread, status } of tasks) {
     if (status !== 'awaiting') continue;
     const workers = (thread.orcaWorkers ?? []).filter(
-      (worker) => worker.hasError !== true && hasBlockingPendingInteraction(worker),
+      (worker) => worker.hasError !== true && waitsForAnswer(worker),
     );
-    if (workers.length === 0 || hasBlockingPendingInteraction(thread)) sources.set(thread.id, thread);
+    if (workers.length === 0 || waitsForAnswer(thread)) sources.set(thread.id, thread);
     for (const worker of workers) sources.set(worker.id, worker);
   }
   for (const topic of topics) {
-    if (topic.status === 'active' && hasBlockingPendingInteraction(topic)) sources.set(topic.id, topic);
+    if (topic.status === 'active' && waitsForAnswer(topic)) sources.set(topic.id, topic);
   }
   return [...sources.values()];
 }

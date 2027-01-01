@@ -26,6 +26,12 @@ describe('buddyWaitSources', () => {
   it('keeps a task that waits without a request the computer still holds', () => {
     expect(ids(buddyWaitSources([task(thread('restarted', { pendingInteractionCount: 0 }))], []))).toEqual(['restarted']);
   });
+
+  it('keeps the worker and the topic whose question outlived a restart', () => {
+    const restarted = { pendingInteractionCount: 0, interruptedTurnStartedAt: 5, interruptedAwaitingAnswerAt: 5 };
+    const lead = thread('lead', { pendingInteractionCount: 0, orcaWorkers: [thread('w1', restarted)] });
+    expect(ids(buddyWaitSources([task(lead)], [thread('topic', restarted)]))).toEqual(['w1', 'topic']);
+  });
 });
 
 describe('projectBuddyWaits', () => {

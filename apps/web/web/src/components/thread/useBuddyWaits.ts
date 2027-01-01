@@ -81,12 +81,6 @@ export function useBuddyWaits(
   useEffect(() => {
     knownIdsRef.current = new Set(sources.map(({ id }) => id));
   }, [sources]);
-  useEffect(
-    () => () => {
-      knownIdsRef.current = new Set();
-    },
-    [],
-  );
   const seqRef = useRef(0);
   const documentVisible = useDocumentVisible();
   const active = visible && documentVisible;
