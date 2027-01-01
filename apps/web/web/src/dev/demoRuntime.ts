@@ -286,7 +286,7 @@ const DEMO_AGENTS = [
 ];
 
 const DEMO_FAVORITES: RemoteModelFavorite[] = [
-  { uid: 'demo-fav-opus', providerId: 'anthropic', modelId: 'claude-opus-5-5', agent: 'cc', effort: 'medium' },
+  { uid: 'demo-fav-opus', providerId: 'anthropic', modelId: 'claude-opus-5-6', agent: 'cc', effort: 'medium' },
   { uid: 'demo-fav-astra', providerId: 'openai', modelId: 'gpt-6.2-astra', agent: 'codex', effort: 'high', fast: true },
 ];
 
@@ -1720,7 +1720,7 @@ function createDemoController(
       status: trimmedTask ? 'running' : 'idle',
       focused: true,
       agentKind: workerAgent,
-      model: options.model ?? leadRec.thread.model ?? 'claude-opus-5-5',
+      model: options.model ?? leadRec.thread.model ?? 'claude-opus-5-6',
       effort: options.effort ?? leadRec.thread.effort ?? 'high',
       modelGroupRouteName: demoModelGroups(targetExecutorId).find((group) => group.id === options.modelGroup)?.name,
       title: orcaWorkerSessionTitle(options.role, options.label ?? options.role),

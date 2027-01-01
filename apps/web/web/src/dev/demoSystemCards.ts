@@ -76,7 +76,7 @@ export function buildDemoSystemCardsMessages(now: number): RawMessage[] {
       agentMeta: {
         pluginModelRoute: {
           pluginName: 'Benchmark Runner',
-          modelName: 'claude-opus-5-5',
+          modelName: 'claude-opus-5-6',
           effort: 'high',
           outcome: 'routed',
           source: 'model-group',
@@ -171,7 +171,7 @@ export function buildDemoSystemCardsMessages(now: number): RawMessage[] {
         systemCardType: 'context',
         systemCardData: {
           usage: {
-            model: 'claude-opus-5-5',
+            model: 'claude-opus-5-6',
             totalTokens: 74_200,
             maxTokens: 200_000,
             rawMaxTokens: 200_000,
