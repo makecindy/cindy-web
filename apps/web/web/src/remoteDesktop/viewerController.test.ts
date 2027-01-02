@@ -575,7 +575,7 @@ describe('NaraDesktopViewer', () => {
     expect(last().error).toBe('lockScreenServiceRequired');
     expect(sent.filter((request) => request.op === 'offer')).toHaveLength(1);
     expect(sent.filter((request) => request.op === 'start')).toHaveLength(1);
-    expect(sent.filter((request) => request.op === 'frame')).toHaveLength(0);
+    expect(sent.filter((request) => request.op === 'frame')).toHaveLength(1);
     locked = false;
     viewer.retry();
     await vi.advanceTimersByTimeAsync(0);
@@ -1515,7 +1515,7 @@ describe('NaraDesktopViewer', () => {
       viewer.selectDisplay('d2');
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(sent.map((r) => r.op)).toEqual([
+      expect(sent.map((r) => r.op).filter((op) => op !== 'frame')).toEqual([
         'stop',
         'capabilities',
         'stop',
@@ -1590,7 +1590,7 @@ describe('NaraDesktopViewer', () => {
       viewer.selectDisplay('d2');
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(sent.map((r) => r.op)).toEqual([
+      expect(sent.map((r) => r.op).filter((op) => op !== 'frame')).toEqual([
         'stop',
         'capabilities',
         'stop',
@@ -1777,7 +1777,7 @@ describe('NaraDesktopViewer', () => {
       h.viewer.selectDisplay('d2');
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(h.sent.map((r) => r.op)).toEqual([
+      expect(h.sent.map((r) => r.op).filter((op) => op !== 'frame')).toEqual([
         'stop',
         'capabilities',
         'stop',
@@ -1810,7 +1810,7 @@ describe('NaraDesktopViewer', () => {
       h.viewer.selectDisplay('d2');
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(h.sent.map((r) => r.op)).toEqual([
+      expect(h.sent.map((r) => r.op).filter((op) => op !== 'frame')).toEqual([
         'stop',
         'capabilities',
         'start',
@@ -1848,14 +1848,14 @@ describe('NaraDesktopViewer', () => {
       h.viewer.selectDisplay('d2');
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(h.sent.map((r) => r.op)).toEqual(['stop', 'capabilities', 'stop']);
+      expect(h.sent.map((r) => r.op).filter((op) => op !== 'frame')).toEqual(['stop', 'capabilities', 'stop']);
       expect(h.getActiveHostLease()).toBe('lease-1');
       expect(h.states[h.states.length - 1]?.status).toBe('reconnecting');
 
       h.sent.length = 0;
       await vi.advanceTimersByTimeAsync(3_000);
 
-      expect(h.sent.map((r) => r.op)).toEqual([
+      expect(h.sent.map((r) => r.op).filter((op) => op !== 'frame')).toEqual([
         'stop',
         'capabilities',
         'stop',
@@ -1892,7 +1892,7 @@ describe('NaraDesktopViewer', () => {
       h.viewer.selectDisplay('d2');
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(h.sent.map((r) => r.op)).toEqual(['stop', 'capabilities', 'stop']);
+      expect(h.sent.map((r) => r.op).filter((op) => op !== 'frame')).toEqual(['stop', 'capabilities', 'stop']);
       expect(h.getActiveHostLease()).toBe('lease-1');
       expect(h.states[h.states.length - 1]?.displayId).toBe('d2');
 
@@ -1900,7 +1900,7 @@ describe('NaraDesktopViewer', () => {
       h.viewer.retry();
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(h.sent.map((r) => r.op)).toEqual([
+      expect(h.sent.map((r) => r.op).filter((op) => op !== 'frame')).toEqual([
         'stop',
         'capabilities',
         'stop',
@@ -2194,7 +2194,6 @@ describe('NaraDesktopViewer', () => {
       h.post({ type: 'framePresented', epoch: 'lease-1' });
       expect(h.last()).toMatchObject({ ready: true, controlling: true, displayId: 'd1' });
 
-      await vi.advanceTimersByTimeAsync(350);
       expect(resolveOldFrame).not.toBeNull();
 
       h.viewer.selectDisplay('d2');
@@ -2215,9 +2214,12 @@ describe('NaraDesktopViewer', () => {
         audio: false,
       });
 
+      expect(frameCall).toBe(2);
       resolveOldFrame!({ jpeg: 'b2xk' });
       await vi.advanceTimersByTimeAsync(0);
-      expect(h.received.filter((m) => m.type === 'frame')).toHaveLength(0);
+      expect(h.received.filter((m) => m.type === 'frame')).toEqual([
+        { type: 'frame', jpeg: 'bmV3', displayRevision: 1 },
+      ]);
 
       h.post({ type: 'streaming', epoch: 'lease-1' });
       h.post({ type: 'framePresented', epoch: 'lease-1' });
@@ -2240,11 +2242,6 @@ describe('NaraDesktopViewer', () => {
         events: [{ kind: 'release' }],
       });
       expect(h.sent.filter((r) => r.op === 'input' && r.sequence === 11)).toHaveLength(1);
-
-      await vi.advanceTimersByTimeAsync(350);
-      expect(h.received.filter((m) => m.type === 'frame')).toEqual([
-        { type: 'frame', jpeg: 'bmV3', displayRevision: 1 },
-      ]);
 
       h.post({ type: 'framePresented', epoch: 'lease-1', displayRevision: 1 });
       expect(h.last()).toMatchObject({
@@ -2457,6 +2454,44 @@ describe('NaraDesktopViewer', () => {
       });
       expect(h.last().displayId).toBe('d2');
       h.viewer.dispose();
+    });
+
+    it('switches in place on hosts that only offer several displays, and reconnects when they refuse', async () => {
+      let refusal = '';
+      const h = createWindowViewer(
+        (req) => {
+          if (req.op === 'switchDisplay' && refusal) throw deviceError(refusal);
+          return undefined;
+        },
+        { windowDisplay: false, multiDisplay: true },
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      h.presentVideo();
+      h.viewer.selectDisplay('d2');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(h.sent.filter((r) => r.op === 'start')).toHaveLength(1);
+      expect(h.sent.filter((r) => r.op === 'stop')).toHaveLength(0);
+      expect(h.last().displayId).toBe('d2');
+
+      for (const [index, code] of ['DESKTOP_INPUT_UNSUPPORTED', 'INVALID_REQUEST', 'DESKTOP_CHANNEL_UNSUPPORTED'].entries()) {
+        refusal = code;
+        const displayId = index % 2 ? 'd2' : 'd3';
+        h.viewer.selectDisplay(displayId);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(h.sent.filter((r) => r.op === 'start')).toHaveLength(index + 2);
+        expect(h.last()).toMatchObject({ displayId, error: null });
+      }
+      h.viewer.dispose();
+    });
+
+    it('asks a Mac for the first picture without waiting, and other computers on the usual beat', async () => {
+      for (const [platform, frames] of [['darwin', 1], ['win32', 0]] as const) {
+        const h = createWindowViewer(undefined, { platform });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(h.sent.filter((r) => r.op === 'frame')).toHaveLength(frames);
+        h.viewer.dispose();
+        document.body.innerHTML = '';
+      }
     });
 
     it('falls back to reconnect on legacy hosts without windowDisplay and ignores windowDisplay in handoff', async () => {
@@ -2883,7 +2918,7 @@ describe('NaraDesktopViewer', () => {
       });
 
       await vi.advanceTimersByTimeAsync(3_000);
-      expect(sent.filter((r) => r.op !== 'input').map((r) => r.op)).toEqual([
+      expect(sent.filter((r) => r.op !== 'input' && r.op !== 'frame').map((r) => r.op)).toEqual([
         'switchDisplay',
         'capabilities',
         'start',

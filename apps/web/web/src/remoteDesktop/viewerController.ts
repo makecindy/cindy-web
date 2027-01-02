@@ -117,6 +117,11 @@ export function videoRoute(
   return linkDirect && !directFailed && caps?.iceTransportPolicy === true ? 'direct' : 'auto';
 }
 
+const SWITCH_UNSUPPORTED = new Set([
+  'DESKTOP_INPUT_UNSUPPORTED',
+  'INVALID_REQUEST',
+  'DESKTOP_CHANNEL_UNSUPPORTED',
+]);
 const DIRECT_OFFER_RESEND_MS = 600;
 const DIRECT_OFFER_EARLY_MS = 2000;
 const PASSING_OFFER_REFUSALS = new Set([
@@ -282,7 +287,7 @@ export class NaraDesktopViewer {
   private retryAt = 0;
   private retryDelay = 1000;
   private connectionTimer: ReturnType<typeof setTimeout> | null = null;
-  private frameBusy: string | null = null;
+  private frameBusy: { lease: string; revision: number } | null = null;
   private heartbeatBusy: string | null = null;
   private streaming = false;
   private windowHintTimer: ReturnType<typeof setTimeout> | null = null;
@@ -636,6 +641,7 @@ export class NaraDesktopViewer {
       });
       this.runtime.receive({ type: 'mode', mode: 'pointer' });
       this.runtime.receive({ type: 'deviceTouch', enabled: false });
+      if (caps.platform === 'darwin' && !this.options.handoff) void this.frame();
       if (!caps.canControl) throw new Error('DESKTOP_INPUT_UNSUPPORTED');
       if (lease.controlling) {
         if (!this.applyResumeDisplayTarget(lease)) this.syncControl();
@@ -651,6 +657,11 @@ export class NaraDesktopViewer {
     }
   }
 
+  private switchesInPlace(): boolean {
+    const caps = this.state.caps;
+    return caps?.windowDisplay === true || caps?.multiDisplay === true;
+  }
+
   private applyResumeDisplayTarget(lease: RemoteDesktopLease): boolean {
     const target = this.resumeDisplayTarget;
     if (target === null) return false;
@@ -662,7 +673,7 @@ export class NaraDesktopViewer {
     ) {
       return false;
     }
-    if (this.state.caps.windowDisplay) {
+    if (this.switchesInPlace()) {
       void this.switchDisplay(target, undefined, false);
     } else {
       this.reconnectDisplay(target);
@@ -978,7 +989,7 @@ export class NaraDesktopViewer {
     this.knownWindowHint = null;
     this.discardDeferredWindowHint();
     this.showWindowHint(null);
-    if (this.state.caps.windowDisplay) {
+    if (this.switchesInPlace()) {
       if (this.state.followWindow) this.publish({ followWindow: false });
       if (this.session.lease?.controlling) {
         if (this.state.controlPending) {
@@ -1344,6 +1355,7 @@ export class NaraDesktopViewer {
           : { waitingForDisplay: true }),
       });
       this.applyDisplay(next.display, keptWithFrameWait);
+      if (!keptWithFrameWait) void this.frame();
     } catch (error) {
       if (this.session.lease !== lease || this.disposed) return;
       const code = error instanceof Error ? error.message : '';
@@ -1357,6 +1369,8 @@ export class NaraDesktopViewer {
             this.showWindowHint(displayId);
           }
         }
+      } else if (serial === undefined && SWITCH_UNSUPPORTED.has(code)) {
+        if (!queued) this.reconnectDisplay(displayId);
       } else {
         this.fail(error);
       }
@@ -1543,15 +1557,16 @@ export class NaraDesktopViewer {
   /** Still pictures over the link, while (or because) the video is not there. */
   private async frame(): Promise<void> {
     const lease = this.session.lease;
+    const displayRevision = this.media.displayRevision;
     if (
       !lease ||
       this.streaming ||
-      this.frameBusy === lease.lease ||
+      (this.frameBusy?.lease === lease.lease && this.frameBusy.revision === displayRevision) ||
       (this.hiddenSettled() && (this.state.ready || this.state.waitingForDisplay))
     )
       return;
-    this.frameBusy = lease.lease;
-    const displayRevision = this.media.displayRevision;
+    const pending = { lease: lease.lease, revision: displayRevision };
+    this.frameBusy = pending;
     try {
       const result = await this.request<{ jpeg: string | null; cursor?: unknown }>({
         op: 'frame',
@@ -1576,7 +1591,7 @@ export class NaraDesktopViewer {
       if (this.streaming && error instanceof Error && error.message === 'INVOKE_TIMEOUT') return;
       if (this.session.lease === lease) this.fail(error);
     } finally {
-      if (this.frameBusy === lease.lease) this.frameBusy = null;
+      if (this.frameBusy === pending) this.frameBusy = null;
     }
   }
 
