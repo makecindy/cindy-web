@@ -257,11 +257,31 @@ describe('the microphone', () => {
     expect(parsed.error).toBeUndefined();
     const config = ts.parseJsonConfigFileContent(parsed.config, ts.sys, WEB);
     expect(config.errors).toEqual([]);
-    const relativeFiles = config.fileNames.map((file) => path.relative(WEB, file).replace(/\\/g, '/'));
-    expect(relativeFiles.filter((file) => /TestHarness\.tsx?$/.test(file))).toEqual([]);
-    const vitestImporters = config.fileNames.filter((file) =>
-      /\bfrom\s+['"]vitest['"]/.test(readFileSync(file, 'utf8')),
+    const program = ts.createProgram(config.fileNames, {
+      ...config.options,
+      noLib: true,
+      types: [],
+    });
+    const localSourceFiles = program
+      .getSourceFiles()
+      .filter(
+        (sf) =>
+          !sf.isDeclarationFile &&
+          !path.resolve(sf.fileName).includes(`${path.sep}node_modules${path.sep}`),
+      );
+    expect(localSourceFiles.length).toBeGreaterThan(0);
+    const relativeLocal = localSourceFiles.map((sf) =>
+      path.relative(WEB, path.resolve(sf.fileName)).replace(/\\/g, '/'),
     );
+    expect(relativeLocal.filter((file) => /(?:\.test|TestHarness)\.tsx?$/.test(file))).toEqual([]);
+    const vitestImporters = localSourceFiles
+      .filter((sf) => {
+        const info = ts.preProcessFile(sf.text, true, true);
+        return info.importedFiles.some(
+          (imp) => imp.fileName === 'vitest' || imp.fileName.startsWith('vitest/'),
+        );
+      })
+      .map((sf) => path.relative(WEB, path.resolve(sf.fileName)).replace(/\\/g, '/'));
     expect(vitestImporters).toEqual([]);
   });
 
