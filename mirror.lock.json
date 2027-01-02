@@ -1,6 +1,6 @@
 {
   "repo": "makecindy/cindy",
-  "commit": "df00003bed8e5d8028ca07a8623d38093fce7010",
+  "commit": "57d750a672fc126be6a196e3b1d2ea0bfa0f8ea2",
   "packages": [
     "packages/agent-net",
     "packages/agent-net-core",
@@ -15,5 +15,5 @@
     "packages/model-compat",
     "packages/model-providers"
   ],
-  "hash": "ccf0544612a05660a279f99841372e777e2287d20f294b7549ca054cd90929f7"
+  "hash": "d18e13d2023581ceb8210c57d23b76210974a5f5b31bf9a8eefad73014464822"
 }
