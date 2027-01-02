@@ -7,6 +7,7 @@
  */
 
 import { getActiveLocale, translate } from './i18n';
+import { reportableRunnerErrors } from './diagnosticsClassifiers';
 import type { AuthState, RunnerDevice, RunnerSyncError, ThreadsResponse } from './types';
 
 /**
@@ -256,8 +257,12 @@ export const INITIAL_SYNC_DIAGNOSTICS: SyncDiagnosticsState = {
   pushes: [],
 };
 
+export function getActiveRunnerErrors(state: SyncDiagnosticsState): RunnerSyncError[] {
+  return reportableRunnerErrors(state.lastRunnerErrors);
+}
+
 export function getActiveSyncErrorCount(state: SyncDiagnosticsState): number {
-  return state.lastRunnerErrors.length + (state.lastThreadsError ? 1 : 0);
+  return getActiveRunnerErrors(state).length + (state.lastThreadsError ? 1 : 0);
 }
 
 const MAX_RUN_HISTORY = 60;

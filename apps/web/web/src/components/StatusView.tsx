@@ -35,7 +35,7 @@ import { canOpenAgentNetSettings, resolveAgentNetPromptMode } from '../agentNetP
 import { deviceRemovedNoticeKey, isAgentNetDegradedIssue } from '../controllerIssueDiagnostic';
 import type { StatusTab } from '../router';
 import type { AuthRegion } from '@cindy/auth-client';
-import { getActiveSyncErrorCount, type SyncDiagnosticsState } from '../syncDiagnostics';
+import { getActiveRunnerErrors, getActiveSyncErrorCount, type SyncDiagnosticsState } from '../syncDiagnostics';
 import type { DiagnosticsReporterStatus } from '../diagnosticsReporter';
 import type { ControllerStatus, LogEntry, RunnerDevice } from '../types';
 import { openTerminals } from '../remoteTerminal/openTerminals';
@@ -400,6 +400,7 @@ export function StatusView({
     };
   }, [tab, hasOfflineLastSeen]);
   const activeErrorCount = getActiveSyncErrorCount(diag);
+  const activeRunnerErrors = getActiveRunnerErrors(diag);
   const isSyncing = diag.inFlightThreads || diag.inFlightMessages;
 
   const syncStateLabel = diag.inFlightThreads
@@ -1179,7 +1180,7 @@ export function StatusView({
               </div>
             </div>
 
-            {(diag.lastThreadsError || diag.lastRunnerErrors.length > 0) && (
+            {activeErrorCount > 0 && (
               <div className="nara-diag-errors">
                 <div className="nara-diag-errors-head">
                   <AlertTriangle size={12} />
@@ -1190,7 +1191,7 @@ export function StatusView({
                     <strong>{t('status.sync.threadsSyncLabel')}</strong>: {diag.lastThreadsError}
                   </div>
                 )}
-                {diag.lastRunnerErrors.map((err) => {
+                {activeRunnerErrors.map((err) => {
                   const retryLabel =
                     err.retryAt && err.retryAt > Date.now()
                       ? ` · ${t('status.sync.retryAt', { time: formatClock(err.retryAt) })}`

@@ -31,6 +31,35 @@ function makeRunner(id: string, name: string, online = true): RunnerDevice {
 }
 
 describe('BrowserThreadAggregator per-runner failure backoff', () => {
+  it('waits a minute to probe a closed desktop app while other devices keep syncing', async () => {
+    let now = 10_000;
+    const reads: string[] = [];
+    let closed = true;
+    const controller: ThreadControllerPort = {
+      listDevices: async () => [makeRunner('mac', 'Mac'), makeRunner('pc', 'PC')],
+      ensureLink: async () => undefined,
+      subscribe: async () => undefined,
+      invoke: vi.fn(async (id, channel) => {
+        if (channel === 'local-db:sessions:list') {
+          reads.push(id);
+          if (id === 'mac' && closed) throw new Error('[IPC_ERROR] CINDY_UPSTREAM_DISCONNECTED');
+        }
+        return [];
+      }),
+    };
+    const agg = new BrowserThreadAggregator(controller, () => now);
+    const sync = () => agg.syncAll({ status: 'active' });
+    expect((await sync()).errors[0]?.retryAt).toBe(70_000);
+    now += 30_000;
+    expect((await sync()).unhealthyRunners?.[0]?.executorId).toBe('mac');
+    expect(reads.filter((id) => id === 'mac')).toHaveLength(1);
+    expect(reads.filter((id) => id === 'pc')).toHaveLength(2);
+    closed = false;
+    now += 30_000;
+    expect((await sync()).unhealthyRunners).toEqual([]);
+    expect(reads.filter((id) => id === 'mac')).toHaveLength(2);
+  });
+
   it('cools down a failing runner without blocking healthy runners and recovers on expiry, force, or offline', async () => {
     let now = 10_000;
     let runners = [makeRunner('dev-ok', 'Mac Studio', true), makeRunner('dev-bad', 'Cloud Cindy', true)];

@@ -35,6 +35,7 @@ import {
 } from './diagnosticsRedaction';
 import { getDefaultLocalStorage } from './scopedStorage';
 import { getOrCreateShellSingleton } from './shellHost';
+import { reportableRunnerErrors } from './diagnosticsClassifiers';
 import type { SyncDiagnosticsState } from './syncDiagnostics';
 import type { ControllerStatus } from './types';
 import { getCurrentBuildVersion } from './versionUpdate';
@@ -402,7 +403,7 @@ export class DiagnosticsReporter {
         totalRunners: snapshot.totalRunners,
         syncRuns: snapshot.syncDiag.totalRuns,
         syncErrors: snapshot.syncDiag.errorCount,
-        activeRunnerErrors: snapshot.syncDiag.lastRunnerErrors.length,
+        activeRunnerErrors: reportableRunnerErrors(snapshot.syncDiag.lastRunnerErrors).length,
         hasThreadsError: Boolean(snapshot.syncDiag.lastThreadsError),
         issueKind: snapshot.controller.issue?.kind ?? null,
       },

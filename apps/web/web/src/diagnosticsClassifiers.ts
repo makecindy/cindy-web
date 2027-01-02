@@ -3,6 +3,16 @@ import {
   appNotRunningTarget,
 } from '@cindy/maker-shared/device-link-contract';
 import { unreadableFileCode } from './fileReadability';
+import type { RunnerSyncError } from './types';
+
+export function isClosedAppSyncError(entry: Pick<RunnerSyncError, 'error' | 'errorCode'>): boolean {
+  return appNotRunningTarget({ code: entry.errorCode, message: entry.error }) === 'peer';
+}
+
+// Keep closed peers in the raw sync result for device badges and recovery tracking.
+export function reportableRunnerErrors(errors: RunnerSyncError[]): RunnerSyncError[] {
+  return errors.filter((entry) => !isClosedAppSyncError(entry));
+}
 
 const STRUCTURED_SYNC_ERROR_CODES: ReadonlyMap<string, string> = new Map([
   ['INVOKE_TIMEOUT', 'SYNC_TIMEOUT'],
@@ -183,11 +193,7 @@ function classifyPeerAppSyncError(
   normalizedCode: string,
 ): string | null {
   if (!rawError && !normalizedCode) return null;
-  const errorObj = Object.assign(
-    new Error(rawError ?? ''),
-    normalizedCode ? { code: normalizedCode } : {},
-  );
-  if (appNotRunningTarget(errorObj) === 'peer') {
+  if (isClosedAppSyncError({ error: rawError ?? '', errorCode: normalizedCode })) {
     return 'SYNC_APP_NOT_RUNNING';
   }
   const token = rawError ? stripIpcEnvelope(rawError) : normalizedCode;

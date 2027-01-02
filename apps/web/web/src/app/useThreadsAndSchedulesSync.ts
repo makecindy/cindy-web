@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { isCompleteDirectorySnapshot } from '../agentNetPrompt';
 import { api } from '../api';
 import { reconcileRunnersWithNewerPresence } from '../components/AccountAvatarButton';
-import { runnerSyncDiagnosticLevel } from '../diagnosticsClassifiers';
+import { reportableRunnerErrors, runnerSyncDiagnosticLevel } from '../diagnosticsClassifiers';
 import { classifySyncErrorCode, diagnosticsReporter } from '../diagnosticsReporter';
 import { newerPresenceEvidence, noteDirectory } from '../executorPresence';
 import type { ThreadNotificationTracker } from '../pwa';
@@ -336,8 +336,9 @@ export function useThreadsAndSchedulesSync({
             });
           }
         }
-        if (res.errors.length > 0) {
-          for (const e of res.errors) {
+        const runnerErrors = reportableRunnerErrors(res.errors);
+        if (runnerErrors.length > 0) {
+          for (const e of runnerErrors) {
             shared.appendLog({
               at: finishedAt,
               level: 'warn',
@@ -348,7 +349,7 @@ export function useThreadsAndSchedulesSync({
             console.warn('[nara:sync] runner errors', {
               reason,
               durationMs: finishedAt - startedAt,
-              errors: res.errors,
+              errors: runnerErrors,
             });
           }
         } else if (import.meta.env.DEV) {
@@ -384,14 +385,14 @@ export function useThreadsAndSchedulesSync({
             ...(res.directoryComplete !== undefined
               ? { directoryComplete: res.directoryComplete }
               : {}),
-            runnerErrors: res.errors,
+            runnerErrors,
             unhealthyRunners: res.unhealthyRunners ?? res.errors,
             ...(res.interruptedRunnerIds ? { interruptedRunnerIds: res.interruptedRunnerIds } : {}),
           }),
         );
-        if (res.errors && res.errors.length > 0) {
+        if (runnerErrors.length > 0) {
           const provenance = res.syncProvenance ?? fallbackProvenance;
-          for (const runnerErr of res.errors) {
+          for (const runnerErr of runnerErrors) {
             const errorCode = classifySyncErrorCode(runnerErr.error, runnerErr.errorCode);
             const level = runnerSyncDiagnosticLevel(errorCode);
             if (!level) continue;
