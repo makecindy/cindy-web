@@ -5,7 +5,7 @@ import type { ComposerActionButtonState } from '../../composerState';
 import { threadDraftSync } from '../../draftSync';
 import { isAuthoritativeSessionNotFoundError } from '../../net/channelErrors';
 import { putOutboxEntry, stageLocalAttachment, turnsPlanOff, type OutboxEntry } from '../../outbox';
-import { kickOutbox, outboxNotReady, registerOutboxRoute } from '../../outboxRunner';
+import { kickOutbox, outboxNotReady, registerOutboxRoute, stopOutboxSend } from '../../outboxRunner';
 import { getDraftQuote } from '../../draftQuote';
 import { createPendingSend } from '../../pendingSends';
 import type { SlashCommandRange } from '../../slashCommands';
@@ -284,6 +284,7 @@ export function useThreadSubmit(params: UseThreadSubmitParams) {
 
   const handleAbort = async () => {
     if (aborting || !activeThread.executorOnline) return;
+    stopOutboxSend(outboxScope, threadId);
     setAborting(true);
     setSendError(null);
     try {

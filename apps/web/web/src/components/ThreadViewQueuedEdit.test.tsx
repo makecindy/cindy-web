@@ -436,6 +436,36 @@ describe('ThreadView queued prompt edit (withdraw + prefill)', () => {
     expect(removeBtn()?.disabled).toBe(true);
   });
 
+  it('drops a removed row at once, brings it back when refused, and shows that the queue resumes', async () => {
+    let refuse!: (error: Error) => void;
+    let resumed!: () => void;
+    const onRemoveQueuedInput = vi.fn(() => new Promise<void>((_, reject) => (refuse = reject)));
+    const onResumeQueue = vi.fn(() => new Promise<void>((resolve) => (resumed = resolve)));
+    renderView({
+      onRemoveQueuedInput,
+      onResumeQueue,
+      inTurn: false,
+      inputProjection: {
+        pendingQueue: [{ clientId: 'q-1', text: 'later' }],
+        queuePaused: true,
+        turnInProgress: false,
+        error: null,
+        errorRetryText: null,
+      } as ThreadInputProjection,
+    });
+    const rows = () => container.querySelectorAll('.nara-input-queue-item').length;
+    await act(async () => container.querySelector<HTMLButtonElement>('.nara-input-queue-item [aria-label="Delete queued message"]')!.click());
+    expect([rows(), onRemoveQueuedInput.mock.calls.length]).toEqual([0, 1]);
+    await act(async () => refuse(new Error('no')));
+    expect(rows()).toBe(1);
+
+    const resume = () => container.querySelector<HTMLButtonElement>('.nara-input-queue-header button')!;
+    await act(async () => resume().click());
+    expect(resume().disabled).toBe(true);
+    await act(async () => resumed());
+    expect(resume().disabled).toBe(false);
+  });
+
   it('leaves composer untouched when withdraw reports the queued item already started executing', async () => {
     threadDraftSync.updateDraft(
       'user-1',

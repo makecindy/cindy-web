@@ -114,6 +114,7 @@ import {
   type LightboxImageTarget,
 } from './ComposerAttachments';
 import { keepPlanChoice, useOutbox, type OutboxEntry } from '../outbox';
+import { useOutboxSending } from '../outboxRunner';
 import type { MarkdownComposerHandle } from './MarkdownComposer';
 import type { MarkdownMediaContext } from './MarkdownProse';
 import { McpAppCard } from './McpAppCard';
@@ -958,6 +959,14 @@ export function ThreadView({
     box.style.setProperty('--nara-dock-y', `${Math.round(e.clientY - rect.top)}px`);
   }, []);
 
+  const sendingKey = useOutboxSending(outboxEntries);
+  const sending = outboxEntries.some(
+    (entry) =>
+      entry.state === 'waiting' &&
+      !entry.goal &&
+      sendingKey.split('\u0000').includes(entry.clientId),
+  );
+
   const resolveActionButtonForText = useCallback(
     (hasText: boolean) =>
       resolveComposerActionButton({
@@ -965,6 +974,7 @@ export function ThreadView({
         canAbort: activeThread.executorOnline && !taskMoveFence && !isPluginPage,
         aborting,
         awaitingTurnStart,
+        sending: sending && !creationPending,
         isStreaming,
         hasText,
         attachmentCount: attachments.items.length,
@@ -977,6 +987,8 @@ export function ThreadView({
       isPluginPage,
       aborting,
       awaitingTurnStart,
+      sending,
+      creationPending,
       isStreaming,
       attachments.items.length,
       attachments.sendable,

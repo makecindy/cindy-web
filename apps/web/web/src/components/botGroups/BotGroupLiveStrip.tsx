@@ -7,6 +7,7 @@ import {
 import { chatGroupHumanDisplayName } from '@cindy/maker-shared/botGroupPresentation';
 import { useI18n } from '../../i18n';
 import { BotIdentityAvatar } from '../BuddyAvatar';
+import { Spinner } from '../Spinner';
 
 function speakerStatusText(
   speaker: BotGroupSpeaker,
@@ -24,6 +25,16 @@ export function canStopBotGroupRound(group: BotGroupRemoteChatData): boolean {
   if (group.round.canStop === false) return false;
   if (group.round.canStop === true) return true;
   return group.round.speakers.some((speaker) => canStopBotGroupSpeaker(group, speaker));
+}
+
+export function isBotGroupRoundStopping(group: BotGroupRemoteChatData): boolean {
+  const stoppable = group.round.speakers.filter(
+    (speaker) => speaker.stopping || canStopBotGroupSpeaker(group, speaker),
+  );
+  return (
+    stoppable.length > 0 &&
+    stoppable.every((speaker) => speaker.stopping || speaker.executionStatus === 'stopping')
+  );
 }
 
 export function BotGroupLiveStrip({
@@ -44,7 +55,7 @@ export function BotGroupLiveStrip({
 
   const memberById = new Map(group.members.map((member) => [member.botId, member]));
   const canStop = hostOnline && canStopBotGroupRound(group);
-  const allStopping = group.round.speakers.every((speaker) => speaker.stopping === true);
+  const stopping = busyAction === 'stop' || isBotGroupRoundStopping(group);
 
   return (
     <div className="nara-bg-live-strip" role="status" aria-live="polite">
@@ -75,12 +86,12 @@ export function BotGroupLiveStrip({
           <button
             type="button"
             className="nara-bg-btn-quiet nara-bg-btn-xs"
-            disabled={busyAction !== null || allStopping}
+            disabled={busyAction !== null || stopping}
             onClick={onStop}
             title={t('botGroup.composer.stop')}
           >
-            <Square size={10} fill="currentColor" />
-            <span>{t('botGroup.composer.stop')}</span>
+            {stopping ? <Spinner size={10} /> : <Square size={10} fill="currentColor" />}
+            <span>{t(stopping ? 'thread.bgCommands.stopping' : 'botGroup.composer.stop')}</span>
           </button>
         )}
       </div>

@@ -22,6 +22,7 @@ import {
   registerOutboxRoute,
   resumeOutbox,
   setFallbackOutboxRoute,
+  stopOutboxSend,
   withdrawOutboxEntry,
   type OutboxRoute,
 } from './outboxRunner';
@@ -107,6 +108,38 @@ describe('outbox runner', () => {
     releases[2]!();
     await flush();
     expect(states()).toEqual([]);
+  });
+
+  it('cancels a send stopped before it left, whichever route started it, but never a goal', async () => {
+    let proceed!: () => void;
+    const left: string[] = [];
+    const send = async (entry: OutboxEntry, stillWanted: () => boolean) => {
+      await new Promise<void>((resolve) => (proceed = resolve));
+      if (!stillWanted()) throw outboxNotReady();
+      left.push(entry.clientId);
+    };
+    cleanups.push(
+      setFallbackOutboxRoute((_scope, id) => (id === THREAD ? { ready: () => true, send } : null)),
+    );
+    put(waiting('a'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    const onStopped = vi.fn();
+    connect({ send, onStopped });
+    stopOutboxSend(SCOPE, 'dev-1::s-other');
+    stopOutboxSend(SCOPE, THREAD);
+    proceed();
+    await flush();
+    expect(states()).toEqual(['a:failed']);
+    expect(onStopped).toHaveBeenCalledOnce();
+
+    put(waiting('g', { goal: { maxTurns: 3 } }));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    stopOutboxSend(SCOPE, THREAD);
+    proceed();
+    await flush();
+    expect(left).toEqual(['g']);
   });
 
   it('records that an attempt may have arrived before anything goes on the wire', async () => {
@@ -365,6 +398,29 @@ describe('outbox runner', () => {
     resume();
     await flush();
     expect(sent).toEqual(['a']);
+  });
+
+  it('gives a message back as soon as it is stopped during its upload, and never sends it', async () => {
+    let finish!: (file: NaraSerializedAttachment) => void;
+    const local = stageLocalAttachment(
+      SCOPE,
+      new File(['x'], 'a.txt', { type: 'text/plain' }),
+      new Promise((resolve) => (finish = resolve)),
+    );
+    const discard = vi.spyOn(api, 'discardUploadedAttachment').mockResolvedValue(undefined);
+    put(waiting('a', { attachments: [local] }));
+    const onStopped = vi.fn();
+    const { send } = connect({ onStopped });
+    await flush();
+    stopOutboxSend(SCOPE, THREAD);
+    expect(states()).toEqual(['a:failed']);
+    expect(onStopped).toHaveBeenCalledWith(expect.objectContaining({ attachments: [local] }));
+    const uploaded = { id: 'u', name: 'a.txt', path: '/up/a.txt' } as NaraSerializedAttachment;
+    finish(uploaded);
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(discard).toHaveBeenCalledWith(uploaded);
+    discard.mockRestore();
   });
 
   it('checks again that it may send once an upload has finished', async () => {

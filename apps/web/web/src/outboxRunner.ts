@@ -88,6 +88,8 @@ const draining = new Map<string, { again: boolean }>();
 const sending = new Set<string>();
 const sendingListeners = new Set<() => void>();
 const paused = new Map<string, number>();
+const stops = new Map<string, number>();
+const uploading = new Map<string, { clientId: string; route: OutboxRoute }>();
 const tooLateListeners = new Set<(event: TooLateWithdrawal) => void>();
 const attempts = new Map<
   string,
@@ -115,6 +117,20 @@ export const outboxNotReady = (): Error =>
     code: 'OUTBOX_NOT_READY',
     uncertainDelivery: false,
   });
+
+export function stopOutboxSend(scope: string, id: string): void {
+  const key = conversationKey(scope, id);
+  stops.set(key, (stops.get(key) ?? 0) + 1);
+  const upload = uploading.get(key);
+  const entry = upload && find(scope, id, upload.clientId);
+  if (upload && entry?.state === 'waiting' && !entry.goal) failStopped(scope, id, upload.route, entry);
+}
+
+function failStopped(scope: string, id: string, route: OutboxRoute, entry: OutboxEntry): boolean {
+  const transitioned = fail(scope, id, entry.clientId, { uncertain: entry.uncertain, reason: '' });
+  (route.onStopped ?? routeOf(scope, id)?.onStopped)?.({ ...entry, state: 'failed' });
+  return transitioned;
+}
 
 function setSending(clientId: string, active: boolean): void {
   if (active === sending.has(clientId)) return;
@@ -414,10 +430,19 @@ async function attempt(
     return fail(scope, id, clientId, { reason: '' });
   }
   let dispatched = false;
+  const key = conversationKey(scope, id);
+  let stopsBefore: number | undefined;
+  const stopped = () => !entry.goal && stops.get(key) !== stopsBefore;
   try {
-    const uploaded = entry.attachments.some(isLocalAttachment)
-      ? await uploadPending(scope, id, entry)
-      : entry;
+    let uploaded: OutboxEntry | null = entry;
+    if (entry.attachments.some(isLocalAttachment)) {
+      uploading.set(key, { clientId, route });
+      try {
+        uploaded = await uploadPending(scope, id, entry);
+      } finally {
+        uploading.delete(key);
+      }
+    }
     if (!uploaded) return true;
     if (!routeOf(scope, id)?.ready(uploaded) || !route.ready(uploaded)) throw outboxNotReady();
     const ready = updateOutboxEntry(scope, id, clientId, {
@@ -427,14 +452,17 @@ async function attempt(
     });
     if (!ready) return true;
     dispatched = true;
+    stopsBefore = stops.get(key);
     await route.send(
       ready,
-      () => !paused.has(conversationKey(scope, id)) && find(scope, id, clientId)?.state === 'waiting',
+      () => !stopped() && !paused.has(key) && find(scope, id, clientId)?.state === 'waiting',
     );
   } catch (error) {
     const latest = find(scope, id, clientId);
     if (!latest) return true;
-    const code = extractErrorCode(error);
+    const errorCode = extractErrorCode(error);
+    const code =
+      dispatched && errorCode === 'OUTBOX_NOT_READY' && stopped() ? 'CANCELLED_BY_STOP' : errorCode;
     const unanswered = dispatched && isUncertainDeliveryError(error);
     const lostInApp = dispatched && isLostInClosedApp(error);
     const uncertain = uncertainBefore || unanswered || lostInApp;
@@ -448,9 +476,7 @@ async function attempt(
     }
     if (latest.state !== 'waiting') return true;
     if (code === 'CANCELLED_BY_STOP') {
-      const transitioned = fail(scope, id, clientId, { uncertain, reason: '' });
-      route.onStopped?.({ ...latest, state: 'failed', uncertain });
-      return transitioned;
+      return failStopped(scope, id, route, { ...latest, uncertain });
     }
     if (code === INPUT_RETAINED_UNSENT_ERROR_CODE) {
       return fail(scope, id, clientId, { uncertain, hostKept: true, reason: '' });

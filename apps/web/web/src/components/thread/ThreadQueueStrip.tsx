@@ -1,4 +1,4 @@
-import { useContext, type Dispatch, type SetStateAction } from 'react';
+import { useContext, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -25,7 +25,7 @@ import { latestEditableQueuedItem, type resolveQueuePauseState } from '../../que
 import type { QueuedInputItem, ThreadInputProjection } from '../../types';
 import { senderName } from '../AgentMessage';
 import { Spinner } from '../Spinner';
-import { formatErrorMessage, type OpenQueueMenuState } from './types';
+import { formatErrorMessage, isCancelledByStop, type OpenQueueMenuState } from './types';
 import { PendingSendMarker } from './PendingSendMarker';
 import { queueMoveLimit, type QueueHoldControl } from './useQueueHold';
 import type { useQueuedItemEditor } from './useQueuedItemEditor';
@@ -103,13 +103,27 @@ export function ThreadQueuedInputsStrip({
 }: ThreadQueuedInputsStripProps) {
   const { t, tp } = useI18n();
   const viewerAccountId = useContext(ViewerAccountContext);
-  const visibleQueue = inputProjection.pendingQueue;
+  const [resuming, setResuming] = useState(false);
+  const resumeQueue = async (resume: () => Promise<void>) => {
+    setResuming(true);
+    try {
+      await resume();
+    } catch (err) {
+      if (!isCancelledByStop(err)) setSendError(formatErrorMessage(err));
+    } finally {
+      setResuming(false);
+    }
+  };
+  const visibleQueue = inputProjection.pendingQueue.filter(
+    (item) => item.clientId !== removingClientId,
+  );
   const queueCount = visibleQueue.length + queuedPendingSends.length;
   if (queueCount === 0 && !queuePause.showPausedStrip) return null;
   const moveLimit = queueMoveLimit(inputProjection);
   const blockedClientId = resolveWorkdirBlockedClientId(inputProjection);
   const latestEditableId = latestEditableQueuedItem(inputProjection)?.clientId;
-  const waitingCount = blockedClientId ? queueCount - 1 : queueCount;
+  const waitingCount =
+    blockedClientId && blockedClientId !== removingClientId ? queueCount - 1 : queueCount;
   return (
     <div
       className={`nara-input-queue-strip ${queuePause.showPausedStrip ? 'is-paused' : ''}`}
@@ -129,12 +143,10 @@ export function ThreadQueuedInputsStrip({
             className="nara-input-icon-btn"
             title={t('thread.queueResume')}
             aria-label={t('thread.queueResume')}
-            disabled={queuePause.rowsLocked}
-            onClick={() =>
-              void onResumeQueue().catch((err) => setSendError(formatErrorMessage(err)))
-            }
+            disabled={queuePause.rowsLocked || resuming}
+            onClick={() => void resumeQueue(onResumeQueue)}
           >
-            <Play size={12} fill="currentColor" />
+            {resuming ? <Spinner size={12} /> : <Play size={12} fill="currentColor" />}
           </button>
         )}
       </div>
@@ -145,11 +157,10 @@ export function ThreadQueuedInputsStrip({
               steeringClientId === item.clientId ||
               Boolean(inputProjection.steeringQueueClientIds?.includes(item.clientId));
             const isWithdrawingThis = withdrawingEditClientId === item.clientId;
-            const isRemovingThis = removingClientId === item.clientId;
             const isEditLockedElsewhere = Boolean(
               inputProjection.queueEditLocks?.includes(item.clientId),
             );
-            const isOperatingThis = isSteeringThis || isWithdrawingThis || isRemovingThis;
+            const isOperatingThis = isSteeringThis || isWithdrawingThis;
             const isBusyThis = isOperatingThis || isEditLockedElsewhere;
             const canEditItem = !item.synthetic && !item.nonEditable && canWithdrawQueuedInput;
             const canSteerItem = !item.synthetic && !item.nonSteerable && canSteerQueuedInput;
@@ -280,7 +291,7 @@ export function ThreadQueuedInputsStrip({
                     disabled={removeDisabled}
                     onClick={() => void onRemoveQueuedItem(item)}
                   >
-                    {isRemovingThis ? <Spinner size={11} /> : <X size={12} />}
+                    <X size={12} />
                   </button>
                 )}
                 {canAct &&
@@ -409,7 +420,7 @@ export function ThreadQueuedInputsStrip({
                           data-tooltip={t('thread.queueEditRemove')}
                           aria-label={t('thread.queueEditRemove')}
                         >
-                          {isRemovingThis ? <Spinner size={11} /> : <Trash2 size={12} />}
+                          <Trash2 size={12} />
                         </button>
                       )}
                     </div>
