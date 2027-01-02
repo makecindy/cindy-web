@@ -344,4 +344,51 @@ describe('OrcaWorkerPane', () => {
     );
     expect(input()).toBeNull();
   });
+
+  it('surfaces the closed-app status when the Worker device has appNotRunning set', async () => {
+    session.workerThread = TEAM[1]!;
+    await act(async () => {
+      root.render(
+        <I18nProvider initialLocale="en">
+          <OrcaWorkerPane
+            accountScope="acct"
+            leadThread={LEAD}
+            worker={WORKERS[1]!}
+            workerThread={TEAM[1]!}
+            teamThreads={TEAM}
+            pending="loading"
+            threadById={new Map()}
+            runners={[
+              {
+                deviceId: 'dev-1',
+                name: 'Studio',
+                platform: 'darwin',
+                online: true,
+                remoteControlEnabled: true,
+                linked: true,
+                rttMs: 1,
+                appNotRunning: true,
+              },
+            ]}
+            controllerOnline
+            isMobile={false}
+            covered={false}
+            sendMode="enter"
+            shortcuts={{ sendMessage: 'Enter', closeTab: 'Mod+W' }}
+            onBackToLead={vi.fn()}
+            onOpenEditWorker={vi.fn()}
+            onArchiveWorker={vi.fn()}
+            onIdleWorker={vi.fn()}
+            onAssignTask={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+    });
+    expect(container.querySelector('.nara-device-trigger .nara-dot.warn')).not.toBeNull();
+    expect(container.querySelector('[data-placeholder]')?.getAttribute('data-placeholder')).toContain(
+      'Cindy isn’t running on Studio',
+    );
+    await act(async () => container.querySelector<HTMLButtonElement>('.nara-device-trigger')!.click());
+    expect(document.body.querySelector('.nara-device-pop')?.textContent).toContain('Cindy not running');
+  });
 });

@@ -242,13 +242,66 @@ describe('the microphone', () => {
   it('stays closed in every embedded frame', () => {
     const sites: EmbeddedIframeSite[] = [];
     for (const file of readdirSync(path.join(WEB, 'src'), { recursive: true, encoding: 'utf8' })) {
-      if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
+      if (!/\.tsx?$/.test(file) || /(?:\.test|TestHarness)\.tsx?$/.test(file)) continue;
       const source = readFileSync(path.join(WEB, 'src', file), 'utf8');
       sites.push(...findEmbeddedIframes(file, source));
     }
     expect(new Set(sites.map((site) => site.kind))).toEqual(new Set(['jsx', 'dom', 'html']));
     const open = sites.filter((site) => !site.deniesMic).map((site) => `${site.file}:${site.line}`);
     expect(open).toEqual([]);
+  });
+
+  it('excludes test harnesses from production web TypeScript and static scans', () => {
+    const configPath = path.join(WEB, 'tsconfig.json');
+    const parsed = ts.readConfigFile(configPath, (file) => readFileSync(file, 'utf8'));
+    expect(parsed.error).toBeUndefined();
+    const config = ts.parseJsonConfigFileContent(parsed.config, ts.sys, WEB);
+    expect(config.errors).toEqual([]);
+
+    const resolutionCache = ts.createModuleResolutionCache(
+      WEB,
+      (fileName) => (ts.sys.useCaseSensitiveFileNames ? fileName : fileName.toLowerCase()),
+      config.options,
+    );
+    const visited = new Set<string>();
+    const queue = config.fileNames.map((file) => path.resolve(file));
+    const vitestImporters: string[] = [];
+
+    while (queue.length > 0) {
+      const file = queue.pop()!;
+      if (visited.has(file)) continue;
+      visited.add(file);
+      const info = ts.preProcessFile(readFileSync(file, 'utf8'), true, true);
+      for (const imp of info.importedFiles) {
+        if (imp.fileName === 'vitest' || imp.fileName.startsWith('vitest/')) {
+          vitestImporters.push(path.relative(WEB, file).replace(/\\/g, '/'));
+          continue;
+        }
+        if (!imp.fileName.startsWith('.')) continue;
+        const resolved = ts.resolveModuleName(
+          imp.fileName,
+          file,
+          config.options,
+          ts.sys,
+          resolutionCache,
+        ).resolvedModule;
+        if (
+          !resolved ||
+          resolved.isExternalLibraryImport ||
+          !/\.[cm]?tsx?$/.test(resolved.resolvedFileName) ||
+          /\.d(?:\.[^./\\]+)?\.[cm]?ts$/.test(resolved.resolvedFileName)
+        ) {
+          continue;
+        }
+        const target = path.resolve(resolved.resolvedFileName);
+        if (!visited.has(target)) queue.push(target);
+      }
+    }
+
+    const relativeLocal = [...visited].map((file) => path.relative(WEB, file).replace(/\\/g, '/'));
+    expect(relativeLocal.length).toBeGreaterThan(0);
+    expect(relativeLocal.filter((file) => /(?:\.test|TestHarness)\.tsx?$/.test(file))).toEqual([]);
+    expect(vitestImporters).toEqual([]);
   });
 
   it('catches missing microphone policies across JSX, DOM, and HTML forms regardless of prop length', () => {

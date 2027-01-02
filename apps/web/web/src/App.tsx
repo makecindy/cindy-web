@@ -177,6 +177,7 @@ import {
   usePrimaryReadReceiptsAndBadge,
 } from './app/useAppNotifications';
 import { useBuddyReadReports } from './app/useBuddyReadReports';
+import { buddyReadCapableDeviceIds } from './buddyReadReports';
 import { useAppPreferences } from './app/useAppPreferences';
 import { useAppRouting, useRouteThreadReconciliation } from './app/useAppRouting';
 import { useBackLayer } from './app/useBackLayer';
@@ -1071,11 +1072,15 @@ export function App() {
     () => new Set(runners.filter((r) => r.online && r.remoteControlEnabled).map((r) => r.deviceId)),
     [runners],
   );
+  const buddyReadRunnerIds = useMemo(
+    () => buddyReadCapableDeviceIds(shownRunners),
+    [shownRunners],
+  );
   const onlineRunnerCount = onlineRunnerIds.size;
   useBuddyReadReports(
     authScopeKey ? `${authScopeKey}\0${userCacheScope}` : '',
     buddies,
-    controller?.status === 'online' ? onlineRunnerIds : NO_ONLINE_RUNNERS,
+    controller?.status === 'online' ? buddyReadRunnerIds : NO_ONLINE_RUNNERS,
   );
   const canCreateThread = selectableRunners(runners).length > 0;
   const onlineRunnerSignature = useMemo(
@@ -2842,7 +2847,7 @@ export function App() {
                             teamThreads={orca.activeLeadWorkerThreads}
                             pending={orca.orcaWorkerPending}
                             threadById={threadById}
-                            runners={runners}
+                            runners={shownRunners}
                             controllerOnline={controller?.status === 'online'}
                             legacyTransportConfirmed={legacyTransportConfirmed}
                             dismissedAgentNetDevices={prefs.dismissedAgentNetDevices}

@@ -2,6 +2,7 @@ import {
   REMOTE_RESOURCE_PROTOCOL_VERSION,
   type RemoteActionInvokeRequest,
 } from '@cindy/device-link';
+import { appNotRunningTarget } from '@cindy/maker-shared/device-link-contract';
 import { registerAccountCacheReset } from './accountCacheReset';
 import { api } from './api';
 import { classifySyncErrorCode, diagnosticsReporter } from './diagnosticsReporter';
@@ -11,10 +12,23 @@ import {
   isExplicitUnsupportedChannelError,
   isUnsupportedChannelError,
 } from './net/channelErrors';
-import type { BuddyReadMark } from './types';
+import type { BuddyReadMark, RunnerDevice } from './types';
 
 export const BUDDY_READ_MIN_INTERVAL_MS = 2_000;
 export const BUDDY_READ_RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 45_000];
+
+export function buddyReadCapableDeviceIds(
+  runners: readonly Pick<
+    RunnerDevice,
+    'deviceId' | 'online' | 'remoteControlEnabled' | 'appNotRunning'
+  >[],
+): Set<string> {
+  return new Set(
+    runners
+      .filter((r) => r.online && r.remoteControlEnabled && !r.appNotRunning)
+      .map((r) => r.deviceId),
+  );
+}
 
 type BuddyKey = Pick<BuddyReadMark, 'executorId' | 'botId' | 'topicSessionId'>;
 
@@ -272,6 +286,7 @@ export class BuddyReadReports {
       return;
     }
     report.notBefore = Number.POSITIVE_INFINITY;
+    if (failure !== null && appNotRunningTarget(failure) === 'peer') return;
     if (this.recordedOutages.has(report.deviceId)) return;
     this.recordedOutages.add(report.deviceId);
     diagnosticsReporter.record({
