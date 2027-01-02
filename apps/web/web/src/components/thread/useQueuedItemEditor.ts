@@ -909,11 +909,13 @@ export function useQueuedItemEditor({
         setSendError(t('thread.steerUnsupportedNotice'));
       }
     } catch (err) {
-      if (!isCancelledByStop(err)) {
+      if (!isCancelledByStop(err) && mountedRef.current && activeThreadIdRef.current === targetThreadId) {
         setSendError(formatErrorMessage(err));
       }
     } finally {
-      setSteeringClientId((prev) => (prev === item.clientId ? null : prev));
+      if (mountedRef.current) {
+        setSteeringClientId((prev) => (prev === item.clientId ? null : prev));
+      }
     }
   };
 

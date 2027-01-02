@@ -101,9 +101,11 @@ import type {
 } from '../types';
 import type { createUnsentRetryTracker } from '../unsentRetryTracker';
 import type { AppSharedState } from './types';
+import { listArchiveWorkerThreadIds } from '../archiveBoundSchedules';
 import {
   clearDeviceInteractionDrafts,
   clearThreadInteractionDrafts,
+  interactionSubmissionStore,
 } from '../interactionQuestionModel';
 import { withdrawnQuestionStore } from '../withdrawnQuestionStore';
 
@@ -1243,6 +1245,13 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
         return;
       }
 
+      if (event.type === 'active-threads-pruned') {
+        for (const threadId of event.data.threadIds) {
+          interactionSubmissionStore.deleteThread(threadId);
+        }
+        return;
+      }
+
       if (event.type === 'thread-error-attention-expired') {
         const expiredSet = new Set(event.data.threadIds);
         const nextThreads = updateThreads((prev) => {
@@ -1325,15 +1334,23 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
           (api.getCachedThreads('active')?.threads ?? []).find((t) => t.id === threadKey) ??
           (api.getCachedThreads('archived')?.threads ?? []).find((t) => t.id === threadKey) ??
           null;
+        const affectedIds = [
+          threadKey,
+          ...(removedThread
+            ? listArchiveWorkerThreadIds(removedThread, shared.threadsRef.current, null)
+            : []),
+        ];
         updateThreads((prev) => {
           const filtered = prev.filter((t) => t.id !== threadKey);
           return filtered.length === prev.length ? prev : filtered;
         });
         deleteActiveRowLookup(threadKey);
         session.forgetThreadSessionState?.(threadKey);
-        clearThreadInteractionDrafts(threadKey);
-        withdrawnQuestionStore.releaseThread(threadKey);
-        openTerminals.end((place) => place.threadId === threadKey);
+        for (const id of affectedIds) {
+          clearThreadInteractionDrafts(id);
+          withdrawnQuestionStore.releaseThread(id);
+          openTerminals.end((place) => place.threadId === id);
+        }
         notifications.setThreadActiveAttention(threadKey, false, { removed: true });
         void closeThreadNotifications(threadKey);
         const activeThreadsById = new Map<string, UnifiedThread>(
@@ -2232,6 +2249,15 @@ export function useRuntimeEvents(params: UseRuntimeEventsParams) {
               (api.getCachedThreads('active')?.threads ?? []).find((t) => t.id === threadKey) ??
               (api.getCachedThreads('archived')?.threads ?? []).find((t) => t.id === threadKey) ??
               null;
+            const archivedIds = [
+              threadKey,
+              ...(removedThread
+                ? listArchiveWorkerThreadIds(removedThread, shared.threadsRef.current, null)
+                : []),
+            ];
+            for (const id of archivedIds) {
+              interactionSubmissionStore.deleteThread(id);
+            }
             if (shared.statusModeRef.current === 'active') {
               updateThreads((prev) => {
                 const filtered = prev.filter((t) => t.id !== threadKey);

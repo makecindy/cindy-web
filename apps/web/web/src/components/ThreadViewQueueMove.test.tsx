@@ -113,6 +113,7 @@ describe('ThreadView queued message reorder', () => {
     onRemove?: (clientId: string) => Promise<void>;
     onWithdraw?: React.ComponentProps<typeof ThreadView>['onWithdrawQueuedInput'];
     onSteer?: React.ComponentProps<typeof ThreadView>['onSteerQueuedInput'];
+    onResumeQueue?: () => Promise<void>;
   }) {
     act(() => {
       root.render(
@@ -133,6 +134,7 @@ describe('ThreadView queued message reorder', () => {
             onCloseTab={() => undefined}
             onSend={async () => undefined}
             onAbort={async () => undefined}
+            onResumeQueue={opts.onResumeQueue}
             onRemoveQueuedInput={opts.onRemove ?? (async () => undefined)}
             onMoveQueuedInput={opts.onMove}
             onWithdrawQueuedInput={opts.onWithdraw}
@@ -416,5 +418,93 @@ describe('ThreadView queued message reorder', () => {
     expect(menuItem('Move later')?.disabled).toBe(true);
     await act(async () => menuItem('Delete queued message')!.click());
     expect(onRemove).toHaveBeenCalledExactlyOnceWith('a');
+  });
+
+  it('does not leak queue resume or hold errors across thread switches', async () => {
+    const resumePending = deferred();
+    const holdPending = deferred();
+    vi.spyOn(api, 'setQueuedInputHold').mockImplementationOnce(() => holdPending.promise);
+    const threadA = makeThread({ id: 'dev-1::s-a', sessionId: 's-a' });
+    const threadB = makeThread({ id: 'dev-1::s-b', sessionId: 's-b' });
+    const pausedProj: ThreadInputProjection = { ...projection('a'), queuePaused: true };
+
+    render({
+      thread: threadA,
+      inputProjection: pausedProj,
+      onResumeQueue: () => resumePending.promise,
+    });
+    const resumeBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Resume"]')!;
+    const holdBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Pause sending"]')!;
+    act(() => {
+      resumeBtn.click();
+      holdBtn.click();
+    });
+
+    // Switch to thread B before either RPC settles.
+    render({
+      thread: threadB,
+      inputProjection: projection('b'),
+      onResumeQueue: vi.fn(async () => undefined),
+    });
+    expect(container.querySelector<HTMLButtonElement>('button[aria-label="Pause sending"]')?.disabled).toBe(false);
+
+    await act(async () => {
+      resumePending.reject(new Error('resume failed on A'));
+      holdPending.reject(new Error('hold failed on A'));
+      await Promise.resolve();
+    });
+    expect(container.textContent).not.toContain('resume failed on A');
+    expect(container.textContent).not.toContain('hold failed on A');
+  });
+
+  it('computes move controls and latest-editable hint from visibleQueue during optimistic removal', async () => {
+    const removePending = deferred();
+    const onMove = vi.fn(async () => undefined);
+    const onRemove = vi.fn(() => removePending.promise);
+    const onWithdraw = vi.fn(async () => ({ removed: true }));
+
+    // Removing the last of two items hides move arrows on the sole remaining item and shifts ↑ onto it.
+    render({
+      inputProjection: projection('a', 'b'),
+      onMove,
+      onRemove,
+      onWithdraw,
+    });
+    expect(moveButton('a', 'down')).not.toBeNull();
+    expect(rowButton('b', 'Edit')?.getAttribute('aria-keyshortcuts')).toBe('ArrowUp');
+    expect(rowButton('a', 'Edit')?.getAttribute('aria-keyshortcuts')).toBeNull();
+
+    act(() => {
+      rowButton('b', 'Delete queued message')!.click();
+    });
+    expect(moveButton('a', 'up')).toBeNull();
+    expect(moveButton('a', 'down')).toBeNull();
+    const editA = container.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
+    expect(editA?.getAttribute('aria-keyshortcuts')).toBe('ArrowUp');
+    expect(editA?.getAttribute('data-tooltip')).toContain('↑');
+
+    await act(async () => removePending.resolve());
+
+    // Removing an unheld item before a held item must not expose move controls on the held item.
+    const removeHeldPending = deferred();
+    onRemove.mockImplementationOnce(() => removeHeldPending.promise);
+    const withHeld: ThreadInputProjection = {
+      ...projection('a', 'b', 'h'),
+      pendingQueue: [
+        { clientId: 'a', text: 'message a' },
+        { clientId: 'b', text: 'message b' },
+        { clientId: 'h', text: 'message h', held: true },
+      ],
+    };
+    render({ inputProjection: withHeld, onMove, onRemove, onWithdraw });
+    expect(moveButton('h', 'up')).toBeNull();
+    act(() => {
+      rowButton('a', 'Delete queued message')!.click();
+    });
+    expect(moveButton('b', 'up')).toBeNull();
+    expect(moveButton('b', 'down')).toBeNull();
+    expect(moveButton('h', 'up')).toBeNull();
+    expect(moveButton('h', 'down')).toBeNull();
+    await act(async () => removeHeldPending.resolve());
   });
 });

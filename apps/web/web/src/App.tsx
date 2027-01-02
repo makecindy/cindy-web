@@ -47,6 +47,7 @@ import {
 } from './net/botGroups';
 import { useBotGroups } from './useBotGroups';
 import type { ThreadViewProps } from './components/thread/types';
+import { reconcileBuddyWaitThreads } from './components/thread/useBuddyWaits';
 import type { WebPluginAuthIdentity } from './net/pluginOauthClient';
 import { resetBuddyMoves } from './net/buddyHome';
 import { toggleBuddyPin } from './net/buddyPin';
@@ -192,6 +193,7 @@ import { useThreadActions } from './app/useThreadActions';
 import { useThreadsAndSchedulesSync } from './app/useThreadsAndSchedulesSync';
 
 const NO_ONLINE_RUNNERS: ReadonlySet<string> = new Set();
+const EMPTY_ACTIVE_THREADS: readonly UnifiedThread[] = [];
 
 function SubscribedThreadView({
   sessionStore,
@@ -1077,6 +1079,11 @@ export function App() {
     buddies,
     controller?.status === 'online' ? onlineRunnerIds : NO_ONLINE_RUNNERS,
   );
+  useEffect(() => {
+    if (!loadingStatusSwitch) {
+      reconcileBuddyWaitThreads(threads);
+    }
+  }, [loadingStatusSwitch, threads]);
   const canCreateThread = selectableRunners(runners).length > 0;
   const onlineRunnerSignature = useMemo(
     () =>
@@ -2283,7 +2290,9 @@ export function App() {
         <BuddyLookupContext.Provider value={buddies}>
         <ViewerAccountContext.Provider value={auth?.user?.id ?? null}>
           <KnownThreadLookupContext.Provider value={actions.lookupKnownThread}>
-          <ActiveThreadsContext.Provider value={threads}>
+          <ActiveThreadsContext.Provider
+            value={statusMode === 'active' ? threads : EMPTY_ACTIVE_THREADS}
+          >
           <SessionDeviceLookupContext.Provider value={actions.lookupSessionDevice}>
             <InternalLinkCatalogProvider catalog={internalLinkCatalog}>
               <ExecutorPresenceContext.Provider value={resolvePresence}>

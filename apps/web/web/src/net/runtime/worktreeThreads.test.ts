@@ -138,6 +138,15 @@ describe('createWorktreeThread', () => {
       'maker:input:remove',
       'maker:input:stop',
     ]);
+    expect(calls[2]?.args).toEqual([
+      'sess-1',
+      {
+        keepQueue: true,
+        pauseQueue: true,
+        stopRequestId: expect.any(String),
+        stopTrigger: 'stop-button',
+      },
+    ]);
   });
 
   it('asks for a first message instead of creating an empty worktree', async () => {

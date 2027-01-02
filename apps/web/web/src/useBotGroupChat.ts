@@ -24,6 +24,7 @@ import {
   stageLocalAttachment,
   useOutbox,
   withLocalPreviews,
+  type AdoptedUpload,
   type OutboxEntry,
 } from './outbox';
 import { kickOutbox, registerOutboxRoute, useOutboxSending } from './outboxRunner';
@@ -69,7 +70,7 @@ export interface FailedBotGroupSend {
 export interface OutgoingGroupAttachment {
   file: File | null;
   uploaded: NaraSerializedAttachment | null;
-  upload?: Promise<NaraSerializedAttachment>;
+  upload?: AdoptedUpload;
 }
 
 export interface SendBotGroupMessageParams {

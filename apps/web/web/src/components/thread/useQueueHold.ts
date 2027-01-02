@@ -1,7 +1,7 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { QueuedInputItem, ThreadInputProjection } from '../../types';
-import { formatErrorMessage } from './types';
+import { formatErrorMessage, isCancelledByStop } from './types';
 
 export interface QueueHoldControl {
   available: boolean;
@@ -29,24 +29,49 @@ export function useQueueHold({
   enabled: boolean;
   onError: (message: string | null) => void;
 }): QueueHoldControl {
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const pendingRef = useRef(false);
+  const [pending, setPending] = useState<{ threadId: string; clientId: string } | null>(null);
+  const pendingRef = useRef<{ threadId: string; clientId: string } | null>(null);
+  const mountedRef = useRef(true);
+  const threadIdRef = useRef(threadId);
+  threadIdRef.current = threadId;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    pendingRef.current = null;
+    setPending(null);
+  }, [threadId]);
   const perMessage = projection?.queueHoldPerMessage === true;
   const toggle = useCallback(
     (item: QueuedInputItem) => {
-      if (pendingRef.current) return;
-      pendingRef.current = true;
-      setPendingId(item.clientId);
+      if (pendingRef.current?.threadId === threadId) return;
+      const request = { threadId, clientId: item.clientId };
+      pendingRef.current = request;
+      setPending(request);
       onError(null);
       void api
         .setQueuedInputHold(threadId, item.clientId, !item.held, perMessage)
-        .catch((err) => onError(formatErrorMessage(err)))
+        .catch((err) => {
+          if (
+            mountedRef.current &&
+            pendingRef.current === request &&
+            threadIdRef.current === request.threadId &&
+            !isCancelledByStop(err)
+          ) {
+            onError(formatErrorMessage(err));
+          }
+        })
         .finally(() => {
-          pendingRef.current = false;
-          setPendingId(null);
+          if (pendingRef.current === request) {
+            pendingRef.current = null;
+            if (mountedRef.current) setPending(null);
+          }
         });
     },
     [onError, perMessage, threadId],
   );
-  return { available: enabled, pendingId, toggle };
+  return { available: enabled, pendingId: pending?.threadId === threadId ? pending.clientId : null, toggle };
 }

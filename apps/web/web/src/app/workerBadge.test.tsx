@@ -1495,4 +1495,61 @@ describe('app badge and Orca Workers', () => {
     clearAllInteractionDrafts();
     withdrawnQuestionStore.clear();
   });
+
+  it('clears interaction submission locks on remote archive push while keeping drafts intact', () => {
+    clearAllInteractionDrafts();
+    const worker = makeThread('w-arch', {
+      orcaRole: 'worker',
+      orcaLeadSessionId: 't-arch',
+    });
+    const lead = makeThread('t-arch', {
+      orcaRole: 'lead',
+      orcaWorkers: [worker],
+    });
+    start([lead]);
+
+    const leadSubKey = interactionSubmissionStore.makeKey(lead.id, 'req-1', 'interaction');
+    const workerSubKey = interactionSubmissionStore.makeKey(worker.id, 'req-2', 'interaction');
+    interactionSubmissionStore.begin(leadSubKey);
+    interactionSubmissionStore.begin(workerSubKey);
+    askUserDraftStore.set(lead.id, 'req-1', {
+      currentIndex: 0,
+      selectedOptions: {},
+      customTexts: { q1: 'keep' },
+      skippedKeys: [],
+    });
+    planReviewDraftStore.set(lead.id, 'plan-1', {
+      expanded: false,
+      requestingChanges: false,
+      feedback: 'keep',
+    });
+
+    act(() =>
+      emit({
+        type: 'remote-push',
+        data: {
+          deviceId: 'dev-1',
+          channel: 'local-db:sessions:patched',
+          payload: { sessionId: 't-arch', patch: { status: 'archived' } },
+        },
+      }),
+    );
+
+    expect(interactionSubmissionStore.get(leadSubKey)).toEqual({ submitting: false, error: null });
+    expect(interactionSubmissionStore.get(workerSubKey)).toEqual({ submitting: false, error: null });
+    expect(askUserDraftStore.get(lead.id, 'req-1')).not.toBeNull();
+    expect(planReviewDraftStore.get(lead.id, 'plan-1')).not.toBeNull();
+
+    // Authoritative active-threads-pruned (offline delete/archive without push) also releases locks.
+    const prunedKey = interactionSubmissionStore.makeKey('dev-1::t-offline', 'req-off', 'interaction');
+    interactionSubmissionStore.begin(prunedKey);
+    act(() =>
+      emit({
+        type: 'active-threads-pruned',
+        data: { threadIds: ['dev-1::t-offline'] },
+      }),
+    );
+    expect(interactionSubmissionStore.get(prunedKey)).toEqual({ submitting: false, error: null });
+    clearAllInteractionDrafts();
+  });
 });

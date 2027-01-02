@@ -81,6 +81,7 @@ export interface BrowserThreadAggregatorOptions {
   ) => Promise<{ ok: boolean; snapshot: CachedRunnerAliases | null }>;
   peekProjectAliases?: (deviceId: string) => CachedRunnerAliases | null;
   onErrorAttentionExpired?: (threadIds: string[]) => void;
+  onActiveThreadsPruned?: (threadIds: string[]) => void;
 }
 
 export interface SyncAllOptions {

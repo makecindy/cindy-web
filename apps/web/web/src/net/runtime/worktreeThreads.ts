@@ -177,7 +177,7 @@ async function stopStartedInput(
   await runtime.controller
     .invoke(executorId, 'maker:input:stop', [
       sessionId,
-      { keepQueue: true, pauseQueue: true, stopRequestId: randomUuid() },
+      { keepQueue: true, pauseQueue: true, stopRequestId: randomUuid(), stopTrigger: 'stop-button' },
     ])
     .catch(() => undefined);
 }

@@ -11,7 +11,10 @@ import { dismissPendingInteraction, ThreadSessionStore } from '../../threadSessi
 import type { BuddyProfile, PendingInteractionEntry, UnifiedThread } from '../../types';
 import { InteractionCard } from '../InteractionCard';
 import { BuddyWaitStrip } from './BuddyWaitStrip';
-import { subscribeSettledBuddyWaitInteraction } from './useBuddyWaits';
+import {
+  reconcileBuddyWaitThreads,
+  subscribeSettledBuddyWaitInteraction,
+} from './useBuddyWaits';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -371,7 +374,7 @@ describe('BuddyWaitStrip', () => {
     // Another client resolves the request; thread stays loaded with no pending interaction.
     await render([make('dev-1', 'a', { needsYou: false, waitingOn: 'none', pendingInteractionCount: 0 })]);
     await wait(0);
-    expect(interactionSubmissionStore.get(key).submitting).toBe(false);
+    expect(interactionSubmissionStore.get(key)).toEqual({ submitting: false, error: null });
     expect(onToast).not.toHaveBeenCalled();
   });
 
@@ -549,6 +552,77 @@ describe('BuddyWaitStrip', () => {
     await wait(60_000);
     expect(list.mock.calls.length).toBe(calls);
     expect(onToast).not.toHaveBeenCalled();
+  });
+
+  it('reconciles paused lost-answer waits only for confirmed archived/resolved threads or authoritative deletion', async () => {
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockRejectedValue(new Error('offline'));
+    await click(button('Allow'));
+    const key = interactionSubmissionStore.makeKey('dev-1::a', 'first', 'interaction');
+    expect(interactionSubmissionStore.get(key).submitting).toBe(true);
+
+    // Unmount BuddyWaitStrip (user left the buddy chat).
+    act(() => root.unmount());
+    root = createRoot(container);
+
+    // Missing/paginated-out rows and active rows with degraded/empty interaction metadata
+    // must NOT release the lock until archived or confirmed gone.
+    act(() => {
+      reconcileBuddyWaitThreads([
+        MAIN,
+        make('dev-1', 'a', { needsYou: false, waitingOn: 'none', pendingInteractionCount: 0 }),
+      ]);
+    });
+    await wait(0);
+    expect(interactionSubmissionStore.get(key).submitting).toBe(true);
+
+    // Once present in threads as archived, the paused wait releases cleanly.
+    act(() => {
+      reconcileBuddyWaitThreads([make('dev-1', 'a', { status: 'archived' })]);
+    });
+    await wait(0);
+    expect(interactionSubmissionStore.get(key)).toEqual({ submitting: false, error: null });
+    expect(onToast).not.toHaveBeenCalled();
+
+    // Authoritative SESSION_NOT_FOUND during active polling releases the lock, drops the stale card, and stays silent.
+    list.mockImplementation(async (id: string) => pending[id] ?? []);
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockRejectedValue(
+      Object.assign(new Error('Session not found'), { code: 'SESSION_NOT_FOUND' }),
+    );
+    await click(button('Allow'));
+    await wait(0);
+    expect(interactionSubmissionStore.get(key)).toEqual({ submitting: false, error: null });
+    expect(button('Allow')).toBeUndefined();
+    expect(onToast).not.toHaveBeenCalled();
+
+    // A late SESSION_NOT_FOUND from a superseded submission (same account or after account change)
+    // must not clear a newer submission lock.
+    act(() => root.unmount());
+    root = createRoot(container);
+    list.mockImplementation(async (id: string) => pending[id] ?? []);
+    await render([make('dev-1', 'a')]);
+    await openStrip();
+    let rejectOldList!: (err: unknown) => void;
+    resolve.mockRejectedValueOnce(new Error('timed out'));
+    list.mockImplementationOnce(
+      () => new Promise<PendingInteractionEntry[]>((_res, rej) => (rejectOldList = rej)),
+    );
+    await click(button('Allow'));
+    // Clear the original submission lock and start a fresh submission for the exact same key in the same account.
+    interactionSubmissionStore.delete(key);
+    const newToken = interactionSubmissionStore.begin(key);
+    expect(newToken).not.toBeNull();
+    await act(async () => {
+      rejectOldList(Object.assign(new Error('Session not found'), { code: 'SESSION_NOT_FOUND' }));
+      await Promise.resolve();
+    });
+    expect(interactionSubmissionStore.get(key).submitting).toBe(true);
+    expect(interactionSubmissionStore.tokenOf(key)).toBe(newToken);
   });
 
   it('brings a plan edit over to the review that replaces it', async () => {

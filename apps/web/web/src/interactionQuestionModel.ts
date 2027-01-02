@@ -446,6 +446,10 @@ class InteractionSubmissionStore {
     return this.states.get(key) ?? IDLE_SUBMISSION_STATE;
   }
 
+  tokenOf(key: string): symbol | undefined {
+    return this.tokens.get(key);
+  }
+
   subscribe(key: string, listener: () => void): () => void {
     let bucket = this.listeners.get(key);
     if (!bucket) {
