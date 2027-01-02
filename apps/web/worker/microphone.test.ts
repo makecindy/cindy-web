@@ -257,31 +257,50 @@ describe('the microphone', () => {
     expect(parsed.error).toBeUndefined();
     const config = ts.parseJsonConfigFileContent(parsed.config, ts.sys, WEB);
     expect(config.errors).toEqual([]);
-    const program = ts.createProgram(config.fileNames, {
-      ...config.options,
-      noLib: true,
-      types: [],
-    });
-    const localSourceFiles = program
-      .getSourceFiles()
-      .filter(
-        (sf) =>
-          !sf.isDeclarationFile &&
-          !path.resolve(sf.fileName).includes(`${path.sep}node_modules${path.sep}`),
-      );
-    expect(localSourceFiles.length).toBeGreaterThan(0);
-    const relativeLocal = localSourceFiles.map((sf) =>
-      path.relative(WEB, path.resolve(sf.fileName)).replace(/\\/g, '/'),
+
+    const resolutionCache = ts.createModuleResolutionCache(
+      WEB,
+      (fileName) => (ts.sys.useCaseSensitiveFileNames ? fileName : fileName.toLowerCase()),
+      config.options,
     );
+    const visited = new Set<string>();
+    const queue = config.fileNames.map((file) => path.resolve(file));
+    const vitestImporters: string[] = [];
+
+    while (queue.length > 0) {
+      const file = queue.pop()!;
+      if (visited.has(file)) continue;
+      visited.add(file);
+      const info = ts.preProcessFile(readFileSync(file, 'utf8'), true, true);
+      for (const imp of info.importedFiles) {
+        if (imp.fileName === 'vitest' || imp.fileName.startsWith('vitest/')) {
+          vitestImporters.push(path.relative(WEB, file).replace(/\\/g, '/'));
+          continue;
+        }
+        if (!imp.fileName.startsWith('.')) continue;
+        const resolved = ts.resolveModuleName(
+          imp.fileName,
+          file,
+          config.options,
+          ts.sys,
+          resolutionCache,
+        ).resolvedModule;
+        if (
+          !resolved ||
+          resolved.isExternalLibraryImport ||
+          !/\.[cm]?tsx?$/.test(resolved.resolvedFileName) ||
+          /\.d(?:\.[^./\\]+)?\.[cm]?ts$/.test(resolved.resolvedFileName)
+        ) {
+          continue;
+        }
+        const target = path.resolve(resolved.resolvedFileName);
+        if (!visited.has(target)) queue.push(target);
+      }
+    }
+
+    const relativeLocal = [...visited].map((file) => path.relative(WEB, file).replace(/\\/g, '/'));
+    expect(relativeLocal.length).toBeGreaterThan(0);
     expect(relativeLocal.filter((file) => /(?:\.test|TestHarness)\.tsx?$/.test(file))).toEqual([]);
-    const vitestImporters = localSourceFiles
-      .filter((sf) => {
-        const info = ts.preProcessFile(sf.text, true, true);
-        return info.importedFiles.some(
-          (imp) => imp.fileName === 'vitest' || imp.fileName.startsWith('vitest/'),
-        );
-      })
-      .map((sf) => path.relative(WEB, path.resolve(sf.fileName)).replace(/\\/g, '/'));
     expect(vitestImporters).toEqual([]);
   });
 
