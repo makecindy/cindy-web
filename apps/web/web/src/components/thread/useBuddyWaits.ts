@@ -17,6 +17,7 @@ import {
   unwrapInteractionRequest,
 } from '../../interactionQuestionModel';
 import { BuddyLookupContext } from '../../messageLinks';
+import { isAuthoritativeSessionNotFoundError } from '../../net/channelErrors';
 import type { PendingInteractionEntry, UnifiedThread } from '../../types';
 import { useDocumentVisible } from '../../useDocumentVisible';
 import { useBuddyTasks } from '../BuddyStrip';
@@ -31,13 +32,22 @@ interface BuddyWaitWatcher {
   settle: (threadId: string, dropRequestId?: string) => void;
 }
 
-type StillWaitsState = 'poll' | 'pause' | 'stop';
+type StillWaitsState = 'poll' | 'pause' | 'stop' | 'stop-clear';
+
+interface ActiveBuddyWaitReconcile {
+  threadId: string;
+  executorId: string;
+  requestId: string;
+  epoch: number;
+  submissionToken: symbol | undefined;
+}
 
 let accountEpoch = 0;
 const watchers = new Set<BuddyWaitWatcher>();
 const cardWatchers = new Map<string, number>();
 const wakeListeners = new Set<() => void>();
 const settledInteractionListeners = new Set<(threadId: string, requestId: string) => void>();
+const activeReconciles = new Set<ActiveBuddyWaitReconcile>();
 
 function notifyWatchersChanged(): void {
   for (const listener of [...wakeListeners]) listener();
@@ -93,6 +103,39 @@ function computeWatcherSets(
   return { knownIds, resolvedIds };
 }
 
+/**
+ * Reconciles paused lost-answer waits against threads confirmed archived in state
+ * (never guessing on active threads whose live interaction metadata may be unavailable,
+ * or on absent/paginated rows).
+ */
+export function reconcileBuddyWaitThreads(threads: readonly UnifiedThread[]): void {
+  if (activeReconciles.size === 0) return;
+  const byId = new Map<string, UnifiedThread>();
+  const visit = (thread: UnifiedThread) => {
+    byId.set(thread.id, thread);
+    for (const worker of thread.orcaWorkers ?? []) visit(worker);
+  };
+  for (const thread of threads) visit(thread);
+  for (const entry of [...activeReconciles]) {
+    if (entry.epoch !== accountEpoch) continue;
+    const submissionKey = interactionSubmissionStore.makeKey(
+      entry.threadId,
+      entry.requestId,
+      'interaction',
+    );
+    if (
+      entry.submissionToken !== undefined &&
+      interactionSubmissionStore.tokenOf(submissionKey) !== entry.submissionToken
+    ) {
+      continue;
+    }
+    const thread = byId.get(entry.threadId);
+    if (thread && thread.status !== 'active') {
+      interactionSubmissionStore.delete(submissionKey);
+    }
+  }
+}
+
 function settleWatchersFor(threadId: string, dropRequestId?: string): void {
   for (const watcher of [...watchers]) {
     if (watcher.knownIds.has(threadId)) watcher.settle(threadId, dropRequestId);
@@ -108,10 +151,17 @@ function watchState(
   epoch: number,
   threadId: string,
   requestId: string,
+  submissionToken: symbol | undefined,
 ): StillWaitsState {
   if (epoch !== accountEpoch) return 'stop';
   const submissionKey = interactionSubmissionStore.makeKey(threadId, requestId, 'interaction');
   if (!interactionSubmissionStore.get(submissionKey).submitting) return 'stop';
+  if (
+    submissionToken !== undefined &&
+    interactionSubmissionStore.tokenOf(submissionKey) !== submissionToken
+  ) {
+    return 'stop';
+  }
   let sawWatching = false;
   let sawResolved = false;
   for (const watcher of watchers) {
@@ -124,7 +174,7 @@ function watchState(
   }
   if (cardWatchers.has(`${threadId}\0${requestId}`)) return 'poll';
   if (sawWatching) return 'pause';
-  return sawResolved ? 'stop' : 'pause';
+  return sawResolved ? 'stop-clear' : 'pause';
 }
 
 function waitUntilWakeOrDelay(
@@ -174,17 +224,40 @@ async function stillWaits(
   for (;;) {
     const state = getState();
     if (state === 'stop') return null;
+    if (state === 'stop-clear') {
+      interactionSubmissionStore.delete(submissionKey);
+      return null;
+    }
     if (state === 'pause') {
       await waitUntilWakeOrDelay(null, submissionKey, () => getState() !== 'pause');
-      if (getState() === 'stop') return null;
+      const next = getState();
+      if (next === 'stop') return null;
+      if (next === 'stop-clear') {
+        interactionSubmissionStore.delete(submissionKey);
+        return null;
+      }
       delay = RECHECK_MIN_MS;
       await waitUntilWakeOrDelay(delay, submissionKey, () => getState() !== 'poll');
       continue;
     }
     try {
       const entries = await api.listPendingInteractions(threadId);
+      const afterState = getState();
+      if (afterState === 'stop') return null;
+      if (afterState === 'stop-clear') {
+        interactionSubmissionStore.delete(submissionKey);
+        return null;
+      }
       return hasRequest(entries, requestId);
-    } catch {
+    } catch (err) {
+      if (isAuthoritativeSessionNotFoundError(err)) {
+        const afterState = getState();
+        if (afterState !== 'stop') {
+          interactionSubmissionStore.delete(submissionKey);
+          settleWatchersFor(threadId, requestId);
+        }
+        return null;
+      }
       await waitUntilWakeOrDelay(delay, submissionKey, () => getState() !== 'poll');
       delay = Math.min(delay * 2, REFRESH_MS);
     }
@@ -341,19 +414,37 @@ export function useBuddyWaits(
   const answer = useCallback(
     async ({ thread, requestId }: BuddyWait, decision: unknown): Promise<BuddyWaitOutcome> => {
       const epoch = accountEpoch;
+      const submissionKey = interactionSubmissionStore.makeKey(
+        thread.id,
+        requestId,
+        'interaction',
+      );
+      const submissionToken = interactionSubmissionStore.tokenOf(submissionKey);
+      const reconcile: ActiveBuddyWaitReconcile = {
+        threadId: thread.id,
+        executorId: thread.executorId,
+        requestId,
+        epoch,
+        submissionToken,
+      };
+      activeReconciles.add(reconcile);
       let outcome: BuddyWaitOutcome = 'answered';
       try {
-        await api.resolveInteraction(thread.executorId, requestId, decision, { requireAccepted: true });
-      } catch (err) {
-        const waits = await stillWaits(thread.id, requestId, () =>
-          watchState(epoch, thread.id, requestId),
-        );
-        if (epoch !== accountEpoch || waits === null) throw err;
-        if (waits) {
-          settleWatchersFor(thread.id);
-          throw err;
+        try {
+          await api.resolveInteraction(thread.executorId, requestId, decision, { requireAccepted: true });
+        } catch (err) {
+          const waits = await stillWaits(thread.id, requestId, () =>
+            watchState(epoch, thread.id, requestId, submissionToken),
+          );
+          if (epoch !== accountEpoch || waits === null) throw err;
+          if (waits) {
+            settleWatchersFor(thread.id);
+            throw err;
+          }
+          outcome = 'gone';
         }
-        outcome = 'gone';
+      } finally {
+        activeReconciles.delete(reconcile);
       }
       if (epoch !== accountEpoch) return outcome;
       const dropRequestId =

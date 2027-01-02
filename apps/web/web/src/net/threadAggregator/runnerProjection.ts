@@ -747,6 +747,19 @@ function pruneRunnerCachedThreads(
   const canPruneOrdinaryRows =
     !params.hasWiderConcurrentRead &&
     (params.effectiveLimit >= params.maxSyncedLimit || params.rawSessionCount === 0);
+  const exhaustiveActivePage =
+    params.status === 'active' &&
+    params.effectiveLimit > 0 &&
+    params.rawSessionCount < params.effectiveLimit;
+  const removedActiveIds: string[] = [];
+  const recordRemovedActive = (key: string, cached: UnifiedThread) => {
+    removedActiveIds.push(key);
+    for (const worker of cached.orcaWorkers ?? []) {
+      if (worker.executorId === params.deviceId && !params.seenIds.has(worker.id)) {
+        removedActiveIds.push(worker.id);
+      }
+    }
+  };
   for (const [key, cached] of ctx.cache.entries()) {
     if (cached.executorId !== params.deviceId || params.seenIds.has(key)) continue;
     if ((ctx.threadWriteSeq.get(key) ?? 0) > params.myRunnerSyncSeq) continue;
@@ -756,6 +769,9 @@ function pruneRunnerCachedThreads(
         ctx.cache.delete(key);
         clearThreadCachedInteractionMeta(ctx, key);
         ctx.threadWriteSeq.set(key, params.myRunnerSyncSeq);
+        if (exhaustiveActivePage && cached.status === 'active') {
+          recordRemovedActive(key, cached);
+        }
       }
     } else if (cached.status === params.status && (canPruneOrdinaryRows || cached.pinned)) {
       const paginatedOut = !cached.pinned && params.rawSessionCount >= params.effectiveLimit;
@@ -765,7 +781,13 @@ function pruneRunnerCachedThreads(
         preserveManualUnread: paginatedOut && params.status === 'active',
       });
       ctx.threadWriteSeq.set(key, params.myRunnerSyncSeq);
+      if (exhaustiveActivePage) {
+        recordRemovedActive(key, cached);
+      }
     }
+  }
+  if (removedActiveIds.length > 0) {
+    ctx.options?.onActiveThreadsPruned?.([...new Set(removedActiveIds)]);
   }
   if (!canPruneOrdinaryRows) {
     const retentionCap = Math.max(params.maxSyncedLimit, params.effectiveLimit);

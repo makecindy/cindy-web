@@ -154,6 +154,7 @@ export type NaraRuntimeEvent =
   | { type: 'thread-live-state'; data: ThreadLiveSnapshot }
   | { type: 'thread-live-generation-cleared'; data: { threadIds: string[] } }
   | { type: 'thread-error-attention-expired'; data: { threadIds: string[] } }
+  | { type: 'active-threads-pruned'; data: { threadIds: string[] } }
   | { type: 'threads-changed'; data: { reason: string; threadId?: string } }
   | {
       type: 'orca-workers-changed';

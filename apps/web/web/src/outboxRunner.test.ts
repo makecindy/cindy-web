@@ -5,6 +5,7 @@ import { api } from './api';
 import type { NaraSerializedAttachment } from './attachments';
 import {
   ATTACHMENT_LOST,
+  dropLocalAttachment,
   listOutbox,
   moveOutbox,
   putOutboxEntry,
@@ -400,7 +401,7 @@ describe('outbox runner', () => {
     expect(sent).toEqual(['a']);
   });
 
-  it('gives a message back as soon as it is stopped during its upload, and never sends it', async () => {
+  it('gives a message back as soon as it is stopped during its upload, unblocks subsequent sends, and discards late uploads', async () => {
     let finish!: (file: NaraSerializedAttachment) => void;
     const local = stageLocalAttachment(
       SCOPE,
@@ -410,16 +411,158 @@ describe('outbox runner', () => {
     const discard = vi.spyOn(api, 'discardUploadedAttachment').mockResolvedValue(undefined);
     put(waiting('a', { attachments: [local] }));
     const onStopped = vi.fn();
-    const { send } = connect({ onStopped });
+    const { send, sent } = connect({ onStopped });
     await flush();
     stopOutboxSend(SCOPE, THREAD);
     expect(states()).toEqual(['a:failed']);
     expect(onStopped).toHaveBeenCalledWith(expect.objectContaining({ attachments: [local] }));
+
+    // Subsequent sends must not be blocked waiting for the abandoned upload to finish.
+    put(waiting('b'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    expect(sent).toEqual(['b']);
+
     const uploaded = { id: 'u', name: 'a.txt', path: '/up/a.txt' } as NaraSerializedAttachment;
     finish(uploaded);
     await flush();
-    expect(send).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(1);
     expect(discard).toHaveBeenCalledWith(uploaded);
+    discard.mockRestore();
+  });
+
+  it('aborts the active api.uploadAttachment signal when stopped mid-upload and unblocks later sends', async () => {
+    let observedSignal: AbortSignal | undefined;
+    let finishAbortedUpload!: (file: NaraSerializedAttachment) => void;
+    const upload = vi.spyOn(api, 'uploadAttachment').mockImplementation((_deviceId, _file, opts) => {
+      observedSignal = opts?.signal;
+      return new Promise((resolve, reject) => {
+        finishAbortedUpload = resolve;
+        opts?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    });
+    const local = stageLocalAttachment(SCOPE, new File(['x'], 'a.txt', { type: 'text/plain' }));
+    put(waiting('a', { attachments: [local] }));
+    const onStopped = vi.fn();
+    const { sent } = connect({ onStopped });
+    await flush();
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(observedSignal?.aborted).toBe(false);
+
+    stopOutboxSend(SCOPE, THREAD);
+    expect(observedSignal?.aborted).toBe(true);
+    expect(states()).toEqual(['a:failed']);
+    expect(onStopped).toHaveBeenCalledOnce();
+
+    // A new message can immediately drain without waiting for the old upload.
+    put(waiting('b'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    expect(sent).toEqual(['b']);
+    expect(finishAbortedUpload).toBeTypeOf('function');
+    upload.mockRestore();
+  });
+
+  it('aborts an adopted upload handle on stop, withdraw, drop, and account invalidation', async () => {
+    const abortA = vi.fn();
+    let resolveA!: (file: NaraSerializedAttachment) => void;
+    const localA = stageLocalAttachment(SCOPE, new File(['x'], 'a.txt', { type: 'text/plain' }), {
+      promise: new Promise((resolve) => (resolveA = resolve)),
+      abort: abortA,
+    });
+    const discard = vi.spyOn(api, 'discardUploadedAttachment').mockResolvedValue(undefined);
+    put(waiting('a', { attachments: [localA] }));
+    const { sent } = connect();
+    await flush();
+
+    stopOutboxSend(SCOPE, THREAD);
+    expect(abortA).toHaveBeenCalledOnce();
+
+    // Subsequent send succeeds immediately while the abandoned adopted promise is still unsettled.
+    put(waiting('b'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    expect(sent).toEqual(['b']);
+
+    const lateUploaded = { id: 'late', name: 'a.txt', path: '/up/late.txt' } as NaraSerializedAttachment;
+    resolveA(lateUploaded);
+    await flush();
+    expect(discard).toHaveBeenCalledWith(lateUploaded);
+
+    // Withdrawing an entry while uploading aborts its active upload and drains the next queued entry.
+    let withdrawnSignal: AbortSignal | undefined;
+    const upload = vi.spyOn(api, 'uploadAttachment').mockImplementation((_deviceId, _file, opts) => {
+      withdrawnSignal = opts?.signal;
+      return new Promise((_resolve, reject) => {
+        opts?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    });
+    const localW = stageLocalAttachment(SCOPE, new File(['w'], 'w.txt', { type: 'text/plain' }));
+    put(waiting('w', { attachments: [localW] }), waiting('after-w'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    expect(withdrawnSignal?.aborted).toBe(false);
+    withdrawOutboxEntry(SCOPE, THREAD, 'w', { discard: true });
+    expect(withdrawnSignal?.aborted).toBe(true);
+    await flush();
+    expect(sent).toEqual(['b', 'after-w']);
+
+    // Dropping an unclaimed local attachment aborts its adopted upload too.
+    const abortDropped = vi.fn();
+    const localDrop = stageLocalAttachment(SCOPE, new File(['d'], 'd.txt', { type: 'text/plain' }), {
+      promise: new Promise(() => undefined),
+      abort: abortDropped,
+    });
+    dropLocalAttachment(SCOPE, localDrop);
+    expect(abortDropped).toHaveBeenCalledOnce();
+
+    // Account invalidation aborts an active upload without arming retries.
+    let invalidatedSignal: AbortSignal | undefined;
+    upload.mockImplementation((_deviceId, _file, opts) => {
+      invalidatedSignal = opts?.signal;
+      return new Promise((_resolve, reject) => {
+        opts?.signal?.addEventListener(
+          'abort',
+          () => reject(new DOMException('Aborted', 'AbortError')),
+          { once: true },
+        );
+      });
+    });
+    const localInv = stageLocalAttachment(SCOPE, new File(['i'], 'i.txt', { type: 'text/plain' }));
+    put(waiting('inv', { attachments: [localInv] }));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    expect(invalidatedSignal?.aborted).toBe(false);
+    invalidateAccountStores(SCOPE);
+    expect(invalidatedSignal?.aborted).toBe(true);
+    await flush();
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Cross-tab stale-only invalidation cancels stale queued adopted uploads while preserving current-generation ones.
+    const abortStale = vi.fn();
+    const abortFresh = vi.fn();
+    stageLocalAttachment(SCOPE, new File(['s'], 'stale.txt', { type: 'text/plain' }), {
+      promise: new Promise(() => undefined),
+      abort: abortStale,
+    });
+    bumpInvalidationGeneration(SCOPE);
+    stageLocalAttachment(SCOPE, new File(['f'], 'fresh.txt', { type: 'text/plain' }), {
+      promise: new Promise(() => undefined),
+      abort: abortFresh,
+    });
+    invalidateAccountStores(SCOPE, { onlyIfStale: true });
+    expect(abortStale).toHaveBeenCalledOnce();
+    expect(abortFresh).not.toHaveBeenCalled();
+
+    upload.mockRestore();
     discard.mockRestore();
   });
 

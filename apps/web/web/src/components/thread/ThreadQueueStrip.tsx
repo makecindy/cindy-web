@@ -1,4 +1,4 @@
-import { useContext, useState, type Dispatch, type SetStateAction } from 'react';
+import { useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   AlertCircle,
   ArrowDown,
@@ -104,14 +104,21 @@ export function ThreadQueuedInputsStrip({
   const { t, tp } = useI18n();
   const viewerAccountId = useContext(ViewerAccountContext);
   const [resuming, setResuming] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const resumeQueue = async (resume: () => Promise<void>) => {
     setResuming(true);
     try {
       await resume();
     } catch (err) {
-      if (!isCancelledByStop(err)) setSendError(formatErrorMessage(err));
+      if (mountedRef.current && !isCancelledByStop(err)) setSendError(formatErrorMessage(err));
     } finally {
-      setResuming(false);
+      if (mountedRef.current) setResuming(false);
     }
   };
   const visibleQueue = inputProjection.pendingQueue.filter(
@@ -119,9 +126,12 @@ export function ThreadQueuedInputsStrip({
   );
   const queueCount = visibleQueue.length + queuedPendingSends.length;
   if (queueCount === 0 && !queuePause.showPausedStrip) return null;
-  const moveLimit = queueMoveLimit(inputProjection);
+  const visibleProjection = removingClientId
+    ? { ...inputProjection, pendingQueue: visibleQueue }
+    : inputProjection;
+  const moveLimit = queueMoveLimit(visibleProjection);
   const blockedClientId = resolveWorkdirBlockedClientId(inputProjection);
-  const latestEditableId = latestEditableQueuedItem(inputProjection)?.clientId;
+  const latestEditableId = latestEditableQueuedItem(visibleProjection)?.clientId;
   const waitingCount =
     blockedClientId && blockedClientId !== removingClientId ? queueCount - 1 : queueCount;
   return (
@@ -515,16 +525,18 @@ export function ThreadQueueItemMenu({
     handleRemoveQueuedItem: onRemoveQueuedItem,
   } = queueEditor;
   const { t } = useI18n();
-  const menuItem = inputProjection?.pendingQueue.find(
-    (entry) => entry.clientId === openQueueMenu.clientId,
+  const menuQueue = (inputProjection?.pendingQueue ?? []).filter(
+    (entry) => entry.clientId !== removingClientId,
   );
+  const menuItem = menuQueue.find((entry) => entry.clientId === openQueueMenu.clientId);
   if (!menuItem || menuItem.synthetic) return null;
   const canEditItem = !menuItem.nonEditable && canWithdrawQueuedInput;
   const canSteerItem = !menuItem.nonSteerable && canSteerQueuedInput;
   const canRemoveItem = !menuItem.nonEditable && canRemoveQueuedInput;
-  const menuQueue = inputProjection?.pendingQueue ?? [];
   const menuIndex = menuQueue.indexOf(menuItem);
-  const menuMoveLimit = inputProjection ? queueMoveLimit(inputProjection) : 0;
+  const menuMoveLimit = inputProjection
+    ? queueMoveLimit({ ...inputProjection, pendingQueue: menuQueue })
+    : 0;
   const canMoveItem = queueMove.available && menuIndex >= 0 && menuIndex < menuMoveLimit;
   const canMoveUp = canMoveItem && menuIndex > 0;
   const canMoveDown = canMoveItem && menuIndex < menuMoveLimit - 1;

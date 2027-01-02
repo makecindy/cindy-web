@@ -3,6 +3,7 @@ import type { BotGroupMention, BotGroupMessageView } from '@cindy/maker-shared/b
 import type { BotGroupTrackedMention } from '@cindy/maker-shared/botGroupMentions';
 import { readChatReplyQuote, type ChatReplyQuote } from '@cindy/maker-shared/chat-reply-quote';
 import { api } from './api';
+import { raceWithAbort } from './browserUtils';
 import {
   annotationOfFile,
   categorizeAttachment,
@@ -27,7 +28,10 @@ import {
   createScopedStore,
   extractCacheScope,
   getDefaultLocalStorage,
+  isGenerationStale,
   listStorageKeys,
+  readInvalidationGenerations,
+  type CacheInvalidationGenerations,
 } from './scopedStorage';
 import { readTaskReferences, type TaskReference } from './taskLinks';
 import type { GoalLimit } from './sessionControl';
@@ -156,6 +160,17 @@ function readEntry(raw: unknown): OutboxEntry | null {
   };
 }
 
+export type AdoptedUpload =
+  | Promise<NaraSerializedAttachment>
+  | { promise: Promise<NaraSerializedAttachment>; abort?: () => void };
+
+interface AdoptedUploadEntry {
+  scope: string | null;
+  generations: CacheInvalidationGenerations;
+  promise: Promise<NaraSerializedAttachment>;
+  abort?: () => void;
+}
+
 const uploadedFiles = new Map<
   string,
   { scope: string | null; files: readonly StashedDraftAttachment[] }
@@ -164,7 +179,16 @@ const localBlobs = new LocalDraftBlobStore(false, Number.POSITIVE_INFINITY);
 const unsavedBlobs = new Map<string, string | null>();
 const unsavedEntries = new Map<string, EntryAddress>();
 const localPreviews = new Map<string, { scope: string | null; url: string }>();
-const adoptedUploads = new Map<string, Promise<NaraSerializedAttachment>>();
+const adoptedUploads = new Map<string, AdoptedUploadEntry>();
+
+function cancelAdoptedUpload(entry: AdoptedUploadEntry): void {
+  entry.abort?.();
+  void entry.promise.then(
+    (uploaded) =>
+      void Promise.resolve(api.discardUploadedAttachment(uploaded)).catch(() => undefined),
+    () => undefined,
+  );
+}
 const blobScope = (scope: string): string => `${BLOB_SCOPE_PREFIX}:${extractCacheScope(scope) ?? scope}`;
 
 const withdrawing = new Set<string>();
@@ -215,6 +239,17 @@ const store = createScopedStore<OutboxEntry | null, EntryAddress>({
   keyMatchesScope: ownsKey(STORAGE_PREFIX),
   accountScoped: true,
   onClear: (scope, onlyIfStale) => {
+    for (const [blobId, adopted] of [...adoptedUploads]) {
+      if (scope !== null && adopted.scope !== scope) continue;
+      if (
+        onlyIfStale &&
+        !isGenerationStale(adopted.generations, readInvalidationGenerations(adopted.scope))
+      ) {
+        continue;
+      }
+      adoptedUploads.delete(blobId);
+      cancelAdoptedUpload(adopted);
+    }
     if (onlyIfStale) return;
     for (const [clientId, entry] of uploadedFiles) {
       if (scope === null || entry.scope === scope) uploadedFiles.delete(clientId);
@@ -424,7 +459,7 @@ const localBlobId = (attachment: NaraSerializedAttachment): string =>
 export function stageLocalAttachment(
   scope: string,
   file: File,
-  upload?: Promise<NaraSerializedAttachment>,
+  upload?: AdoptedUpload,
 ): NaraSerializedAttachment {
   const blobId = makeDraftBlobId();
   const mimeType = resolveUploadMimeType(file.name, file.type);
@@ -436,8 +471,14 @@ export function stageLocalAttachment(
     if (saved) unsavedBlobs.delete(blobId);
   });
   if (upload) {
-    adoptedUploads.set(blobId, upload);
-    upload.catch(() => undefined);
+    const ownerScope = extractCacheScope(scope);
+    const generations = readInvalidationGenerations(ownerScope);
+    const entry: AdoptedUploadEntry =
+      upload instanceof Promise
+        ? { scope: ownerScope, generations, promise: upload }
+        : { scope: ownerScope, generations, promise: upload.promise, abort: upload.abort };
+    adoptedUploads.set(blobId, entry);
+    entry.promise.catch(() => undefined);
   }
   if (category === 'image' && typeof URL.createObjectURL === 'function') {
     localPreviews.set(path, { scope: extractCacheScope(scope), url: URL.createObjectURL(file) });
@@ -465,9 +506,18 @@ export function readLocalAttachment(
   });
 }
 
+export function abortLocalAttachmentUpload(attachment: NaraSerializedAttachment): void {
+  if (!isLocalAttachment(attachment)) return;
+  const blobId = localBlobId(attachment);
+  const adopted = adoptedUploads.get(blobId);
+  if (!adopted) return;
+  adoptedUploads.delete(blobId);
+  cancelAdoptedUpload(adopted);
+}
+
 export function dropLocalAttachment(scope: string, attachment: NaraSerializedAttachment): void {
   if (!isLocalAttachment(attachment)) return;
-  adoptedUploads.delete(localBlobId(attachment));
+  abortLocalAttachmentUpload(attachment);
   unsavedBlobs.delete(localBlobId(attachment));
   const preview = localPreviews.get(attachment.path);
   if (preview) {
@@ -487,19 +537,63 @@ export async function uploadLocalAttachment(
   scope: string,
   deviceId: string,
   attachment: NaraSerializedAttachment,
+  signal?: AbortSignal,
 ): Promise<NaraSerializedAttachment> {
+  signal?.throwIfAborted();
   const blobId = localBlobId(attachment);
   const adopted = adoptedUploads.get(blobId);
   adoptedUploads.delete(blobId);
-  const settled = await adopted?.catch(() => null);
-  if (settled) return settled;
-  const file = await readLocalAttachment(scope, attachment);
+  if (adopted) {
+    let cancelled = false;
+    const cancelAdopted = () => {
+      if (cancelled) return;
+      cancelled = true;
+      cancelAdoptedUpload(adopted);
+    };
+    signal?.addEventListener('abort', cancelAdopted, { once: true });
+    let settled: NaraSerializedAttachment | null;
+    try {
+      settled = await raceWithAbort(adopted.promise.catch(() => null), signal);
+    } finally {
+      signal?.removeEventListener('abort', cancelAdopted);
+    }
+    if (signal?.aborted) {
+      cancelAdopted();
+      signal.throwIfAborted();
+    }
+    if (settled) return settled;
+  }
+  const file = await raceWithAbort(readLocalAttachment(scope, attachment), signal);
+  signal?.throwIfAborted();
   if (!file) {
     throw attachmentLost(attachment);
   }
   try {
-    return { ...(await api.uploadAttachment(deviceId, file)), ...annotationOfFile(file) };
+    const uploadPromise = signal
+      ? api.uploadAttachment(deviceId, file, { signal })
+      : api.uploadAttachment(deviceId, file);
+    let discarded = false;
+    const discardOnce = (uploaded: NaraSerializedAttachment) => {
+      if (discarded) return;
+      discarded = true;
+      void Promise.resolve(api.discardUploadedAttachment(uploaded)).catch(() => undefined);
+    };
+    if (signal) {
+      void uploadPromise.then(
+        (uploaded) => {
+          if (signal.aborted) discardOnce(uploaded);
+        },
+        () => undefined,
+      );
+    }
+    const uploaded = await raceWithAbort(uploadPromise, signal);
+    if (signal?.aborted) {
+      discardOnce(uploaded);
+      signal.throwIfAborted();
+    }
+    return { ...uploaded, ...annotationOfFile(file) };
   } catch (error) {
+    if (signal?.aborted) throw error;
     if (!unreadableFileCode(error)) throw error;
     throw attachmentLost(attachment);
   }

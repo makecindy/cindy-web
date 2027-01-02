@@ -4,6 +4,7 @@ import { threadDraftSync } from '../../draftSync';
 import { MAX_ATTACHMENTS, annotationOfFile, type NaraSerializedAttachment } from '../../attachments';
 import { unreadableFileCode } from '../../fileReadability';
 import { useI18n } from '../../i18n';
+import type { AdoptedUpload } from '../../outbox';
 import {
   MAX_CONCURRENT_UPLOADS,
   buildHydratedDraftAttachments,
@@ -242,16 +243,21 @@ export function useComposerAttachments({
     | {
         file: File | null;
         uploaded: NaraSerializedAttachment | null;
-        upload?: Promise<NaraSerializedAttachment>;
+        upload?: AdoptedUpload;
       }[]
     | null => {
     if (isChecking()) return null;
     if (itemsRef.current.some((item) => !item.uploaded && !item.file)) return null;
-    return itemsRef.current.map((item) => ({
-      file: item.file,
-      uploaded: item.uploaded,
-      upload: controllersRef.current.get(item.localId)?.upload,
-    }));
+    return itemsRef.current.map((item) => {
+      const flight = controllersRef.current.get(item.localId);
+      return {
+        file: item.file,
+        uploaded: item.uploaded,
+        upload: flight
+          ? { promise: flight.upload, abort: () => flight.controller.abort() }
+          : undefined,
+      };
+    });
   }, [isChecking]);
 
   const releaseUploads = useCallback(() => {

@@ -853,11 +853,15 @@ export const BotGroupComposer = forwardRef<
       }),
       trackedMentions: sentTrackedMentions,
       quote: quoteTarget,
-      attachments: items.map(({ localId, file, uploaded }) => ({
-        file,
-        uploaded,
-        upload: uploadsRef.current.get(localId),
-      })),
+      attachments: items.map(({ localId, file, uploaded }) => {
+        const promise = uploadsRef.current.get(localId);
+        const ac = uploadAbortsRef.current.get(localId);
+        return {
+          file,
+          uploaded,
+          upload: promise ? { promise, ...(ac ? { abort: () => ac.abort() } : {}) } : undefined,
+        };
+      }),
     });
     if (!queued) return;
     for (const { localId } of items) {

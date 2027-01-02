@@ -8,6 +8,7 @@ import { isTransientAgentNetMediaError } from './net/browserMedia';
 import { isUncertainDeliveryError } from './net/tabSyncHub';
 import {
   ATTACHMENT_LOST,
+  abortLocalAttachmentUpload,
   backUpWithdrawal,
   dropLocalAttachment,
   holdOutboxAfter,
@@ -82,14 +83,23 @@ function matchesScope(targetScope: string | null, candidateScope: string): boole
   return matchesAccountScopePrefix(targetScope, candidateScope);
 }
 
+interface ActiveAttempt {
+  scope: string;
+  clientId: string;
+  route: OutboxRoute;
+  goal: boolean;
+  generations: CacheInvalidationGenerations;
+  stopped: boolean;
+  uploadAbort: AbortController | null;
+}
+
 const routes = new Map<string, OutboxRoute[]>();
 let fallbackRoute: FallbackRoute | null = null;
 const draining = new Map<string, { again: boolean }>();
 const sending = new Set<string>();
 const sendingListeners = new Set<() => void>();
 const paused = new Map<string, number>();
-const stops = new Map<string, number>();
-const uploading = new Map<string, { clientId: string; route: OutboxRoute }>();
+const activeAttempts = new Map<string, ActiveAttempt>();
 const tooLateListeners = new Set<(event: TooLateWithdrawal) => void>();
 const attempts = new Map<
   string,
@@ -120,10 +130,15 @@ export const outboxNotReady = (): Error =>
 
 export function stopOutboxSend(scope: string, id: string): void {
   const key = conversationKey(scope, id);
-  stops.set(key, (stops.get(key) ?? 0) + 1);
-  const upload = uploading.get(key);
-  const entry = upload && find(scope, id, upload.clientId);
-  if (upload && entry?.state === 'waiting' && !entry.goal) failStopped(scope, id, upload.route, entry);
+  const active = activeAttempts.get(key);
+  if (!active || active.goal) return;
+  active.stopped = true;
+  if (!active.uploadAbort) return;
+  const entry = find(scope, id, active.clientId);
+  if (entry?.state !== 'waiting' || entry.goal) return;
+  active.uploadAbort.abort();
+  for (const attachment of entry.attachments) abortLocalAttachmentUpload(attachment);
+  failStopped(scope, id, active.route, entry);
 }
 
 function failStopped(scope: string, id: string, route: OutboxRoute, entry: OutboxEntry): boolean {
@@ -269,6 +284,11 @@ registerAccountStoreInvalidator('memory:nara.outboxRunner', (scope, onlyIfStale)
       attempts.delete(key);
     }
   }
+  for (const active of [...activeAttempts.values()]) {
+    if (matchesScope(scope, active.scope) && isStale(active.scope, active.generations)) {
+      active.uploadAbort?.abort();
+    }
+  }
 });
 
 function readFreshAttempt(scope: string, id: string, clientId: string) {
@@ -397,13 +417,15 @@ async function uploadPending(
   scope: string,
   id: string,
   entry: OutboxEntry,
+  signal: AbortSignal,
 ): Promise<OutboxEntry | null> {
   let current: OutboxEntry | null = entry;
   for (const attachment of entry.attachments) {
     if (!isLocalAttachment(attachment)) continue;
-    const uploaded = await uploadLocalAttachment(scope, entry.deviceId, attachment);
+    signal.throwIfAborted();
+    const uploaded = await uploadLocalAttachment(scope, entry.deviceId, attachment, signal);
     const latest = find(scope, id, entry.clientId);
-    if (latest?.state !== 'waiting') {
+    if (signal.aborted || latest?.state !== 'waiting') {
       void Promise.resolve(api.discardUploadedAttachment(uploaded)).catch(() => undefined);
       return null;
     }
@@ -431,19 +453,33 @@ async function attempt(
   }
   let dispatched = false;
   const key = conversationKey(scope, id);
-  let stopsBefore: number | undefined;
-  const stopped = () => !entry.goal && stops.get(key) !== stopsBefore;
+  const active: ActiveAttempt = {
+    scope,
+    clientId,
+    route,
+    goal: Boolean(entry.goal),
+    generations: readInvalidationGenerations(extractCacheScope(scope)),
+    stopped: false,
+    uploadAbort: null,
+  };
+  let uploadAbort: AbortController | null = null;
+  const stopped = () => !entry.goal && active.stopped;
+  activeAttempts.set(key, active);
   try {
     let uploaded: OutboxEntry | null = entry;
     if (entry.attachments.some(isLocalAttachment)) {
-      uploading.set(key, { clientId, route });
+      uploadAbort = new AbortController();
+      active.uploadAbort = uploadAbort;
       try {
-        uploaded = await uploadPending(scope, id, entry);
+        uploaded = await uploadPending(scope, id, entry, uploadAbort.signal);
       } finally {
-        uploading.delete(key);
+        active.uploadAbort = null;
       }
     }
     if (!uploaded) return true;
+    const postUpload = find(scope, id, clientId);
+    if (postUpload?.state !== 'waiting') return true;
+    if (stopped()) return failStopped(scope, id, route, postUpload);
     if (!routeOf(scope, id)?.ready(uploaded) || !route.ready(uploaded)) throw outboxNotReady();
     const ready = updateOutboxEntry(scope, id, clientId, {
       uncertain: true,
@@ -452,12 +488,14 @@ async function attempt(
     });
     if (!ready) return true;
     dispatched = true;
-    stopsBefore = stops.get(key);
     await route.send(
       ready,
       () => !stopped() && !paused.has(key) && find(scope, id, clientId)?.state === 'waiting',
     );
   } catch (error) {
+    if (!dispatched && uploadAbort?.signal.aborted) {
+      return find(scope, id, clientId)?.state !== 'waiting';
+    }
     const latest = find(scope, id, clientId);
     if (!latest) return true;
     const errorCode = extractErrorCode(error);
@@ -499,6 +537,8 @@ async function attempt(
       uncertain,
       reason: code === ATTACHMENT_LOST ? ATTACHMENT_LOST : (route.describeError ?? describe)(error),
     });
+  } finally {
+    if (activeAttempts.get(key) === active) activeAttempts.delete(key);
   }
   if (find(scope, id, clientId)?.state !== 'withdrawn') drop(scope, id, clientId);
   for (const attachment of entry.attachments) dropLocalAttachment(scope, attachment);
@@ -681,10 +721,14 @@ export function withdrawOutboxEntry(
   if (mayHaveArrived) {
     attempts.delete(attemptKey(scope, id, clientId));
     updateOutboxEntry(scope, id, clientId, { state: 'withdrawn' });
+    for (const attachment of entry.attachments) abortLocalAttachmentUpload(attachment);
   } else {
     drop(scope, id, clientId);
     if (discard && !entry.hostKept) discardUploads(scope, entry);
+    else for (const attachment of entry.attachments) abortLocalAttachmentUpload(attachment);
   }
+  const active = activeAttempts.get(conversationKey(scope, id));
+  if (active?.clientId === clientId) active.uploadAbort?.abort();
   kickOutbox(scope, id);
   return entry;
 }

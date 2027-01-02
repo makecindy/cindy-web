@@ -29,6 +29,10 @@ import { threadDraftSync } from '../draftSync';
 import { readMessageAttachments, type MessageAttachments } from '../messageTools/messageAttachments';
 import { withFileTabLine } from '../filePreview';
 import { formatThreadDisplayTitle, type MessageKey } from '../i18n';
+import {
+  clearThreadInteractionDrafts,
+  interactionSubmissionStore,
+} from '../interactionQuestionModel';
 import { removeDeletedMessages } from '../messageOrder';
 import { listAttentionThreadsForBuddy, listThreadsForBuddy } from '../net/buddies';
 import { readRemotePush } from '../net/remoteEvents';
@@ -99,6 +103,7 @@ import type {
   WorktreeRemovalPreflight,
 } from '../types';
 import { createUnarchiveAfterSend } from '../unarchiveAfterSend';
+import { withdrawnQuestionStore } from '../withdrawnQuestionStore';
 import { buildBuddyCanonicalStub } from './lazyViews';
 import type {
   AppSharedState,
@@ -120,6 +125,35 @@ import type {
   usePendingThreadCreations,
 } from './usePendingThreadCreations';
 import type { useThreadsAndSchedulesSync } from './useThreadsAndSchedulesSync';
+
+const OPTIMISTIC_SCHEDULE_TOGGLE_TOKEN = Symbol('optimisticScheduleToggle');
+
+type ScheduleWithOptimisticToggle = UnifiedSchedule & {
+  [OPTIMISTIC_SCHEDULE_TOGGLE_TOKEN]?: symbol;
+};
+
+function tagOptimisticScheduleStatus(
+  item: UnifiedSchedule,
+  status: UnifiedSchedule['status'],
+  token: symbol,
+): UnifiedSchedule {
+  const tagged: ScheduleWithOptimisticToggle = { ...item, status };
+  tagged[OPTIMISTIC_SCHEDULE_TOGGLE_TOKEN] = token;
+  return tagged;
+}
+
+function readOptimisticScheduleToken(item: UnifiedSchedule): symbol | undefined {
+  return (item as ScheduleWithOptimisticToggle)[OPTIMISTIC_SCHEDULE_TOGGLE_TOKEN];
+}
+
+function settleScheduleToggleItem(
+  item: UnifiedSchedule,
+  fields: Partial<UnifiedSchedule>,
+): UnifiedSchedule {
+  const next: ScheduleWithOptimisticToggle = { ...item, ...fields };
+  delete next[OPTIMISTIC_SCHEDULE_TOGGLE_TOKEN];
+  return next;
+}
 
 function stripThreadFromBuddies(
   buddies: BuddyProfile[],
@@ -261,39 +295,71 @@ export function useThreadActions({
     };
   }, []);
 
+  const scheduleToggleSeqRef = useRef(0);
+  const latestScheduleToggleByIdRef = useRef<Map<string, number>>(new Map());
+
   const handleToggleSchedulePause = useCallback(
     async (schedule: UnifiedSchedule) => {
       const pausing = schedule.status === 'active';
-      const patch = (fields: Partial<UnifiedSchedule>) =>
-        shared.setSchedules((prev) =>
-          prev.map((item) => (item.id === schedule.id ? { ...item, ...fields } : item)),
-        );
-      const shown = new WeakSet<UnifiedSchedule>();
+      const targetStatus: UnifiedSchedule['status'] = pausing ? 'paused' : 'active';
+      const token = Symbol();
+      const seq = ++scheduleToggleSeqRef.current;
+      latestScheduleToggleByIdRef.current.set(schedule.id, seq);
+      const startScope = shared.authScopeKeyRef.current;
+      const startSessionGen = shared.authSessionGenRef.current;
+      const sameSession = () =>
+        shared.authScopeKeyRef.current === startScope &&
+        shared.authSessionGenRef.current === startSessionGen;
+
       shared.setSchedules((prev) =>
-        prev.map((item) => {
-          if (item.id !== schedule.id) return item;
-          const next = { ...item, status: pausing ? ('paused' as const) : ('active' as const) };
-          shown.add(next);
-          return next;
-        }),
+        prev.map((item) =>
+          item.id === schedule.id ? tagOptimisticScheduleStatus(item, targetStatus, token) : item,
+        ),
       );
       try {
         await (pausing ? api.pauseSchedule(schedule.id) : api.resumeSchedule(schedule.id));
-      } catch (error) {
+        if (!sameSession()) return;
+        const isLatest = latestScheduleToggleByIdRef.current.get(schedule.id) === seq;
+        const settledFields: Partial<UnifiedSchedule> = pausing
+          ? {
+              status: 'paused',
+              running: false,
+              unreadCount: 0,
+              unreadFailedCount: 0,
+              pendingReadCount: 0,
+            }
+          : { status: 'active' };
         shared.setSchedules((prev) =>
-          prev.map((item) =>
-            shown.has(item) ? { ...item, status: schedule.status } : item,
-          ),
+          prev.map((item) => {
+            if (item.id !== schedule.id) return item;
+            const currentToken = readOptimisticScheduleToken(item);
+            if (currentToken === token) {
+              return settleScheduleToggleItem(item, settledFields);
+            }
+            if (isLatest && currentToken === undefined && item.status === schedule.status) {
+              return settleScheduleToggleItem(item, settledFields);
+            }
+            return item;
+          }),
         );
         scheduleSchedulesSync(false, schedule.executorId);
+      } catch (error) {
+        if (sameSession()) {
+          shared.setSchedules((prev) =>
+            prev.map((item) =>
+              item.id === schedule.id && readOptimisticScheduleToken(item) === token
+                ? settleScheduleToggleItem(item, { status: schedule.status })
+                : item,
+            ),
+          );
+          scheduleSchedulesSync(false, schedule.executorId);
+        }
         throw error;
+      } finally {
+        if (latestScheduleToggleByIdRef.current.get(schedule.id) === seq) {
+          latestScheduleToggleByIdRef.current.delete(schedule.id);
+        }
       }
-      patch(
-        pausing
-          ? { status: 'paused', running: false, unreadCount: 0, unreadFailedCount: 0, pendingReadCount: 0 }
-          : { status: 'active' },
-      );
-      scheduleSchedulesSync(false, schedule.executorId);
     },
     [scheduleSchedulesSync, shared],
   );
@@ -1727,6 +1793,28 @@ export function useThreadActions({
         }
       },
       onDeleted: (thread) => {
+        const activeLead = activeLeadWorkersRef.current;
+        const fullThread =
+          shared.threadsRef.current.find((item) => item.id === thread.id) ??
+          (shared.deepLinkThreadRef?.current?.id === thread.id
+            ? shared.deepLinkThreadRef.current
+            : null);
+        const affectedIds = [
+          thread.id,
+          ...(fullThread
+            ? listArchiveWorkerThreadIds(
+                fullThread,
+                shared.threadsRef.current,
+                null,
+                activeLead.leadId === thread.id ? activeLead.workers.map((worker) => worker.id) : [],
+              )
+            : []),
+        ];
+        for (const id of affectedIds) {
+          clearThreadInteractionDrafts(id);
+          withdrawnQuestionStore.releaseThread(id);
+          openTerminals.end((place) => place.threadId === id);
+        }
         shared.setThreads((prev) => {
           const filtered = prev.filter((item) => item.id !== thread.id);
           if (filtered.length === prev.length) return prev;
@@ -1839,6 +1927,25 @@ export function useThreadActions({
         }
         throw err;
       }
+      if (
+        shared.authScopeKeyRef.current !== scope ||
+        shared.authSessionGenRef.current !== sessionGen
+      ) {
+        return false;
+      }
+      const activeLead = activeLeadWorkersRef.current;
+      const archivedThreadIds =
+        nextStatus === 'archived'
+          ? [
+              targetId,
+              ...listArchiveWorkerThreadIds(
+                thread,
+                shared.threadsRef.current,
+                null,
+                activeLead.leadId === targetId ? activeLead.workers.map((worker) => worker.id) : [],
+              ),
+            ]
+          : [];
       if (nextStatus !== shared.statusModeRef.current) {
         shared.setThreads((prev) => {
           const filtered = prev.filter((item) => item.id !== targetId);
@@ -1850,6 +1957,9 @@ export function useThreadActions({
         patchThreadInUiState(targetId, (th) => ({ ...th, status: nextStatus }));
       }
       if (nextStatus === 'archived') {
+        for (const id of archivedThreadIds) {
+          interactionSubmissionStore.deleteThread(id);
+        }
         openTerminals.end((place) => place.threadId === targetId);
         shared.setBuddies((prev) => {
           const updated = stripThreadFromBuddies(prev, targetId);
@@ -2106,11 +2216,33 @@ export function useThreadActions({
   const executeDeleteThread = useCallback(
     async (thread: UnifiedThread) => {
       const targetId = thread.id;
+      const scope = shared.authScopeKeyRef.current;
+      const sessionGen = shared.authSessionGenRef.current;
       void unarchiveAfterSend.noteUserArchiveChange(targetId);
       const orderBefore = sidebarThreadOrderRef.current;
       const deleteTarget = thread.sideChatPromoted ? ('task' as const) : undefined;
       await api.deleteThread(targetId, deleteTarget ? { deleteTarget } : undefined);
-      openTerminals.end((place) => place.threadId === targetId);
+      if (
+        shared.authScopeKeyRef.current !== scope ||
+        shared.authSessionGenRef.current !== sessionGen
+      ) {
+        return;
+      }
+      const activeLead = activeLeadWorkersRef.current;
+      const deletedThreadIds = [
+        targetId,
+        ...listArchiveWorkerThreadIds(
+          thread,
+          shared.threadsRef.current,
+          null,
+          activeLead.leadId === targetId ? activeLead.workers.map((worker) => worker.id) : [],
+        ),
+      ];
+      for (const id of deletedThreadIds) {
+        clearThreadInteractionDrafts(id);
+        withdrawnQuestionStore.releaseThread(id);
+        openTerminals.end((place) => place.threadId === id);
+      }
       shared.setThreads((prev) => {
         const filtered = prev.filter((item) => item.id !== targetId);
         shared.threadsRef.current = filtered;

@@ -428,6 +428,17 @@ export class BrowserNaraRuntime implements NaraRuntime {
         }
         state.emit({ type: 'thread-error-attention-expired', data: { threadIds } });
       },
+      onActiveThreadsPruned: (threadIds) => {
+        if (
+          !state ||
+          state.disposed ||
+          state.tabLeader.getState() !== 'leader' ||
+          threadIds.length === 0
+        ) {
+          return;
+        }
+        state.emit({ type: 'active-threads-pruned', data: { threadIds } });
+      },
     });
     const baseState = createRuntimeState({
       facade: this,
