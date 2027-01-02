@@ -165,6 +165,7 @@ describe('ThreadView optimistic send', () => {
 
   function renderView(opts: {
     onSend: (...args: unknown[]) => Promise<void>;
+    onAbort?: () => Promise<void>;
     onWithdraw?: (threadId: string, clientId: string) => Promise<{ removed: boolean }>;
     messages?: RawMessage[];
     inputProjection?: ThreadInputProjection;
@@ -193,7 +194,7 @@ describe('ThreadView optimistic send', () => {
             onSend={opts.onSend}
             onWithdrawQueuedInput={opts.onWithdraw}
             onGetQueuedInputReceipt={opts.receipt}
-            onAbort={async () => undefined}
+            onAbort={opts.onAbort ?? (async () => undefined)}
             onRemoveQueuedInput={async () => undefined}
             pendingCreation={null}
             onArchiveToggle={async () => undefined}
@@ -272,6 +273,29 @@ describe('ThreadView optimistic send', () => {
     expect(pendingRow()!.hasAttribute('aria-busy')).toBe(false);
     expect(threadDraftSync.getDraft(SCOPE, THREAD_A).text).toBe('');
     expect(editor()!.getAttribute('contenteditable')).toBe('true');
+  });
+
+  it('offers Stop while the message is on its way, and gives the text back when stopped', async () => {
+    seedDraft('stop me');
+    const sent = deferred();
+    const onAbort = vi.fn(async () =>
+      sent.reject(Object.assign(new Error('stopped'), { code: 'CANCELLED_BY_STOP' })),
+    );
+    renderView({ onSend: () => sent.promise, onAbort });
+    await flushMicrotasks();
+    await act(async () => container.querySelector<HTMLButtonElement>('.nara-send-circle')!.click());
+    await flushMicrotasks();
+    const stop = container.querySelector<HTMLButtonElement>('.nara-stop-circle')!;
+    await act(async () => stop.click());
+    expect(onAbort).not.toHaveBeenCalled();
+
+    const later = Date.now() + 1_000;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    await act(async () => stop.click());
+    await flushMicrotasks();
+    expect(onAbort).toHaveBeenCalledOnce();
+    expect(editor()!.textContent).toBe('stop me');
+    expect(container.querySelector('.nara-stop-circle')).toBeNull();
   });
 
   it('hands the bubble to the history row without showing it twice', async () => {
@@ -908,7 +932,7 @@ describe('ThreadView optimistic send', () => {
     await flushMicrotasks();
 
     const editorEl = editor()!;
-    const sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+    let sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
     stubTouchButtonRect(sendBtn);
     editorEl.focus();
     expect(document.activeElement).toBe(editorEl);
@@ -954,6 +978,8 @@ describe('ThreadView optimistic send', () => {
         editorEl.dispatchEvent(new CompositionEvent('compositionstart', { data: '' }));
         pmEditor.commands.insertContent('nihao');
       });
+      sendBtn = container.querySelector<HTMLButtonElement>('.nara-send-circle')!;
+      stubTouchButtonRect(sendBtn);
       const onBlurCommit = () => {
         setTimeout(() => {
           pmEditor.commands.setContent('<p>你好</p>');

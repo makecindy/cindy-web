@@ -10,6 +10,7 @@ export interface ComposerActionButtonInput {
   canAbort: boolean;
   aborting: boolean;
   awaitingTurnStart: boolean;
+  sending?: boolean;
   isStreaming: boolean;
   hasText: boolean;
   attachmentCount: number;
@@ -41,9 +42,9 @@ export interface StashedComposerDraft {
  * an active LLM turn.
  *
  * When `awaitingTurnStart` is true (a message was just sent and Desktop has not
- * yet confirmed that it handed the turn off to the LLM provider), we do NOT let
- * an optimistic `inputProjection.turnInProgress` promote the UI to Stop before
- * Desktop confirms active execution via live turn state or streaming output.
+ * yet confirmed that it handed the turn off to the LLM provider), an optimistic
+ * `inputProjection.turnInProgress` does not count as streaming before Desktop
+ * confirms active execution via live turn state or streaming output.
  */
 export function isConfirmedStreamingState(opts: {
   inTurn: boolean;
@@ -62,7 +63,8 @@ export function isConfirmedStreamingState(opts: {
  * Contract:
  * 1. Send never waits for the network, an earlier send, a model switch or a turn start: every
  *    message goes to the local outbox, which holds it until the computer can take it.
- * 2. The two never show together. While streaming, only an empty composer shows Stop; any text or
+ * 2. The two never show together. From the moment a message is on its way until its turn ends, only
+ *    an empty composer shows Stop; any text or
  *    attachment, even one still uploading or failed, shows Send (`enqueue`). When the conversation
  *    takes no input, Stop stays, since a draft could not be sent anyway.
  * 3. Send is disabled only when there is nothing to send, when an attachment has no bytes to
@@ -71,9 +73,9 @@ export function isConfirmedStreamingState(opts: {
 export function resolveComposerActionButton(
   input: ComposerActionButtonInput,
 ): ComposerActionButtonState {
-  const busy = input.isStreaming || input.awaitingTurnStart;
+  const busy = input.isStreaming || input.awaitingTurnStart || input.sending === true;
   const hasInput = input.hasText || input.attachmentCount > 0;
-  if (input.isStreaming && (!hasInput || (!input.canCompose && input.canAbort))) {
+  if (busy && (!hasInput || (!input.canCompose && input.canAbort))) {
     return {
       kind: 'stop',
       mode: 'stop',

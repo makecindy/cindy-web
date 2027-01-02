@@ -20,6 +20,7 @@ const apiMocks = vi.hoisted(() => ({
   deleteThread: vi.fn<() => Promise<void>>(),
   listOrcaWorkers: vi.fn<() => Promise<[]>>(),
   listSchedules: vi.fn<() => Promise<SchedulesResponse>>(),
+  pauseSchedule: vi.fn<() => Promise<void>>(),
 }));
 
 vi.mock('../api', () => ({
@@ -185,9 +186,8 @@ describe('useThreadActions worktree removal preflight', () => {
     container.remove();
   });
 
-  function mount(schedules: UnifiedSchedule[] = []) {
+  function mount(schedules: UnifiedSchedule[] = [], params = makeParams(schedules)) {
     apiMocks.listSchedules.mockResolvedValue({ schedules, errors: [] });
-    const params = makeParams(schedules);
     function Harness() {
       latest = useThreadActions(params);
       return null;
@@ -207,6 +207,28 @@ describe('useThreadActions worktree removal preflight', () => {
     });
     expect(apiMocks.archiveThread).toHaveBeenCalledWith('dev-1::s1', 'archived', undefined);
     expect(latest.threadModal).toBeNull();
+  });
+
+  it('turns an automation off at once, and back on when the computer refuses', async () => {
+    const params = makeParams([BOUND_SCHEDULE]);
+    let schedules = [BOUND_SCHEDULE];
+    params.shared.setSchedules = (updater) => {
+      schedules = typeof updater === 'function' ? updater(schedules) : updater;
+    };
+    mount(schedules, params);
+    let refuse!: (error: Error) => void;
+    apiMocks.pauseSchedule.mockImplementation(() => new Promise((_, reject) => (refuse = reject)));
+    const toggled = latest.handleToggleSchedulePause(BOUND_SCHEDULE);
+    expect(schedules[0]!.status).toBe('paused');
+    refuse(new Error('no'));
+    await expect(toggled).rejects.toThrow('no');
+    expect(schedules[0]!.status).toBe('active');
+
+    const late = latest.handleToggleSchedulePause(BOUND_SCHEDULE);
+    schedules = [{ ...BOUND_SCHEDULE, status: 'expired' }];
+    refuse(new Error('no'));
+    await expect(late).rejects.toThrow('no');
+    expect(schedules[0]!.status).toBe('expired');
   });
 
   it('ends the terminals of a task that is archived or deleted, and of no other', async () => {

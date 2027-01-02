@@ -92,9 +92,13 @@ describe('resolveComposerActionButton', () => {
     expect(
       resolveComposerActionButton({ ...BASE_INPUT, awaitingTurnStart: true, hasText: true }),
     ).toEqual({ kind: 'send', mode: 'enqueue', disabled: false, loading: false });
-    expect(resolveComposerActionButton({ ...BASE_INPUT, awaitingTurnStart: true }).disabled).toBe(
-      true,
-    );
+  });
+
+  it('shows Stop as soon as a message is on its way', () => {
+    const stop = { kind: 'stop', mode: 'stop', disabled: false, loading: false };
+    expect(resolveComposerActionButton({ ...BASE_INPUT, sending: true })).toEqual(stop);
+    expect(resolveComposerActionButton({ ...BASE_INPUT, awaitingTurnStart: true })).toEqual(stop);
+    expect(resolveComposerActionButton({ ...BASE_INPUT, sending: true, hasText: true }).mode).toBe('enqueue');
   });
 
   it('shows Stop while streaming when the composer is empty', () => {

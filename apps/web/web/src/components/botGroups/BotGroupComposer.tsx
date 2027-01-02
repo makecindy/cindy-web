@@ -83,7 +83,7 @@ import type {
 } from '../../useBotGroupChat';
 import { assistantPlainText } from '../AssistantBody';
 import { BotGroupListAvatar, BotGroupListName } from './BotGroupListMember';
-import { canStopBotGroupRound } from './BotGroupLiveStrip';
+import { canStopBotGroupRound, isBotGroupRoundStopping } from './BotGroupLiveStrip';
 import { BotGroupSelectionQuoteChips } from './BotGroupSelectionQuotes';
 import { BotGroupTopicTitleInput } from './BotGroupTopic';
 
@@ -375,6 +375,7 @@ export const BotGroupComposer = forwardRef<
       group.supportsAttachments === true,
   );
   const canStopRound = Boolean(canSend && hostOnline && group && canStopBotGroupRound(group));
+  const stoppingRound = busyAction === 'stop' || Boolean(group && isBotGroupRoundStopping(group));
 
   const groupLoaded = group?.id === groupId;
   useEffect(() => {
@@ -956,7 +957,7 @@ export const BotGroupComposer = forwardRef<
       if (acceptsPress('stop')) onStop();
     },
     {
-      disabled: busyAction !== null,
+      disabled: busyAction !== null || stoppingRound,
       contextKey: composerContextKey,
       shouldBlurEditableAfterPress: () => true,
     },
@@ -1344,12 +1345,12 @@ export const BotGroupComposer = forwardRef<
                 <button
                   type="button"
                   className="nara-stop-circle"
-                  disabled={busyAction !== null}
+                  disabled={busyAction !== null || stoppingRound}
                   {...stopPress}
-                  title={t('botGroup.composer.stop')}
+                  title={t(stoppingRound ? 'thread.bgCommands.stopping' : 'botGroup.composer.stop')}
                   aria-label={t('botGroup.composer.stop')}
                 >
-                  <Square size={12} fill="currentColor" />
+                  {stoppingRound ? <Spinner size={14} /> : <Square size={12} fill="currentColor" />}
                 </button>
               ) : (
                 <button

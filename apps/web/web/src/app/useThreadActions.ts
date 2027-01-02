@@ -263,28 +263,31 @@ export function useThreadActions({
 
   const handleToggleSchedulePause = useCallback(
     async (schedule: UnifiedSchedule) => {
-      if (schedule.status === 'active') {
-        await api.pauseSchedule(schedule.id);
+      const pausing = schedule.status === 'active';
+      const patch = (fields: Partial<UnifiedSchedule>) =>
+        shared.setSchedules((prev) =>
+          prev.map((item) => (item.id === schedule.id ? { ...item, ...fields } : item)),
+        );
+      const shownStatus = pausing ? 'paused' : 'active';
+      patch({ status: shownStatus });
+      try {
+        await (pausing ? api.pauseSchedule(schedule.id) : api.resumeSchedule(schedule.id));
+      } catch (error) {
         shared.setSchedules((prev) =>
           prev.map((item) =>
-            item.id === schedule.id
-              ? {
-                  ...item,
-                  status: 'paused',
-                  running: false,
-                  unreadCount: 0,
-                  unreadFailedCount: 0,
-                  pendingReadCount: 0,
-                }
+            item.id === schedule.id && item.status === shownStatus
+              ? { ...item, status: schedule.status }
               : item,
           ),
         );
-      } else {
-        await api.resumeSchedule(schedule.id);
-        shared.setSchedules((prev) =>
-          prev.map((item) => (item.id === schedule.id ? { ...item, status: 'active' } : item)),
-        );
+        scheduleSchedulesSync(false, schedule.executorId);
+        throw error;
       }
+      patch(
+        pausing
+          ? { status: 'paused', running: false, unreadCount: 0, unreadFailedCount: 0, pendingReadCount: 0 }
+          : { status: 'active' },
+      );
       scheduleSchedulesSync(false, schedule.executorId);
     },
     [scheduleSchedulesSync, shared],

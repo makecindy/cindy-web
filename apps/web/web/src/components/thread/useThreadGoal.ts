@@ -92,12 +92,15 @@ export function useThreadGoal({
   }, [online, threadId, visible]);
 
   const run = useCallback(
-    async (task: () => Promise<void>) => {
+    async (task: () => Promise<void>, shown?: { from: ThreadGoal; to: ThreadGoal | null }) => {
+      const optimistic = shown ? { threadId, supported: true, goal: shown.to } : null;
       setBusyThreadId(threadId);
+      if (optimistic) setState(optimistic);
       try {
         await task();
         return true;
       } catch (err) {
+        if (shown) setState((prev) => (prev === optimistic ? { ...optimistic!, goal: shown.from } : prev));
         onErrorRef.current(formatErrorMessage(err));
         return false;
       } finally {
@@ -126,14 +129,26 @@ export function useThreadGoal({
   );
   const command = useCallback(
     (kind: GoalCommandKind) =>
-      run(() =>
-        kind === 'pause'
-          ? api.pauseThreadGoal(threadId)
-          : kind === 'resume'
-            ? api.resumeThreadGoal(threadId)
-            : api.clearThreadGoal(threadId),
+      run(
+        () =>
+          kind === 'pause'
+            ? api.pauseThreadGoal(threadId)
+            : kind === 'resume'
+              ? api.resumeThreadGoal(threadId)
+              : api.clearThreadGoal(threadId),
+        goal
+          ? {
+              from: goal,
+              to:
+                kind === 'clear'
+                  ? null
+                  : kind === 'pause'
+                    ? { ...goal, status: 'paused', waitingSince: null }
+                    : { ...goal, status: 'active', waitingSince: null, usageResetAt: null },
+            }
+          : undefined,
       ),
-    [run, threadId],
+    [goal, run, threadId],
   );
 
   return {

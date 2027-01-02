@@ -77,6 +77,44 @@ describe('useThreadGoal', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('shows the result of a command at once, and takes it back when the computer refuses', async () => {
+    vi.spyOn(api, 'getThreadGoal').mockResolvedValue({ supported: true, goal: GOAL });
+    let refuse!: (error: Error) => void;
+    const pending = () => new Promise<void>((_, reject) => (refuse = reject));
+    vi.spyOn(api, 'pauseThreadGoal').mockImplementation(pending);
+    vi.spyOn(api, 'clearThreadGoal').mockImplementation(pending);
+    await render({ threadId: 'd::s1', online: true, visible: true });
+
+    await act(async () => void control.command('pause'));
+    expect(control).toMatchObject({ busy: true, goal: { status: 'paused' } });
+    await act(async () => refuse(new Error('no')));
+    expect(control).toMatchObject({ busy: false, goal: { status: 'active' } });
+
+    let read!: (value: { supported: boolean; goal: ThreadGoal }) => void;
+    vi.mocked(api.getThreadGoal).mockReturnValue(new Promise((resolve) => (read = resolve)));
+    await render({ threadId: 'd::s1', online: false, visible: true });
+    await render({ threadId: 'd::s1', online: true, visible: true });
+    await act(async () => void control.command('pause'));
+    await act(async () => read({ supported: true, goal: { ...GOAL, turnsUsed: 3 } }));
+    await act(async () => refuse(new Error('no')));
+    expect(control.goal?.turnsUsed).toBe(3);
+
+    await act(async () => void control.command('clear'));
+    expect(control).toMatchObject({ supported: true, goal: null });
+    await act(async () =>
+      emit({
+        type: 'remote-push',
+        data: {
+          deviceId: 'd',
+          channel: 'maker:goal:status-changed',
+          payload: { sessionId: 's1', goal: { ...GOAL, turnsUsed: 5 } },
+        },
+      }),
+    );
+    await act(async () => refuse(new Error('no')));
+    expect(control.goal?.turnsUsed).toBe(5);
+  });
+
   it('waits for a hidden page to come back before reading', async () => {
     const read = vi.spyOn(api, 'getThreadGoal').mockResolvedValue({ supported: true, goal: GOAL });
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');

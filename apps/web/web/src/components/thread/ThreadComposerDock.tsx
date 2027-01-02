@@ -1105,6 +1105,7 @@ export function ThreadComposerDock({
         )}
         {inputProjection && (
           <ThreadQueuedInputsStrip
+            key={activeThread.id}
             inputProjection={inputProjection}
             queuedPendingSends={queuedPendingSends}
             outbox={outbox}

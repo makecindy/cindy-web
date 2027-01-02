@@ -22,6 +22,7 @@ import {
   registerOutboxRoute,
   resumeOutbox,
   setFallbackOutboxRoute,
+  stopOutboxSend,
   withdrawOutboxEntry,
   type OutboxRoute,
 } from './outboxRunner';
@@ -107,6 +108,38 @@ describe('outbox runner', () => {
     releases[2]!();
     await flush();
     expect(states()).toEqual([]);
+  });
+
+  it('cancels a send stopped before it left, whichever route started it, but never a goal', async () => {
+    let proceed!: () => void;
+    const left: string[] = [];
+    const send = async (entry: OutboxEntry, stillWanted: () => boolean) => {
+      await new Promise<void>((resolve) => (proceed = resolve));
+      if (!stillWanted()) throw outboxNotReady();
+      left.push(entry.clientId);
+    };
+    cleanups.push(
+      setFallbackOutboxRoute((_scope, id) => (id === THREAD ? { ready: () => true, send } : null)),
+    );
+    put(waiting('a'));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    const onStopped = vi.fn();
+    connect({ send, onStopped });
+    stopOutboxSend(SCOPE, 'dev-1::s-other');
+    stopOutboxSend(SCOPE, THREAD);
+    proceed();
+    await flush();
+    expect(states()).toEqual(['a:failed']);
+    expect(onStopped).toHaveBeenCalledOnce();
+
+    put(waiting('g', { goal: { maxTurns: 3 } }));
+    kickOutbox(SCOPE, THREAD);
+    await flush();
+    stopOutboxSend(SCOPE, THREAD);
+    proceed();
+    await flush();
+    expect(left).toEqual(['g']);
   });
 
   it('records that an attempt may have arrived before anything goes on the wire', async () => {
