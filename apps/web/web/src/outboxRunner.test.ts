@@ -400,6 +400,29 @@ describe('outbox runner', () => {
     expect(sent).toEqual(['a']);
   });
 
+  it('gives a message back as soon as it is stopped during its upload, and never sends it', async () => {
+    let finish!: (file: NaraSerializedAttachment) => void;
+    const local = stageLocalAttachment(
+      SCOPE,
+      new File(['x'], 'a.txt', { type: 'text/plain' }),
+      new Promise((resolve) => (finish = resolve)),
+    );
+    const discard = vi.spyOn(api, 'discardUploadedAttachment').mockResolvedValue(undefined);
+    put(waiting('a', { attachments: [local] }));
+    const onStopped = vi.fn();
+    const { send } = connect({ onStopped });
+    await flush();
+    stopOutboxSend(SCOPE, THREAD);
+    expect(states()).toEqual(['a:failed']);
+    expect(onStopped).toHaveBeenCalledWith(expect.objectContaining({ attachments: [local] }));
+    const uploaded = { id: 'u', name: 'a.txt', path: '/up/a.txt' } as NaraSerializedAttachment;
+    finish(uploaded);
+    await flush();
+    expect(send).not.toHaveBeenCalled();
+    expect(discard).toHaveBeenCalledWith(uploaded);
+    discard.mockRestore();
+  });
+
   it('checks again that it may send once an upload has finished', async () => {
     let finish!: (file: NaraSerializedAttachment) => void;
     let ready = true;

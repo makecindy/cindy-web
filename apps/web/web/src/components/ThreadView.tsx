@@ -963,7 +963,6 @@ export function ThreadView({
   const sending = outboxEntries.some(
     (entry) =>
       entry.state === 'waiting' &&
-      entry.uncertain === true &&
       !entry.goal &&
       sendingKey.split('\u0000').includes(entry.clientId),
   );

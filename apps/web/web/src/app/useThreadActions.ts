@@ -268,16 +268,21 @@ export function useThreadActions({
         shared.setSchedules((prev) =>
           prev.map((item) => (item.id === schedule.id ? { ...item, ...fields } : item)),
         );
-      const shownStatus = pausing ? 'paused' : 'active';
-      patch({ status: shownStatus });
+      const shown = new WeakSet<UnifiedSchedule>();
+      shared.setSchedules((prev) =>
+        prev.map((item) => {
+          if (item.id !== schedule.id) return item;
+          const next = { ...item, status: pausing ? ('paused' as const) : ('active' as const) };
+          shown.add(next);
+          return next;
+        }),
+      );
       try {
         await (pausing ? api.pauseSchedule(schedule.id) : api.resumeSchedule(schedule.id));
       } catch (error) {
         shared.setSchedules((prev) =>
           prev.map((item) =>
-            item.id === schedule.id && item.status === shownStatus
-              ? { ...item, status: schedule.status }
-              : item,
+            shown.has(item) ? { ...item, status: schedule.status } : item,
           ),
         );
         scheduleSchedulesSync(false, schedule.executorId);

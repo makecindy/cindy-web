@@ -224,11 +224,13 @@ describe('useThreadActions worktree removal preflight', () => {
     await expect(toggled).rejects.toThrow('no');
     expect(schedules[0]!.status).toBe('active');
 
-    const late = latest.handleToggleSchedulePause(BOUND_SCHEDULE);
-    schedules = [{ ...BOUND_SCHEDULE, status: 'expired' }];
-    refuse(new Error('no'));
-    await expect(late).rejects.toThrow('no');
-    expect(schedules[0]!.status).toBe('expired');
+    for (const status of ['expired', 'paused'] as const) {
+      const late = latest.handleToggleSchedulePause(BOUND_SCHEDULE);
+      schedules = [{ ...BOUND_SCHEDULE, status }];
+      refuse(new Error('no'));
+      await expect(late).rejects.toThrow('no');
+      expect(schedules[0]!.status).toBe(status);
+    }
   });
 
   it('ends the terminals of a task that is archived or deleted, and of no other', async () => {
