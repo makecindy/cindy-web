@@ -1,9 +1,13 @@
+import {
+  TURN_OUTCOME_UNKNOWN_MESSAGE,
+  TURN_OUTCOME_UNKNOWN_REASON,
+} from '@cindy/maker-shared/error-redaction';
 import type { UnifiedThread } from '../types';
 import type { DemoThreadRecord } from './demoSeed';
 
 const MINUTE = 60_000;
 
-/** A task cut off by the app exiting, one that ended with a saved error, and one whose history cannot be read. */
+/** A task cut off by the app exiting, one that ended with a saved error, one whose last message may already have run, and one whose history cannot be read. */
 export function buildDemoTailNoticeRecords(now: number, executorOnline: boolean): DemoThreadRecord[] {
   const thread = (sessionId: string, title: string, preview: string, updatedAt: number): UnifiedThread => ({
     id: `runner-studio::${sessionId}`,
@@ -32,6 +36,7 @@ export function buildDemoTailNoticeRecords(now: number, executorOnline: boolean)
   });
   const interruptedAt = now - 42 * MINUTE;
   const failedAt = now - 55 * MINUTE;
+  const unknownAt = now - 62 * MINUTE;
   const unreadableAt = now - 70 * MINUTE;
   return [
     {
@@ -102,6 +107,41 @@ export function buildDemoTailNoticeRecords(now: number, executorOnline: boolean)
           role: 'error',
           content: { message: 'API Error: 503 Service Unavailable', reason: 'upstream-server-error' },
           createdAt: failedAt + MINUTE,
+        },
+      ],
+    },
+    {
+      thread: thread(
+        'sess-tail-unknown',
+        'Tag the release',
+        'Tag 2.4 from the attached notes.',
+        unknownAt + MINUTE,
+      ),
+      turn: {
+        activeTurnStartedAt: unknownAt,
+        interruptedTurnStartedAt: null,
+        lastTurnEndedAt: unknownAt + MINUTE,
+      },
+      inTurn: false,
+      pendingInteractions: [],
+      inputProjection: { pendingQueue: [], turnInProgress: false, error: null },
+      messages: [
+        {
+          id: 'm-tail-unknown-1',
+          clientId: 'm-tail-unknown-1',
+          role: 'user',
+          content: {
+            text: 'Tag 2.4 from the attached notes.',
+            files: [{ name: 'notes.md', path: '/workspace/cindy/notes.md', mimeType: 'text/markdown' }],
+          },
+          createdAt: unknownAt,
+        },
+        {
+          id: 'm-tail-unknown-2',
+          clientId: 'm-tail-unknown-2',
+          role: 'error',
+          content: { message: TURN_OUTCOME_UNKNOWN_MESSAGE, reason: TURN_OUTCOME_UNKNOWN_REASON },
+          createdAt: unknownAt + MINUTE,
         },
       ],
     },

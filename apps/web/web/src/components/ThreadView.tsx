@@ -57,7 +57,7 @@ import type { StartedTask } from '../startedTaskReceipt';
 import { placeStartedTasks } from '../startedTasks';
 import type { StreamingState } from '../streamingReconcile';
 import { finishedReplyRevision } from '../inputSuggestions';
-import { isInputQuiet } from '../tailNotice';
+import { isInputQuiet, lastInputHasAttachments } from '../tailNotice';
 import { formatContinueInNewTaskError } from '../readableHistory';
 import { resolveTaskMoveFence } from '../taskMove';
 import { makeThreadKey } from '../threadKey';
@@ -1284,6 +1284,7 @@ export function ThreadView({
     ? localizeCodedError(inputProjection.error, t, {
         locale,
         reason: inputProjection.errorReason,
+        hasAttachments: lastInputHasAttachments(messages),
         projection: inputProjection,
       })
     : '';

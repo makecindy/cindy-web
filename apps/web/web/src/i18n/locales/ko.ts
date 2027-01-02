@@ -651,6 +651,8 @@ const ko: MessageCatalog = {
   'thread.error.sessionClosedMidTurn': '턴이 끝나기 전에 작업이 닫혔습니다.',
   'thread.error.sessionInterrupted': '턴 도중 작업이 예기치 않게 중단되었습니다.',
   'thread.error.piToolResultUnknown': '도구가 결과를 반환하기 전에 Pi가 종료되었습니다. 실행 결과를 알 수 없습니다.',
+  'thread.error.turnOutcomeUnknown': '이 메시지는 이미 실행되었을 수 있습니다. 먼저 변경된 내용이 있는지 확인하고, 다시 실행하려면 원래 메시지를 복사해 보내세요.',
+  'thread.error.turnOutcomeUnknownWithAttachments': '이 메시지는 이미 실행되었을 수 있습니다. 먼저 변경된 내용이 있는지 확인하고, 다시 실행하려면 원래 메시지를 복사해 보내세요. 첨부 파일은 다시 추가해야 합니다.',
   'thread.error.modelImageInputUnsupported': '이 모델의 이미지 입력이 꺼져 있습니다. 설정에서 켜거나 모델을 바꾸세요.',
   'thread.error.piImageInputUnsupported': '이 Pi 모델의 이미지 입력이 꺼져 있습니다. 모델을 바꾸거나 설정에서 켠 뒤 새 작업을 시작하세요.',
   'thread.error.piRestoreTimeoutQueued': '작업 복원 시간이 초과되어 메시지가 대기열에 남아 있습니다.',

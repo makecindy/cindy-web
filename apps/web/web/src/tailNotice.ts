@@ -12,6 +12,7 @@ import {
   parseAgentErrorCode,
   parseGeminiInputRateLimit,
   requiresAgentErrorConfigurationChange,
+  TURN_OUTCOME_UNKNOWN_REASON,
   UPSTREAM_SERVER_ERROR_REASON,
 } from '@cindy/maker-shared/error-redaction';
 import { isQueueEffectivelyPaused } from '@cindy/maker-shared/queue';
@@ -70,7 +71,7 @@ export type TailNotice = {
   key: string;
   target: TailNoticeTarget;
   /** The saved error text; null when the computer's app exited during the turn. */
-  error: { text: string; reason: string | null } | null;
+  error: { text: string; reason: string | null; hasAttachments?: boolean } | null;
   /** What Continue sends, or null when sending more cannot help. */
   prompt: string | null;
 };
@@ -144,6 +145,16 @@ export function findSavedErrorTail(messages: readonly RawMessage[]): SavedErrorT
   return null;
 }
 
+export function lastInputHasAttachments(messages: readonly RawMessage[]): boolean {
+  const input = messages.findLast(isUserTurnBoundaryMessage);
+  const parsed = parseContent(input?.content);
+  if (Array.isArray(parsed)) {
+    return parsed.some((block) => ['image', 'file'].includes(String(asRecord(block)?.type)));
+  }
+  const content = asRecord(parsed);
+  return [content?.images, content?.files].some((items) => Array.isArray(items) && items.length > 0);
+}
+
 const AGENT_NOT_AUTHENTICATED_RE =
   /^(?:\[[A-Z_]+\] )?(?:[A-Z][A-Z0-9_]*: )?(?:claude-code|codex|pi) not authenticated: ?(.*)$/;
 const SHARED_CODEX_LINK_DOWN = 'codex_shared_auth_link_unavailable';
@@ -152,6 +163,7 @@ const SHARE_PAUSED_RE = /\[REMOTE_AGENT_(?:OWNER_TOKEN_LIMIT|MEMBER_TOKEN_LIMIT|
 function canContinueAfterError(raw: string, reason: string | null): boolean {
   const text = stripTransportPrefix(raw);
   if (reason === ACP_ACTION_REQUIRED_REASON) return true;
+  if (reason === TURN_OUTCOME_UNKNOWN_REASON) return false;
   if (reason === ACP_POLICY_REFUSAL_REASON || isProviderSafetyRefusalError(text, reason)) return false;
   if (isCompanionModelRefusal(text) || SHARE_PAUSED_RE.test(text)) return false;
   if (requiresAgentErrorConfigurationChange(text)) return false;
@@ -272,7 +284,15 @@ export function resolveTailNotice(
     return {
       key: tailNoticeKey(target),
       target,
-      error: appExited ? null : { text: saved.text, reason: saved.reason },
+      error: appExited
+        ? null
+        : {
+            text: saved.text,
+            reason: saved.reason,
+            ...(saved.reason === TURN_OUTCOME_UNKNOWN_REASON && lastInputHasAttachments(messages)
+              ? { hasAttachments: true }
+              : {}),
+          },
       prompt: appExited
         ? CONTINUE_AFTER_APP_EXIT_PROMPT
         : canContinueAfterError(saved.text, saved.reason)

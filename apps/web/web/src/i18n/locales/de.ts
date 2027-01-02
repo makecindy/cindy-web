@@ -651,6 +651,8 @@ const de: MessageCatalog = {
   'thread.error.sessionClosedMidTurn': 'Aufgabe wurde vor Abschluss des Durchgangs geschlossen.',
   'thread.error.sessionInterrupted': 'Aufgabe wurde mitten im Durchgang unerwartet beendet.',
   'thread.error.piToolResultUnknown': 'Pi wurde beendet, bevor das Werkzeug ein Ergebnis zurückgab. Der Ausgang ist unbekannt.',
+  'thread.error.turnOutcomeUnknown': 'Diese Nachricht wurde möglicherweise bereits ausgeführt. Prüfe zuerst, ob es Änderungen gibt. Wenn du sie erneut ausführen möchtest, kopiere die ursprüngliche Nachricht und sende sie.',
+  'thread.error.turnOutcomeUnknownWithAttachments': 'Diese Nachricht wurde möglicherweise bereits ausgeführt. Prüfe zuerst, ob es Änderungen gibt. Wenn du sie erneut ausführen möchtest, kopiere die ursprüngliche Nachricht und sende sie. Füge die Anhänge erneut hinzu.',
   'thread.error.modelImageInputUnsupported': 'Bildeingabe für dieses Modell deaktiviert; in Einstellungen aktivieren oder Modell wechseln.',
   'thread.error.piImageInputUnsupported': 'Bildeingabe für dieses Pi-Modell deaktiviert; Modell wechseln oder aktivieren und neue Aufgabe starten.',
   'thread.error.piRestoreTimeoutQueued': 'Wiederherstellung abgelaufen; Nachricht bleibt in der Warteschlange.',

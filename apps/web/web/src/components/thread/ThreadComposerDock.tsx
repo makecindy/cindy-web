@@ -941,6 +941,7 @@ export function ThreadComposerDock({
                   ? localizeCodedError(tailNotice.notice.error.text, t, {
                       locale,
                       reason: tailNotice.notice.error.reason,
+                      hasAttachments: tailNotice.notice.error.hasAttachments,
                     })
                   : t('thread.tail.interrupted')}
                 {continueInNewTaskNote}

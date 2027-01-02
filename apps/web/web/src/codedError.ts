@@ -14,6 +14,7 @@ import {
   PROVIDER_SAFETY_REFUSAL_REASON,
   REQUEST_BUDGET_EXCEEDED_REASON,
   redactSensitiveText,
+  TURN_OUTCOME_UNKNOWN_REASON,
 } from '@cindy/maker-shared/error-redaction';
 import { isHiddenPendingQueueClientId } from '@cindy/maker-shared/queue';
 import { isCompanionModelRequiredError } from './companionModelRequired';
@@ -30,6 +31,7 @@ export type CodedErrorTranslate = (
 export interface LocalizeCodedErrorOptions {
   locale?: string;
   reason?: string | null;
+  hasAttachments?: boolean;
   projection?: Pick<
     ThreadInputProjection,
     'pendingQueue' | 'recoveryClientId' | 'recoveryKind' | 'queueHoldPerMessage'
@@ -136,6 +138,7 @@ const ERROR_REASON_KEYS: ReadonlyMap<string, MessageKey> = new Map([
   ['session_closed_mid_turn', 'thread.error.sessionClosedMidTurn'],
   ['session_event_loop_crashed', 'thread.error.sessionInterrupted'],
   ['pi-tool-result-unknown', 'thread.error.piToolResultUnknown'],
+  [TURN_OUTCOME_UNKNOWN_REASON, 'thread.error.turnOutcomeUnknown'],
 ]);
 
 const MODEL_IMAGE_INPUT_UNSUPPORTED_MARKER = '[MODEL_IMAGE_INPUT_UNSUPPORTED]';
@@ -446,6 +449,9 @@ export function localizeCodedError(
   const reason = options?.reason?.trim();
   if (isTurnPermissionPolicyUnsupportedReason(reason)) {
     return t('thread.error.turnPolicyUnsupported');
+  }
+  if (reason === TURN_OUTCOME_UNKNOWN_REASON && options?.hasAttachments) {
+    return t('thread.error.turnOutcomeUnknownWithAttachments');
   }
   const reasonKey = reason ? ERROR_REASON_KEYS.get(reason) : undefined;
   if (reasonKey) {

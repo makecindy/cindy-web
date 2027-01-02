@@ -651,6 +651,8 @@ const zhHantLzh: MessageCatalog = {
   'thread.error.sessionClosedMidTurn': '回合未竟而任務已閉。',
   'thread.error.sessionInterrupted': '回合中途任務驟止。',
   'thread.error.piToolResultUnknown': '工具未報其果而 Pi 已退，成否未明。',
+  'thread.error.turnOutcomeUnknown': '此訊或已行之。請先察有無更動；若須再行，可複其原文而重遣。',
+  'thread.error.turnOutcomeUnknownWithAttachments': '此訊或已行之。請先察有無更動；若須再行，可複其原文而重遣。附件須重添。',
   'thread.error.modelImageInputUnsupported': '此模型未啟圖像輸入，請於設定啟之或另擇模型。',
   'thread.error.piImageInputUnsupported': '此 Pi 模型未啟圖像輸入，請另擇模型或啟設定後另起任務。',
   'thread.error.piRestoreTimeoutQueued': '任務復原逾時，原書尚留列中。',

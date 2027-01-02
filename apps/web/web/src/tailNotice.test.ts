@@ -3,6 +3,10 @@ import {
   CONTINUE_AFTER_APP_EXIT_PROMPT,
   CONTINUE_AFTER_ERROR_PROMPT,
 } from '@cindy/maker-shared/synthetic-trigger';
+import {
+  TURN_OUTCOME_UNKNOWN_MESSAGE,
+  TURN_OUTCOME_UNKNOWN_REASON,
+} from '@cindy/maker-shared/error-redaction';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -135,11 +139,22 @@ describe('a turn that ended with a saved error', () => {
       '[IPC_ERROR] The model provider blocked this response under its safety policy.',
       null,
     ],
+    ['the message may already have run', TURN_OUTCOME_UNKNOWN_MESSAGE, TURN_OUTCOME_UNKNOWN_REASON],
     ['the share is paused', '[REMOTE_AGENT_MEMBER_BUDGET_PAUSED] paused', null],
   ])('offers only Ignore when %s', (_name, message, reason) => {
     const notice = resolveTailNotice(ended, [user, errorRow({ message, ...(reason ? { reason } : {}) })]);
     expect(notice).not.toBeNull();
     expect(notice?.prompt).toBeNull();
+  });
+
+  it('says whether the message that may have run carried attachments, and never offers it again', () => {
+    const row = { message: TURN_OUTCOME_UNKNOWN_MESSAGE, reason: TURN_OUTCOME_UNKNOWN_REASON };
+    const withFile = { ...user, content: JSON.stringify({ text: 'go', files: [{ name: 'a.txt' }] }) };
+    expect(resolveTailNotice(ended, [withFile, errorRow(row)])?.error?.hasAttachments).toBe(true);
+    const withImage = { ...user, content: [{ type: 'text', text: 'go' }, { type: 'image', url: 'a.png' }] };
+    expect(resolveTailNotice(ended, [withImage, errorRow(row)])?.error?.hasAttachments).toBe(true);
+    expect(resolveTailNotice(ended, [withFile, user, errorRow(row)])?.error?.hasAttachments).toBeUndefined();
+    expect(findRetryableIgnoredError(ended, [user, errorRow({ ...row, dismissed: true })])).toBeNull();
   });
 
   it('still sees the error behind a model switch, but not behind a reply', () => {

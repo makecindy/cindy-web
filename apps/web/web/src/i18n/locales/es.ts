@@ -651,6 +651,8 @@ const es: MessageCatalog = {
   'thread.error.sessionClosedMidTurn': 'La tarea se cerró antes de terminar el turno.',
   'thread.error.sessionInterrupted': 'La tarea se detuvo inesperadamente a mitad del turno.',
   'thread.error.piToolResultUnknown': 'Pi se cerró antes de que la herramienta devolviera un resultado. Se desconoce el resultado.',
+  'thread.error.turnOutcomeUnknown': 'Es posible que este mensaje ya se haya ejecutado. Comprueba primero si hay cambios. Para ejecutarlo de nuevo, copia el mensaje original y envíalo.',
+  'thread.error.turnOutcomeUnknownWithAttachments': 'Es posible que este mensaje ya se haya ejecutado. Comprueba primero si hay cambios. Para ejecutarlo de nuevo, copia el mensaje original y envíalo. Vuelve a añadir los archivos adjuntos.',
   'thread.error.modelImageInputUnsupported': 'Entrada de imágenes desactivada para este modelo; actívala en ajustes o cambia de modelo.',
   'thread.error.piImageInputUnsupported': 'Entrada de imágenes desactivada para este modelo Pi; cambia de modelo o actívala en ajustes para una nueva tarea.',
   'thread.error.piRestoreTimeoutQueued': 'Tiempo agotado al restaurar; el mensaje sigue en cola.',
