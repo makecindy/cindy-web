@@ -651,6 +651,8 @@ const fr: MessageCatalog = {
   'thread.error.sessionClosedMidTurn': 'La tâche a été fermée avant la fin du tour.',
   'thread.error.sessionInterrupted': 'La tâche s’est arrêtée de façon inattendue en cours de tour.',
   'thread.error.piToolResultUnknown': 'Pi s’est arrêté avant que l’outil renvoie un résultat. Le résultat est inconnu.',
+  'thread.error.turnOutcomeUnknown': 'Ce message a peut-être déjà été exécuté. Vérifiez d\'abord s\'il y a eu des modifications. Pour l\'exécuter à nouveau, copiez le message d\'origine et envoyez-le.',
+  'thread.error.turnOutcomeUnknownWithAttachments': 'Ce message a peut-être déjà été exécuté. Vérifiez d\'abord s\'il y a eu des modifications. Pour l\'exécuter à nouveau, copiez le message d\'origine et envoyez-le. Ajoutez à nouveau les pièces jointes.',
   'thread.error.modelImageInputUnsupported': 'Images désactivées pour ce modèle ; activez-les dans les paramètres ou changez de modèle.',
   'thread.error.piImageInputUnsupported': 'Images désactivées pour ce modèle Pi ; changez de modèle ou activez-les dans les paramètres pour une nouvelle tâche.',
   'thread.error.piRestoreTimeoutQueued': 'Délai de restauration dépassé ; message conservé en file.',

@@ -1,4 +1,8 @@
 // @vitest-environment jsdom
+import {
+  TURN_OUTCOME_UNKNOWN_MESSAGE,
+  TURN_OUTCOME_UNKNOWN_REASON,
+} from '@cindy/maker-shared/error-redaction';
 import React, { act } from 'react';
 import { sharedTaskHostPeer } from '@cindy/device-link';
 import { createRoot, type Root } from 'react-dom/client';
@@ -636,6 +640,27 @@ describe('ThreadView error localization and model-switch recovery', () => {
     expect(text).toContain(en['thread.error.routeWhyBelowReserve']);
     expect(text).not.toContain('Route unavailable:');
     expect(text).not.toContain('belowReserve');
+  });
+
+  it.each([
+    ['without attachments', 'go', 'thread.error.turnOutcomeUnknown'],
+    ['with attachments', { text: 'go', files: [{ name: 'a.txt' }] }, 'thread.error.turnOutcomeUnknownWithAttachments'],
+  ] as const)('explains a message that may already have run, with nothing to send it again: %s', (_name, content, key) => {
+    renderView({
+      messages: [{ id: 'u1', clientId: 'u1', role: 'user', content, createdAt: 1 }],
+      onRetryInputError: vi.fn(async () => undefined),
+      inputProjection: {
+        pendingQueue: [],
+        queuePaused: false,
+        turnInProgress: false,
+        error: TURN_OUTCOME_UNKNOWN_MESSAGE,
+        errorReason: TURN_OUTCOME_UNKNOWN_REASON,
+        errorRetryText: null,
+      },
+    });
+    expect(container.querySelector('.nara-input-error-text')?.textContent).toBe(en[key]);
+    expect(findRetryButton()).toBeNull();
+    expect(findErrorPills()).toHaveLength(0);
   });
 
   it('localizes TURN_PERMISSION_POLICY_UNSUPPORTED:agent:* in live banner, offers Choose another model, and hides dead Retry', () => {

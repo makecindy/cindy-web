@@ -649,6 +649,8 @@ export const en = {
   'thread.error.sessionClosedMidTurn': 'Task closed before this turn finished.',
   'thread.error.sessionInterrupted': 'Task stopped unexpectedly mid-turn.',
   'thread.error.piToolResultUnknown': 'Pi exited before the tool returned a result. The outcome is unknown.',
+  'thread.error.turnOutcomeUnknown': 'This message may already have run. Check for changes first. To run it again, copy the original message and send it.',
+  'thread.error.turnOutcomeUnknownWithAttachments': 'This message may already have run. Check for changes first. To run it again, copy the original message and send it. Add the attachments again.',
   'thread.error.modelImageInputUnsupported': 'Image input disabled for this model; enable in settings or switch models.',
   'thread.error.piImageInputUnsupported': 'Image input disabled for this Pi model; switch models or enable in settings for a new task.',
   'thread.error.piRestoreTimeoutQueued': 'Task restore timed out; message kept in queue.',
