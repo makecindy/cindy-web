@@ -166,7 +166,9 @@ export function useQueuedItemEditor({
     queuedPermissionSwitchesRef,
   } = modelQueue;
   const [removingClientId, setRemovingClientId] = useState<string | null>(null);
+  const removeRequestRef = useRef<{ threadId: string; clientId: string } | null>(null);
   const [steeringClientId, setSteeringClientId] = useState<string | null>(null);
+  const steerRequestRef = useRef<{ threadId: string; clientId: string } | null>(null);
   const [unsentActions, setUnsentActions] = useState<Record<string, UnsentInputMutation>>({});
   const unsentActionsRef = useRef(unsentActions);
   const inputBlockedRef = useRef(inputBlocked);
@@ -656,6 +658,8 @@ export function useQueuedItemEditor({
     if (
       !onRemoveQueuedInput ||
       !activeThread.executorOnline ||
+      removeRequestRef.current !== null ||
+      steerRequestRef.current !== null ||
       removingClientId !== null ||
       withdrawingEditClientId !== null ||
       steeringClientId !== null
@@ -663,6 +667,8 @@ export function useQueuedItemEditor({
       return;
     }
     const targetThreadId = activeThread.id;
+    const request = { threadId: targetThreadId, clientId: item.clientId };
+    removeRequestRef.current = request;
     setOpenQueueMenu(null);
     setRemovingClientId(item.clientId);
     setSendError(null);
@@ -671,12 +677,20 @@ export function useQueuedItemEditor({
       await onRemoveQueuedInput(item.clientId);
       retireRemovedSend(scope, targetThreadId, item.clientId);
     } catch (err) {
-      if (!isCancelledByStop(err) && mountedRef.current && activeThreadIdRef.current === targetThreadId) {
+      if (
+        !isCancelledByStop(err) &&
+        mountedRef.current &&
+        removeRequestRef.current === request &&
+        activeThreadIdRef.current === targetThreadId
+      ) {
         setSendError(formatErrorMessage(err));
       }
     } finally {
-      if (mountedRef.current) {
-        setRemovingClientId((prev) => (prev === item.clientId ? null : prev));
+      if (removeRequestRef.current === request) {
+        removeRequestRef.current = null;
+        if (mountedRef.current) {
+          setRemovingClientId((prev) => (prev === item.clientId ? null : prev));
+        }
       }
     }
   };
@@ -889,6 +903,8 @@ export function useQueuedItemEditor({
       !onSteerQueuedInput ||
       !activeThread.executorOnline ||
       inputBlockedRef.current ||
+      steerRequestRef.current !== null ||
+      removeRequestRef.current !== null ||
       steeringClientId !== null ||
       withdrawingEditClientId !== null ||
       removingClientId !== null
@@ -900,21 +916,36 @@ export function useQueuedItemEditor({
       return;
     }
     const targetThreadId = activeThread.id;
+    const request = { threadId: targetThreadId, clientId: item.clientId };
+    steerRequestRef.current = request;
     setOpenQueueMenu(null);
     setSteeringClientId(item.clientId);
     setSendError(null);
     try {
       const steered = await onSteerQueuedInput(item);
-      if (!steered && activeThreadIdRef.current === targetThreadId) {
+      if (
+        !steered &&
+        mountedRef.current &&
+        steerRequestRef.current === request &&
+        activeThreadIdRef.current === targetThreadId
+      ) {
         setSendError(t('thread.steerUnsupportedNotice'));
       }
     } catch (err) {
-      if (!isCancelledByStop(err) && mountedRef.current && activeThreadIdRef.current === targetThreadId) {
+      if (
+        !isCancelledByStop(err) &&
+        mountedRef.current &&
+        steerRequestRef.current === request &&
+        activeThreadIdRef.current === targetThreadId
+      ) {
         setSendError(formatErrorMessage(err));
       }
     } finally {
-      if (mountedRef.current) {
-        setSteeringClientId((prev) => (prev === item.clientId ? null : prev));
+      if (steerRequestRef.current === request) {
+        steerRequestRef.current = null;
+        if (mountedRef.current) {
+          setSteeringClientId((prev) => (prev === item.clientId ? null : prev));
+        }
       }
     }
   };
@@ -965,6 +996,8 @@ export function useQueuedItemEditor({
   ]);
 
   const resetForThreadSwitch = useCallback(() => {
+    removeRequestRef.current = null;
+    steerRequestRef.current = null;
     setWithdrawingEditClientId(null);
     setRemovingClientId(null);
     setSteeringClientId(null);

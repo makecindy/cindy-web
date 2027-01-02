@@ -457,6 +457,80 @@ describe('ThreadView queued message reorder', () => {
     expect(container.textContent).not.toContain('hold failed on A');
   });
 
+  it('ignores superseded steer replies after switching A -> B -> A', async () => {
+    let rejectFirst!: (err: Error) => void;
+    let resolveSecond!: (steered: boolean) => void;
+    const onSteer = vi
+      .fn<NonNullable<React.ComponentProps<typeof ThreadView>['onSteerQueuedInput']>>()
+      .mockImplementationOnce(() => new Promise<boolean>((_res, rej) => (rejectFirst = rej)))
+      .mockImplementationOnce(() => new Promise<boolean>((res) => (resolveSecond = res)));
+    const threadA = makeThread({ id: 'dev-1::s-a', sessionId: 's-a' });
+    const threadB = makeThread({ id: 'dev-1::s-b', sessionId: 's-b' });
+
+    render({ thread: threadA, inputProjection: projection('a'), onSteer });
+    const steerBtn = () => container.querySelector<HTMLButtonElement>('button[aria-label="Steer"]')!;
+    act(() => steerBtn().click());
+    expect(steerBtn().disabled).toBe(true);
+
+    // Switch A -> B -> A and start a second steer on the same item before the first settles.
+    render({ thread: threadB, inputProjection: projection('b'), onSteer });
+    render({ thread: threadA, inputProjection: projection('a'), onSteer });
+    expect(steerBtn().disabled).toBe(false);
+    act(() => steerBtn().click());
+    expect(steerBtn().disabled).toBe(true);
+
+    // The superseded first rejection must neither surface an error nor clear the second steer's busy state.
+    await act(async () => {
+      rejectFirst(new Error('stale steer failure'));
+      await Promise.resolve();
+    });
+    expect(container.textContent).not.toContain('stale steer failure');
+    expect(steerBtn().disabled).toBe(true);
+
+    await act(async () => {
+      resolveSecond(true);
+      await Promise.resolve();
+    });
+    expect(steerBtn().disabled).toBe(false);
+  });
+
+  it('ignores superseded remove replies after switching A -> B -> A', async () => {
+    const first = deferred();
+    const second = deferred();
+    const onMove = vi.fn(async () => undefined);
+    const onRemove = vi
+      .fn<NonNullable<React.ComponentProps<typeof ThreadView>['onRemoveQueuedInput']>>()
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    const threadA = makeThread({ id: 'dev-1::s-a', sessionId: 's-a' });
+    const threadB = makeThread({ id: 'dev-1::s-b', sessionId: 's-b' });
+
+    render({ thread: threadA, inputProjection: projection('a', 'b'), onMove, onRemove });
+    act(() => rowButton('b', 'Delete queued message')!.click());
+    expect(rowButton('b', 'Delete queued message')).toBeUndefined();
+
+    // Switch A -> B -> A and trigger removal of item b again before the first request settles.
+    render({ thread: threadB, inputProjection: projection('x'), onMove, onRemove });
+    render({ thread: threadA, inputProjection: projection('a', 'b'), onMove, onRemove });
+    expect(rowButton('b', 'Delete queued message')).toBeTruthy();
+    act(() => rowButton('b', 'Delete queued message')!.click());
+    expect(rowButton('b', 'Delete queued message')).toBeUndefined();
+
+    // The superseded first rejection must neither surface an error nor restore item b while the second remove is pending.
+    await act(async () => {
+      first.reject(new Error('stale remove failure'));
+      await Promise.resolve();
+    });
+    expect(container.textContent).not.toContain('stale remove failure');
+    expect(rowButton('b', 'Delete queued message')).toBeUndefined();
+
+    await act(async () => {
+      second.resolve();
+      await Promise.resolve();
+    });
+    expect(rowButton('b', 'Delete queued message')).toBeTruthy();
+  });
+
   it('computes move controls and latest-editable hint from visibleQueue during optimistic removal', async () => {
     const removePending = deferred();
     const onMove = vi.fn(async () => undefined);
