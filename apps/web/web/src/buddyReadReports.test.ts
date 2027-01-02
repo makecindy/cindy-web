@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { BUDDY_READ_MIN_INTERVAL_MS, BuddyReadReports, buildBuddyReadRequest } from './buddyReadReports';
+import {
+  BUDDY_READ_MIN_INTERVAL_MS,
+  BuddyReadReports,
+  buddyReadCapableDeviceIds,
+  buildBuddyReadRequest,
+} from './buddyReadReports';
 import { diagnosticsReporter } from './diagnosticsReporter';
 import type { BuddyReadMark } from './types';
 
@@ -336,5 +341,66 @@ describe('BuddyReadReports', () => {
     await flushed();
     expect(send).not.toHaveBeenCalled();
     expect(reports.position(mark(100))).toBe(0);
+  });
+
+  it('excludes closed peer apps from capable device ids and recovers when the app reopens', async () => {
+    expect([
+      ...buddyReadCapableDeviceIds([
+        { deviceId: 'open', online: true, remoteControlEnabled: true },
+        { deviceId: 'closed', online: true, remoteControlEnabled: true, appNotRunning: true },
+        { deviceId: 'offline', online: false, remoteControlEnabled: true },
+        { deviceId: 'disabled', online: true, remoteControlEnabled: false },
+      ]),
+    ]).toEqual(['open']);
+
+    const closedError = Object.assign(new Error('CINDY_UPSTREAM_DISCONNECTED'), { code: 'IPC_ERROR' });
+    let closed = true;
+    const send = vi.fn(async () => {
+      if (closed) throw closedError;
+    });
+    const reports = new BuddyReadReports(send);
+    const running = [{ deviceId: 'dev-1', online: true, remoteControlEnabled: true }];
+    const appClosed = [{ ...running[0]!, appNotRunning: true }];
+
+    // Exhaust retries while appNotRunning is not yet flagged: no BUDDY_READ_RETRY_EXHAUSTED noise.
+    reports.sync([mark(100)], buddyReadCapableDeviceIds(running));
+    reports.report(mark(100), 200);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(record).not.toHaveBeenCalled();
+
+    // Once thread sync marks appNotRunning: true, syncing removes the device and later reopening resets notBefore.
+    reports.sync([mark(100)], buddyReadCapableDeviceIds(appClosed));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(send).toHaveBeenCalledTimes(4);
+
+    closed = false;
+    reports.sync([mark(100)], buddyReadCapableDeviceIds(running));
+    await flushed();
+    expect(send).toHaveBeenCalledTimes(5);
+    expect(send).toHaveBeenLastCalledWith('dev-1', 'bot-1', 200);
+    expect(record).not.toHaveBeenCalled();
+
+    // Cancels pending retries immediately when appNotRunning turns true mid-backoff.
+    closed = true;
+    reports.report(mark(100), 300);
+    await vi.advanceTimersByTimeAsync(BUDDY_READ_MIN_INTERVAL_MS);
+    expect(send).toHaveBeenCalledTimes(6);
+    reports.sync([mark(100)], buddyReadCapableDeviceIds(appClosed));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(send).toHaveBeenCalledTimes(6);
+    expect(record).not.toHaveBeenCalled();
+
+    // Agent-side upstream disconnects still report exhaustion.
+    send.mockRejectedValue(new Error('[REMOTE_AGENT_UNAVAILABLE] CINDY_UPSTREAM_DISCONNECTED'));
+    reports.sync([mark(100)], buddyReadCapableDeviceIds(running));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'BUDDY_READ_RETRY_EXHAUSTED',
+        runnerId: 'dev-1',
+      }),
+    );
   });
 });

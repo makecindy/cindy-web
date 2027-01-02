@@ -229,6 +229,18 @@ it('says so when the site of a picture does not let the page read it', async () 
 });
 
 it('asks the computer again when the link to its picture has run out', async () => {
+  vi.stubGlobal(
+    'Image',
+    class {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      referrerPolicy = '';
+      removeAttribute() {}
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    },
+  );
   const fetchPicture = vi.fn(async (url: string) =>
     url.endsWith('old') ? { ok: false, status: 403 } : { ok: true, blob: async () => original },
   );

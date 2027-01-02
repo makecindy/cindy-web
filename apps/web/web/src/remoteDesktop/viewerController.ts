@@ -641,8 +641,8 @@ export class NaraDesktopViewer {
       });
       this.runtime.receive({ type: 'mode', mode: 'pointer' });
       this.runtime.receive({ type: 'deviceTouch', enabled: false });
-      if (caps.platform === 'darwin' && !this.options.handoff) void this.frame();
       if (!caps.canControl) throw new Error('DESKTOP_INPUT_UNSUPPORTED');
+      if (caps.platform === 'darwin' && !this.options.handoff) void this.frame();
       if (lease.controlling) {
         if (!this.applyResumeDisplayTarget(lease)) this.syncControl();
       } else {
@@ -662,17 +662,23 @@ export class NaraDesktopViewer {
     return caps?.windowDisplay === true || caps?.multiDisplay === true;
   }
 
-  private applyResumeDisplayTarget(lease: RemoteDesktopLease): boolean {
+  private pendingResumeDisplayTarget(lease: RemoteDesktopLease): string | null {
     const target = this.resumeDisplayTarget;
-    if (target === null) return false;
-    this.resumeDisplayTarget = null;
     if (
+      target === null ||
       target === lease.display.id ||
       this.options.handoff ||
       !this.state.caps?.displays.some((display) => display.id === target)
     ) {
-      return false;
+      return null;
     }
+    return target;
+  }
+
+  private applyResumeDisplayTarget(lease: RemoteDesktopLease): boolean {
+    const target = this.pendingResumeDisplayTarget(lease);
+    this.resumeDisplayTarget = null;
+    if (target === null) return false;
     if (this.switchesInPlace()) {
       void this.switchDisplay(target, undefined, false);
     } else {
@@ -1355,6 +1361,7 @@ export class NaraDesktopViewer {
           : { waitingForDisplay: true }),
       });
       this.applyDisplay(next.display, keptWithFrameWait);
+      if (this.switchingDisplay === currentSwitch) this.switchingDisplay = null;
       if (!keptWithFrameWait) void this.frame();
     } catch (error) {
       if (this.session.lease !== lease || this.disposed) return;
@@ -1561,6 +1568,8 @@ export class NaraDesktopViewer {
     if (
       !lease ||
       this.streaming ||
+      this.pendingResumeDisplayTarget(lease) !== null ||
+      this.switchingDisplay !== null ||
       (this.frameBusy?.lease === lease.lease && this.frameBusy.revision === displayRevision) ||
       (this.hiddenSettled() && (this.state.ready || this.state.waitingForDisplay))
     )

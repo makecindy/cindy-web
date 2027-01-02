@@ -2494,6 +2494,89 @@ describe('NaraDesktopViewer', () => {
       }
     });
 
+    it('skips the initial frame when input control is unsupported or a resumed display switch is pending, while keeping it concurrent with acquireControl', async () => {
+      // 1. !caps.canControl fails immediately without wasting a frame RPC.
+      const unsupported = createWindowViewer(undefined, { platform: 'darwin', canControl: false });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(unsupported.sent.filter((r) => r.op === 'frame')).toHaveLength(0);
+      expect(unsupported.last().error).toBe('inputUnsupported');
+      unsupported.viewer.dispose();
+      document.body.innerHTML = '';
+
+      // 2. Normal Mac connect with controlling: false still fires frame concurrently before control resolves.
+      let resolveControl: ((value: { controlling: boolean }) => void) | null = null;
+      const pendingControl = mountViewer((req) => {
+        if (req.op === 'capabilities') return CAPS;
+        if (req.op === 'start') return { lease: 'lease-ctrl', display: CAPS.displays[0], controlling: false };
+        if (req.op === 'control') {
+          return new Promise<{ controlling: boolean }>((resolve) => {
+            resolveControl = resolve;
+          });
+        }
+        return { jpeg: null };
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(pendingControl.sent.map((r) => r.op)).toEqual(['capabilities', 'start', 'frame', 'control']);
+      resolveControl!({ controlling: true });
+      await vi.advanceTimersByTimeAsync(0);
+      pendingControl.viewer.dispose();
+      document.body.innerHTML = '';
+
+      // 3. Resuming onto d1 with resumeDisplayTarget: d2 (both controlling true and false) does not
+      // request immediate or periodic 350 ms frames for d1 while control or switchDisplay is pending.
+      for (const controlling of [true, false]) {
+        let resolveResumeControl: ((value: { controlling: boolean }) => void) | null = null;
+        let resolveResumeSwitch:
+          | ((value: { lease: string; display: (typeof MULTI_CAPS.displays)[number]; controlling: boolean; videoKept: boolean }) => void)
+          | null = null;
+        const resuming = createWindowViewer(
+          (req) => {
+            if (req.op === 'start') {
+              return { lease: 'lease-r', display: MULTI_CAPS.displays[0]!, controlling };
+            }
+            if (req.op === 'control') {
+              return new Promise<{ controlling: boolean }>((resolve) => {
+                resolveResumeControl = resolve;
+              });
+            }
+            if (req.op === 'switchDisplay') {
+              return new Promise((resolve) => {
+                resolveResumeSwitch = resolve;
+              });
+            }
+            return undefined;
+          },
+          { platform: 'darwin', windowDisplay: true, automaticReconnect: true },
+          undefined,
+          true,
+          { lease: 'lease-r', displayId: 'd1', resumeDisplayTarget: 'd2' },
+        );
+        await vi.advanceTimersByTimeAsync(1_050);
+        expect(resuming.sent.filter((r) => r.op === 'frame')).toHaveLength(0);
+        if (!controlling) {
+          resolveResumeControl!({ controlling: true });
+          await vi.advanceTimersByTimeAsync(1_050);
+          expect(resuming.sent.filter((r) => r.op === 'frame')).toHaveLength(0);
+        }
+        expect(resolveResumeSwitch).not.toBeNull();
+        resolveResumeSwitch!({
+          lease: 'lease-r',
+          display: MULTI_CAPS.displays[1]!,
+          controlling: true,
+          videoKept: false,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const ops = resuming.sent.filter((r) => r.op !== 'input').map((r) => r.op);
+        const switchIdx = ops.indexOf('switchDisplay');
+        expect(switchIdx).toBeGreaterThan(-1);
+        expect(ops.slice(0, switchIdx)).not.toContain('frame');
+        expect(ops.slice(switchIdx)).toEqual(['switchDisplay', 'frame']);
+        expect(resuming.last().displayId).toBe('d2');
+        resuming.viewer.dispose();
+        document.body.innerHTML = '';
+      }
+    });
+
     it('falls back to reconnect on legacy hosts without windowDisplay and ignores windowDisplay in handoff', async () => {
       const legacy = createWindowViewer(undefined, { windowDisplay: false });
       await vi.advanceTimersByTimeAsync(0);
@@ -2918,11 +3001,12 @@ describe('NaraDesktopViewer', () => {
       });
 
       await vi.advanceTimersByTimeAsync(3_000);
-      expect(sent.filter((r) => r.op !== 'input' && r.op !== 'frame').map((r) => r.op)).toEqual([
+      expect(sent.filter((r) => r.op !== 'input').map((r) => r.op)).toEqual([
         'switchDisplay',
         'capabilities',
         'start',
         'switchDisplay',
+        'frame',
       ]);
       expect(sent.find((r) => r.op === 'start')).toMatchObject({
         op: 'start',

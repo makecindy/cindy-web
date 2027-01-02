@@ -242,13 +242,27 @@ describe('the microphone', () => {
   it('stays closed in every embedded frame', () => {
     const sites: EmbeddedIframeSite[] = [];
     for (const file of readdirSync(path.join(WEB, 'src'), { recursive: true, encoding: 'utf8' })) {
-      if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
+      if (!/\.tsx?$/.test(file) || /(?:\.test|TestHarness)\.tsx?$/.test(file)) continue;
       const source = readFileSync(path.join(WEB, 'src', file), 'utf8');
       sites.push(...findEmbeddedIframes(file, source));
     }
     expect(new Set(sites.map((site) => site.kind))).toEqual(new Set(['jsx', 'dom', 'html']));
     const open = sites.filter((site) => !site.deniesMic).map((site) => `${site.file}:${site.line}`);
     expect(open).toEqual([]);
+  });
+
+  it('excludes test harnesses from production web TypeScript and static scans', () => {
+    const configPath = path.join(WEB, 'tsconfig.json');
+    const parsed = ts.readConfigFile(configPath, (file) => readFileSync(file, 'utf8'));
+    expect(parsed.error).toBeUndefined();
+    const config = ts.parseJsonConfigFileContent(parsed.config, ts.sys, WEB);
+    expect(config.errors).toEqual([]);
+    const relativeFiles = config.fileNames.map((file) => path.relative(WEB, file).replace(/\\/g, '/'));
+    expect(relativeFiles.filter((file) => /TestHarness\.tsx?$/.test(file))).toEqual([]);
+    const vitestImporters = config.fileNames.filter((file) =>
+      /\bfrom\s+['"]vitest['"]/.test(readFileSync(file, 'utf8')),
+    );
+    expect(vitestImporters).toEqual([]);
   });
 
   it('catches missing microphone policies across JSX, DOM, and HTML forms regardless of prop length', () => {

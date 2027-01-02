@@ -18,6 +18,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -123,18 +124,14 @@ it('does not page while the page is zoomed in', async () => {
       viewport.scale = scale;
       viewport.dispatchEvent(new Event('resize'));
     });
-  try {
-    await show();
-    await click('[title="aaaa.png"]');
-    await zoom(2);
-    await swipe([300, 100], [200, 100]);
-    expect(title()).toBe('aaaa.png1 / 3');
-    await zoom(1);
-    await swipe([300, 100], [200, 100]);
-    expect(title()).toBe('bbbb.png2 / 3');
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  await show();
+  await click('[title="aaaa.png"]');
+  await zoom(2);
+  await swipe([300, 100], [200, 100]);
+  expect(title()).toBe('aaaa.png1 / 3');
+  await zoom(1);
+  await swipe([300, 100], [200, 100]);
+  expect(title()).toBe('bbbb.png2 / 3');
 });
 
 it('still downloads the image it was asked for when another one is shown meanwhile', async () => {
@@ -222,7 +219,7 @@ const loadedPictures = () => {
     act(async () => void find(url)!.dispatchEvent(new Event(event)));
   return { find, finish };
 };
-const openRemote = async () => {
+const openRemote = async (props?: { onAnnotated?: (file: File) => boolean }) => {
   const settle = {} as Record<'small' | 'full', { resolve(value: object): void; reject(error: Error): void }>;
   vi.spyOn(api, 'fetchRemoteMedia').mockImplementation(
     (_device, _url, opts) =>
@@ -233,7 +230,7 @@ const openRemote = async () => {
   await act(async () =>
     root.render(
       <I18nProvider>
-        <ImageLightbox target={remoteTarget} onClose={() => undefined} />
+        <ImageLightbox target={remoteTarget} onClose={() => undefined} onAnnotated={props?.onAnnotated} />
       </I18nProvider>,
     ),
   );
@@ -256,7 +253,6 @@ it('shows the small picture until the full one has arrived', async () => {
   expect([shown(), refining()]).toEqual(['blob:full', false]);
   act(() => root.render(null));
   expect(revoke).toHaveBeenCalledOnce();
-  vi.unstubAllGlobals();
 });
 
 it('never puts a late small picture over the full one', async () => {
@@ -272,7 +268,163 @@ it('never puts a late small picture over the full one', async () => {
   expect(find('blob:small')).toBeUndefined();
   expect([shown(), refining()]).toEqual(['blob:full', false]);
   expect(revoke).toHaveBeenCalledOnce();
-  vi.unstubAllGlobals();
+});
+
+it('does not overwrite full-res or leak a thumbnail whose load microtask loses to full-res or close', async () => {
+  const { find } = loadedPictures();
+  const revokeRace = vi.fn();
+  const settleRace = await openRemote();
+  await act(async () => {
+    settleRace.small.resolve({ url: 'blob:small-race', mimeType: 'image/webp', size: 1, revoke: revokeRace });
+    settleRace.full.resolve({ url: 'blob:full-race', mimeType: 'image/png', size: 9 });
+  });
+  await act(async () => {
+    // Full-res resolves first, aborting previewController before the queued thumbnail continuation runs.
+    find('blob:full-race')!.dispatchEvent(new Event('load'));
+    find('blob:small-race')!.dispatchEvent(new Event('load'));
+  });
+  expect([shown(), refining()]).toEqual(['blob:full-race', false]);
+  expect(revokeRace).toHaveBeenCalledOnce();
+  act(() => root.render(null));
+  expect(revokeRace).toHaveBeenCalledOnce();
+
+  // Thumbnail load fires just before unmount runs cleanup, before the continuation microtask executes.
+  const revokeClose = vi.fn();
+  const settleClose = await openRemote();
+  await act(async () => {
+    settleClose.small.resolve({ url: 'blob:small-close', mimeType: 'image/webp', size: 1, revoke: revokeClose });
+  });
+  await act(async () => {
+    find('blob:small-close')!.dispatchEvent(new Event('load'));
+    root.render(null);
+  });
+  expect(revokeClose).toHaveBeenCalledOnce();
+});
+
+it('detaches abort listeners and image handlers once preloading settles', async () => {
+  const { find, finish } = loadedPictures();
+  const added: Array<[AbortSignal, EventListenerOrEventListenerObject]> = [];
+  const removed: Array<[AbortSignal, EventListenerOrEventListenerObject]> = [];
+  const origAdd = AbortSignal.prototype.addEventListener;
+  const origRemove = AbortSignal.prototype.removeEventListener;
+  vi.spyOn(AbortSignal.prototype, 'addEventListener').mockImplementation(function (
+    this: AbortSignal,
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions,
+  ) {
+    if (type === 'abort' && listener) added.push([this, listener]);
+    return origAdd.call(this, type, listener, options);
+  });
+  vi.spyOn(AbortSignal.prototype, 'removeEventListener').mockImplementation(function (
+    this: AbortSignal,
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | EventListenerOptions,
+  ) {
+    if (type === 'abort' && listener) removed.push([this, listener]);
+    return origRemove.call(this, type, listener, options);
+  });
+
+  const settle = await openRemote();
+  await act(async () => {
+    settle.small.resolve({ url: 'blob:small-detach', mimeType: 'image/webp', size: 1 });
+    settle.full.resolve({ url: 'blob:full-detach', mimeType: 'image/png', size: 9 });
+  });
+  const smallImg = find('blob:small-detach')!;
+  const fullImg = find('blob:full-detach')!;
+  await finish('blob:small-detach', 'load');
+  await finish('blob:full-detach', 'error');
+  expect(smallImg.onload).toBeNull();
+  expect(smallImg.onerror).toBeNull();
+  expect(fullImg.onload).toBeNull();
+  expect(fullImg.onerror).toBeNull();
+  expect(added).toHaveLength(2);
+  expect(removed).toEqual(added);
+});
+
+it('keeps annotate disabled and avoids downloading a broken full-res blob when falling back to thumbnail', async () => {
+  const { finish } = loadedPictures();
+  const saved: string[] = [];
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    saved.push(this.href);
+  });
+  const revokeFull = vi.fn();
+  const settle = await openRemote({ onAnnotated: () => true });
+  await act(async () => {
+    settle.small.resolve({ url: 'blob:small-ok', mimeType: 'image/webp', size: 1 });
+    settle.full.resolve({ url: 'blob:broken-full', mimeType: 'image/png', size: 9, revoke: revokeFull });
+  });
+  await finish('blob:small-ok');
+
+  const annotateBtn = () => host.querySelector<HTMLButtonElement>('button[aria-label="Annotate image"]')!;
+  const downloadBtn = () =>
+    host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Download image"], button[aria-label="Downloading…"], button[aria-label="Download failed, try again"]',
+    )!;
+  expect(annotateBtn().disabled).toBe(true);
+
+  await act(async () => downloadBtn().click());
+  await finish('blob:broken-full', 'error');
+
+  expect(revokeFull).toHaveBeenCalledOnce();
+  expect(saved).toEqual([]);
+  expect(shown()).toBe('blob:small-ok');
+  expect(refining()).toBe(false);
+  expect(annotateBtn().disabled).toBe(true);
+  expect(downloadBtn().classList.contains('is-error')).toBe(true);
+
+  // Clicking download again after falling back must not reuse the broken blob URL.
+  const callsBefore = vi.mocked(api.fetchRemoteMedia).mock.calls.length;
+  await act(async () => downloadBtn().click());
+  expect(vi.mocked(api.fetchRemoteMedia).mock.calls.length).toBe(callsBefore + 1);
+  expect(saved).toEqual([]);
+});
+
+it('clears the refining indicator on close so reopening does not flash it', async () => {
+  const { finish } = loadedPictures();
+  const settle = {} as Record<'small' | 'full', { resolve(value: object): void; reject(error: Error): void }>;
+  vi.spyOn(api, 'fetchRemoteMedia').mockImplementation(
+    (_device, _url, opts) =>
+      new Promise((resolve, reject) => {
+        settle[opts?.thumbnail ? 'small' : 'full'] = { resolve: resolve as (value: object) => void, reject };
+      }),
+  );
+  let setTarget!: (next: LightboxImageTarget | null) => void;
+  function Controlled() {
+    const [target, update] = useState<LightboxImageTarget | null>(remoteTarget);
+    setTarget = update;
+    return (
+      <I18nProvider>
+        <ImageLightbox target={target} onClose={() => update(null)} />
+      </I18nProvider>
+    );
+  }
+  await act(async () => root.render(<Controlled />));
+  await act(async () => settle.small.resolve({ url: 'blob:small-reopen', mimeType: 'image/webp', size: 1 }));
+  await finish('blob:small-reopen');
+  expect(refining()).toBe(true);
+
+  await act(async () => setTarget(null));
+  let sawRefiningOnReopen = false;
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (
+          node instanceof Element &&
+          (node.classList.contains('nara-lightbox-refining') ||
+            node.querySelector('.nara-lightbox-refining') !== null)
+        ) {
+          sawRefiningOnReopen = true;
+        }
+      }
+    }
+  });
+  observer.observe(host, { childList: true, subtree: true });
+  await act(async () => setTarget({ ...picture('reopen'), isLocalPreview: true }));
+  observer.disconnect();
+  expect(sawRefiningOnReopen).toBe(false);
+  expect(refining()).toBe(false);
 });
 
 it('keeps the small picture when the full one fails, and says so only when both do', async () => {
@@ -289,7 +441,6 @@ it('keeps the small picture when the full one fails, and says so only when both 
   expect(shown()).toBeNull();
   await act(async () => again.full.reject(new Error('gone')));
   expect(host.querySelector('.nara-lightbox-status')!.textContent).toBe('Failed to load image');
-  vi.unstubAllGlobals();
 });
 
 it('waits for the full picture to load, and stays on the small one when it does not', async () => {
@@ -311,7 +462,6 @@ it('waits for the full picture to load, and stays on the small one when it does 
     find('blob:small')?.removeAttribute('src');
     find(url)?.removeAttribute('src');
   }
-  vi.unstubAllGlobals();
 });
 
 it('ignores a broken small picture while the full one is on its way', async () => {
@@ -325,7 +475,6 @@ it('ignores a broken small picture while the full one is on its way', async () =
   await act(async () => settle.full.resolve({ url: 'blob:full', mimeType: 'image/png', size: 9 }));
   await finish('blob:full');
   expect(shown()).toBe('blob:full');
-  vi.unstubAllGlobals();
 });
 
 it('stops loading the full picture when it is closed', async () => {
@@ -335,5 +484,4 @@ it('stops loading the full picture when it is closed', async () => {
   expect(find('https://store.example/full')).toBeDefined();
   act(() => root.render(null));
   expect(find('https://store.example/full')).toBeUndefined();
-  vi.unstubAllGlobals();
 });

@@ -49,21 +49,31 @@ function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
 
 function imageLoaded(url: string, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    signal.throwIfAborted();
+    if (signal.aborted) {
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+      return;
+    }
     const image = new Image();
-    signal.addEventListener(
-      'abort',
-      () => {
-        image.onload = null;
-        image.onerror = null;
-        image.removeAttribute('src');
-        reject(signal.reason);
-      },
-      { once: true },
-    );
+    const cleanup = () => {
+      signal.removeEventListener('abort', onAbort);
+      image.onload = null;
+      image.onerror = null;
+    };
+    const onAbort = () => {
+      cleanup();
+      image.removeAttribute('src');
+      reject(signal.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
     image.referrerPolicy = 'no-referrer';
-    image.onload = () => resolve();
-    image.onerror = () => reject(new Error('IMAGE_LOAD_FAILED'));
+    image.onload = () => {
+      cleanup();
+      resolve();
+    };
+    image.onerror = () => {
+      cleanup();
+      reject(new Error('IMAGE_LOAD_FAILED'));
+    };
     image.src = url;
   });
 }
@@ -143,6 +153,7 @@ export function ImageLightbox({
         setSrc(null);
         setFullResSrc(null);
         setLoading(false);
+        setRefining(false);
         setFailed(false);
         setDownloadStatus('idle');
       }
@@ -264,7 +275,9 @@ export function ImageLightbox({
     }
 
     const controller = new AbortController();
+    const previewController = new AbortController();
     let revoke: (() => void) | undefined;
+    let revokeThumbnail: (() => void) | undefined;
     let active = true;
     if (!hasPreview) {
       setLoading(true);
@@ -277,31 +290,33 @@ export function ImageLightbox({
         sha256: target.sha256,
         signal: controller.signal,
       })
-      .then((res) => {
-        if (!active) {
+      .then(async (res) => {
+        if (!active || controller.signal.aborted) {
+          res.revoke?.();
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        try {
+          await imageLoaded(res.url, controller.signal);
+        } catch (error) {
+          res.revoke?.();
+          throw error;
+        }
+        if (!active || controller.signal.aborted) {
           res.revoke?.();
           throw new DOMException('Aborted', 'AbortError');
         }
         revoke = res.revoke;
         const resolved = { url: res.url, mimeType: res.mimeType };
+        previewController.abort();
         setFullResSrc(resolved);
+        setSrc(resolved.url);
+        setLoading(false);
+        setFailed(false);
         return resolved;
       });
 
     inFlightFullResRef.current = fullResWork;
 
-    const previewController = new AbortController();
-    const showFullRes = async () => {
-      const { url } = await fullResWork;
-      await imageLoaded(url, controller.signal);
-      if (!active) return;
-      previewController.abort();
-      setSrc(url);
-      setLoading(false);
-      setFailed(false);
-    };
-
-    let revokeThumbnail: (() => void) | undefined;
     const thumbnailWork = hasPreview
       ? Promise.resolve(true)
       : api
@@ -312,11 +327,19 @@ export function ImageLightbox({
             signal: previewController.signal,
           })
           .then(async (thumb) => {
+            if (!active || previewController.signal.aborted) {
+              thumb.revoke?.();
+              return false;
+            }
             try {
               await imageLoaded(thumb.url, previewController.signal);
             } catch (error) {
               thumb.revoke?.();
               throw error;
+            }
+            if (!active || previewController.signal.aborted) {
+              thumb.revoke?.();
+              return false;
             }
             revokeThumbnail = thumb.revoke;
             setSrc(thumb.url);
@@ -327,7 +350,7 @@ export function ImageLightbox({
           .catch(() => false);
     setRefining(true);
 
-    void showFullRes()
+    void fullResWork
       .catch(async () => {
         if (!active || controller.signal.aborted) return;
         if ((await thumbnailWork) || !active) return;

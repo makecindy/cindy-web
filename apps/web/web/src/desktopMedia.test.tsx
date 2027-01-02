@@ -346,6 +346,7 @@ describe('Desktop media preview & attachment download UI', () => {
     host.remove();
     URL.createObjectURL = originalCreateObjectURL;
     URL.revokeObjectURL = originalRevokeObjectURL;
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
@@ -562,6 +563,18 @@ describe('Desktop media preview & attachment download UI', () => {
   });
 
   it('coalesces in-flight Lightbox original transfer with Download and downloads cached locally-sent images', async () => {
+    vi.stubGlobal(
+      'Image',
+      class {
+        onload: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        referrerPolicy = '';
+        removeAttribute() {}
+        set src(_value: string) {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
     let resolveFullRes!: (res: { url: string; mimeType: string; size: number; revoke: () => void }) => void;
     const fetchSpy = vi.spyOn(api, 'fetchRemoteMedia').mockImplementation(
       () =>
